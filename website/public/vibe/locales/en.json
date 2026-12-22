@@ -76,6 +76,8 @@
   "signup.INVITE_REVOKED": "Invite code revoked.",
   "signup.INVITE_EXPIRED": "Invite code expired.",
   "signup.INVITE_EXHAUSTED": "Invite code exhausted.",
+  "signup.INVITE_SERVICE_UNAVAILABLE": "Invite service unavailable. Try again later.",
+  "signup.RATE_LIMITED": "Too many attempts. Try again later.",
   "signup.ADMIN_UNAVAILABLE": "Service unavailable. Try again later.",
   "signup.Invalid input": "Invalid input",
   "signup.failed": "Check your account details and try again.",

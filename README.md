@@ -343,5 +343,13 @@ The account server uses `ADMIN_API_URL`, then `BLASTO_ADMIN_URL`, then
 `https://admin.blasto.dev`. It sends the code, email, username (defaulting
 to the local part of the email) and product `vibe` to
 `POST /api/v1/invites/redeem`. Each successful call consumes one use.
+
+Set `BLASTO_INVITE_SERVICE_SECRET` in the Worker or server secret manager
+to the same value as in Blasto Admin. Only the backend sends it in
+`X-Blasto-Service-Secret` during redemption. Never expose it to browsers
+or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
+or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
+Existing accounts can still sign in.
+
 For offline development or CI only, `BLASTO_INVITE_CODES` replaces redemption
-with a comma-separated list of reusable codes. Leave it unset in production.
+with a comma-separated list of reusable codes. This logs one warning per isolate. Leave it unset in production.

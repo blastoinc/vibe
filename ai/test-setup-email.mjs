@@ -9,20 +9,38 @@ import { day, minute } from "./accounts.mjs";
 
 const email = "owner@example.org";
 let redemption = { ok: true, api_version: "1", data: { redeemed: true } };
-const { redeem } = signupService({ ADMIN_API_URL: "https://admin.example.org/" }, async (url, options) => {
+const admin = { ADMIN_API_URL: "https://admin.example.org/", BLASTO_INVITE_SERVICE_SECRET: "test-secret" };
+let calls = 0;
+let status = 200;
+const { redeem } = signupService(admin, async (url, options) => {
+  calls++;
+  assert.equal(options.redirect, "manual");
+  assert.deepEqual(options.headers, { "Content-Type": "application/json", "X-Blasto-Service-Secret": "test-secret" });
   assert.equal(url, "https://admin.example.org/api/v1/invites/redeem");
   assert.equal(options.method, "POST");
   assert.deepEqual(JSON.parse(options.body), { code: "TEST", email, username: "owner", product: "vibe" });
-  return Response.json(redemption, { status: redemption.ok ? 200 : 410 });
+  return Response.json(redemption, { status, headers: { "Retry-After": "60" } });
 });
 const invite = inviteCode({ inviteCode: " test " });
 await redeem(invite, email);
 redemption.data.redeemed = false;
 await assert.rejects(redeem(invite, email), { status: 503 });
+status = 410;
 for (const error of ["INVITE_EXPIRED", "INVITE_EXHAUSTED", "INVITE_REVOKED"]) {
   redemption = { ok: false, api_version: "1", error };
   await assert.rejects(redeem(invite, email), { status: 410, signupError: error });
 }
+
+const unavailable = { status: 503, signupError: "INVITE_SERVICE_UNAVAILABLE" };
+for (status of [401, 503, 429]) {
+  const error = { 401: "INVITE_SERVICE_UNAUTHORIZED", 503: "INVITE_SERVICE_UNAVAILABLE", 429: "RATE_LIMITED" }[status];
+  redemption = { ok: false, api_version: "1", error };
+  await assert.rejects(redeem(invite, email), status === 429 ? { status, signupError: error, retryAfter: "60" } : unavailable);
+}
+delete admin.BLASTO_INVITE_SERVICE_SECRET;
+const before = calls;
+await assert.rejects(redeem(invite, email), unavailable);
+assert.equal(calls, before);
 
 const password = "correct horse battery";
 const env = { BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap", VIBE_WORKER_TOKEN: "worker-key",
@@ -56,6 +74,7 @@ const dir = mkdtempSync(tmpdir() + "/vibe-");
 const file = dir + "/accounts.json";
 let time = Date.now();
 const options = { async sendAdmin(url, options) {
+  assert.equal(new Headers(options.headers).has("X-Blasto-Service-Secret"), false);
   assert.equal(url, "https://admin.blasto.dev/api/v1/waitlist");
   assert.deepEqual(JSON.parse(options.body), { name: "Test", email, language: "es", source: "vibe" });
   return Response.json({ ok: true, api_version: "1", data: { request: { id: "1", status: "pending" } } });
@@ -96,6 +115,9 @@ try {
   const signup = { email, password, token: "bootstrap" };
   assert.equal((await call("auth/signup", signup, 400)).error, "INVITE_REQUIRED");
   assert.equal((await call("auth/signup", { ...signup, invite_code: "bad" }, 404)).error, "INVITE_INVALID");
+  delete env.BLASTO_INVITE_CODES;
+  assert.equal((await call("auth/signup", { ...signup, invite_code: "ci-code" }, 503)).error, "INVITE_SERVICE_UNAVAILABLE");
+  env.BLASTO_INVITE_CODES = "CI-CODE";
   await call("waitlist", { email }, 400);
   await call("waitlist", { name: "Test", email: "invalid" }, 400);
   const pending = await call("v1/waitlist", { name: "Test", email, language: "es-MX" });

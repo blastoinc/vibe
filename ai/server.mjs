@@ -283,6 +283,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
     } catch (error) {
       res.statusCode = error.status || 500;
       if (error.signupError) {
+        if (error.retryAfter) res.setHeader("Retry-After", error.retryAfter);
         const locale = resolveLanguage({ acceptLanguage: req.headers["accept-language"] });
         const code = error.signupError;
         return res.end(JSON.stringify({ ok: false, api_version: "1", error: code, locale,

@@ -4,8 +4,10 @@ import { normalizeLanguage, resolveLanguage } from "../website/public/vibe/langu
 export const signupCapabilities = { invite_codes: true, invite_only_signup: true, waitlist: true, waitlist_enabled: true };
 const errors = { INVITE_REQUIRED: 400, INVITE_INVALID: 404, INVITE_REVOKED: 410, INVITE_EXPIRED: 410, INVITE_EXHAUSTED: 410 };
 
-function fail(code = "ADMIN_UNAVAILABLE", status = errors[code] || 503) {
-  throw Object.assign(new Error(code), { status, signupError: code });
+let warnedOffline = false;
+
+function fail(code = "ADMIN_UNAVAILABLE", status = errors[code] || 503, retryAfter) {
+  throw Object.assign(new Error(code), { status, signupError: code, retryAfter });
 }
 
 export function inviteCode(body) {
@@ -15,14 +17,29 @@ export function inviteCode(body) {
 }
 
 export function signupService(env, send) {
+  if (env.BLASTO_INVITE_CODES?.trim() && !warnedOffline) {
+    warnedOffline = true;
+    console.warn("BLASTO_INVITE_CODES offline/CI override active. Blasto Admin invite redemption is disabled.");
+  }
+
   async function post(path, body) {
+    const headers = { "Content-Type": "application/json" };
+    if (path === "invites/redeem") {
+      const secret = env.BLASTO_INVITE_SERVICE_SECRET?.trim();
+      if (!secret) fail("INVITE_SERVICE_UNAVAILABLE");
+      headers["X-Blasto-Service-Secret"] = secret;
+    }
     const origin = env.ADMIN_API_URL || env.BLASTO_ADMIN_URL || "https://admin.blasto.dev";
     let response, result;
     try {
       response = await send(origin.replace(/\/+$/, "") + "/api/v1/" + path, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-        redirect: "error", signal: AbortSignal.timeout(10000),
+        method: "POST", headers, body: JSON.stringify(body),
+        redirect: "manual", signal: AbortSignal.timeout(10000),
       });
+    } catch { fail(); }
+    if (response.status === 429) fail("RATE_LIMITED", 429, response.headers?.get("Retry-After"));
+    if (path === "invites/redeem" && [401, 503].includes(response.status)) fail("INVITE_SERVICE_UNAVAILABLE");
+    try {
       result = await response.json();
     } catch { fail(); }
     if (response.status !== 200 || result?.ok !== true || result.api_version !== "1") {
@@ -99,6 +116,7 @@ export async function handleWaitlist(req, res, waitlist) {
     const body = await input(req);
     res.end(JSON.stringify(await waitlist(body, address(body.email))));
   } catch (error) {
+    if (error.retryAfter) res.setHeader("Retry-After", error.retryAfter);
     res.statusCode = error.status || 500;
     const locale = resolveLanguage({ acceptLanguage: req.headers["accept-language"] });
     const code = error.signupError || "Invalid input";

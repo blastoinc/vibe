@@ -77,3 +77,10 @@ Keep BlastoSpec v5 in `spec/service.json` aligned with Blasto Admin.
 Redeem once on the server before creating the account. Reserve
 `BLASTO_INVITE_CODES` for offline fixtures and CI. Keep English and formal
 Spanish copy aligned and avoid long dashes in both languages.
+
+Set `BLASTO_INVITE_SERVICE_SECRET` in the Worker or server secret manager
+to the same value as in Blasto Admin. Only the backend sends it in
+`X-Blasto-Service-Secret` during redemption. Never expose it to browsers
+or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
+or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
+Existing accounts can still sign in.

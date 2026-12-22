@@ -38,6 +38,15 @@ Without sending credentials, messages go to the last 100 entries in `createVibe(
 
 Run **one Node process per workspace**. The default `.vibe.json` stores scrypt password hashes, SHA-256 token and session digests, preferences, and setup progress. Vibe replaces the file on updates. Choose a private persistent directory with write access and back it up securely. Use separate files, hosts, owner keys and integration credentials for different tenants. There is no tenant selector or cross-workspace access. Stop the process before restoring a backup. Multiple replicas sharing the file are unsupported.
 
+Set `BLASTO_INVITE_SERVICE_SECRET` in the Worker or server secret manager
+to the same value as in Blasto Admin. Only the backend sends it in
+`X-Blasto-Service-Secret` during redemption. Never expose it to browsers
+or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
+or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
+Existing accounts can still sign in.
+
+For offline fixtures and CI only, set `BLASTO_INVITE_CODES` to a comma-separated list of reusable codes. This bypasses redemption and logs one warning per isolate.
+
 Set `VIBE_OWNER_KEY` to a long random secret via your host's secret manager before first public startup. Otherwise a temporary signup key is printed locally. Only the first account can claim ownership. Web sessions use HTTP-only cookies. HTTPS enables Secure cookies. Browser and mobile sessions expire after seven days.
 
 ## 3. Enable Cloudflare Email Sending

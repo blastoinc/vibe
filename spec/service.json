@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 3,
+  "revision": 4,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -84,7 +84,7 @@
   "invariants": [
     {
       "id": "invite-only-signup",
-      "rule": "New accounts require both local authorization and successful Blasto Admin invite redemption before persistence. Never redeem on login or reset. BLASTO_INVITE_CODES is a reusable offline test allowlist. Waitlist submissions grant no access.",
+      "rule": "New accounts require both local authorization and successful Blasto Admin invite redemption before persistence. Never redeem on login or reset. Send BLASTO_INVITE_SERVICE_SECRET as X-Blasto-Service-Secret only on backend redemption with manual redirects and no browser Origin or Sec-Fetch-Mode. Fail closed without the secret unless BLASTO_INVITE_CODES overrides redemption for offline fixtures or CI, with one warning per isolate. Waitlist submissions grant no access.",
       "severity": "must"
     },
     {
@@ -214,7 +214,7 @@
             "ok": { "type": "boolean" },
             "token": { "type": "string" }
           },
-          "notes": "Require invite_code or inviteCode in addition to the owner key or member token. Flat success with token only for mobile. Errors include INVITE_REQUIRED (400), INVITE_INVALID (404), INVITE_REVOKED, INVITE_EXPIRED or INVITE_EXHAUSTED (410) and ADMIN_UNAVAILABLE (503)."
+          "notes": "Require invite_code or inviteCode in addition to the owner key or member token. Flat success with token only for mobile. Errors include INVITE_REQUIRED (400), INVITE_INVALID (404), INVITE_REVOKED, INVITE_EXPIRED or INVITE_EXHAUSTED (410), ADMIN_UNAVAILABLE (503), INVITE_SERVICE_UNAVAILABLE (503 for missing credentials or Admin 401 or 503) and RATE_LIMITED (429 with Retry-After when supplied)."
         },
         {
           "method": "POST",

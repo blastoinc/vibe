@@ -76,6 +76,8 @@
   "signup.INVITE_REVOKED": "Se revocó el código de invitación.",
   "signup.INVITE_EXPIRED": "El código de invitación venció.",
   "signup.INVITE_EXHAUSTED": "Se agotaron los usos del código de invitación.",
+  "signup.INVITE_SERVICE_UNAVAILABLE": "El servicio de invitaciones no está disponible. Vuelva a intentarlo más tarde.",
+  "signup.RATE_LIMITED": "Demasiados intentos. Vuelva a intentarlo más tarde.",
   "signup.ADMIN_UNAVAILABLE": "Servicio no disponible. Vuelva a intentarlo más tarde.",
   "signup.Invalid input": "Datos no válidos",
   "signup.failed": "Revise los datos de su cuenta y vuelva a intentarlo.",
