@@ -2,6 +2,8 @@
 
 Blasto Vibe is the commercial AI coding workspace. This repository is private.
 
+See the [end-to-end setup and architecture guide](docs/SETUP.md) for the web workspace, account recovery, Cloudflare email, and mobile pairing.
+
 ## Seeded from blastoinc/blasto
 
 These files were copied from [`blastoinc/blasto`](https://github.com/blastoinc/blasto) `main` (commit `706ec8e`). `ai/vibe.mjs` and `ai/test-vibe.mjs` have since added model selection:

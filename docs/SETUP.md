@@ -1,0 +1,116 @@
+# Set up Blasto Vibe
+
+Start with the local workspace, try a reset, then connect Cloudflare and your other services. You need Node.js 22 or later. The application has no package install step.
+
+## How the pieces fit together
+
+```text
+Blasto Core  ↔  Blasto Bots  ↔  Blasto Vibe  ↔  Flutter vibe-app
+                     ↕               ↕
+              Flutter bots-app   Node HTTP server
+                                     ├── workspace account file
+                                     └── Cloudflare Email Sending
+```
+
+Blasto Core (core.blasto.dev) coordinates the wider workspace. Blasto Bots (bots.blasto.dev) handles bot work. Blasto Vibe (vibe.blasto.dev) is the coding workspace where people review activity and respond to requests such as a Planning Worksheet. The diagram shows the intended service relationships. This repository provides the Vibe settings site, API, and integration endpoints. Core, Bots, providers, and Flutter clients run separately and need compatible integrations. Vibe keeps its own accounts. No shared sign-in or automatic provisioning is assumed.
+
+The offline reviewer is independent. Try `node ai/vibe.mjs steakhouse` without any accounts, network, or email configuration.
+
+## 1. Start a private workspace
+
+From the repository root, run the following in a terminal only you can see.
+
+```sh
+node --version
+VIBE_DEV_OUTBOX=1 node ai/server.mjs
+```
+
+1. Open [the local workspace](http://localhost:8787) using the exact hostname shown. Choose **Create account**. Enter your email, a password of at least 12 characters, and the initial owner key printed at startup.
+2. Open the verification link printed in the terminal. Click **Verify email** to confirm. A link opens a form so loading it alone cannot consume the token.
+3. Walk through **Workspace settings**. Use **Refresh checks** after making changes. **Dismiss** saves your choice. **Open setup walkthrough** brings the list back.
+4. Under **Cloudflare Email Sending**, choose **Send test email**. Locally the message appears in the terminal. Only an accepted Cloudflare send completes this check. Confirm inbox delivery separately.
+5. Use **Invite a member** to send a 24-hour invitation. Open it in another browser profile, use the exact invited address and choose a password. The invitation proves control of that address. Members can change their own preferences. Only the owner can invite people, inspect delivery status, or send a test to their own address.
+6. Sign out and try **Forgot password?**. Follow the newest link and choose a new password. Both unknown and known addresses get the same API response. Up to three reset requests per address are processed per 15 minutes. Tokens expire after 30 minutes and work once. A reset ends all that account's sessions and sends a security alert. Verification links last 24 hours.
+
+Without sending credentials, messages go to the last 100 entries in `createVibe().mail.outbox` in memory. The development flag also prints message text including private links. Disable it before sharing logs or deploying. Restarting clears previews. Never use the preview mode for real recovery.
+
+## 2. Plan storage and tenant boundaries
+
+Run **one Node process per workspace**. The default `.vibe.json` stores scrypt password hashes, SHA-256 token and session digests, preferences, and setup progress. Vibe replaces the file on updates. Choose a private persistent directory with write access and back it up securely. Use separate files, hosts, owner keys and integration credentials for different tenants. There is no tenant selector or cross-workspace access. Stop the process before restoring a backup. Multiple replicas sharing the file are unsupported.
+
+Set `VIBE_OWNER_KEY` to a long random secret via your host's secret manager before first public startup. Otherwise a temporary signup key is printed locally. Only the first account can claim ownership. Web sessions use HTTP-only cookies. HTTPS enables Secure cookies. Browser and mobile sessions expire after seven days.
+
+## 3. Enable Cloudflare Email Sending
+
+Use a Cloudflare account that controls blasto.dev or substitute your own domain throughout. From a terminal authenticated to that account run
+
+```sh
+npx wrangler login
+npx wrangler email sending enable blasto.dev
+```
+
+Complete the domain and DNS checks in Cloudflare. Create a scoped API token for Email Sending on that account. Supply these variables to the Node process, keeping the token in your secret manager.
+
+| Variable | Value |
+| --- | --- |
+| CLOUDFLARE_ACCOUNT_ID | Account ID from the Cloudflare dashboard |
+| CLOUDFLARE_EMAIL_API_TOKEN | Sending token |
+| EMAIL_FROM | A sender on the enabled domain, such as mail@blasto.dev |
+| EMAIL_FROM_NAME | Blasto Vibe |
+| EMAIL_REPLY_TO | A monitored address such as support@blasto.dev |
+
+Restart the service. The REST adapter posts HTML and plain text to `https://api.cloudflare.com/client/v4/accounts/{account_id}/email/sending/send` using Bearer authentication, `from.address`, `from.name`, and `reply_to`. Missing account, token, or sender selects the outbox. A rejected send stays a failure. Run the owner test again after changes.
+
+For an optional Worker caller, copy the commented fragment in [wrangler.jsonc](../wrangler.jsonc) into its [Worker configuration](https://developers.cloudflare.com/workers/wrangler/configuration/#email-bindings) and uncomment it after onboarding. Set the sender, display name and reply address as Worker variables. Import `createMailer` from `ai/email.mjs` and await `createMailer(env).send(recipient, "notification", { message })` in the handler. The EMAIL binding takes priority and uses `from.email`, `from.name`, `replyTo`, HTML and text. The configuration fragment alone does not deploy a Worker.
+
+## 4. Publish the Node server through Cloudflare
+
+1. Put the checkout on a host with Node 22+, persistent storage, and a process supervisor. Set the email variables, owner key, and a writable file path. Keep the development outbox flag off.
+2. Start the service under the supervisor. Example settings for a host with a prepared private directory are shown below.
+
+   ```sh
+   export VIBE_URL=https://vibe.blasto.dev
+   export VIBE_DB=/var/lib/vibe/accounts.json
+   export PORT=8787
+   node ai/server.mjs
+   ```
+
+3. Follow [Cloudflare's tunnel setup](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/). Install the connector on the same host. Publish vibe.blasto.dev to `http://127.0.0.1:8787`. Keep the origin private. Enforce HTTPS, bypass API caching and apply edge rate limits to public authentication routes.
+4. Visit the public URL. Check `/api/capabilities` for `api_version` and `capabilities`. Confirm owner access and run the test with a real inbox. The public origin supplies all email links. Static hosting alone cannot run the account API.
+
+## 5. Connect services and notifications
+
+Generate distinct secrets for `VIBE_CORE_TOKEN`, `VIBE_BOTS_TOKEN`, and `VIBE_WORKER_TOKEN` on the Vibe host. Give each caller only its own secret. Restart Vibe. Configure each service to send a heartbeat every minute while healthy. For example, from the worker environment run
+
+```sh
+curl -fsS "$VIBE_URL/api/setup/heartbeat" \
+  -H "Authorization: Bearer $VIBE_WORKER_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"service":"worker"}'
+```
+
+Use `core` and `bots` with their respective tokens for the other two callers. Checks expire after five minutes. Linked means Vibe recently heard from both services. It does not validate their mutual connection.
+
+Have the worker or a trusted monitoring process post events when a worksheet needs input, a bot reaches a milestone, or a worker becomes unhealthy. Example for a verified workspace member
+
+```sh
+curl -fsS "$VIBE_URL/api/notifications/email" \
+  -H "Authorization: Bearer $VIBE_WORKER_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"member@example.org","event":"human_needed","message":"Review the deployment plan."}'
+```
+
+Use `bot_activity` or `worker_health` for the other events. The recipient can disable each category under **Email notifications**. Security alerts and password resets always remain enabled. The endpoint skips unverified or opted-out recipients. Heartbeat expiry alone does not generate mail.
+
+## 6. Pair a mobile client
+
+In a compatible Flutter vibe-app client, select the Vibe HTTPS origin and sign in. For bots-app use the Bots origin and configure its Vibe integration separately if supported. Check discovery for `mobile_sessions` before using this flow. Existing client builds without this capability need no change to keep using their existing service.
+
+The client posts JSON to `/api/auth/login` with `email`, `password` and `mobile: true`. Store the returned `token` in platform secure storage and send it as a Bearer token. Confirm the account with `GET /api/auth/me`. Refresh the walkthrough in the browser for the same account. Pairing reflects a live mobile session. To disconnect, post an empty JSON object to `/api/auth/logout` with that token and erase it locally. Never put service secrets in the app.
+
+## Troubleshooting and checks
+
+- **403 on forms** — Match the browser scheme, hostname and port to VIBE_URL. The default uses localhost. Admin controls require owner access.
+- **Missing messages** — Check the displayed mode, sender verification, token scope, spam folder and preferences. Request a fresh link after fixing delivery. Background account mail failures emit a warning and have no automatic retry.
+- **Lost settings** — Check the working directory, file permissions and persistent volume. Avoid running a second process against the same file.
+- **Pending connections** — Check caller tokens and heartbeat timestamps. Older clients without mobile sessions cannot complete the pairing check.
+- **Run tests** — Use `node ai/test-vibe.mjs` and `node ai/test-setup-email.mjs` from the checkout. The tests use local fixtures and simulated email transports.
