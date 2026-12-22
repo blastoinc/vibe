@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Source control · Blasto Vibe</title>
+<style>
+  * { box-sizing:border-box }
+  body { max-width:960px; margin:auto; padding:4vw; background:#f4f6fa; color:#182338; font:16px/1.5 system-ui }
+  header { color:#5146bb; font-weight:700; letter-spacing:.08em }
+  h1 { margin:.25em 0 .7em; letter-spacing:-.04em }
+  h2 { margin:0; font-size:1.15rem }
+  section { background:white; border:1px solid #dae0eb; border-radius:14px; margin:16px 0; padding:20px }
+  form, .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:12px 0 }
+  input, select, button { min-width:0; font:inherit; padding:8px 12px; border:1px solid #ccd2dd; border-radius:7px }
+  input { flex:1 1 145px }
+  button { background:#5146bb; color:white; cursor:pointer; border-color:transparent }
+  button:hover { background:#322c88 }
+  button:disabled { opacity:.55; cursor:wait }
+  button[value=merge] { background:#176349 }
+  select, .row button { background:#eef0fb; color:#353183; max-width:100% }
+  li { border-top:1px solid #eee; padding:10px 0; overflow-wrap:anywhere }
+  ul { list-style:none; padding:0; margin:0 }
+  output { display:block; overflow-wrap:anywhere; color:#5146bb }
+  #notice { position:sticky; top:0; background:#f4f6fa; padding:6px }
+  small { color:#53617a }
+</style>
+<header>BLASTO / VIBE</header>
+<h1>Source control</h1>
+<output id="notice" role="status"></output>
+<section>
+  <h2>Repository</h2>
+  <form id="connect">
+    <select name="provider" aria-label="Provider"><option value="">Detect provider</option>
+      <option value="github">GitHub</option><option value="bitbucket">Bitbucket</option><option value="origin">Origin</option>
+    </select>
+    <input name="url" aria-label="Repository URL" placeholder="https://github.com/blastoinc/vibe" required>
+    <button>Connect</button>
+  </form>
+  <label>Active repository <select id="repo"></select></label>
+  <small>Connections and links last until the server stops.</small>
+</section>
+<main hidden>
+  <section>
+    <div class="row"><h2>Pull requests</h2><button id="pulls">Refresh</button></div>
+    <ul id="prList"></ul>
+    <form id="create">
+      <input name="title" placeholder="Title" required><input name="head" placeholder="Source branch" required>
+      <input name="base" placeholder="Target branch" required><button>Create PR</button>
+    </form>
+    <h2>Review and merge</h2>
+    <form id="inspect"><input name="number" type="number" min="1" placeholder="PR number" required><button>Inspect PR</button></form>
+    <article hidden>
+      <output id="status"></output>
+      <ul id="reviews"></ul>
+      <form id="review">
+        <select name="event" aria-label="Review decision"><option value="comment">Comment</option>
+          <option value="approve">Approve</option><option value="request_changes">Request changes</option></select>
+        <input name="body" placeholder="Review message"><button>Submit review</button>
+      </form>
+      <form id="merge">
+        <select name="strategy" aria-label="Merge strategy"><option>merge</option><option>squash</option><option>rebase</option></select>
+        <button value="merge">Merge PR</button>
+      </form>
+    </article>
+  </section>
+  <section>
+    <div class="row"><h2>Actions &amp; pipelines</h2><button id="runs">Refresh</button></div>
+    <small id="gateway" hidden>Origin requires an Actions gateway configured on the server.</small>
+    <ul id="runList"></ul>
+    <form id="trigger"><input name="workflow" placeholder="Workflow file or custom pipeline">
+      <input name="ref" placeholder="Branch" required><button>Run</button></form>
+  </section>
+  <section>
+    <h2>Workspace links</h2>
+    <ul id="linkList"></ul>
+    <form id="bind">
+      <select name="product" aria-label="Product"><option>core</option><option>vibe</option><option>bots</option><option>blasto</option></select>
+      <input name="workspace" placeholder="Workspace" required><input name="url" type="url" placeholder="HTTPS workspace URL" required>
+      <button>Link workspace</button>
+    </form>
+  </section>
+</main>
+<script type="module" src="vcs.js"></script>
+</html>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Blasto Vibe</title>
+<link rel="stylesheet" href="settings.css">
+<script defer src="settings.js"></script>
+<main>
+  <header>Blasto <strong>Vibe</strong></header>
+  <h1>Settings</h1>
+  <section aria-labelledby="license">
+    <div class="heading">
+      <h2 id="license">License &amp; Trial</h2>
+      <span id="status" role="status">Offline</span>
+    </div>
+    <p id="detail">Connect to a Vibe server to check your license or redeem a code.</p>
+    <form>
+      <fieldset disabled>
+        <label for="key">License key</label>
+        <input id="key" type="password" autocomplete="off" maxlength="8192" required placeholder="BLASTO-…">
+        <button>Activate License Key</button>
+      </fieldset>
+    </form>
+    <form>
+      <fieldset disabled>
+        <label for="code">Redemption code</label>
+        <input id="code" type="password" autocomplete="off" maxlength="8192" required placeholder="Enter your code">
+        <button>Redeem Code</button>
+      </fieldset>
+    </form>
+    <p id="message" role="status"></p>
+  </section>
+</main>
+</html>

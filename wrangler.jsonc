@@ -1,0 +1,6 @@
+{
+  // Optional fragment for a Worker importing ai/email.mjs. The Node server runs separately.
+  // First run npx wrangler email sending enable blasto.dev and finish domain verification.
+  // Then uncomment this binding in the calling Worker's configuration.
+  // "send_email": [{ "name": "EMAIL" }]
+}
