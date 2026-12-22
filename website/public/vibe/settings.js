@@ -1,3 +1,8 @@
+import { browserLanguage } from "./languages.mjs";
+import { formatDate, formatDateTime } from "./datetime.mjs";
+import { t } from "./i18n.mjs";
+
+const locale = browserLanguage();
 const badge = document.querySelector("#status");
 const detail = document.querySelector("#detail");
 const message = document.querySelector("#message");
@@ -18,8 +23,8 @@ function display(data) {
     if (data.is_comped) info.push("Complimentary");
     const days = data.trial_days_remaining;
     if (data.is_trial && days != null) info.push(days + (days === 1 ? " day left" : " days left"));
-    if (data.expires_at) info.push("Expires " + new Date(data.expires_at).toLocaleDateString());
-    if (data.grace_until) info.push("Grace ends " + new Date(data.grace_until).toLocaleString());
+    if (data.expires_at) info.push(t("expires", locale, { when: formatDate(data.expires_at, locale) }));
+    if (data.grace_until) info.push(t("graceEnds", locale, { when: formatDateTime(data.grace_until, locale) }));
   } else {
     info.push(data.status === "unavailable" ? "Try again when Admin is reachable." : "Activate a key or redeem a code below.");
   }

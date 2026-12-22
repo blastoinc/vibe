@@ -1,0 +1,14 @@
+name: Vibe
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node ai/test-vibe.mjs
+      - run: node ai/test-i18n.mjs

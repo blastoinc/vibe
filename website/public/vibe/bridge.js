@@ -1,3 +1,7 @@
+import { browserLanguage } from "./languages.mjs";
+import { formatDateTime } from "./datetime.mjs";
+
+const locale = browserLanguage();
 const find = selector => document.querySelector(selector);
 let selected;
 
@@ -66,7 +70,7 @@ async function refresh() {
   for (const entry of current.context_entries.reverse()) {
     const item = add(article, "section");
     add(item, "small", [entry.origin, entry.author, entry.thread_id,
-      new Date(entry.created_at).toLocaleString()].filter(Boolean).join(" · "));
+      formatDateTime(entry.created_at, locale)].filter(Boolean).join(" · "));
     add(item, "p", entry.summary);
     if (entry.details) {
       const details = add(item, "details");

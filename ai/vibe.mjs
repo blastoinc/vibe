@@ -6,6 +6,11 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
 import { exact, read, requireThat } from "./context.mjs";
 
+import { localizeReview } from "../website/public/vibe/review.mjs";
+import { t } from "../website/public/vibe/i18n.mjs";
+import { resolveLanguage } from "../website/public/vibe/languages.mjs";
+import { formatDateTime } from "../website/public/vibe/datetime.mjs";
+
 const stages = ["develop", "build", "deploy"];
 // Labels live only in this table. A saved app must explicitly list the
 // matching stage and scope. Never search for a substitute label.
@@ -44,7 +49,7 @@ const samples = new Map([
 ]);
 
 // Each row is family, model, speed. Speeds match the low, medium and high tiers
-// in blastoinc/core agent_foreman/presets.py.
+// in the Blasto Core presets.
 const catalog = rows => new Map(rows.map(([family, model, speed]) => {
   const id = `${family}/${model}`;
   return [id, { id, family, speed }];
@@ -72,8 +77,8 @@ const voiceModels = catalog([
 const autoModels = new Map([["chat", "claude/haiku"], ["code", "claude/sonnet"], ["voice", "claude/haiku"]]);
 const autoVoiceModel = "openai/gpt-realtime-mini";
 
-const invalid = "Check the offline sample and its revision.";
-const invalidPick = "Use a listed flow, model and voice model.";
+const invalid = t("invalid");
+const invalidPick = t("invalidPick");
 const local = file => read(new URL(file, import.meta.url));
 
 function checkSample(sample, data, fields) {
@@ -121,7 +126,7 @@ function reviewBuild(sample, saved) {
     if (reply.topic === "existing") existing = true;
   }
   return existing && sample.buildStatus === "recommended"
-    ? [`Does this app already have a ${sample.tasks.build.service} account it can use for builds?`] : [];
+    ? [t("account", "en", { service: sample.tasks.build.service })] : [];
 }
 
 function pick(choices, selection, auto) {
@@ -148,9 +153,18 @@ export function rehearse(selection, stage, inventory, saved, picks = {}) {
   const build = dependencies.find(row => row.stage === "build");
   const questions = build ? reviewBuild(sample, saved === undefined ? local(sample.suggestions) : saved) : [];
   const view = {
-    mode: "Blasto Vibe offline sample", app: sample.title, ...pickModels(picks), connections, dependencies, questions,
+    mode: t("mode"), app: sample.title, ...pickModels(picks), connections, dependencies, questions,
   };
   return { view, prompt: build ? buildPrompt(build.status) : null };
+}
+
+// Leave the original view and machine prompt intact for existing consumers.
+export function reviewSamples(preferences = {}) {
+  const locale = resolveLanguage(preferences);
+  const reviewedAt = Date.now();
+  const reviews = Array.from(samples, ([id, { app, revision }]) =>
+    localizeReview({ id, app, revision, view: rehearse(id).view }, locale));
+  return { locale, reviewedAt, reviewed: formatDateTime(reviewedAt, locale), reviews };
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -164,10 +178,18 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       picks[flags.get(flag)] = value;
     }
     requireThat(args.length === 1 || args.length === 2, invalid);
-    console.log(JSON.stringify(rehearse(args[0], args[1], undefined, undefined, picks).view, null, 2));
+    const { view } = rehearse(args[0], args[1], undefined, undefined, picks);
+    if (process.env.VIBE_LOCALE) {
+      const locale = resolveLanguage({ locale: process.env.VIBE_LOCALE });
+      const [id] = args;
+      const { app, revision } = samples.get(id);
+      const { title, stages, questions } = localizeReview({ id, app, revision, view }, locale);
+      view.locale = locale;
+      view.localized = { mode: t("mode", locale), title, stages, questions };
+    }
+    console.log(JSON.stringify(view, null, 2));
   } catch {
-    console.error("Use steakhouse, steakhouse@2, steakhouse@3, steakhouse@4 or shop with optional develop, build or deploy. Check the saved samples. " +
-      "Then optionally --flow chat, code or voice, and --model or --voice-model with auto or an ID from the README.");
+    console.error(t("usage", process.env.VIBE_LOCALE));
     process.exitCode = 1;
   }
 }

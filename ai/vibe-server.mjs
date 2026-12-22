@@ -10,6 +10,8 @@ const files = new Map([
   ["/vibe/index.html", "text/html"],
   ["/vibe/workspace.css", "text/css"],
   ["/vibe/workspace.js", "text/javascript"],
+  ["/vibe/languages.mjs", "text/javascript"],
+  ["/vibe/datetime.mjs", "text/javascript"],
 ]);
 
 function check(condition, message = "Invalid request", status = 400) {

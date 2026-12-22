@@ -1,3 +1,7 @@
+import { browserLanguage } from "./languages.mjs";
+import { formatDateTime } from "./datetime.mjs";
+
+const locale = browserLanguage();
 const byId = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const user = params.get("user_id") || "default";
@@ -90,7 +94,7 @@ async function select(project) {
     const bot = entry.author.kind === "bot";
     node.append(element("span", bot ? "◆ Bot" : "Human", bot ? "bot" : "human"),
       element("strong", entry.author.name), " · " + entry.kind + " · ",
-      element("small", new Date(entry.created_at).toLocaleString()), element("p", entry.message));
+      element("small", formatDateTime(entry.created_at, locale)), element("p", entry.message));
     if (entry.marked) node.append(element("strong", "★ " + (entry.mark_label || "Marked")));
     if (project.role !== "viewer") {
       const label = element("input", "");

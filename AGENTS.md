@@ -39,7 +39,7 @@ When a feature or API changes, keep the Flutter app in step with its web counter
 
 ## Branding
 
-Use only: Blasto, Blasto Core, Blasto Vibe, Blasto Bots, Blasto Inc, blastoinc, blasto.dev. Never use personal GitHub handles or legacy foreman branding in UIs, docs, specs, agent guides or anything else users see.
+Use only: Blasto, Blasto Core, Blasto Vibe, Blasto Bots, Blasto Inc, blastoinc, blasto.dev. Never use personal GitHub handles or legacy branding in UIs, docs, specs, agent guides or anything else users see.
 
 ## Standing rules
 
@@ -47,3 +47,12 @@ Use only: Blasto, Blasto Core, Blasto Vibe, Blasto Bots, Blasto Inc, blastoinc, 
 - Never commit secrets.
 - Never run Playwright or browser smoke tests locally; GitHub Actions CI runs them.
 - Work on a separate branch and open a ready-for-review PR. Never push directly to `main`.
+
+## Localization
+
+Every PR must follow spec/i18n.json. Localize all user-facing copy through
+website/public/vibe/i18n.mjs and both en/es catalogs with identical keys and
+placeholders and no empty values. Use datetime.mjs for English and Spanish
+dates and times. Never hardcode English formats or show raw timestamps.
+Keep locale fields additive and preserve offline schemas and machine prompts.
+Run node ai/test-i18n.mjs and node ai/test-vibe.mjs on Node 22 before submitting.

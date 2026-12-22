@@ -205,6 +205,8 @@ const assets = new Map([
   ["/vibe/", ["index.html", "text/html"]],
   ["/vibe/index.html", ["index.html", "text/html"]],
   ["/vibe/bridge.js", ["bridge.js", "text/javascript"]],
+  ["/vibe/languages.mjs", ["languages.mjs", "text/javascript"]],
+  ["/vibe/datetime.mjs", ["datetime.mjs", "text/javascript"]],
   ["/vibe/bridge.css", ["bridge.css", "text/css"]],
 ]);
 

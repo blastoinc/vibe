@@ -1,9 +1,58 @@
 import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 import { accounts, day, digest, minute, passwordHash, preferences, secret } from "./accounts.mjs";
 import { createMailer } from "./email.mjs";
+
+import { reviewSamples } from "./vibe.mjs";
+import { resolveLanguage } from "../website/public/vibe/languages.mjs";
+import { t } from "../website/public/vibe/i18n.mjs";
+
+const root = new URL("../website/public/vibe/", import.meta.url);
+const assets = new Map([
+  ["index.html", "text/html"], ["viewer.css", "text/css"],
+  ...["viewer", "review", "languages", "datetime", "i18n"].map(name => [name + ".mjs", "text/javascript"]),
+  ["locales/en.json", "application/json"], ["locales/es.json", "application/json"],
+]);
+
+export function handleRequest(req, res) {
+  const url = URL.parse(req.url, "http://localhost");
+  if (!url) {
+    res.writeHead(400);
+    return res.end();
+  }
+  const { pathname, searchParams } = url;
+  const locale = resolveLanguage({
+    preferred_language: searchParams.get("preferred_language"),
+    locale: searchParams.get("locale"),
+    acceptLanguage: req.headers["accept-language"],
+  });
+  res.setHeader("Vary", "Accept-Language");
+  res.setHeader("Content-Language", locale);
+  try {
+    if (pathname === "/vibe/api") {
+      res.setHeader("Content-Type", "application/json");
+      return res.end(JSON.stringify(reviewSamples({ locale })));
+    }
+    if (pathname === "/" || pathname === "/vibe") {
+      res.writeHead(302, { Location: "/vibe/" + (searchParams.size ? "?" + searchParams : "") });
+      return res.end();
+    }
+    const file = pathname === "/vibe/" ? "index.html" : pathname.replace(/^\/vibe\//, "");
+    if (!assets.has(file)) {
+      res.writeHead(404);
+      return res.end();
+    }
+    const body = readFileSync(new URL(file === "index.html" ? "viewer.html" : file, root), "utf8");
+    res.setHeader("Content-Type", assets.get(file) + "; charset=utf-8");
+    return res.end(file === "index.html" ? body.replace('lang="en"', `lang="${locale}"`) : body);
+  } catch {
+    res.writeHead(500, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify({ locale, error: t("failure", locale) }));
+  }
+}
 
 // Keep the setup server's public URLs separate from the workspace and license pages.
 const setupAssets = new Map([
@@ -247,11 +296,15 @@ async function newPassword(password) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const env = { VIBE_OWNER_KEY: secret(), ...process.env };
-  const file = env.VIBE_DB || ".vibe.json";
-  const { server, hasOwner } = createVibe({ env, file });
-  server.listen(Number(env.PORT || 8787), "127.0.0.1", () => {
-    console.log("Blasto Vibe", env.VIBE_URL || "http://localhost:8787");
-    if (!process.env.VIBE_OWNER_KEY && !hasOwner()) console.log("Initial owner key:", env.VIBE_OWNER_KEY);
-  });
+  if (process.argv.includes("--viewer")) {
+    createServer(handleRequest).listen(3000, "127.0.0.1");
+  } else {
+    const env = { VIBE_OWNER_KEY: secret(), ...process.env };
+    const file = env.VIBE_DB || ".vibe.json";
+    const { server, hasOwner } = createVibe({ env, file });
+    server.listen(Number(env.PORT || 8787), "127.0.0.1", () => {
+      console.log("Blasto Vibe", env.VIBE_URL || "http://localhost:8787");
+      if (!process.env.VIBE_OWNER_KEY && !hasOwner()) console.log("Initial owner key:", env.VIBE_OWNER_KEY);
+    });
+  }
 }
