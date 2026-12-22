@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blasto Vibe</title>
+<link rel="stylesheet" href="/vibe/workspace.css">
+<script type="module" src="/vibe/workspace.js"></script>
+<header><strong>Blasto Vibe</strong><span id="identity"></span></header>
+<p id="error" role="alert"></p>
+<main>
+  <aside>
+    <h2>My projects</h2>
+    <nav id="mine"></nav>
+    <form id="create">
+      <input name="name" placeholder="New project" aria-label="Project name" required>
+      <button>Create</button>
+    </form>
+    <h2>Shared with me</h2>
+    <nav id="shared"></nav>
+  </aside>
+  <article>
+    <h1 id="title">Create a project to get started</h1>
+    <section id="sharing" hidden>
+      <h2>Project sharing</h2>
+      <div id="shares"></div>
+      <form id="invite">
+        <input name="recipient" placeholder="Email or user ID" aria-label="Email or user ID" required>
+        <select name="role" aria-label="Role">
+          <option>viewer</option><option>collaborator</option><option>editor</option><option>admin</option>
+        </select>
+        <button>Save share</button>
+      </form>
+    </section>
+    <section id="activity" hidden>
+      <div class="row"><h2>Project activity</h2><label><input type="checkbox" id="marked"> Marked only</label></div>
+      <form id="post">
+        <input name="message" placeholder="Write an update" aria-label="Update" required>
+        <button>Post</button>
+      </form>
+      <div id="feed" aria-live="polite"></div>
+    </section>
+  </article>
+</main>
+</html>
