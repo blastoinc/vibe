@@ -24,7 +24,6 @@ node ai/vibe.mjs shop build
 node ai/test-vibe.mjs
 ```
 
-<<<<<<< HEAD
 ## Bots ↔ Vibe workspace
 
 From the repository root, start a private local workspace with Node 22 and open
@@ -84,7 +83,7 @@ or GCS credentials. Use HTTP(S) endpoints without credentials or query strings.
 Checks validate structure and names offline. Provider settings are saved for
 integration. The local server uses memory or its snapshot file and does not
 connect to cloud services or migrate data.
-=======
+
 ## Pick models
 
 Put optional flags after the sample and stage:
@@ -107,7 +106,7 @@ Every view shows the active `model` and `voice` with their selection, ID, family
 | standard | `claude/sonnet`, `gemini/flash` | `openai/gpt-realtime`, `elevenlabs/eleven_multilingual_v2` |
 | deep | `claude/opus`, `codex/gpt-6.2-sol`, `gemini/pro` | `elevenlabs/eleven_v3` |
 
-Chat and coding models follow the presets in `blastoinc/core` (`agent_foreman/presets.py`), where the speeds are the low, medium and high tiers.
+Chat and coding models follow the presets in `blastoinc/core`, where the speeds are the low, medium and high tiers.
 Core currently has no voice model defaults, so the voice models are Vibe's own, kept in the `voiceModels` table in `ai/vibe.mjs`.
 
 ## Sub-projects and assets
@@ -155,4 +154,3 @@ totalBadge(state); // 0
 
 Unknown registration, notification and project IDs are rejected. Notifications for a project since removed from the tree count only toward `totalBadge`.
 State holds device tokens and `auth` keys, so store it privately.
->>>>>>> origin/main

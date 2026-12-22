@@ -4,17 +4,13 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
 import { read } from "./context.mjs";
-<<<<<<< HEAD
-import { API_VERSION, capabilities, createVibeStore, handleVibeRequest, rehearse } from "./vibe.mjs";
-=======
 import {
   badgeCount, badges, clear, createNotification, listRegistrations, markProjectRead, markRead, register, totalBadge, unregister,
 } from "./notifications.mjs";
 import {
   addAsset, addSubproject, attachAsset, detachAsset, findProject, listAssets, listSubprojects, removeAsset, removeSubproject,
 } from "./projects.mjs";
-import { rehearse } from "./vibe.mjs";
->>>>>>> origin/main
+import { API_VERSION, capabilities, createVibeStore, handleVibeRequest, rehearse } from "./vibe.mjs";
 
 const question = "Does this app already have a Codemagic account it can use for builds?";
 const switchedQuestion = "Does this app already have a Bitrise account it can use for builds?";
