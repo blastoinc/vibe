@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blasto Vibe · Workspace</title>
+<link rel="stylesheet" href="bridge.css">
+<script type="module" src="bridge.js"></script>
+<header><strong>Blasto / Vibe</strong><button id="refresh">Refresh</button></header>
+<h1>Workspace</h1>
+<main>
+  <aside>
+    <h2>Projects</h2>
+    <form id="create"><input name="name" required placeholder="Project name" aria-label="Project name"><button>Add</button></form>
+    <nav aria-label="Projects"></nav>
+  </aside>
+  <article aria-live="polite"></article>
+</main>
+<details>
+  <summary>Setup / Storage</summary>
+  <p>Vibe only · Enter binding and environment variable names. Keep credentials out of this form.</p>
+  <form id="storage">
+    <div id="providers"></div>
+    <button value="test">Test</button> <button value="save">Save</button>
+    <output></output>
+  </form>
+</details>
+<p id="error" role="alert"></p>
+</html>
