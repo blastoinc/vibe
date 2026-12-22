@@ -32,3 +32,15 @@ export function resolveLanguage({ preferred_language, locale, languages = [], ac
     ?? languages.map(normalizeLanguage).find(Boolean)
     ?? languageFromAcceptLanguage(acceptLanguage) ?? DEFAULT_LANGUAGE;
 }
+
+export function browserLanguage() {
+  const params = new URLSearchParams(location.search);
+  let saved;
+  try { saved = localStorage.getItem("vibe.preferred_language"); } catch { /* Storage disabled */ }
+  return resolveLanguage({
+    preferred_language: normalizeLanguage(params.get("preferred_language")) ?? normalizeLanguage(params.get("locale")),
+    locale: saved,
+    languages: navigator.languages?.length ? navigator.languages : [navigator.language],
+    acceptLanguage: document.documentElement.lang,
+  });
+}

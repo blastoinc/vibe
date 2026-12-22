@@ -1,5 +1,5 @@
 import { localizeReview } from "./review.mjs";
-import { normalizeLanguage, resolveLanguage, SUPPORTED_LANGUAGES } from "./languages.mjs";
+import { browserLanguage, SUPPORTED_LANGUAGES } from "./languages.mjs";
 import { formatDateTime } from "./datetime.mjs";
 import { t } from "./i18n.mjs";
 
@@ -8,14 +8,7 @@ const sample = document.querySelector("#sample");
 const panel = document.querySelector("section");
 const footer = document.querySelector("footer");
 const query = new URLSearchParams(location.search);
-let saved;
-try { saved = localStorage.getItem("vibe.preferred_language"); } catch { /* Storage disabled */ }
-const initial = resolveLanguage({
-  preferred_language: normalizeLanguage(query.get("preferred_language")) ?? normalizeLanguage(query.get("locale")),
-  locale: saved,
-  languages: navigator.languages?.length ? navigator.languages : [navigator.language],
-  acceptLanguage: document.documentElement.lang,
-});
+const initial = browserLanguage();
 for (const code of SUPPORTED_LANGUAGES) language.add(new Option(t(code, code), code));
 
 function element(tag, text) {

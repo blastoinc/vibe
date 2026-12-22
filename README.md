@@ -2,9 +2,13 @@
 
 Blasto Vibe is the commercial AI coding workspace. This repository is private.
 
+Marketing pages and site assets for Blasto Vibe (`blasto.dev/vibe/`) now live in the unified private website repository [`blastoinc/website`](https://github.com/blastoinc/website).
+
+See the [end-to-end setup and architecture guide](docs/SETUP.md) for the web workspace, account recovery, Cloudflare email, and mobile pairing.
+
 ## Seeded from blastoinc/blasto
 
-These files were copied unchanged from [`blastoinc/blasto`](https://github.com/blastoinc/blasto) `main` (commit `706ec8e`):
+These files were copied from [`blastoinc/blasto`](https://github.com/blastoinc/blasto) `main` (commit `706ec8e`). `ai/vibe.mjs` and `ai/test-vibe.mjs` have since added model selection:
 
 - `ai/vibe.mjs` — offline Vibe reviewer for the develop, build and deploy samples
 - `ai/test-vibe.mjs` — checks for the Vibe reviewer
@@ -14,7 +18,6 @@ These files were copied unchanged from [`blastoinc/blasto`](https://github.com/b
 - `ai/vibe-steakhouse-2.json`, `ai/vibe-steakhouse-2-replies.json`
 - `ai/vibe-steakhouse-3.json`, `ai/vibe-steakhouse-3-replies.json`
 - `ai/vibe-steakhouse-4.json`, `ai/vibe-steakhouse-4-replies.json`
-- `website/public/vibe/` — `blog.css`, `dining.css`, `dinner.jpg`, `post.css`
 
 ## Try the samples
 
@@ -26,7 +29,7 @@ node ai/test-vibe.mjs
 
 ## Localized sample viewer
 
-Run `node ai/server.mjs` on Node 22 and open http://127.0.0.1:3000/vibe/.
+Run `node ai/server.mjs --viewer` on Node 22 and open http://127.0.0.1:3000/vibe/.
 The language selector saves your choice in this browser. The page and
 `GET /vibe/api` accept optional `preferred_language` or `locale` query
 parameters such as `es-MX`. Without a preference the browser uses device
@@ -39,3 +42,228 @@ Run `node ai/test-i18n.mjs` to check translations and date formatting.
 
 For optional localized CLI display fields alongside the original output,
 run `VIBE_LOCALE=es node ai/vibe.mjs steakhouse`.
+
+## Blasto Vibe Idea Generator
+
+Run `node ai/idea-generator.mjs` with Node 22+ and open <http://127.0.0.1:3000/>.
+For a temporary offline preview, open `website/public/vibe/idea-generator.html` directly.
+
+The interview uses active System Context entries and skips covered topics.
+You can answer several topics together, for example `Gardening; skills: Python; goals: Sell workshops`.
+Creating a project produces a downloadable JSON object with a starter brief and a Blasto inventory.
+The inventory starts with no connections or secret references. The offline reviewer still accepts only its built-in samples.
+
+Open **Planning Worksheet** to plan a topic or use **Plan this idea** on a generated idea.
+Review the prefilled choices, add notes, and export Markdown at any time.
+Submitting a linked plan adds decisions to future starter briefs for that idea. With automatic learning enabled,
+Blasto Vibe saves decisions as project learnings. Worksheet notes stay out of System Context.
+
+Create a plan with `POST /api/worksheets` using `topic`, `idea`, or `session_id` with an optional `idea_id`.
+List plans with `GET /api/worksheets`. Send an `answers` map keyed by question ID to
+`PATCH /api/worksheets/:id` or `POST /api/worksheets/:id/submit`.
+Each answer has a `value` and optional `custom` and `note` strings.
+`GET /api/worksheets/:id?format=markdown` returns the export in the JSON response’s `markdown` field.
+
+Sessions and worksheets live in memory. To persist context, set `VIBE_CONTEXT_FILE` to a private JSON file path outside the static directory.
+This local server has no authentication. Keep it on loopback.
+To exchange context with trusted Blasto Core and Blasto Bots servers, configure peer URLs through
+`PUT /api/context/system/settings` and call `await contextStore.syncWithPeers()` from the host.
+Sync sends the full context, including forgotten entries, so peers can apply deletions.
+
+Run `node --test ai/test-idea-context.mjs` for the context, interview and HTTP tests.
+
+## Optional License & Trial settings
+
+Serve `website/public` at the site root and open [/vibe/settings.html](website/public/vibe/settings.html).
+The static page leaves credential forms disabled until it receives a license status.
+The offline reviewer remains independent of these hooks.
+
+In a Node 22+ host, call the handler after administrator authentication and
+CSRF checks, before consuming the request body. It returns false for unrelated routes.
+
+```js
+import { handleLicenseRequest } from "./ai/licensing.mjs";
+
+// Inside the authenticated async request handler
+if (await handleLicenseRequest(req, res, { dataDir: "/var/lib/vibe" })) return;
+```
+
+Without configuration or an activated key, `getLicenseStatus()` returns the
+active self-hosted plan. With a verifier configured and no key, it reports
+`missing_key`. The hooks report status and entitlements without enforcing limits.
+
+- `BLASTO_ADMIN_URL` selects online verification. Use an HTTPS base URL.
+  Admin receives JSON `{ "license_key": "…" }` at `POST /api/licenses/verify`
+  and should return a flat status object with boolean `valid`, plan, trial
+  fields, ISO `expires_at` and entitlements. `POST /api/licenses/redeem`
+  accepts `{ "code": "…" }` and returns `license_key` for verification.
+- `BLASTO_LICENSE_SIGNING_SECRET` enables offline verification when no Admin URL
+  is set. For `BLASTO-<payload>.<sig>`, payload is base64url JSON and sig is
+  HMAC-SHA256 over the encoded payload, in base64url or hex. Keep the secret server-side.
+- `BLASTO_LICENSE_KEY` takes precedence over saved keys and disables replacements.
+- `BLASTO_LICENSE_GRACE_HOURS` defaults to 168. Set 0 to disable grace.
+  Network failures and Admin 5xx responses can reuse a successful verification
+  until grace or license expiry, whichever comes first. Explicit denials invalidate it.
+
+Local routes are `GET /api/license/status`, `POST /api/license/activate`
+(JSON field `license_key`) and `POST /api/license/redeem` (JSON field `code`).
+Keep the data directory (default `.blasto` in the working directory) private,
+writable and outside the web root. It stores the activated key in plaintext
+and the last online verification in separate owner-only files.
+
+Run all tests with `node --test ai/test-*.mjs` on Node 22+.
+
+## Run the Blasto Vibe workspace
+
+Use Node 22+ from the repository root.
+
+```sh
+node --test ai/workspaces.test.mjs
+node ai/vibe-server.mjs
+```
+
+Open [your default workspace](http://127.0.0.1:3000/vibe/). To try sharing, create a project and share it with `alex` as a collaborator. Open [Alex’s workspace](http://127.0.0.1:3000/vibe/?user_id=alex&workspace_id=personal) in another tab. An email-only share uses that exact email as the user ID. Saving a share again updates its role.
+
+The local server trusts caller-supplied identities and bot attribution. Keep it local or place it behind an authenticated gateway that sets both identity headers from verified credentials, overrides client values and verifies bot claims. The demo URL parameters let anyone switch identities. The server binds to loopback on `PORT` (default 3000) and saves state to `VIBE_STATE` (default `vibe-state.json`). Use one server process per file.
+
+- `X-Blasto-User-Id` and `X-Blasto-Workspace-Id` take precedence over query parameters and then JSON fields named `user_id` and `workspace_id`. Both default to `default`. For shares, the body's `user_id` is the recipient. Use `actor_user_id` for the caller in the body.
+- `GET /api/projects` lists owned and shared projects. Create with `POST /api/projects` and `{"name":"Shop"}`. Editors and admins can rename with `PATCH /api/projects/:id`. Only admins can delete projects or list and manage shares.
+- `GET /api/context` and `GET /api/settings` return private workspace data. Use `PUT` to replace or `PATCH` to merge the corresponding object, for example `{"settings":{"theme":"dark"}}`. Sharing a project never grants access to these objects.
+- To publish as a bot, grant its user ID collaborator access and send a request like the following with the project ID from the project list.
+
+```sh
+curl http://127.0.0.1:3000/api/projects/PROJECT_ID/activity \
+  -H 'X-Blasto-User-Id: build' -H 'Content-Type: application/json' \
+  -d '{"author":{"kind":"bot","bot_id":"build","name":"Build bot"},"kind":"review","message":"Preview ready","marked":true,"mark_label":"Review"}'
+```
+
+## Bots ↔ Vibe workspace
+
+From the repository root, start a private local workspace with Node 22 and open
+[the project view](http://127.0.0.1:8787/vibe/).
+
+```sh
+node --input-type=module -e 'import { createVibeServer } from "./ai/vibe.mjs"; createVibeServer({ file: "vibe.local.json" }).listen(8787, "127.0.0.1")'
+```
+
+Keep the snapshot outside version control. Omit `file` for in-memory use.
+The server has no authentication. Keep it on loopback or put it behind authenticated access.
+For embedding, pass a Fetch `Request` and a reusable `createVibeStore()` to
+`await handleVibeRequest(request, store)` to get a Fetch `Response`.
+
+- Discover features at `GET /api/capabilities` or `GET /api/vibe/capabilities`.
+  Responses include `ok` and `api_version` (2026-12-22). Errors include
+  `error.code`, `error.message` and a top-level `message`.
+- List projects at `GET /api/vibe/projects` with optional `q` and `parent_id`.
+  POST JSON to the same path with `name`, optional `description` and optional
+  `parent_id`. Include `origin` (bots or vibe), `bot_id` and `thread_id` to link chat.
+  PATCH `/api/vibe/projects/:id` with name, slug, description, status or context.
+- Both clients POST to `/api/vibe/projects/:id/context` and GET the same timeline.
+  Send a summary and reuse a stable `event_id` or `id` on retries. For example,
+  `{"event_id":"m42","origin":"bots","thread_id":"t7","summary":"Menu approved"}`.
+  Refresh the workspace to see remote changes.
+- POST to `/api/vibe/projects/:id/actions` with chat identifiers and a `type`.
+  Use `title` for create_task, create_artifact or create_subproject and `status`
+  for update_status. Tasks and artifacts are queued in the project. Subprojects
+  and status changes apply immediately.
+
+## Independent Vibe storage
+
+Setup / Storage edits Vibe's settings independently of core and Bots. GET
+`/api/storage/config` for the saved config, providers and field schema.
+PUT a complete configuration to that path, or POST it to `/api/storage/test`
+for validation without saving. Omit the test body to check saved settings.
+
+```json
+{
+  "database": { "provider": "d1", "binding": "VIBE_DB", "database_id": "db-1" },
+  "object_storage": { "provider": "r2", "binding": "VIBE_FILES", "bucket": "vibe" }
+}
+```
+
+| Section | Provider | Required fields | Optional fields |
+| --- | --- | --- | --- |
+| Either | local (default) | — | path |
+| database | d1 | binding, database_id | — |
+| database | hyperdrive | binding, hyperdrive_id | connection_env |
+| object_storage | r2 | binding, bucket | endpoint, prefix |
+| object_storage | s3 | bucket, region, access_key_env, secret_key_env | endpoint, prefix |
+| object_storage | azure_blob | account, container, credential_env | endpoint, prefix |
+| object_storage | gcs | bucket, project_id, credential_env | endpoint, prefix |
+
+Use environment variable names only for connection strings, keys, Azure SAS
+or GCS credentials. Use HTTP(S) endpoints without credentials or query strings.
+Checks validate structure and names offline. Provider settings are saved for
+integration. The local server uses memory or its snapshot file and does not
+connect to cloud services or migrate data.
+
+## Pick models
+
+Put optional flags after the sample and stage:
+
+```sh
+node ai/vibe.mjs shop build --flow code
+node ai/vibe.mjs shop build --flow code --model claude/opus
+node ai/vibe.mjs shop --flow voice --voice-model elevenlabs/eleven_v3
+```
+
+In code, pass the same choices last: `rehearse("shop", "build", undefined, undefined, { flow, model, voiceModel })`.
+
+The flow is `chat` (default), `code` or `voice` (conversation mode). Both models default to `auto`; an explicit ID overrides it.
+Auto picks `claude/haiku` for chat and voice, `claude/sonnet` for code, and `openai/gpt-realtime-mini` as the voice model.
+Every view shows the active `model` and `voice` with their selection, ID, family and speed, whatever the flow.
+
+| Speed | `--model` | `--voice-model` |
+| --- | --- | --- |
+| fast | `claude/haiku`, `codex/gpt-6-luna`, `gemini/flash-lite` | `openai/gpt-realtime-mini`, `gemini/gemini-live-2.5-flash-native-audio`, `elevenlabs/eleven_flash_v2_5` |
+| standard | `claude/sonnet`, `gemini/flash` | `openai/gpt-realtime`, `elevenlabs/eleven_multilingual_v2` |
+| deep | `claude/opus`, `codex/gpt-6.2-sol`, `gemini/pro` | `elevenlabs/eleven_v3` |
+
+Chat and coding models follow the presets in `blastoinc/core`, where the speeds are the low, medium and high tiers.
+Core currently has no voice model defaults, so the voice models are Vibe's own, kept in the `voiceModels` table in `ai/vibe.mjs`.
+
+## Sub-projects and assets
+
+`ai/projects.mjs` organizes projects as plain JSON. Its functions never change their inputs, and each edit returns a new tree:
+
+```js
+import { addAsset, addSubproject, attachAsset, listAssets } from "./ai/projects.mjs";
+
+const project = (id, name) => ({ id, name, subprojects: [], assets: [], references: [] });
+let app = addSubproject(project("app", "Shop"), "app", project("site", "Shop site"));
+app = addAsset(app, "app", {
+  id: "logo", name: "Logo", type: "image", mime: "image/png", size: 2048, path: "brand/logo.png",
+  metadata: { alt: "Shop logo" }, // optional
+});
+app = attachAsset(app, "site", "logo");
+listAssets(app, "site"); // the logo, stored on app and referenced from site
+```
+
+- **Sub-projects:** `addSubproject`, `listSubprojects` (direct children), `findProject` and `removeSubproject`.
+- **Assets:** `addAsset`, `listAssets` (stored, then referenced), `removeAsset`, `attachAsset` and `detachAsset`. The type is `image`, `audio`, `video` or `file`.
+
+Project IDs and asset IDs are each unique across the tree. Removing an asset, or a sub-project that stores it, also drops every reference to it.
+These are records only; nothing reads or writes the files they describe.
+
+## Push notifications and badges
+
+`ai/notifications.mjs` records push registrations, notifications and unread badges as plain JSON. Nothing is actually sent, and each edit returns a new state:
+
+```js
+import { badgeCount, createNotification, markProjectRead, register, totalBadge } from "./ai/notifications.mjs";
+
+let state = { registrations: [], notifications: [] };
+state = register(state, { id: "iphone", kind: "apns", token: "0a".repeat(32) });
+state = createNotification(state, { id: "built", projectId: "site", title: "Build finished" }, app); // app is the tree above
+badgeCount(state, app, "app"); // 1, because site is a sub-project of app
+state = markProjectRead(state, app, "app");
+totalBadge(state); // 0
+```
+
+- **Registrations:** `register`, `unregister` and `listRegistrations`, app-wide. The kind is `web` (an `endpoint` and its `p256dh` and `auth` `keys`), `apns` or `fcm` (a `token`). Registering the same ID, endpoint or token again replaces the old registration.
+- **Notifications:** `createNotification` takes an optional `body` and `createdAt` (milliseconds). Pass the project tree to check that the project exists.
+- **Badges:** `badgeCount` includes sub-projects, `badges` returns that count for every project, and `totalBadge` counts the whole app.
+- **Reading:** `markRead`, `markProjectRead` (includes sub-projects) and `clear` (removes all notifications, keeps registrations).
+
+Unknown registration, notification and project IDs are rejected. Notifications for a project since removed from the tree count only toward `totalBadge`.
+State holds device tokens and `auth` keys, so store it privately.

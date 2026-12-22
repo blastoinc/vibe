@@ -1,0 +1,306 @@
+const find = selector => document.querySelector(selector);
+const workspace = find("#workspace");
+const drawer = find("dialog");
+const contextPath = "/api/context/system";
+const sessions = "/api/idea-generator/sessions";
+const categories = ["background", "interest", "preference", "convention", "project_learning", "goal"];
+const memory = { auto_learn: true, entries: [] };
+let offline = location.protocol === "file:";
+let previewId = 0;
+let session;
+let busy = false;
+
+function escapeText(value) {
+  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+
+async function request(path, method = "GET", body) {
+  const response = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await response.json();
+  if (!response.ok || !data.ok) throw Error(data.error?.message || "Blasto Vibe is unavailable.");
+  return data;
+}
+
+async function run(task) {
+  if (busy) return;
+  busy = true;
+  try { await task(); }
+  catch (error) { alert(error.message); }
+  finally { busy = false; }
+}
+
+function remember(entry) {
+  const key = value => value.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!memory.entries.some(row => row.category === entry.category && key(row.content) === key(entry.content))) {
+    memory.entries.push({ ...entry, active: true, pinned: false, id: String(++previewId) });
+  }
+}
+
+async function start() {
+  session = offline ? interview.start(String(++previewId), memory.entries) : (await request(sessions, "POST", {})).session;
+  render();
+}
+
+async function step(action, body = {}) {
+  let result;
+  if (!offline) {
+    result = await request(sessions + "/" + session.id + "/" + action, "POST", body);
+    if (result.session) session = result.session;
+  } else {
+    const idea = session.ideas.find(row => row.id === body.idea_id);
+    if (action === "answer") interview.answer(session, interview.normalizeAnswer(body));
+    if (action === "generate") interview.generate(session);
+    if (action === "refine") interview.refine(session, idea, body.feedback);
+    if (action === "create-project") {
+      result = interview.project(session, idea, String(++previewId));
+      if (memory.auto_learn) interview.learning(session).forEach(remember);
+    }
+  }
+  if (result?.project) {
+    workspace.innerHTML = `<article class="interview"><small>Blasto Vibe project created</small>
+      <h1>${escapeText(result.project.name)}</h1><h2>Starter brief</h2><pre>${escapeText(result.starter_brief)}</pre>
+      <h2>Blasto Vibe spec</h2><pre>${escapeText(JSON.stringify(result.blasto_spec, null, 2))}</pre>
+      <button class="primary">Download project JSON</button></article>`;
+    workspace.querySelector("button").onclick = () => {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(result.project, null, 2)], { type: "application/json" }));
+      link.download = result.project.app + ".json";
+      link.click();
+      URL.revokeObjectURL(link.href);
+    };
+  } else render();
+}
+
+function render() {
+  const { ideas, next_question, progress, known_context, profile } = session;
+  if (ideas.length) {
+    workspace.innerHTML = '<h1>Choose a direction</h1><div class="cards"></div>';
+    for (const idea of ideas) {
+      const card = document.createElement("article");
+      card.innerHTML = `<small>${escapeText(idea.platform)}</small><h2>${escapeText(idea.title)}</h2>
+        <p>${escapeText(idea.pitch)}</p><ul>${idea.core_features.map(x => "<li>" + escapeText(x) + "</li>").join("")}</ul>
+        <b>First release</b><p>${escapeText(idea.mvp_scope)}</p><p>${escapeText(idea.recommended_stack.join(" · "))}</p>
+        <b>Why it fits</b><p>${escapeText(idea.why_it_fits)}</p>
+        <form><textarea required aria-label="Feedback" placeholder="What would you change?"></textarea>
+        <button>Refine idea</button></form><button class="plan">Plan this idea</button><button class="primary">Create Blasto Vibe Project</button>`;
+      card.querySelector("form").onsubmit = event => {
+        event.preventDefault();
+        const feedback = card.querySelector("textarea").value.trim();
+        if (feedback) run(() => step("refine", { idea_id: idea.id, feedback }));
+      };
+      card.querySelector(".plan").onclick = () => run(() => newSheet({ session_id: session.id, idea_id: idea.id }));
+      card.querySelector(".primary").onclick = () => run(() => step("create-project", { idea_id: idea.id }));
+      find(".cards").append(card);
+    }
+    return;
+  }
+  workspace.innerHTML = `<section class="interview"><small>${progress.completed} of ${progress.total} topics covered</small>
+    <progress value="${progress.completed}" max="${progress.total}"></progress>
+    <h1>${escapeText(next_question?.question ?? next_question?.text ?? "Ready to explore your ideas?")}</h1>
+    ${known_context.length ? "<aside>Using saved context · " + known_context.map(x => escapeText(x.content)).join(" · ") + "</aside>" : ""}
+    <form>${next_question ? controls(next_question) :
+      Object.entries(profile).map(([key, value]) => "<p><b>" + escapeText(key.replace("_", " ")) + "</b> " + escapeText(value) + "</p>").join("")}
+    <div class="actions"><button class="primary">${next_question ? "Continue →" : "Generate ideas"}</button></div></form></section>`;
+  workspace.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    if (!next_question) return run(() => step("generate"));
+    const { value, custom } = readAnswer(event.currentTarget, next_question);
+    const body = { answer: value, custom, question_id: next_question.id };
+    if (!/[^;\s]/.test(interview.normalizeAnswer(body))) return alert("Choose an option or type an answer.");
+    run(() => step("answer", body));
+  };
+}
+
+function options(selected) {
+  return categories.map(key => `<option value="${key}" ${selected === key ? "selected" : ""}>${key.replace("_", " ")}</option>`).join("");
+}
+
+async function context() {
+  const data = offline ? memory : await request(contextPath);
+  find("#auto").checked = data.auto_learn;
+  find("#entries").replaceChildren();
+  for (const entry of data.entries) {
+    const card = document.createElement("article");
+    card.innerHTML = `<select aria-label="Category">${options(entry.category)}</select>
+      <textarea aria-label="Context">${escapeText(entry.content)}</textarea><div class="row">
+      <button>Save</button><button>${entry.pinned ? "Unpin" : "Pin"}</button><button>Forget</button></div>`;
+    const [save, pin, forget] = card.querySelectorAll("button");
+    function change(body) {
+      run(async () => {
+        if (!offline) await request(contextPath + "/" + encodeURIComponent(entry.id), body ? "PATCH" : "DELETE", body);
+        else if (body) Object.assign(entry, body);
+        else memory.entries.splice(memory.entries.indexOf(entry), 1);
+        await context();
+      });
+    }
+    save.onclick = () => {
+      const content = card.querySelector("textarea").value.trim();
+      if (content) change({ content, category: card.querySelector("select").value });
+    };
+    pin.onclick = () => change({ pinned: !entry.pinned });
+    forget.onclick = () => change();
+    find("#entries").append(card);
+  }
+  if (!drawer.open) drawer.showModal();
+}
+
+find("#reset").onclick = () => run(start);
+find("#context").onclick = () => run(context);
+find("#close").onclick = () => drawer.close();
+find("#auto").onchange = event => run(async () => {
+  const auto_learn = event.target.checked;
+  if (offline) memory.auto_learn = auto_learn;
+  else await request(contextPath + "/settings", "PUT", { auto_learn });
+});
+find("#add select").innerHTML = options("interest");
+find("#add").onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    const entry = { category: find("#add select").value, content: find("#add textarea").value.trim() };
+    if (!entry.content) return;
+    if (offline) remember(entry);
+    else await request(contextPath + "/learn", "POST", { entry, explicit: true });
+    find("#add textarea").value = "";
+    await context();
+  });
+};
+
+run(async () => {
+  if (!offline) {
+    try { offline = !(await request("/api/capabilities")).capabilities.includes("idea_generator"); }
+    catch { offline = true; }
+  }
+  find("#mode").hidden = !offline;
+  await start();
+});
+
+function controls(q, answer = {}) {
+  const value = answer.value ?? q.default_value ?? "";
+  const label = escapeText(q.prompt ?? q.question ?? q.text);
+  let html;
+  if (q.input_type === "select" || q.input_type === "multiselect") {
+    const multiple = q.input_type === "multiselect";
+    const choices = q.options.map(option => {
+      const selected = [].concat(value).includes(option.value);
+      const text = escapeText(option.label) + (option.recommended ? " ★ Recommended" : "");
+      const attr = 'value="' + escapeText(option.value) + '"';
+      return multiple
+        ? `<label class="choice ${option.recommended ? "recommended" : ""}">
+            <input type="checkbox" ${attr} ${selected ? "checked" : ""}> ${text}</label>`
+        : `<option ${attr} ${selected ? "selected" : ""}>${text}</option>`;
+    }).join("");
+    html = multiple ? `<div role="group" aria-label="${label}">${choices}</div>`
+      : `<select aria-label="${label}"><option value="">Choose an option…</option>${choices}</select>`;
+    if (q.allow_custom) {
+      const input = q.question
+        ? '<textarea class="custom" placeholder="Share a few details…"></textarea>'
+        : `<input class="custom" type="text" value="${escapeText(answer.custom ?? "")}">`;
+      html += `<label>Custom answer (optional)${input}</label>`;
+    }
+  } else {
+    html = `<textarea aria-label="${label}">${escapeText(value)}</textarea>`;
+  }
+  return html;
+}
+
+function readAnswer(root, q) {
+  const value = q.input_type === "multiselect"
+    ? Array.from(root.querySelectorAll("input:checked"), input => input.value)
+    : root.querySelector("select, textarea").value.trim();
+  const custom = root.querySelector(".custom")?.value.trim();
+  return custom === undefined ? { value } : { value, custom };
+}
+
+let sheet;
+let previewIdea;
+
+function showPlanner(open) {
+  workspace.hidden = find("#reset").hidden = open;
+  find("#planner").hidden = !open;
+  find("#ideas").setAttribute("aria-pressed", String(!open));
+  find("#plan").setAttribute("aria-pressed", String(open));
+}
+
+find("#ideas").onclick = () => showPlanner(false);
+find("#plan").onclick = () => showPlanner(true);
+find("#topic").onsubmit = event => {
+  event.preventDefault();
+  const topic = find("#topic input").value.trim();
+  if (topic) run(() => newSheet({ topic }));
+};
+find("#from-session").onclick = () => run(() => newSheet({ session_id: session.id }));
+
+async function newSheet(body) {
+  if (offline) {
+    const source = body.session_id ? session : undefined;
+    previewIdea = source?.ideas.find(item => item.id === (body.idea_id ?? source.selected));
+    sheet = planning.create(String(++previewId), body.topic ?? previewIdea?.title ??
+      source?.profile.interests ?? "New project", previewIdea, source?.profile);
+  } else sheet = (await request("/api/worksheets", "POST", body)).worksheet;
+  showPlanner(true);
+  renderSheet();
+}
+
+async function saveSheet(submit) {
+  const form = find("#decisions");
+  form.inert = true;
+  try {
+    if (offline) {
+      sheet.status = submit ? "submitted" : "in_progress";
+      sheet.updated_at = new Date().toISOString();
+      if (submit && previewIdea) previewIdea.planning_decisions = planning.decisions(sheet);
+      if (submit && memory.auto_learn) planning.learning(sheet).forEach(remember);
+    } else {
+      const path = "/api/worksheets/" + sheet.id + (submit ? "/submit" : "");
+      sheet = (await request(path, submit ? "POST" : "PATCH", { answers: sheet.answers })).worksheet;
+    }
+    find("#save-status").textContent = submit ? "Decisions applied" : "Draft saved";
+  } finally { form.inert = false; }
+}
+
+function renderSheet() {
+  find("#sheet").innerHTML = `<form id="decisions" class="interview">
+    <small>Blasto Vibe · Planning Worksheet</small>
+    <h1>${escapeText(sheet.title)}</h1><p>${escapeText(sheet.summary)}</p>
+    <label><span id="count"></span><progress></progress></label>
+    <nav class="actions" aria-label="Worksheet sections">${sheet.sections.map(section =>
+      `<a href="#section-${section.id}">${escapeText(section.title)}</a>`).join("")}</nav>
+    ${sheet.sections.map(section => `<section id="section-${section.id}">
+      <h2>${escapeText(section.title)}</h2>
+      ${section.questions.map(q => `<fieldset id="field-${q.id}">
+        <legend>${escapeText(q.prompt)}</legend>${controls(q, sheet.answers[q.id])}
+        <label>Notes (optional)<textarea class="note">${escapeText(sheet.answers[q.id].note ?? "")}</textarea></label>
+      </fieldset>`).join("")}</section>`).join("")}
+    <p role="status" id="save-status">Review the suggested answers before submitting.</p>
+    <div class="actions"><button type="button" id="save">Save draft</button>
+    <button type="button" id="export">Export Markdown</button>
+    <button class="primary">Submit &amp; Apply Decisions</button></div></form>`;
+  const questions = sheet.sections.flatMap(section => section.questions);
+  const bar = find("#decisions progress");
+  bar.max = questions.length;
+  function progress() {
+    bar.value = questions.filter(q => planning.decision(q, sheet.answers[q.id])).length;
+    find("#count").textContent = bar.value + " of " + bar.max + " answered";
+  }
+  progress();
+  for (const q of questions) {
+    const field = find("#field-" + q.id);
+    field.oninput = () => {
+      sheet.answers[q.id] = { ...readAnswer(field, q), note: field.querySelector(".note").value.trim() };
+      find("#save-status").textContent = "Unsaved changes";
+      progress();
+    };
+  }
+  find("#decisions").onsubmit = event => {
+    event.preventDefault();
+    run(() => saveSheet(true));
+  };
+  find("#save").onclick = () => run(() => saveSheet(false));
+  find("#export").onclick = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([planning.markdown(sheet)], { type: "text/markdown" }));
+    link.download = "blasto-vibe-plan.md";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+}
