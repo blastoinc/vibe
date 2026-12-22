@@ -1,0 +1,257 @@
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { timingSafeEqual } from "node:crypto";
+import { accounts, day, digest, minute, passwordHash, preferences, secret } from "./accounts.mjs";
+import { createMailer } from "./email.mjs";
+
+// Keep the setup server's public URLs separate from the workspace and license pages.
+const setupAssets = new Map([
+  ["/", "/setup.html"],
+  ["/settings.js", "/setup.js"],
+  ["/settings.css", "/setup.css"],
+]);
+const discovery = { api_version: 1, capabilities: ["setup_walkthrough", "email_preferences",
+  "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions"] };
+const events = {
+  human_needed: "Planning Worksheet awaiting your input",
+  bot_activity: "Bot activity or milestone in Blasto Vibe",
+  worker_health: "Worker health alert",
+};
+function check(ok, status = 400, message = "Invalid or expired request") {
+  if (!ok) throw Object.assign(new Error(message), { status });
+}
+function address(value) {
+  check(typeof value === "string" && value.length <= 254 && /^[^@\s<>;,]+@[^@\s<>;,]+\.[^@\s<>;,]+$/u.test(value));
+  return value.toLowerCase();
+}
+async function input(req) {
+  if (req.method === "GET") return {};
+  check(req.headers["content-type"]?.split(";")[0] === "application/json", 415);
+  let data = "";
+  req.setEncoding("utf8");
+  for await (const chunk of req) {
+    data += chunk;
+    check(data.length <= 8192, 413);
+  }
+  try {
+    const body = JSON.parse(data || "{}");
+    if (body && typeof body === "object" && !Array.isArray(body)) return body;
+  } catch {}
+  check(false);
+}
+
+export function createVibe({ env = process.env, file = env.VIBE_DB, now = Date.now,
+  mail = createMailer(env, fetch, item => {
+    if (env.VIBE_DEV_OUTBOX === "1") console.log(item.text);
+  }) } = {}) {
+  const origin = new URL(env.VIBE_URL || "http://localhost:8787").origin;
+  const { state, save, issue, lookup, consume, limited } = accounts(file, now);
+  const find = email => state.users.find(user => user.email === email);
+  const admin = user => user?.role === "owner";
+  const config = digest([mail.mode, env.EMAIL_FROM, env.EMAIL_REPLY_TO, env.CLOUDFLARE_ACCOUNT_ID].join("|"));
+  function status() {
+    return { mode: mail.mode, configured: mail.mode !== "outbox",
+      tested: mail.mode !== "outbox" && state.test === config };
+  }
+  function walkthrough(user) {
+    const active = service => !!env["VIBE_" + service.toUpperCase() + "_TOKEN"] &&
+      state[service] > now() - 5 * minute;
+    const paired = state.sessions.some(s => s.mobile && s.email === user.email && s.expires > now());
+    const step = (id, label, ready, fallback = "pending") =>
+      ({ id, label, status: ready ? "complete" : fallback });
+    return { ...discovery, dismissed: !!user.dismissed, steps: [
+      step("owner", "Owner account and authentication", state.users.some(admin)),
+      step("storage", "Persistent account database", !!file),
+      step("email", "Cloudflare Email Sending and test", status().tested, status().configured ? "pending" : "optional"),
+      step("worker", "Worker or provider connection", active("worker")),
+      step("services", "Blasto Core and Blasto Bots linked to Vibe", active("core") && active("bots"), "optional"),
+      step("mobile", "Mobile app paired", paired, "optional"),
+    ] };
+  }
+  async function send(email, type, options) {
+    try {
+      await mail.send(email, type, options);
+    } catch {
+      check(false, 502, "Email delivery failed");
+    }
+  }
+  function background(promise) {
+    promise.catch(() => console.warn("Blasto Vibe email delivery failed"));
+  }
+  async function link(email, type) {
+    const token = issue(email, type);
+    return send(email, type, { url: origin + "/#" + type + "=" + token });
+  }
+  async function notify(email, event, detail) {
+    check(Object.hasOwn(events, event) && typeof detail === "string" && detail.length <= 1000);
+    const target = find(email);
+    check(target, 404);
+    if (target.verified && target.preferences[event]) {
+      await send(email, "notification", { message: [events[event], detail].filter(Boolean).join("\n"), url: origin });
+    }
+  }
+  async function route(req, res) {
+    const path = req.method + " " + req.url;
+    const body = await input(req);
+    const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+    const cookie = req.headers.cookie?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
+    const session = lookup(state.sessions, bearer || cookie);
+    const user = session && find(session.email);
+    const ok = { ok: true };
+    if (path === "GET /api/capabilities") return discovery;
+    if (path === "GET /api/auth/me") return { ...discovery, ownerNeeded: !state.users.length,
+      user: user ? { email: user.email, role: user.role, verified: user.verified } : null };
+    if (path === "POST /api/setup/heartbeat") {
+      check(["worker", "core", "bots"].includes(body.service));
+      check(bearer && bearer === env["VIBE_" + body.service.toUpperCase() + "_TOKEN"], 403);
+      state[body.service] = now();
+      save();
+      return ok;
+    }
+    if (path === "POST /api/auth/forgot-password") {
+      const email = typeof body.email === "string" ? body.email.toLowerCase() : "";
+      if (!limited(email, "reset")) {
+        setImmediate(() => {
+          if (find(email)) background(link(email, "password_reset"));
+        });
+      }
+      return ok;
+    }
+    if (path === "POST /api/auth/verify-email/confirm") {
+      const row = consume(body.token, "email_verification");
+      check(row);
+      find(row.email).verified = true;
+      save();
+      return ok;
+    }
+    if (path === "POST /api/auth/reset-password") {
+      check(lookup(state.tokens, body.token, "password_reset"));
+      const credentials = await newPassword(body.password);
+      const row = consume(body.token, "password_reset");
+      check(row);
+      Object.assign(find(row.email), credentials);
+      state.sessions = state.sessions.filter(s => s.email !== row.email);
+      save();
+      background(send(row.email, "security_alert"));
+      return ok;
+    }
+    if (path === "POST /api/auth/signup" || path === "POST /api/auth/login") {
+      const email = address(body.email);
+      const signup = path.endsWith("signup");
+      let account = find(email);
+      if (signup) {
+        const owner = !state.users.length;
+        if (owner) check(env.VIBE_OWNER_KEY && body.token === env.VIBE_OWNER_KEY, 403);
+        else check(lookup(state.tokens, body.token, "invite")?.email === email, 403);
+        const credentials = await newPassword(body.password);
+        check(!find(email) && (owner ? !state.users.length : consume(body.token, "invite")?.email === email));
+        account = { email, ...credentials, role: owner ? "owner" : "member",
+          preferences: { ...preferences }, verified: !owner };
+        state.users.push(account);
+      } else {
+        check(!limited(email, "login", 10), 429, "Try again in 15 minutes");
+        check(typeof body.password === "string");
+        const hash = await passwordHash(body.password, account?.salt || secret());
+        check(account && timingSafeEqual(Buffer.from(hash), Buffer.from(account.hash)), 401, "Invalid login");
+      }
+      const token = secret();
+      const mobile = body.mobile === true;
+      state.sessions.push({ hash: digest(token), email, mobile, expires: now() + 7 * day });
+      save();
+      if (signup) {
+        background(send(email, "welcome_signup", { url: origin }));
+        if (!account.verified) background(link(email, "email_verification"));
+      }
+      if (mobile) return { ...ok, token };
+      res.setHeader("Set-Cookie", "vibe=" + token + "; Path=/; HttpOnly; SameSite=Strict" +
+        (origin.startsWith("https:") ? "; Secure" : ""));
+      return ok;
+    }
+    if (path === "POST /api/notifications/email" && bearer && bearer === env.VIBE_WORKER_TOKEN) {
+      await notify(address(body.email), body.event, body.message ?? "");
+      return ok;
+    }
+    check(user, 401, "Sign in first");
+    switch (path) {
+      case "POST /api/auth/logout":
+        state.sessions.splice(state.sessions.indexOf(session), 1);
+        save();
+        return ok;
+      case "POST /api/auth/verify-email/request":
+        check(!limited(user.email, "verify"), 429, "Try again in 15 minutes");
+        await link(user.email, "email_verification");
+        return ok;
+      case "POST /api/setup/walkthrough/progress":
+        check(typeof body.dismissed === "boolean");
+        user.dismissed = body.dismissed;
+        save();
+        return walkthrough(user);
+      case "GET /api/setup/walkthrough": return walkthrough(user);
+      case "PUT /api/notifications/email/preferences":
+        for (const key of Object.keys(preferences)) {
+          if (typeof body[key] === "boolean") user.preferences[key] = body[key];
+        }
+        save();
+        // Fall through to return the effective preferences.
+      case "GET /api/notifications/email/preferences":
+        return { ...user.preferences, security_alert: true, password_reset: true };
+    }
+    check(admin(user), 403, "Owner access required");
+    switch (path) {
+      case "GET /api/email/status": return status();
+      case "POST /api/email/test":
+        state.test = null;
+        save();
+        await send(user.email, "notification", { message: "Cloudflare Email Sending test" });
+        state.test = config;
+        save();
+        return status();
+      case "POST /api/invites": {
+        const email = address(body.email);
+        check(!find(email));
+        await link(email, "invite");
+        return ok;
+      }
+      case "POST /api/notifications/email":
+        await notify(address(body.email), body.event, body.message ?? "");
+        return ok;
+      default: check(false, 404);
+    }
+  }
+  const server = createServer(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'");
+    try {
+      const file = setupAssets.get(req.url);
+      if (req.method === "GET" && file) {
+        res.setHeader("Content-Type", file.endsWith("js") ? "text/javascript" :
+          file.endsWith("css") ? "text/css" : "text/html; charset=utf-8");
+        return res.end(await readFile(new URL("../website/public/vibe" + file, import.meta.url)));
+      }
+      res.setHeader("Content-Type", "application/json");
+      if (req.headers.origin && req.method !== "GET") check(req.headers.origin === origin, 403);
+      res.end(JSON.stringify(await route(req, res)));
+    } catch (error) {
+      res.statusCode = error.status || 500;
+      res.end(JSON.stringify({ error: error.status ? error.message : "Server error" }));
+    }
+  });
+  return { server, mail, hasOwner: () => state.users.some(admin) };
+}
+
+async function newPassword(password) {
+  check(typeof password === "string" && password.length >= 12, 400, "Use at least 12 characters");
+  const salt = secret();
+  return { salt, hash: await passwordHash(password, salt) };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const env = { VIBE_OWNER_KEY: secret(), ...process.env };
+  const file = env.VIBE_DB || ".vibe.json";
+  const { server, hasOwner } = createVibe({ env, file });
+  server.listen(Number(env.PORT || 8787), "127.0.0.1", () => {
+    console.log("Blasto Vibe", env.VIBE_URL || "http://localhost:8787");
+    if (!process.env.VIBE_OWNER_KEY && !hasOwner()) console.log("Initial owner key:", env.VIBE_OWNER_KEY);
+  });
+}
