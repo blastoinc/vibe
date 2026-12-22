@@ -1,1 +1,5 @@
 /.blasto/
+/vibe-state.json
+/vibe-state.json.tmp
+vibe.local.json
+vibe.local.json.tmp
