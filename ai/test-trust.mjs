@@ -32,7 +32,7 @@ export async function checkTrust() {
   } };
   function request(path, body, headers) {
     return new Request("https://vibe.example.org/api/" + path, {
-      method: body ? "POST" : "GET", body: JSON.stringify(body),
+      method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined,
       headers: { authorization: "Bearer session", "content-type": "application/json",
         "x-blasto-user-id": "other", "accept-language": "es", ...headers },
     });
