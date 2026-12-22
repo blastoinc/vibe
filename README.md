@@ -23,3 +23,32 @@ node ai/vibe.mjs steakhouse   # Node 22+
 node ai/vibe.mjs shop build
 node ai/test-vibe.mjs
 ```
+
+## Blasto Vibe Idea Generator
+
+Run `node ai/idea-generator.mjs` with Node 22+ and open <http://127.0.0.1:3000/>.
+For a temporary offline preview, open `website/public/vibe/idea-generator.html` directly.
+
+The interview uses active System Context entries and skips covered topics.
+You can answer several topics together, for example `Gardening; skills: Python; goals: Sell workshops`.
+Creating a project produces a downloadable JSON object with a starter brief and a Blasto inventory.
+The inventory starts with no connections or secret references. The offline reviewer still accepts only its built-in samples.
+
+Open **Planning Worksheet** to plan a topic or use **Plan this idea** on a generated idea.
+Review the prefilled choices, add notes, and export Markdown at any time.
+Submitting a linked plan adds decisions to future starter briefs for that idea. With automatic learning enabled,
+Blasto Vibe saves decisions as project learnings. Worksheet notes stay out of System Context.
+
+Create a plan with `POST /api/worksheets` using `topic`, `idea`, or `session_id` with an optional `idea_id`.
+List plans with `GET /api/worksheets`. Send an `answers` map keyed by question ID to
+`PATCH /api/worksheets/:id` or `POST /api/worksheets/:id/submit`.
+Each answer has a `value` and optional `custom` and `note` strings.
+`GET /api/worksheets/:id?format=markdown` returns the export in the JSON response’s `markdown` field.
+
+Sessions and worksheets live in memory. To persist context, set `VIBE_CONTEXT_FILE` to a private JSON file path outside the static directory.
+This local server has no authentication. Keep it on loopback.
+To exchange context with trusted Blasto Core and Blasto Bots servers, configure peer URLs through
+`PUT /api/context/system/settings` and call `await contextStore.syncWithPeers()` from the host.
+Sync sends the full context, including forgotten entries, so peers can apply deletions.
+
+Run `node --test ai/test-idea-context.mjs` for the context, interview and HTTP tests.
