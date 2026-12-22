@@ -1,4 +1,7 @@
 {
+  "license.unpaid": "Su licencia está suspendida por falta de pago. Sus datos se conservan.",
+  "license.denied": "No se pudo verificar su licencia.",
+  "license.renew": "Renueve su licencia",
   "health.heading": "Estado del sistema y recuperación",
   "health.settings": "Configuración",
   "health.schema": "Versión del esquema",

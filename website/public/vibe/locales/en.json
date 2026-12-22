@@ -1,4 +1,7 @@
 {
+  "license.unpaid": "Your license is suspended for non-payment. Your data is preserved.",
+  "license.denied": "License verification failed.",
+  "license.renew": "Renew license",
   "health.heading": "System Health & Recovery",
   "health.settings": "Settings",
   "health.schema": "Schema version",

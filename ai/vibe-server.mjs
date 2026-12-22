@@ -1,3 +1,4 @@
+import { protect } from "./licensing.mjs";
 import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -251,6 +252,7 @@ export function createVibeServer(file) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  createVibeServer(process.env.VIBE_STATE || "vibe-state.json").listen(
-    Number(process.env.PORT || 3000), "127.0.0.1");
+  const server = createVibeServer(process.env.VIBE_STATE || "vibe-state.json");
+  protect(server).listen(
+    Number(process.env.PORT || 3000), process.env.BLASTO_LOCAL_MODE === "true" ? "127.0.0.1" : process.env.VIBE_HOST || "127.0.0.1");
 }

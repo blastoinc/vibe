@@ -1,3 +1,4 @@
+import { denial, suspension } from "./check-in.mjs";
 import { accounts, digest } from "./accounts.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { normalizeLanguage, resolveLanguage } from "../website/public/vibe/languages.mjs";
@@ -68,8 +69,10 @@ async function askCore(env, email, payload, send) {
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+    if (response.status === 402) return suspension(await response.json().catch(() => ({})));
     if (!response.ok) return;
     const result = await response.json();
+    if (result.status === "suspended_unpaid" || result.code === "LICENSE_SUSPENDED") return suspension(result);
     if (result.ok && result.ai_configured === true && typeof result.answer === "string" &&
         result.answer.trim()) return result;
   } catch { /* A missing connection or provider must leave local help available. */ }
@@ -125,6 +128,9 @@ export async function handleHelp(req, { database, env = process.env, send = fetc
   const docs = retrieve(articlesFor(language), messages.at(-1).content);
   const product = "vibe";
   const result = user.verified && await askCore(env, user.email, { product, messages, language, platform, page, docs }, send);
+  if (result?.code === "LICENSE_SUSPENDED") {
+    return Response.json({ ...denial(result, language).body, ...service }, { status: 402, headers });
+  }
   const sources = Array.isArray(result?.citations)
     ? docs.filter(doc => result.citations.some(c => c?.id === doc.id)) : [];
   const citations = (sources.length ? sources : docs).map(({ id, title, category }) => ({ id, title, category }));

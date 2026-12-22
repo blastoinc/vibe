@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 2,
+  "revision": 3,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -82,6 +82,11 @@
     }
   },
   "invariants": [
+    {
+      "id": "commercial-licensing",
+      "rule": "Cloudflare Workers and Node deployments including Docker and BLASTO_LOCAL_MODE=true require Ed25519 verification and live Admin check-in. Fail closed. For suspended_unpaid return HTTP 402 with flat ok=false, error, code LICENSE_SUSPENDED and renewUrl. Preserve data and deny protected operations without grace.",
+      "severity": "must"
+    },
     {
       "id": "local-recovery",
       "rule": "The loopback-only Node --serve mode provides versioned_migrations and crash_recovery_rollback independently of workspace storage. GET /api/health and GET /api/migrations/status report local state. POST /api/migrations/run supports dry_run. GET and POST /api/recovery/snapshots list and create snapshots. POST /api/recovery/rollback restores a verified snapshot and POST /api/recovery/crash-report records a crash. Preserve existing fields during migration and keep state, journal and snapshots in the private local data directory.",

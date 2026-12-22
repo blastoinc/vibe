@@ -1,4 +1,4 @@
-import { t } from "./i18n.mjs";
+import { t, showSuspension } from "./i18n.mjs";
 import { browserLanguage } from "./languages.mjs";
 
 const prefix = "vibe.help.";
@@ -73,6 +73,7 @@ async function openHelp(tab) {
     const response = await fetch("/api/help/docs?lang=" + language);
     const data = await response.json();
     if (generation !== current) return;
+    if (showSuspension(status, data, language)) return;
     const scope = response.headers.get("X-Vibe-Help-User");
     if (!response.ok || !scope) {
       if (response.status === 401) purge();
@@ -200,6 +201,7 @@ function render({ articles, categories, app_version }, scope, tab, close, curren
       });
       const data = await response.json();
       if (current !== generation) return;
+      if (showSuspension(status, data, language)) return;
       if ([401, 403].includes(response.status)) {
         purge();
         dialog.replaceChildren(close, element("p", label("signin")));

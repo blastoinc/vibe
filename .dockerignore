@@ -1,0 +1,17 @@
+**
+!ai/vibe-server.mjs
+!ai/licensing.mjs
+!ai/check-in.mjs
+!ai/help.mjs
+!ai/accounts.mjs
+!website/public/vibe/index.html
+!website/public/vibe/workspace.js
+!website/public/vibe/workspace.css
+!website/public/vibe/help.mjs
+!website/public/vibe/help.css
+!website/public/vibe/i18n.mjs
+!website/public/vibe/datetime.mjs
+!website/public/vibe/languages.mjs
+!website/public/vibe/locales/en.json
+!website/public/vibe/locales/es.json
+!LICENSE

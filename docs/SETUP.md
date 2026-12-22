@@ -1,5 +1,7 @@
 # Set up Blasto Vibe
 
+Before starting a server, configure [licensing and deployment](self-hosting.md). The Node listener checks the signed license with Admin before dispatching each request.
+
 Start with the local workspace, try a reset, then connect Cloudflare and your other services. You need Node.js 22 or later. The application has no package install step.
 
 ## How the pieces fit together
@@ -109,8 +111,8 @@ The client posts JSON to `/api/auth/login` with `email`, `password` and `mobile:
 
 ## Troubleshooting and checks
 
-- **403 on forms** — Match the browser scheme, hostname and port to VIBE_URL. The default uses localhost. Admin controls require owner access.
-- **Missing messages** — Check the displayed mode, sender verification, token scope, spam folder and preferences. Request a fresh link after fixing delivery. Background account mail failures emit a warning and have no automatic retry.
-- **Lost settings** — Check the working directory, file permissions and persistent volume. Avoid running a second process against the same file.
-- **Pending connections** — Check caller tokens and heartbeat timestamps. Older clients without mobile sessions cannot complete the pairing check.
-- **Run tests** — Use `node ai/test-vibe.mjs` and `node ai/test-setup-email.mjs` from the checkout. The tests use local fixtures and simulated email transports.
+- **403 on forms** - Match the browser scheme, hostname and port to VIBE_URL. The default uses localhost. Admin controls require owner access.
+- **Missing messages** - Check the displayed mode, sender verification, token scope, spam folder and preferences. Request a fresh link after fixing delivery. Background account mail failures emit a warning and have no automatic retry.
+- **Lost settings** - Check the working directory, file permissions and persistent volume. Avoid running a second process against the same file.
+- **Pending connections** - Check caller tokens and heartbeat timestamps. Older clients without mobile sessions cannot complete the pairing check.
+- **Run tests** - Use `node ai/test-vibe.mjs` and `node ai/test-setup-email.mjs` from the checkout. The tests use local fixtures and simulated email transports.

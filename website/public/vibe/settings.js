@@ -1,6 +1,6 @@
 import { browserLanguage } from "./languages.mjs";
 import { formatDate, formatDateTime } from "./datetime.mjs";
-import { t } from "./i18n.mjs";
+import { t, showSuspension } from "./i18n.mjs";
 
 const locale = browserLanguage();
 const badge = document.querySelector("#status");
@@ -12,6 +12,11 @@ function enableForms(enabled) {
 }
 
 function display(data) {
+  if (showSuspension(detail, data, locale)) {
+    badge.classList.remove("active");
+    badge.textContent = "";
+    return;
+  }
   const labels = { missing_key: "No license key", unavailable: "Verification unavailable",
     invalid: "Invalid license", expired: "Expired", revoked: "Revoked", suspended: "Suspended" };
   badge.classList.toggle("active", data.valid && data.mode !== "grace");
@@ -34,7 +39,7 @@ function display(data) {
 async function loadStatus() {
   try {
     const response = await fetch("/api/license/status", { cache: "no-store", signal: AbortSignal.timeout(12000) });
-    if (!response.ok) return;
+    if (!response.ok && response.status !== 402) return;
     const data = await response.json();
     if (data.api_version !== "1" || typeof data.valid !== "boolean") return;
     display(data);
@@ -58,7 +63,10 @@ for (const form of document.forms) {
         signal: AbortSignal.timeout(20000),
       });
       const data = await response.json();
-      if (response.ok && data.valid) {
+      if (response.status === 402 && data.code === "LICENSE_SUSPENDED") {
+        message.textContent = "";
+        display(data);
+      } else if (response.ok && data.valid) {
         display(data);
         form.reset();
         message.textContent = activate ? "License activated." : "Code redeemed.";

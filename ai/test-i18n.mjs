@@ -32,7 +32,7 @@ function checkSpanish(key, value) {
   const copy = value.replace(/{{\w+}}|{\w+}/g, " ").trim();
   assert.doesNotMatch(copy, informal, key + " must use usted");
   assert.doesNotMatch(copy, informalCommand, key + " must use formal commands");
-  if (!/^(?:[^—]*·\s*)?—$/u.test(value.trim())) assert.doesNotMatch(value, /—/u, key + " contains an em dash");
+  assert.doesNotMatch(value, /\u2014/u, key + " contains an em dash");
 }
 
 // The catalog includes all frozen guides and Help Assistant fallbacks.

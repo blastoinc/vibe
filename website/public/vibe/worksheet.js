@@ -66,7 +66,7 @@ const planning = (() => {
   }
 
   function learning(sheet) {
-    return decisions(sheet).map(line => ({ category: "project_learning", content: sheet.title + " — " + line,
+    return decisions(sheet).map(line => ({ category: "project_learning", content: sheet.title + " - " + line,
       source_service: "vibe", source_ref: "worksheet:" + sheet.id }));
   }
 
