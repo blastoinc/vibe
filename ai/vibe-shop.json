@@ -1,0 +1,12 @@
+{
+  "app": "shop",
+  "revision": 1,
+  "buildService": "Codemagic",
+  "buildStatus": "connected",
+  "connections": ["AWS", "Codemagic"],
+  "secretReferences": [
+    { "stage": "develop", "scope": "account" },
+    { "stage": "build", "scope": "app" },
+    { "stage": "deploy", "scope": "app" }
+  ]
+}
