@@ -1,11 +1,18 @@
+import { localizePage } from "/vibe/i18n.mjs";
 import { helpSession } from "/vibe/help.mjs";
+const { copy, lang } = localizePage();
 const el = id => document.getElementById(id);
 const notice = message => el("notice").textContent = message;
 async function api(path, data, method = data ? "POST" : "GET") {
-  const response = await fetch("/api/" + path, { method, headers: { "Content-Type": "application/json" },
+  const response = await fetch("/api/" + path, { method, headers: { "Content-Type": "application/json", "Accept-Language": lang },
     body: JSON.stringify(data) });
   const result = await response.json();
-  if (!response.ok) throw Error(result.error);
+  if (!response.ok) {
+    if (path === "auth/signup" || path === "v1/waitlist") {
+      throw Error(result.message ? copy("signup." + result.error) : copy("signup.failed"));
+    }
+    throw Error(result.error);
+  }
   return result;
 }
 function on(id, fn, event = "click") {
@@ -18,7 +25,7 @@ function on(id, fn, event = "click") {
 const links = new URLSearchParams(location.hash.slice(1));
 if (!location.hash.startsWith("#help/")) history.replaceState(null, "", "/" + location.search);
 const fields = el("access").elements;
-const actions = { login: "Sign in", signup: "Create account", "forgot-password": "Request password reset",
+const actions = { login: copy("signup.login"), signup: copy("signup.signup"), "forgot-password": "Request password reset",
   "reset-password": "Reset password", "verify-email/confirm": "Verify email" };
 let action;
 function show(next) {
@@ -30,8 +37,10 @@ function show(next) {
   for (const [field, visible] of [
     [fields.email, ["login", "signup", "forgot-password"].includes(next)],
     [fields.password, ["login", "signup", "reset-password"].includes(next)],
+    [fields.invite_code, next === "signup"],
     [fields.token, next === "signup"],
   ]) field.disabled = field.parentElement.hidden = !visible;
+  el("requestInvite").hidden = next !== "signup";
   fields.password.autocomplete = next === "login" ? "current-password" : "new-password";
   if (next === "signup") fields.token.value = links.get("invite") || "";
   for (const id of ["signup", "login"]) el(id).hidden = next === id;
@@ -39,6 +48,16 @@ function show(next) {
 on("login", () => show("login"));
 on("signup", () => show("signup"));
 on("forgot", () => show("forgot-password"));
+on("waitlist", async () => {
+  const form = el("waitlist");
+  form.inert = true;
+  try {
+    await api("v1/waitlist", { ...Object.fromEntries(new FormData(form)), language: lang });
+    form.reset();
+    notice(copy("signup.sent"));
+  } catch (error) { notice(error.message); }
+  finally { form.inert = false; }
+}, "submit");
 on("access", async () => {
   const data = Object.fromEntries(new FormData(el("access")));
   if (action === "reset-password") data.token = links.get("password_reset");

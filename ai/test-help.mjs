@@ -25,7 +25,7 @@ export async function checkHelp() {
   assert.ok(capabilities.capabilities.in_app_docs && capabilities.capabilities.help_assistant);
 
   const email = "owner@example.org";
-  const env = { VIBE_OWNER_KEY: "bootstrap", VIBE_CORE_TOKEN: "heartbeat",
+  const env = { BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap", VIBE_CORE_TOKEN: "heartbeat",
     VIBE_CORE_URL: "https://core.example.org/", VIBE_CORE_USER_TOKENS: JSON.stringify({ [email]: "personal" }) };
   const calls = [];
   let mode = "ready";
@@ -50,7 +50,7 @@ export async function checkHelp() {
   await call("help/docs", null, 401, { "x-blasto-user-id": email });
   await call("help/ask", {}, 401);
   const login = { email, password: "a long test password", mobile: true };
-  const { token } = await call("auth/signup", { ...login, token: "bootstrap" });
+  const { token } = await call("auth/signup", { ...login, token: "bootstrap", invite_code: "ci-code" });
   const auth = { authorization: "Bearer " + token };
   const verification = mail.outbox.find(item => item.type === "email_verification");
   await call("auth/verify-email/confirm", { token: verification.text.split("#email_verification=")[1] });

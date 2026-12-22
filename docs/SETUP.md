@@ -25,11 +25,11 @@ node --version
 VIBE_DEV_OUTBOX=1 node ai/server.mjs
 ```
 
-1. Open [the local workspace](http://localhost:8787) using the exact hostname shown. Choose **Create account**. Enter your email, a password of at least 12 characters, and the initial owner key printed at startup.
+1. Open [the local workspace](http://localhost:8787) using the exact hostname shown. Choose **Create account**. Enter your email, a password of at least 12 characters, the initial owner key printed at startup, and a Blasto invite code. Request a code in the signup form or at [the waitlist](https://blasto.dev/#waitlist).
 2. Open the verification link printed in the terminal. Click **Verify email** to confirm. A link opens a form so loading it alone cannot consume the token.
 3. Walk through **Workspace settings**. Use **Refresh checks** after making changes. **Dismiss** saves your choice. **Open setup walkthrough** brings the list back.
 4. Under **Cloudflare Email Sending**, choose **Send test email**. Locally the message appears in the terminal. Only an accepted Cloudflare send completes this check. Confirm inbox delivery separately.
-5. Use **Invite a member** to send a 24-hour invitation. Open it in another browser profile, use the exact invited address and choose a password. The invitation proves control of that address. Members can change their own preferences. Only the owner can invite people, inspect delivery status, or send a test to their own address.
+5. Use **Invite a member** to send a 24-hour invitation. Open it in another browser profile, enter the exact invited address and a Blasto invite code, then choose a password. The invitation proves control of that address. Members can change their own preferences. Only the owner can invite people, inspect delivery status, or send a test to their own address.
 6. Sign out and try **Forgot password?**. Follow the newest link and choose a new password. Both unknown and known addresses get the same API response. Up to three reset requests per address are processed per 15 minutes. Tokens expire after 30 minutes and work once. A reset ends all that account's sessions and sends a security alert. Verification links last 24 hours.
 
 Without sending credentials, messages go to the last 100 entries in `createVibe().mail.outbox` in memory. The development flag also prints message text including private links. Disable it before sharing logs or deploying. Restarting clears previews. Never use the preview mode for real recovery.
@@ -109,8 +109,8 @@ The client posts JSON to `/api/auth/login` with `email`, `password` and `mobile:
 
 ## Troubleshooting and checks
 
-- **403 on forms** — Match the browser scheme, hostname and port to VIBE_URL. The default uses localhost. Admin controls require owner access.
-- **Missing messages** — Check the displayed mode, sender verification, token scope, spam folder and preferences. Request a fresh link after fixing delivery. Background account mail failures emit a warning and have no automatic retry.
-- **Lost settings** — Check the working directory, file permissions and persistent volume. Avoid running a second process against the same file.
-- **Pending connections** — Check caller tokens and heartbeat timestamps. Older clients without mobile sessions cannot complete the pairing check.
-- **Run tests** — Use `node ai/test-vibe.mjs` and `node ai/test-setup-email.mjs` from the checkout. The tests use local fixtures and simulated email transports.
+- **403 on forms** - Match the browser scheme, hostname and port to VIBE_URL. The default uses localhost. Admin controls require owner access.
+- **Missing messages** - Check the displayed mode, sender verification, token scope, spam folder and preferences. Request a fresh link after fixing delivery. Background account mail failures emit a warning and have no automatic retry.
+- **Lost settings** - Check the working directory, file permissions and persistent volume. Avoid running a second process against the same file.
+- **Pending connections** - Check caller tokens and heartbeat timestamps. Older clients without mobile sessions cannot complete the pairing check.
+- **Run tests** - Use `node ai/test-vibe.mjs` and `node ai/test-setup-email.mjs` from the checkout. The tests use local fixtures and simulated email transports.

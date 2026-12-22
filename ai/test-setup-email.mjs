@@ -2,13 +2,30 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { mkdtempSync, readFileSync, unlinkSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { signupService, inviteCode } from "./signup.mjs";
 import { createVibe } from "./server.mjs";
 import { createMailer, renderEmail } from "./email.mjs";
 import { day, minute } from "./accounts.mjs";
 
 const email = "owner@example.org";
+let redemption = { ok: true, api_version: "1", data: { redeemed: true } };
+const { redeem } = signupService({ ADMIN_API_URL: "https://admin.example.org/" }, async (url, options) => {
+  assert.equal(url, "https://admin.example.org/api/v1/invites/redeem");
+  assert.equal(options.method, "POST");
+  assert.deepEqual(JSON.parse(options.body), { code: "TEST", email, username: "owner", product: "vibe" });
+  return Response.json(redemption, { status: redemption.ok ? 200 : 410 });
+});
+const invite = inviteCode({ inviteCode: " test " });
+await redeem(invite, email);
+redemption.data.redeemed = false;
+await assert.rejects(redeem(invite, email), { status: 503 });
+for (const error of ["INVITE_EXPIRED", "INVITE_EXHAUSTED", "INVITE_REVOKED"]) {
+  redemption = { ok: false, api_version: "1", error };
+  await assert.rejects(redeem(invite, email), { status: 410, signupError: error });
+}
+
 const password = "correct horse battery";
-const env = { VIBE_OWNER_KEY: "bootstrap", VIBE_WORKER_TOKEN: "worker-key",
+const env = { BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap", VIBE_WORKER_TOKEN: "worker-key",
   VIBE_CORE_TOKEN: "core-key", VIBE_BOTS_TOKEN: "bots-key" };
 const config = { EMAIL_FROM: "mail@example.org", EMAIL_FROM_NAME: "Blasto Vibe",
   EMAIL_REPLY_TO: "help@example.org", CLOUDFLARE_ACCOUNT_ID: "account", CLOUDFLARE_EMAIL_API_TOKEN: "test" };
@@ -38,7 +55,11 @@ for (const type of ["welcome_signup", "email_verification", "password_reset", "s
 const dir = mkdtempSync(tmpdir() + "/vibe-");
 const file = dir + "/accounts.json";
 let time = Date.now();
-const options = { env, file, now: () => time };
+const options = { async sendAdmin(url, options) {
+  assert.equal(url, "https://admin.blasto.dev/api/v1/waitlist");
+  assert.deepEqual(JSON.parse(options.body), { name: "Test", email, language: "es", source: "vibe" });
+  return Response.json({ ok: true, api_version: "1", data: { request: { id: "1", status: "pending" } } });
+}, env, file, now: () => time };
 let app = createVibe(options);
 const outbox = app.mail.outbox;
 const messages = type => outbox.filter(item => item.type === type);
@@ -67,7 +88,19 @@ try {
     assert.ok(response.text.includes(url === "/" ? "Blasto Vibe" : "notice"));
   }
   await call("email/status", undefined, 401);
-  await call("auth/signup", { email, password, token: "bootstrap" });
+  const discovery = await call("capabilities");
+  for (const flag of ["invite_codes", "invite_only_signup", "waitlist", "waitlist_enabled"]) {
+    assert.equal(discovery[flag], true);
+    assert.ok(discovery.capabilities.includes(flag));
+  }
+  const signup = { email, password, token: "bootstrap" };
+  assert.equal((await call("auth/signup", signup, 400)).error, "INVITE_REQUIRED");
+  assert.equal((await call("auth/signup", { ...signup, invite_code: "bad" }, 404)).error, "INVITE_INVALID");
+  await call("waitlist", { email }, 400);
+  await call("waitlist", { name: "Test", email: "invalid" }, 400);
+  const pending = await call("v1/waitlist", { name: "Test", email, language: "es-MX" });
+  assert.equal(pending.data.request.status, "pending");
+  await call("auth/signup", { email, password, token: "bootstrap", invite_code: "ci-code" });
   assert.equal(messages("welcome_signup").length, 1);
   const ownerCookie = cookie;
   const walk = () => call("setup/walkthrough");
@@ -86,7 +119,10 @@ try {
   for (const service of ["worker", "bots", "core"]) {
     await call("setup/heartbeat", { service }, 200, service + "-key");
   }
+  // Login must work even with no allowlist and no redemption service.
+  delete env.BLASTO_INVITE_CODES;
   const mobile = await call("auth/login", { email, password, mobile: true });
+  env.BLASTO_INVITE_CODES = "CI-CODE";
   assert.ok((await walk()).steps.slice(3).every(step => step.status === "complete"));
   const prefs = "notifications/email/preferences";
   await call(prefs, { human_needed: false, security_alert: false, password_reset: false }, 200, null, "PUT");
@@ -99,7 +135,7 @@ try {
   assert.equal(outbox.length, count + 2);
   const member = "member@example.org";
   await call("invites", { email: member });
-  await call("auth/signup", { email: member, password, token: token("invite") });
+  await call("auth/signup", { email: member, password, token: token("invite"), inviteCode: "CI-CODE" });
   assert.equal((await call(prefs)).human_needed, true);
   await call("email/status", undefined, 403);
   await call("email/test", {}, 403);

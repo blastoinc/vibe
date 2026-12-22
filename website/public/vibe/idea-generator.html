@@ -2,37 +2,37 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Idea Generator · Blasto Vibe</title>
+<title data-copy="idea.title"></title>
 <link rel="stylesheet" href="idea-generator.css">
 <header>
   <strong><span class="mark">✳</span> Blasto Vibe</strong>
-  <button id="context">System Context</button>
+  <button id="context" data-copy="idea.context"></button>
 </header>
 <main>
-  <p id="mode" hidden>Offline preview · Changes last until you reload.</p>
-  <nav class="row" aria-label="Workspace">
-    <button id="ideas" aria-pressed="true">Idea Generator</button>
-    <button id="plan" aria-pressed="false">Planning Worksheet</button>
-    <button id="reset">Start over</button>
+  <p id="mode" hidden data-copy="idea.offline"></p>
+  <nav class="row" data-aria-label="idea.workspace">
+    <button id="ideas" aria-pressed="true" data-copy="idea.ideas"></button>
+    <button id="plan" aria-pressed="false" data-copy="idea.plan"></button>
+    <button id="reset" data-copy="idea.reset"></button>
   </nav>
   <section id="planner" hidden>
     <form class="interview" id="topic">
-      <label>Project topic<input type="text" required placeholder="Community garden calendar"></label>
-      <button class="primary">New worksheet</button>
-      <button type="button" id="from-session">Use current interview</button>
+      <label><span data-copy="idea.topic"></span><input type="text" required data-placeholder="idea.example"></label>
+      <button class="primary" data-copy="idea.new"></button>
+      <button type="button" id="from-session" data-copy="idea.current"></button>
     </form>
     <div id="sheet"></div>
   </section>
-  <section id="workspace" aria-live="polite">Loading your interview…</section>
+  <section id="workspace" aria-live="polite" data-copy="idea.loading"></section>
 </main>
 <dialog>
-  <div class="row"><h2>System Context</h2><button id="close">Close</button></div>
-  <label><input type="checkbox" id="auto"> Learn automatically when I create projects or submit worksheets</label>
-  <p>Changes to saved context apply to new interviews.</p>
+  <div class="row"><h2 data-copy="idea.context"></h2><button id="close" data-copy="idea.close"></button></div>
+  <label><input type="checkbox" id="auto"> <span data-copy="idea.auto"></span></label>
+  <p data-copy="idea.saved"></p>
   <form id="add">
-    <select aria-label="Category"></select>
-    <textarea required placeholder="What should Blasto Vibe remember?" aria-label="New context"></textarea>
-    <button class="primary">Add entry</button>
+    <select data-aria-label="idea.category"></select>
+    <textarea required data-placeholder="idea.remember" data-aria-label="idea.newContext"></textarea>
+    <button class="primary" data-copy="idea.add"></button>
   </form>
   <section id="entries"></section>
 </dialog>

@@ -13,10 +13,11 @@ createServer(async (req, res) => {
       return res.writeHead(403).end();
     res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'");
     res.setHeader("Cache-Control", "no-store");
-    if (req.url === "/" || req.url === "/vcs.js") {
-      const js = req.url === "/vcs.js";
-      const asset = new URL("../website/public/vibe/vcs." + (js ? "js" : "html"), import.meta.url);
-      res.setHeader("Content-Type", js ? "text/javascript" : "text/html; charset=utf-8");
+    const path = new URL(req.url, base).pathname;
+    if (["/", "/vcs.js", "/languages.mjs", "/i18n.mjs", "/locales/en.json", "/locales/es.json"].includes(path)) {
+      const js = path.endsWith("js");
+      const asset = new URL("../website/public/vibe" + (path === "/" ? "/vcs.html" : path), import.meta.url);
+      res.setHeader("Content-Type", path.endsWith(".json") ? "application/json" : js ? "text/javascript" : "text/html; charset=utf-8");
       return res.end(await readFile(asset));
     }
     if (!req.url.startsWith("/api/vcs/")) return res.writeHead(404).end();
