@@ -23,3 +23,19 @@ node ai/vibe.mjs steakhouse   # Node 22+
 node ai/vibe.mjs shop build
 node ai/test-vibe.mjs
 ```
+
+## Localized sample viewer
+
+Run `node ai/server.mjs` on Node 22 and open http://127.0.0.1:3000/vibe/.
+The language selector saves your choice in this browser. The page and
+`GET /vibe/api` accept optional `preferred_language` or `locale` query
+parameters such as `es-MX`. Without a preference the browser uses device
+languages and the server negotiates Accept-Language, falling back to English.
+Each review includes the unchanged offline view alongside localized display
+fields. The API returns the review time in milliseconds and in server local
+time. The viewer formats the timestamp in your own time zone.
+
+Run `node ai/test-i18n.mjs` to check translations and date formatting.
+
+For optional localized CLI display fields alongside the original output,
+run `VIBE_LOCALE=es node ai/vibe.mjs steakhouse`.

@@ -4,6 +4,11 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
 import { exact, read, requireThat } from "./context.mjs";
 
+import { localizeReview } from "../website/public/vibe/review.mjs";
+import { t } from "../website/public/vibe/i18n.mjs";
+import { resolveLanguage } from "../website/public/vibe/languages.mjs";
+import { formatDateTime } from "../website/public/vibe/datetime.mjs";
+
 const stages = ["develop", "build", "deploy"];
 // Labels live only in this table. A saved app must explicitly list the
 // matching stage and scope. Never search for a substitute label.
@@ -41,7 +46,7 @@ const samples = new Map([
   }],
 ]);
 
-const invalid = "Check the offline sample and its revision.";
+const invalid = t("invalid");
 const local = file => read(new URL(file, import.meta.url));
 
 function checkSample(sample, data, fields) {
@@ -89,7 +94,7 @@ function reviewBuild(sample, saved) {
     if (reply.topic === "existing") existing = true;
   }
   return existing && sample.buildStatus === "recommended"
-    ? [`Does this app already have a ${sample.tasks.build.service} account it can use for builds?`] : [];
+    ? [t("account", "en", { service: sample.tasks.build.service })] : [];
 }
 
 export function rehearse(selection, stage, inventory, saved) {
@@ -100,17 +105,35 @@ export function rehearse(selection, stage, inventory, saved) {
   const connections = [...new Set(dependencies.filter(row => row.status === "connected").map(row => row.service))];
   const build = dependencies.find(row => row.stage === "build");
   const questions = build ? reviewBuild(sample, saved === undefined ? local(sample.suggestions) : saved) : [];
-  const view = { mode: "Blasto Vibe offline sample", app: sample.title, connections, dependencies, questions };
+  const view = { mode: t("mode"), app: sample.title, connections, dependencies, questions };
   return { view, prompt: build ? buildPrompt(build.status) : null };
+}
+
+// Leave the original view and machine prompt intact for existing consumers.
+export function reviewSamples(preferences = {}) {
+  const locale = resolveLanguage(preferences);
+  const reviewedAt = Date.now();
+  const reviews = Array.from(samples, ([id, { app, revision }]) =>
+    localizeReview({ id, app, revision, view: rehearse(id).view }, locale));
+  return { locale, reviewedAt, reviewed: formatDateTime(reviewedAt, locale), reviews };
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
     requireThat(args.length === 1 || args.length === 2, invalid);
-    console.log(JSON.stringify(rehearse(...args).view, null, 2));
+    const { view } = rehearse(...args);
+    if (process.env.VIBE_LOCALE) {
+      const locale = resolveLanguage({ locale: process.env.VIBE_LOCALE });
+      const [id] = args;
+      const { app, revision } = samples.get(id);
+      const { title, stages, questions } = localizeReview({ id, app, revision, view }, locale);
+      view.locale = locale;
+      view.localized = { mode: t("mode", locale), title, stages, questions };
+    }
+    console.log(JSON.stringify(view, null, 2));
   } catch {
-    console.error("Use steakhouse, steakhouse@2, steakhouse@3, steakhouse@4 or shop with optional develop, build or deploy. Check the saved samples.");
+    console.error(t("usage", process.env.VIBE_LOCALE));
     process.exitCode = 1;
   }
 }
