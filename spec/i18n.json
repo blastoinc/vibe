@@ -1,0 +1,13 @@
+{
+  "version": 5,
+  "supported_languages": ["en", "es"],
+  "default_language": "en",
+  "intl_locales": { "en": "en-US", "es": "es-ES" },
+  "invariants": [
+    "Localize all user-facing copy. No hardcoded UI copy.",
+    "Require 100% key and placeholder parity with no empty values in both catalogs.",
+    "Use shared Intl.DateTimeFormat helpers for locale-aware English and Spanish dates and times. No hardcoded English-only dates or times.",
+    "Normalize BCP-47 primary subtags. Prefer preferred_language or locale, then device languages or weighted Accept-Language, then en.",
+    "Keep API fields optional, additive and backward-compatible. Preserve existing sample schemas and prompts."
+  ]
+}

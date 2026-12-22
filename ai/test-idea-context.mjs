@@ -1,0 +1,306 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import test from "node:test";
+import { checkId, exact } from "./context.mjs";
+import { createVibeServer } from "./idea-generator.mjs";
+import { SystemContextStore } from "./system-context.mjs";
+
+const context = "/api/context/system";
+const sessions = "/api/idea-generator/sessions";
+const interest = { category: "interest", content: "Urban gardening" };
+
+function api(store = new SystemContextStore()) {
+  const server = createVibeServer({ contextStore: store });
+  return (method, url, body, expected = 200) => new Promise((resolve, reject) => {
+    const req = Object.assign(Readable.from(body ? [JSON.stringify(body)] : []), { method, url });
+    server.emit("request", req, {
+      writeHead(status) { this.status = status; },
+      end(text) {
+        try {
+          const data = JSON.parse(text);
+          assert.equal(this.status, expected, text);
+          assert.equal(data.ok, expected === 200);
+          assert.equal(data.api_version, "2026-12-22");
+          if (!data.ok) {
+            assert.match(data.error.code, /^[a-z_]+$/);
+            assert.ok(data.error.message);
+          }
+          resolve(data);
+        } catch (error) { reject(error); }
+      },
+    });
+  });
+}
+
+test("context settings, atomic batches, deduplication, edits and durable forgets", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "vibe-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const filePath = join(dir, "context.json");
+  const call = api(new SystemContextStore({ filePath }));
+  const initial = await call("GET", context);
+  assert.equal(initial.service, "vibe");
+  assert.equal(initial.revision, 0);
+  assert.ok(initial.capabilities.includes("system_context"));
+  const settings = await call("PUT", context + "/settings", { auto_learn: false,
+    peers: { core_url: "https://core.example" }, bots_url: "https://bots.example" });
+  assert.equal(settings.peers.bots_url, "https://bots.example");
+  assert.equal(settings.peers.core_url, "https://core.example");
+  const learn = context + "/learn";
+  const skipped = await call("POST", learn, { entry: interest });
+  assert.equal(skipped.skipped, true);
+  assert.equal(skipped.revision, settings.revision);
+  assert.deepEqual(skipped.learned, []);
+  await call("POST", learn, { explicit: true, entries: [interest, { ...interest, confidence: 2 }] }, 400);
+  assert.deepEqual((await call("GET", context)).entries, []);
+  const first = await call("POST", learn, { explicit: true, entry: interest });
+  const { id } = first.learned[0];
+  assert.equal(first.learned[0].version, 1);
+  const second = await call("POST", learn, { explicit: true, entry: { ...interest, content: " URBAN   gardening " } });
+  assert.equal(second.entries.length, 1);
+  assert.equal(second.learned[0].id, id);
+  assert.equal(second.learned[0].version, 2);
+  const path = context + "/" + id;
+  const edit = await call("PATCH", path, { pinned: true, category: "goal", content: "Grow beans", confidence: 0.8 });
+  assert.equal(edit.entry.version, 3);
+  assert.equal(edit.entry.pinned, true);
+  assert.deepEqual((await call("GET", context + "?category=goal&q=BEAN")).entries, [edit.entry]);
+  assert.deepEqual((await call("GET", context + "?category=interest")).entries, []);
+  const removed = await call("DELETE", path);
+  assert.equal(removed.forgotten, true);
+  assert.equal(removed.entry.version, 4);
+  assert.equal(removed.entry.active, false);
+  assert.equal(removed.entry.pinned, false);
+  assert.ok(removed.entry.updated_at > edit.entry.updated_at);
+  const restored = api(new SystemContextStore({ filePath }));
+  assert.deepEqual((await restored("GET", context)).entries, []);
+  assert.deepEqual((await restored("GET", context + "?include_forgotten=true")).entries, [removed.entry]);
+  await restored("PUT", context + "/settings", { auto_learn: true });
+  assert.deepEqual((await restored("POST", learn, { entry: edit.entry })).learned, []);
+  await restored("PATCH", context + "/missing", { pinned: true }, 404);
+});
+
+test("peer exchange matches normalized entries and propagates pins and tombstones", async () => {
+  const local = new SystemContextStore();
+  const remote = api();
+  local.settings({ core_url: "https://core.example", bots_url: "https://bots.example" });
+  const [row] = local.learn({ entry: interest }).learned;
+  const other = await remote("POST", context + "/learn", { entry: { category: "goal", content: "Ship" } });
+  const pinned = await remote("POST", context + "/sync", { entries: [{ ...row, pinned: true, version: 2 }] });
+  assert.equal(pinned.merged_count, 1);
+  assert.equal(pinned.delta.length, 2);
+  const calls = [];
+  const exchange = async (url, options) => {
+    calls.push(url);
+    const body = JSON.parse(options.body);
+    assert.equal(body.source_service, "vibe");
+    const response = await remote(options.method, new URL(url).pathname, body);
+    return { ok: true, json: async () => response };
+  };
+  await local.syncWithPeers(exchange);
+  assert.deepEqual(calls, ["https://core.example" + context + "/sync", "https://bots.example" + context + "/sync"]);
+  assert.equal(local.list().entries[0].pinned, true);
+  assert.deepEqual(local.list().entries[1], other.learned[0]);
+  const forgotten = local.update(row.id, {}, true).entry;
+  await local.syncWithPeers(exchange);
+  const stale = await remote("POST", context + "/sync", { entries: [{ ...row, id: "duplicate" }] });
+  assert.equal(stale.merged_count, 0);
+  assert.deepEqual(stale.entries.find(entry => entry.id === row.id), forgotten);
+  assert.equal((await local.syncWithPeers(exchange)).merged_count, 0);
+});
+
+test("adaptive interview, refinement, project inventory and learning", async () => {
+  const call = api();
+  await call("POST", context + "/learn", { entries: [interest, { category: "preference", content: "Two weekends" }] });
+  const { session } = await call("POST", sessions);
+  const path = sessions + "/" + session.id;
+  assert.deepEqual((await call("GET", path)).session, session);
+  assert.equal(session.next_question.id, "background");
+  assert.equal(session.known_context.length, 2);
+  await call("POST", path + "/generate", {}, 409);
+  const answer = (answer, question_id, status) => call("POST", path + "/answer", { answer, question_id }, status);
+  await answer("x", "interests", 409);
+  assert.equal((await answer("Horticulture; skills: Python", "background")).next_question.id, "target_users");
+  assert.equal((await answer("Apartment renters")).next_question.id, "goals");
+  const final = await answer("Sell workshops");
+  assert.equal(final.ready_to_generate, true);
+  assert.equal(final.progress.completed, final.progress.total);
+  const { ideas } = await call("POST", path + "/generate");
+  assert.ok(ideas.length >= 3 && ideas.length <= 5);
+  for (const idea of ideas) {
+    assert.match(idea.pitch, /Urban gardening/);
+    assert.equal(idea.target_user, "Apartment renters");
+    assert.ok(idea.recommended_stack.includes("Python"));
+    assert.match(idea.mvp_scope, /Two weekends/);
+    assert.match(idea.why_it_fits, /Sell workshops/);
+  }
+  const feedback = "Use Flutter and add watering reminders";
+  const refined = await call("POST", path + "/refine", { idea_id: ideas[1].id, feedback });
+  assert.equal(refined.session.refinements[0].feedback, feedback);
+  assert.ok(refined.idea.recommended_stack.includes("Flutter"));
+  assert.match(refined.idea.mvp_scope, /watering reminders/);
+  assert.match(refined.idea.pitch, /watering reminders/);
+  assert.ok(refined.idea.core_features.some(x => x.includes("watering reminders")));
+  const project = await call("POST", path + "/create-project", { project_name: "Bean Club" });
+  assert.equal(project.project.name, "Bean Club");
+  assert.match(project.starter_brief, /watering reminders/);
+  exact(project.blasto_spec, ["app", "revision", "buildService", "buildStatus", "connections", "secretReferences"]);
+  checkId(project.blasto_spec.app);
+  assert.equal(project.blasto_spec.app, "bean-club");
+  assert.deepEqual(project.learned_entries.map(x => x.content), ["Horticulture", "Skills: Python", "Sell workshops"]);
+  for (const entry of project.learned_entries) {
+    assert.equal(entry.source_service, "vibe");
+    assert.equal(entry.source_ref, "idea-generator:" + session.id);
+  }
+  assert.equal((await call("GET", context)).revision, project.revision);
+  assert.equal((await call("POST", sessions)).session.next_question.id, "target_users");
+  await call("PUT", context + "/settings", { auto_learn: false });
+  const disabled = await call("POST", path + "/create-project", { idea_id: ideas[0].id });
+  assert.deepEqual(disabled.learned_entries, []);
+});
+
+test("live Blasto Vibe server serves static files, capabilities and both APIs", async t => {
+  const server = createVibeServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const base = "http://127.0.0.1:" + server.address().port;
+  const get = async (path, options) => (await fetch(base + path, options)).json();
+  assert.match(await (await fetch(base)).text(), /Blasto Vibe/);
+  assert.equal((await fetch(base + "/idea-generator.js")).status, 200);
+  assert.deepEqual((await get("/api/capabilities")).capabilities, ["idea_generator", "system_context"]);
+  const post = body => ({ method: "POST", body: JSON.stringify(body) });
+  await get(context + "/learn", post({ entry: interest }));
+  const { session } = await get(sessions, post({}));
+  assert.equal(session.profile.interests, interest.content);
+  assert.equal((await get(sessions + "/" + session.id + "/answer", post({ answer: "Teaching" }))).next_question.id, "skills");
+  assert.equal((await get(context + "/learn", { method: "POST", body: "{" })).error.code, "invalid_json");
+});
+
+test("static assets and API errors", async () => {
+  const server = createVibeServer();
+  async function read(url, body) {
+    return new Promise(resolve => {
+      const req = Object.assign(Readable.from(body ? [body] : []), { method: body ? "POST" : "GET", url });
+      server.emit("request", req, {
+        writeHead(status) { this.status = status; },
+        end(data) { resolve({ status: this.status, text: data.toString() }); },
+      });
+    });
+  }
+  assert.match((await read("/")).text, /Blasto Vibe/);
+  for (const file of ["idea-generator.js", "idea-generator.css", "interview.js", "blog.css"]) {
+    assert.equal((await read("/" + file)).status, 200);
+  }
+  assert.equal((await read("/../ai/vibe.mjs")).status, 404);
+  assert.equal(JSON.parse((await read(context + "/learn", "{")).text).error.code, "invalid_json");
+  await api()("GET", "/api/missing", undefined, 404);
+  assert.deepEqual((await api()("GET", "/api/capabilities")).capabilities, ["idea_generator", "system_context"]);
+});
+
+test("a fresh profile learns all four topics and reuses them on the next interview", async () => {
+  const call = api();
+  const { session } = await call("POST", sessions);
+  const path = sessions + "/" + session.id;
+  const answers = ["Music", "Education", "Swift", "Students", "Paid lessons", "iOS"];
+  for (const answer of answers) await call("POST", path + "/answer", { answer });
+  await call("POST", path + "/generate");
+  const { learned_entries } = await call("POST", path + "/create-project");
+  assert.deepEqual(learned_entries.map(row => row.content), ["Music", "Education", "Skills: Swift", "Paid lessons"]);
+  const next = (await call("POST", sessions)).session;
+  assert.equal(next.next_question.id, "target_users");
+  assert.equal(next.profile.skills, "Swift");
+  assert.equal(next.profile.goals, "Paid lessons");
+});
+
+test("structured interview preserves legacy prompts and combines choices with custom answers", async () => {
+  const call = api();
+  const { session } = await call("POST", sessions);
+  const path = sessions + "/" + session.id + "/answer";
+  await call("POST", path, { answer: ["Music", 3] }, 400);
+  await call("POST", path, { selected: [], custom: " " }, 400);
+  let current = session;
+  for (const id of ["interests", "background", "skills", "target_users", "goals", "constraints"]) {
+    const q = current.next_question;
+    assert.equal(q.id, id);
+    assert.equal(q.question, q.text);
+    assert.equal(q.allow_custom, true);
+    const multi = ["interests", "background", "skills"].includes(id);
+    assert.equal(q.input_type, multi ? "multiselect" : "select");
+    assert.ok(q.options.length >= 2 && q.options.every(option => option.value && option.label));
+    const [a, b] = q.options.map(option => option.value);
+    const body = multi ? { answer: [a, " " + b], selected: [a], custom: " Extra " } : { selected: a };
+    const result = await call("POST", path, { ...body, question_id: id });
+    current = result.session;
+    assert.deepEqual(result.next_question, current.next_question);
+    assert.equal(current.profile[id], multi ? [a, b, "Extra"].join("; ") : a);
+  }
+  assert.ok(current.ready_to_generate);
+});
+
+test("worksheet defaults, partial updates, submission, durable learning and Markdown", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "vibe-plan-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const filePath = join(dir, "context.json");
+  const call = api(new SystemContextStore({ filePath }));
+  const base = "/api/worksheets";
+  await call("POST", base, {}, 400);
+  const { worksheet } = await call("POST", base, { topic: "Garden club" });
+  const path = base + "/" + worksheet.id;
+  assert.equal(worksheet.kind, "worksheet");
+  assert.equal(worksheet.status, "draft");
+  assert.deepEqual((await call("GET", base)).worksheets, [worksheet]);
+  for (const section of worksheet.sections) {
+    for (const q of section.questions) {
+      assert.deepEqual(worksheet.answers[q.id].value, q.default_value);
+      if (q.options) assert.ok(q.options.some(o => o.recommended && q.default_value.includes(o.value)));
+    }
+  }
+  await call("PATCH", path, { answers: { audience: "Changed", unknown: "bad" } }, 400);
+  assert.deepEqual((await call("GET", path)).worksheet, worksheet);
+  const { worksheet: draft } = await call("PATCH", path, { answers: {
+    features: { value: ["Feedback form", "Feedback form"], custom: "Seed exchange", note: "Check dates" },
+  } });
+  assert.equal(draft.status, "in_progress");
+  assert.deepEqual(draft.answers.features.value, ["Feedback form"]);
+  assert.deepEqual((await call("GET", context)).entries, []);
+  const result = await call("POST", path + "/submit", { answers: { platform: { value: "Mobile" } } });
+  assert.equal(result.worksheet.status, "submitted");
+  assert.deepEqual((await call("GET", path)).worksheet, result.worksheet);
+  assert.ok(result.applied_decisions.some(line => line.includes("Mobile")));
+  const saved = new SystemContextStore({ filePath }).list().entries;
+  assert.deepEqual(saved, result.learned_entries);
+  assert.ok(saved.some(row => row.source_ref === "worksheet:" + worksheet.id && row.content.includes("Seed exchange")));
+  assert.ok(saved.every(row => !row.content.includes("Check dates")));
+  const { markdown } = await call("GET", path + "?format=markdown");
+  assert.match(markdown, /^# Garden club/);
+  assert.match(markdown, /## First release/);
+  assert.match(markdown, /Feedback form, Seed exchange/);
+  assert.match(markdown, /Note: Check dates/);
+});
+
+test("worksheet applies to the selected idea even with automatic learning disabled", async () => {
+  const call = api();
+  await call("PUT", context + "/settings", { auto_learn: false });
+  const { session } = await call("POST", sessions);
+  const path = sessions + "/" + session.id;
+  for (const custom of ["Art", "Teaching", "Swift", "Students", "Practice", "iOS"]) {
+    await call("POST", path + "/answer", { custom });
+  }
+  const { ideas } = await call("POST", path + "/generate");
+  const idea = ideas[1];
+  const base = "/api/worksheets";
+  assert.equal((await call("POST", base, { idea })).worksheet.title, idea.title);
+  const { worksheet } = await call("POST", base, { session_id: session.id, idea_id: idea.id });
+  assert.equal(worksheet.answers.audience.value, "Students");
+  assert.deepEqual(worksheet.answers.features.value, [idea.core_features[0]]);
+  const result = await call("POST", base + "/" + worksheet.id + "/submit",
+    { answers: { experiment: { value: "Try a blind drawing challenge" } } });
+  assert.deepEqual(result.learned_entries, []);
+  const project = await call("POST", path + "/create-project", { idea_id: idea.id });
+  assert.match(project.starter_brief, /blind drawing challenge/);
+  assert.deepEqual((await call("GET", context)).entries, []);
+});

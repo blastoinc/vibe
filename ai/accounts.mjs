@@ -1,0 +1,66 @@
+import { createHash, randomBytes, scrypt } from "node:crypto";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { promisify } from "node:util";
+
+export const digest = value => createHash("sha256").update(value).digest("hex");
+export const secret = () => randomBytes(32).toString("hex");
+export const minute = 60000;
+export const day = 1440 * minute;
+export const preferences = { human_needed: true, bot_activity: true, worker_health: true };
+
+const derive = promisify(scrypt);
+export async function passwordHash(password, salt) {
+  return (await derive(password, salt, 64, { N: 65536, r: 8, p: 2, maxmem: 128 * 1024 ** 2 })).toString("hex");
+}
+
+// One Node process owns the file. Mutations are synchronous, including token consumption.
+export function accounts(file, now) {
+  let state = { users: [], tokens: [], sessions: [], attempts: [] };
+  if (file) {
+    try {
+      state = JSON.parse(readFileSync(file, "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  function save() {
+    for (const key of ["tokens", "sessions", "attempts"]) {
+      state[key] = state[key].filter(row => row.expires > now());
+    }
+    if (file) {
+      writeFileSync(file + ".tmp", JSON.stringify(state), { mode: 0o600 });
+      renameSync(file + ".tmp", file);
+    }
+  }
+  function issue(email, type) {
+    const token = secret();
+    const expires = now() + (type === "password_reset" ? 30 * minute : day);
+    state.tokens = state.tokens.filter(row => row.email !== email || row.type !== type);
+    state.tokens.push({ email, type, hash: digest(token), expires });
+    save();
+    return token;
+  }
+  function lookup(rows, token, type) {
+    if (typeof token !== "string") return;
+    const hash = digest(token);
+    return rows.find(row => row.hash === hash && row.type === type && row.expires > now());
+  }
+  function consume(token, type) {
+    const row = lookup(state.tokens, token, type);
+    if (row) state.tokens.splice(state.tokens.indexOf(row), 1);
+    return row;
+  }
+  function limited(email, action, max = 3) {
+    const key = digest(action + email);
+    if (state.attempts.length >= 4096) {
+      state.attempts = state.attempts.filter(row => row.expires > now());
+      if (state.attempts.length >= 4096) return true;
+    }
+    if (state.attempts.filter(row => row.key === key && row.expires > now()).length >= max) return true;
+    state.attempts.push({ key, expires: now() + 15 * minute });
+    save();
+    return false;
+  }
+  save();
+  return { state, save, issue, lookup, consume, limited };
+}
