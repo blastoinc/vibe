@@ -2,6 +2,8 @@
 
 Blasto Vibe is the commercial AI coding workspace. This repository is private.
 
+Marketing pages and site assets for Blasto Vibe (`blasto.dev/vibe/`) now live in the unified private website repository [`blastoinc/website`](https://github.com/blastoinc/website).
+
 See the [end-to-end setup and architecture guide](docs/SETUP.md) for the web workspace, account recovery, Cloudflare email, and mobile pairing.
 
 ## Seeded from blastoinc/blasto
@@ -16,7 +18,6 @@ These files were copied from [`blastoinc/blasto`](https://github.com/blastoinc/b
 - `ai/vibe-steakhouse-2.json`, `ai/vibe-steakhouse-2-replies.json`
 - `ai/vibe-steakhouse-3.json`, `ai/vibe-steakhouse-3-replies.json`
 - `ai/vibe-steakhouse-4.json`, `ai/vibe-steakhouse-4-replies.json`
-- `website/public/vibe/` — `blog.css`, `dining.css`, `dinner.jpg`, `post.css`
 
 ## Try the samples
 
