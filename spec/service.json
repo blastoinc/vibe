@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 1,
+  "revision": 2,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -162,7 +162,9 @@
         "model_picker",
         "sub_projects",
         "project_assets",
-        "push_notifications"
+        "push_notifications",
+        "in_app_docs",
+        "help_assistant"
       ],
       "envelope": {
         "success_fields": [
@@ -183,6 +185,56 @@
         "min_supported_version": "v1"
       },
       "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/auth/me",
+          "auth": "none",
+          "response_fields": {
+            "help_scope": { "type": "string", "description": "Opaque account scope for purging old Help sessions. Null when signed out." }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/help/docs",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "lang": { "type": "string", "required": false }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" },
+            "api_version": { "type": "string" },
+            "service": { "type": "string" },
+            "language": { "type": "string" },
+            "app_version": { "type": "string" },
+            "categories": { "type": "array" },
+            "articles": { "type": "array" }
+          },
+          "notes": "Frozen release guides with stable id, title, category, summary, body and keywords. Resolve lang before saved language, Accept-Language and en. X-Vibe-Help-User scopes sessionStorage to the account."
+        },
+        {
+          "method": "POST",
+          "path": "/api/help/ask",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "messages": { "type": "array", "required": true, "description": "1–24 user or assistant messages of 1–4000 trimmed characters ending with a user turn." },
+            "language": { "type": "string", "required": false },
+            "platform": { "type": "string", "required": false },
+            "page": { "type": "string", "required": false }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" },
+            "api_version": { "type": "string" },
+            "service": { "type": "string" },
+            "product": { "type": "string" },
+            "language": { "type": "string" },
+            "answer": { "type": "string" },
+            "citations": { "type": "array", "description": "Local article id, title and category." },
+            "ai_configured": { "type": "boolean" },
+            "provider": { "type": "string", "description": "Null on fallback." },
+            "model": { "type": "string", "description": "Null on fallback." }
+          },
+          "notes": "Optional X-Vibe-Help-User rejects stale sessions. Use only the verified caller’s Core connection and frozen Vibe articles. Fall back to localized excerpts."
+        },
         {
           "method": "GET",
           "path": "/api/health",
@@ -216,6 +268,8 @@
           "path": "/api/auth/login",
           "auth": "none",
           "request_fields": {
+            "preferred_language": { "type": "string", "required": false },
+            "locale": { "type": "string", "required": false },
             "email": {
               "type": "string",
               "required": true
@@ -1234,9 +1288,16 @@
         "work_type_routing",
         "resolved_model_metadata",
         "job_submission",
-        "job_status"
+        "job_status",
+        "help_assistant"
       ],
       "required_endpoints": [
+        {
+          "method": "POST",
+          "path": "/api/help/ask",
+          "required_request_fields": ["messages", "product", "language", "platform", "page", "docs"],
+          "required_response_fields": ["answer", "citations", "ai_configured", "provider", "model"]
+        },
         {
           "method": "GET",
           "path": "/api/health"
@@ -1260,7 +1321,7 @@
           ]
         }
       ],
-      "fallback_behavior": "Report that code jobs are unavailable and keep the user's draft; never report an unsubmitted job as accepted."
+      "fallback_behavior": "For help, return localized Vibe excerpts with ai_configured false. Report that code jobs are unavailable and keep the user's draft; never report an unsubmitted job as accepted."
     },
     {
       "service": "core",

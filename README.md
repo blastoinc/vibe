@@ -309,3 +309,24 @@ totalBadge(state); // 0
 
 Unknown registration, notification and project IDs are rejected. Notifications for a project since removed from the tree count only toward `totalBadge`.
 State holds device tokens and `auth` keys, so store it privately.
+
+## Help & Docs
+
+Open Help & Docs from the signed-in setup page or workspace. Desktop clients can
+open `#help/docs`, `#help/assistant`, `?help=docs` or `?help=assistant`.
+The reader searches the six guides shipped with this release. The assistant
+sends recent chat turns and matching guides to Blasto Core. When AI is
+unavailable it displays local excerpts. Clear chat removes the current history.
+
+Run the account server with `node ai/server.mjs`. If serving a separate
+workspace, point both processes at the same private absolute `VIBE_DB` path
+and serve them behind the same origin so the sign-in cookie reaches Help.
+Only the account server writes this file. Mobile clients use their Vibe bearer
+session. A workspace user ID alone does not authenticate a request.
+
+Set `VIBE_CORE_URL` to the trusted HTTPS base URL (HTTP for loopback development)
+and supply `VIBE_CORE_USER_TOKENS` through the server secret store as a JSON
+object mapping lowercase Vibe account emails to individual Core bearer tokens.
+Verify the account email in Blasto Vibe before using AI. Provision each mapping only after confirming account ownership. Remove it when
+access ends. The service heartbeat token cannot enable AI. Configure each
+user's provider and model in Blasto Core. Leave the mapping unset for local excerpts.

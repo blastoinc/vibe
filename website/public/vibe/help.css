@@ -1,0 +1,39 @@
+#vibe-help, #help-entry {
+  --paper: #f7f6f2;
+  --card: #fffefa;
+  --accent: #ad4828;
+  --ink: #1f1e1d;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  border-radius: 1rem;
+  font: 1rem/1.55 system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  #vibe-help, #help-entry {
+    --paper: #1f1e1d;
+    --card: #282725;
+    --accent: #f29a75;
+    --ink: #f7f6f2;
+    color-scheme: dark;
+  }
+}
+#vibe-help { width: min(44rem, 94vw); max-height: 88dvh; padding: clamp(.8rem, 3vw, 1.6rem); overflow-wrap: anywhere; box-sizing: border-box }
+#vibe-help::backdrop { background: #1f1e1d88 }
+#vibe-help .help-row { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin: .8rem 0 }
+#vibe-help .help-row:first-child { margin-top: 0 }
+#vibe-help .help-row:first-child button:last-child { margin-left: auto }
+#vibe-help :is(button, textarea, input, select), #help-entry {
+  background: var(--card); color: var(--ink); font: inherit; padding: .55rem .8rem; margin: 0;
+  border: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); border-radius: .7rem; max-width: 100%;
+}
+#vibe-help :is(textarea, input) { flex: 1 1 15rem; min-width: 0 }
+#vibe-help button, #help-entry, #vibe-help summary { cursor: pointer; color: var(--accent); font-weight: 600 }
+#vibe-help button[aria-pressed=true], #vibe-help form button:first-of-type { background: var(--accent); color: var(--card) }
+#vibe-help :is(details, .help-user, .help-assistant) { background: var(--card); padding: 1rem; margin: .7rem 0; border-radius: .85rem }
+#vibe-help summary { font-size: 1.1rem }
+#vibe-help strong, #vibe-help small { display: block; color: inherit; font: inherit; text-transform: none; letter-spacing: normal; margin-top: .6rem }
+#vibe-help p { white-space: pre-wrap; margin: .5rem 0 }
+#vibe-help .help-log { overflow: auto; max-height: 48dvh }
+#vibe-help .help-user { margin-left: 15%; border-right: .25rem solid var(--accent) }
+#vibe-help .help-log button { font-size: .88rem; border-radius: 1rem; margin: .25rem .25rem 0 0; text-align: left }

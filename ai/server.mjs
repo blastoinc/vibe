@@ -1,3 +1,4 @@
+import { helpAssets, helpCapabilities, helpScope, serveHelp } from "./help.mjs";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { accounts, day, digest, minute, passwordHash, preferences, secret } from
 import { createMailer } from "./email.mjs";
 
 import { reviewSamples } from "./vibe.mjs";
-import { resolveLanguage } from "../website/public/vibe/languages.mjs";
+import { normalizeLanguage, resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 
 const root = new URL("../website/public/vibe/", import.meta.url);
@@ -56,11 +57,12 @@ export function handleRequest(req, res) {
 
 // Keep the setup server's public URLs separate from the workspace and license pages.
 const setupAssets = new Map([
+  ...Array.from(helpAssets.keys(), name => ["/vibe/" + name, "/" + name]),
   ["/", "/setup.html"],
   ["/settings.js", "/setup.js"],
   ["/settings.css", "/setup.css"],
 ]);
-const discovery = { api_version: 1, capabilities: ["setup_walkthrough", "email_preferences",
+const discovery = { api_version: 1, ...helpCapabilities, capabilities: [...Object.keys(helpCapabilities), "setup_walkthrough", "email_preferences",
   "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions"] };
 const events = {
   human_needed: "Planning Worksheet awaiting your input",
@@ -90,12 +92,13 @@ async function input(req) {
   check(false);
 }
 
-export function createVibe({ env = process.env, file = env.VIBE_DB, now = Date.now,
+export function createVibe({ env = process.env, sendCore = fetch, file = env.VIBE_DB, now = Date.now,
   mail = createMailer(env, fetch, item => {
     if (env.VIBE_DEV_OUTBOX === "1") console.log(item.text);
   }) } = {}) {
   const origin = new URL(env.VIBE_URL || "http://localhost:8787").origin;
-  const { state, save, issue, lookup, consume, limited } = accounts(file, now);
+  const database = accounts(file, now);
+  const { state, save, issue, lookup, consume, limited } = database;
   const find = email => state.users.find(user => user.email === email);
   const admin = user => user?.role === "owner";
   const config = digest([mail.mode, env.EMAIL_FROM, env.EMAIL_REPLY_TO, env.CLOUDFLARE_ACCOUNT_ID].join("|"));
@@ -149,7 +152,8 @@ export function createVibe({ env = process.env, file = env.VIBE_DB, now = Date.n
     const user = session && find(session.email);
     const ok = { ok: true };
     if (path === "GET /api/capabilities") return discovery;
-    if (path === "GET /api/auth/me") return { ...discovery, ownerNeeded: !state.users.length,
+    if (path === "GET /api/auth/me") return { ...discovery, help_scope: user ? helpScope(user) : null,
+      ownerNeeded: !state.users.length,
       user: user ? { email: user.email, role: user.role, verified: user.verified } : null };
     if (path === "POST /api/setup/heartbeat") {
       check(["worker", "core", "bots"].includes(body.service));
@@ -204,6 +208,8 @@ export function createVibe({ env = process.env, file = env.VIBE_DB, now = Date.n
         const hash = await passwordHash(body.password, account?.salt || secret());
         check(account && timingSafeEqual(Buffer.from(hash), Buffer.from(account.hash)), 401, "Invalid login");
       }
+      const language = normalizeLanguage(body.preferred_language) ?? normalizeLanguage(body.locale);
+      if (language) account.preferred_language = language;
       const token = secret();
       const mobile = body.mobile === true;
       state.sessions.push({ hash: digest(token), email, mobile, expires: now() + 7 * day });
@@ -272,14 +278,18 @@ export function createVibe({ env = process.env, file = env.VIBE_DB, now = Date.n
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'");
     try {
-      const file = setupAssets.get(req.url);
+      const url = new URL(req.url, origin);
+      const file = setupAssets.get(url.pathname);
       if (req.method === "GET" && file) {
-        res.setHeader("Content-Type", file.endsWith("js") ? "text/javascript" :
+        res.setHeader("Content-Type", file.endsWith(".json") ? "application/json" : file.endsWith("js") ? "text/javascript" :
           file.endsWith("css") ? "text/css" : "text/html; charset=utf-8");
         return res.end(await readFile(new URL("../website/public/vibe" + file, import.meta.url)));
       }
       res.setHeader("Content-Type", "application/json");
       if (req.headers.origin && req.method !== "GET") check(req.headers.origin === origin, 403);
+      if (url.pathname.startsWith("/api/help/")) {
+        return await serveHelp(req, res, url, { database, env, send: sendCore });
+      }
       res.end(JSON.stringify(await route(req, res)));
     } catch (error) {
       res.statusCode = error.status || 500;

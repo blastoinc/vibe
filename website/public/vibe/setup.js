@@ -1,3 +1,4 @@
+import { helpSession } from "/vibe/help.mjs";
 const el = id => document.getElementById(id);
 const notice = message => el("notice").textContent = message;
 async function api(path, data, method = data ? "POST" : "GET") {
@@ -15,7 +16,7 @@ function on(id, fn, event = "click") {
   });
 }
 const links = new URLSearchParams(location.hash.slice(1));
-history.replaceState(null, "", "/");
+if (!location.hash.startsWith("#help/")) history.replaceState(null, "", "/" + location.search);
 const fields = el("access").elements;
 const actions = { login: "Sign in", signup: "Create account", "forgot-password": "Request password reset",
   "reset-password": "Reset password", "verify-email/confirm": "Verify email" };
@@ -85,7 +86,8 @@ async function refresh(dismissed) {
   }
 }
 async function load() {
-  const { user, ownerNeeded } = await api("auth/me");
+  const { user, ownerNeeded, help_scope } = await api("auth/me");
+  helpSession(help_scope);
   if (!user) return show(ownerNeeded ? "signup" : "login");
   el("auth").hidden = true;
   el("workspace").hidden = el("logout").hidden = false;
@@ -99,7 +101,7 @@ async function load() {
 on("dismiss", () => refresh(true));
 on("open", () => refresh(false));
 on("refresh", () => refresh());
-on("logout", async () => { await api("auth/logout", {}); location.reload(); });
+on("logout", async () => { await api("auth/logout", {}); helpSession(false); location.reload(); });
 on("test", async () => {
   const status = await api("email/test", {});
   notice(status.tested ? "Test accepted. Check your inbox." : "Test saved in local outbox.");

@@ -34,6 +34,7 @@ test("legacy defaults, capabilities and persistent workspace isolation", async t
   const handler = createVibeHandler(file);
   const api = client(handler);
   assert.deepEqual((await api("capabilities")).capabilities, {
+    in_app_docs: true, help_assistant: true,
     multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true,
   });
   assert.equal((await api("projects/old")).project.workspace_id, "default");
