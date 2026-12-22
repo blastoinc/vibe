@@ -4,7 +4,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
 import { read } from "./context.mjs";
-import { rehearse } from "./vibe.mjs";
+import { API_VERSION, capabilities, createVibeStore, handleVibeRequest, rehearse } from "./vibe.mjs";
 
 const question = "Does this app already have a Codemagic account it can use for builds?";
 const switchedQuestion = "Does this app already have a Bitrise account it can use for builds?";
@@ -291,4 +291,125 @@ export function checkVibe() {
   checkDisconnectedTrials();
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) checkVibe();
+async function checkBridge() {
+  const store = createVibeStore();
+  async function call(path, method = "GET", data, status = 200) {
+    const request = new Request("http://localhost/api/" + path, {
+      method, body: JSON.stringify(data),
+    });
+    const response = await handleVibeRequest(request, store);
+    const result = await response.json();
+    assert.equal(response.status, status, JSON.stringify(result));
+    assert.equal(result.api_version, "2026-12-22");
+    assert.equal(result.ok, status < 400);
+    if (!result.ok) {
+      assert.ok(result.error.code && result.message);
+      assert.equal(result.error.message, result.message);
+    }
+    return result;
+  }
+
+  assert.equal(API_VERSION, "2026-12-22");
+  for (const path of ["capabilities", "vibe/capabilities"]) {
+    assert.deepEqual(await call(path), { ok: true, ...capabilities });
+  }
+  assert.equal(capabilities.service, "vibe");
+  const projects = "vibe/projects";
+  const create = async data => (await call(projects, "POST", data, 201)).project;
+  const bots = { origin: "bots", bot_id: "chef", thread_id: "menu" };
+  const root = await create({ name: "Dinner Club", ...bots });
+  assert.deepEqual(root.linked_threads, ["menu"]);
+  assert.equal(root.slug, "dinner-club");
+  const site = await create({ name: "Website" });
+  assert.equal(site.origin, "vibe");
+  for (const origin of ["vibe", "bots"]) {
+    const child = await create({ name: origin, parent_id: site.id, origin });
+    assert.equal(child.origin, origin);
+    assert.equal(child.parent_id, site.id);
+  }
+  await call(projects, "POST", { name: "Bad", parent_id: "missing" }, 400);
+  await call(projects + "/missing/context", "GET", undefined, 404);
+  const path = projects + "/" + root.id;
+  const patch = { name: "Supper", description: "Winter", status: "draft", context: "Start" };
+  const { project } = await call(path, "PATCH", patch);
+  assert.equal(project.name, patch.name);
+  assert.equal(project.description, patch.description);
+  assert.equal(project.status, patch.status);
+  const context = path + "/context";
+  const note = { ...bots, event_id: "sync-1", thread_id: "dessert", author: "Chef",
+    kind: "decision", summary: "Cherries", details: { count: 4 } };
+  const { entry } = await call(context, "POST", note);
+  assert.deepEqual(entry.details, note.details);
+  for (const key of ["id", "event_id"]) {
+    const retry = await call(context, "POST", { [key]: note.event_id, summary: "Replay" });
+    assert.deepEqual(retry.entry, entry);
+  }
+  await call(context, "POST", { id: "sync-2", summary: "Approved" });
+  const history = (await call(context)).context_entries;
+  assert.deepEqual(history.map(row => row.origin), ["vibe", "bots", "vibe"]);
+  assert.equal(history[1].author, "Chef");
+  for (const type of ["create_subproject", "create_task", "create_artifact", "update_status"]) {
+    const result = await call(path + "/actions", "POST", { ...bots, type,
+      payload: { title: "Recipe", status: "ready" } }, 201);
+    assert.equal(result.action.type, type);
+    assert.equal(result.entry.kind, type);
+    if (type === "create_subproject") assert.equal(result.subproject.parent_id, root.id);
+  }
+  await call(path + "/actions", "POST", { type: "unknown" }, 400);
+  const children = await call(projects + "?parent_id=" + root.id);
+  assert.deepEqual(children.projects.map(row => row.name), ["Recipe"]);
+  const search = await call(projects + "?q=CHERRIES");
+  assert.equal(search.projects.length, 1);
+  const [updated] = search.projects;
+  assert.deepEqual(updated.linked_threads, ["menu", "dessert"]);
+  assert.equal(updated.actions.length, 4);
+  assert.equal(updated.context_entries.length, 7);
+  assert.equal(updated.status, "ready");
+  assert.equal(updated.context_summary, updated.recent_activity[0].summary);
+
+  const config = "storage/config";
+  const test = "storage/test";
+  const initial = await call(config);
+  const local = { provider: "local" };
+  assert.deepEqual(initial.config, { database: local, object_storage: local });
+  assert.deepEqual(initial.providers, capabilities.capabilities.storage_backends);
+  const d1 = { provider: "d1", binding: "VIBE_DB", database_id: "db-1" };
+  const drive = { provider: "hyperdrive", binding: "DRIVE", hyperdrive_id: "hd", connection_env: "DB_URL" };
+  const r2 = { provider: "r2", binding: "FILES", bucket: "files" };
+  const s3 = { provider: "s3", bucket: "files", region: "us-east-1",
+    access_key_env: "ACCESS_KEY", secret_key_env: "SECRET_KEY", endpoint: "https://files.example.org" };
+  const azure = { provider: "azure_blob", account: "team", container: "files", credential_env: "SAS_TOKEN" };
+  const gcs = { provider: "gcs", bucket: "files", project_id: "demo", credential_env: "GCS_KEY" };
+  let saved = initial.config;
+  for (const [database, object_storage] of [[local, { ...local, path: "./files" }],
+    [d1, r2], [drive, s3], [local, azure], [d1, gcs]]) {
+    const data = { database, object_storage };
+    assert.ok((await call(test, "POST", data)).checks.every(check => check.ok));
+    assert.deepEqual((await call(config)).config, saved);
+    await call(config, "PUT", data);
+    assert.deepEqual((await call(config)).config, data);
+    saved = data;
+  }
+  for (const [database, object_storage] of [
+    [{ ...local, path: 42 }, local], [local, { ...local, path: "" }],
+    [{ ...d1, database_id: "" }, local], [{ ...drive, connection_env: "bad-name" }, local],
+    [local, { ...r2, binding: "1bad" }], [local, { ...s3, secret_key: "PRIVATE" }],
+    [local, { ...s3, endpoint: "https://user:PRIVATE@example.org" }],
+    [local, { ...azure, endpoint: "https://example.org/?sig=PRIVATE" }],
+    [local, { ...azure, container: "" }], [local, { ...gcs, credential_env: "PRIVATE key" }],
+    [local, { provider: "unknown" }], [local, { ...r2, endpoint: "invalid" }],
+  ]) {
+    for (const [path, method] of [[test, "POST"], [config, "PUT"]]) {
+      const result = await call(path, method, { database, object_storage }, 400);
+      assert.ok(result.checks.some(check => !check.ok));
+      assert.ok(!JSON.stringify(result).includes("PRIVATE"));
+    }
+    assert.deepEqual((await call(config)).config, saved);
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  checkVibe();
+  await checkBridge();
+  console.log("Vibe bridge and storage checks passed.");
+}

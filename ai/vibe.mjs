@@ -1,4 +1,5 @@
-// Offline examples only. No service calls, credential resolution or commands.
+// The sample reviewer stays offline. The workspace server starts only when requested.
+export { API_VERSION, capabilities, createVibeServer, createVibeStore, handleVibeRequest } from "./bridge.mjs";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
