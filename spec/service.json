@@ -1,0 +1,1391 @@
+{
+  "version": 5,
+  "kind": "service",
+  "service": "vibe",
+  "repo": "blastoinc/vibe",
+  "revision": 1,
+  "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
+  "runtime": [
+    "node",
+    "cloudflare-worker"
+  ],
+  "compatibility": {
+    "policy": "additive-only",
+    "min_client_api_version": "v1",
+    "supports_unupdated_clients": true,
+    "rules": [
+      "Never remove or rename endpoints, fields or capabilities, or change response shapes or types.",
+      "New request fields are optional with sensible defaults; new response fields are additive.",
+      "Responses the Flutter app already reads are flat JSON and stay flat. The declared envelope applies to endpoints returning data:object; never retrofit it onto others.",
+      "Endpoints noted as Planned are the target contract; remove the note in the PR that implements them."
+    ]
+  },
+  "architecture": {
+    "boundaries": [
+      "Vibe owns the workspace UI and its /api surface.",
+      "Core owns job routing and execution, voice presets, access control, tenancy, email delivery and preferences, onboarding state and canonical learned context; Vibe reaches them only through the declared core.* interfaces.",
+      "The Flutter client lives in blastoinc/vibe-app and talks only to the public /api surface."
+    ],
+    "storage": {
+      "durable_backends": [
+        "d1",
+        "hyperdrive",
+        "durable_objects"
+      ],
+      "blob_backends": [
+        "r2",
+        "s3",
+        "azure_blob",
+        "gcs"
+      ],
+      "worker_local_rules": [
+        "Worker memory and isolate globals are disposable caches; never the only copy of state.",
+        "The cloudflare-worker runtime has no durable local filesystem.",
+        "Durable and blob backends are chosen independently."
+      ]
+    },
+    "auth": {
+      "mechanisms": [
+        "bearer",
+        "session",
+        "github_oauth",
+        "cloudflare_access"
+      ],
+      "rbac_scopes": [
+        "vibe",
+        "project"
+      ],
+      "mfa_methods": [
+        "totp",
+        "webauthn",
+        "passkey"
+      ],
+      "invariants": [
+        "Every endpoint declared with auth other than none authorizes the caller on the server.",
+        "RBAC is checked at vibe and project scope; client-side hiding is not authorization.",
+        "No session is issued until a required MFA challenge succeeds.",
+        "Secrets and provider credentials are never returned to clients, logged or committed."
+      ]
+    },
+    "vcs_providers": [
+      "github",
+      "bitbucket",
+      "origin"
+    ],
+    "client_parity": {
+      "counterpart_repo": "blastoinc/vibe-app",
+      "rules": [
+        "Any user-facing feature or API change ships in the web client and vibe-app, or links a tracking PR or issue for the other.",
+        "Un-updated mobile builds must keep working against a newer server.",
+        "Clients ignore unknown response fields and default missing ones."
+      ]
+    }
+  },
+  "invariants": [
+    {
+      "id": "visible-resolved-model",
+      "rule": "The resolved model, family and speed are always visible, including when selection is auto.",
+      "severity": "must"
+    },
+    {
+      "id": "flutter-parity",
+      "rule": "Web features and APIs stay in parity with the Flutter app in blastoinc/vibe-app.",
+      "severity": "must"
+    },
+    {
+      "id": "vcs-merge-guardrails",
+      "rule": "Merge only an open, mergeable, conflict-free pull request with passing checks, rechecked by the server, after the user confirms target and method.",
+      "severity": "must"
+    },
+    {
+      "id": "idea-generator",
+      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted.",
+      "severity": "must"
+    },
+    {
+      "id": "planning-worksheets",
+      "rule": "Structured clarifying prompts offer dropdowns, checkboxes, suggested ideas and optional custom input; Planning Worksheets are navigable, multi-section decision documents with jump-nav, defaults, notes, progress and one-click apply.",
+      "severity": "must"
+    },
+    {
+      "id": "learned-context-controls",
+      "rule": "Users can view, edit, sync, pin and forget system learned context.",
+      "severity": "must"
+    },
+    {
+      "id": "tenant-isolation",
+      "rule": "Every user has an isolated tenant by default; cross-tenant access requires an explicit project share, authorized by RBAC on the server.",
+      "severity": "must"
+    },
+    {
+      "id": "attributed-bot-activity",
+      "rule": "Bots post activity and mark or tag items and milestones only within their tenant and granted scopes; each is attributed server-side and shown in web, vibe-app and bots-app.",
+      "severity": "must"
+    },
+    {
+      "id": "guided-setup",
+      "rule": "Users have a guided setup wizard and an architecture walkthrough.",
+      "severity": "must"
+    },
+    {
+      "id": "email-preferences",
+      "rule": "Email goes through Core using Cloudflare Email Sending; optional notifications honor user preferences, while verification and security/2FA email is always sent.",
+      "severity": "must"
+    },
+    {
+      "id": "backward-compatibility",
+      "rule": "API changes are additive only and never break existing clients.",
+      "severity": "must"
+    },
+    {
+      "id": "blasto-branding",
+      "rule": "User-facing surfaces and docs use only Blasto branding: Blasto, Blasto Core, Blasto Vibe, Blasto Bots, Blasto Inc, blastoinc, blasto.dev.",
+      "severity": "must"
+    }
+  ],
+  "provides": [
+    {
+      "id": "vibe.workspace.v1",
+      "api_version": "v1",
+      "discovery_endpoint": "/api/capabilities",
+      "capabilities": [
+        "health",
+        "auth",
+        "chat",
+        "code",
+        "voice_ws",
+        "model_picker",
+        "sub_projects",
+        "project_assets",
+        "push_notifications"
+      ],
+      "envelope": {
+        "success_fields": [
+          "ok",
+          "api_version",
+          "data"
+        ],
+        "error_fields": [
+          "ok",
+          "error",
+          "code"
+        ],
+        "content_type": "application/json"
+      },
+      "compatibility": {
+        "additive_only": true,
+        "defaults_for_missing_fields": true,
+        "min_supported_version": "v1"
+      },
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/health",
+          "auth": "none",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. The app checks this before saving a server. Response is flat JSON; never wrap it in the envelope."
+        },
+        {
+          "method": "GET",
+          "path": "/api/capabilities",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "auth": "none",
+          "request_fields": {
+            "email": {
+              "type": "string",
+              "required": true
+            },
+            "password": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "response_fields": {
+            "token": {
+              "type": "string"
+            },
+            "sessionToken": {
+              "type": "string"
+            },
+            "challengeId": {
+              "type": "string"
+            },
+            "methods": {
+              "type": "array"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Returns token or sessionToken, or challengeId with methods (totp, webauthn, passkey). Response is flat JSON; never wrap it in the envelope."
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/verify",
+          "auth": "none",
+          "request_fields": {
+            "challengeId": {
+              "type": "string",
+              "required": true
+            },
+            "method": {
+              "type": "string",
+              "required": true
+            },
+            "code": {
+              "type": "string"
+            },
+            "credential": {
+              "type": "object"
+            }
+          },
+          "response_fields": {
+            "token": {
+              "type": "string"
+            },
+            "sessionToken": {
+              "type": "string"
+            },
+            "challengeId": {
+              "type": "string"
+            },
+            "methods": {
+              "type": "array"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. code is for totp; credential is for webauthn and passkey. Response is flat JSON; never wrap it in the envelope."
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/github",
+          "auth": "none",
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Browser redirect flow that ends by showing a session token to paste into the app."
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/cloudflare",
+          "auth": "none",
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Cloudflare Access browser flow that ends by showing a session token to paste into the app."
+        },
+        {
+          "method": "POST",
+          "path": "/api/chat",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "projectId": {
+              "type": "string",
+              "required": true
+            },
+            "flow": {
+              "type": "string",
+              "required": true
+            },
+            "model": {
+              "type": "string",
+              "required": true
+            },
+            "message": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "response_fields": {
+            "reply": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "family": {
+              "type": "string"
+            },
+            "speed": {
+              "type": "string"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. model is family/model. Response model, family and speed report what was resolved. Response is flat JSON; never wrap it in the envelope."
+        },
+        {
+          "method": "POST",
+          "path": "/api/code",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "projectId": {
+              "type": "string",
+              "required": true
+            },
+            "flow": {
+              "type": "string",
+              "required": true
+            },
+            "model": {
+              "type": "string",
+              "required": true
+            },
+            "message": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "response_fields": {
+            "reply": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "family": {
+              "type": "string"
+            },
+            "speed": {
+              "type": "string"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Same shape as /api/chat. Response is flat JSON; never wrap it in the envelope."
+        },
+        {
+          "method": "WS",
+          "path": "/api/voice",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "projectId": {
+              "type": "string",
+              "required": true
+            },
+            "flow": {
+              "type": "string",
+              "required": true
+            },
+            "model": {
+              "type": "string",
+              "required": true
+            },
+            "voice": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. First JSON text frame carries the request fields, then binary mono 24 kHz PCM16 audio. Server sends plain-text transcript frames."
+        },
+        {
+          "method": "GET",
+          "path": "/api/projects",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "projects": {
+              "type": "array"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. The app keeps its project tree on the device today."
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "name": {
+              "type": "string",
+              "required": true
+            },
+            "parentId": {
+              "type": "string"
+            }
+          },
+          "response_fields": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "parentId": {
+              "type": "string"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. parentId creates a sub-project."
+        },
+        {
+          "method": "POST",
+          "path": "/api/assets",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "file": {
+              "type": "file",
+              "required": true
+            },
+            "id": {
+              "type": "string",
+              "required": true
+            },
+            "projectId": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. multipart/form-data. The app accepts any 2xx with an empty body or JSON object."
+        },
+        {
+          "method": "POST",
+          "path": "/api/assets/remove",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "id": {
+              "type": "string",
+              "required": true
+            },
+            "projectId": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. The app accepts any 2xx with an empty body or JSON object."
+        },
+        {
+          "method": "POST",
+          "path": "/api/push/register",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "token": {
+              "type": "string",
+              "required": true
+            },
+            "platform": {
+              "type": "string",
+              "required": true
+            },
+            "deviceId": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. The app accepts any 2xx with an empty body or JSON object."
+        },
+        {
+          "method": "POST",
+          "path": "/api/push/unregister",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "token": {
+              "type": "string",
+              "required": true
+            },
+            "platform": {
+              "type": "string",
+              "required": true
+            },
+            "deviceId": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Same shape as register."
+        }
+      ]
+    },
+    {
+      "id": "vibe.vcs.v1",
+      "api_version": "v1",
+      "discovery_endpoint": "/api/capabilities",
+      "capabilities": [
+        "vcs_github",
+        "vcs_bitbucket",
+        "vcs_origin",
+        "pipelines",
+        "pulls",
+        "merge_guardrails"
+      ],
+      "envelope": {
+        "success_fields": [
+          "ok",
+          "api_version",
+          "data"
+        ],
+        "error_fields": [
+          "ok",
+          "error",
+          "code"
+        ],
+        "content_type": "application/json"
+      },
+      "compatibility": {
+        "additive_only": true,
+        "defaults_for_missing_fields": true,
+        "min_supported_version": "v1"
+      },
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pipelines",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "pipelines": {
+              "type": "array"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Items: id, name, branch, commit, status, duration (display string). Response is flat JSON; never wrap it in the envelope."
+        },
+        {
+          "method": "POST",
+          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pipelines/{runId}/rerun",
+          "auth": "bearer_or_session",
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Body is an empty JSON object."
+        },
+        {
+          "method": "GET",
+          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pulls",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "pulls": {
+              "type": "array"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Items: number (integer), title, branch, base (optional), status, checks, checksSummary, mergeable (boolean), conflicts (boolean), comments (strings). Response is flat JSON; never wrap it in the envelope."
+        },
+        {
+          "method": "POST",
+          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pulls/{number}/comments",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "action": {
+              "type": "string",
+              "required": true
+            },
+            "body": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. action is comment, approve or requestChanges."
+        },
+        {
+          "method": "POST",
+          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pulls/{number}/merge",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "method": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. method is merge, squash or rebase. The server rechecks permission, open state, passing checks, mergeability and conflicts, and refuses otherwise."
+        }
+      ]
+    },
+    {
+      "id": "vibe.ideas.v1",
+      "api_version": "v1",
+      "discovery_endpoint": "/api/capabilities",
+      "capabilities": [
+        "interactive_idea_generator",
+        "idea_promotion"
+      ],
+      "envelope": {
+        "success_fields": [
+          "ok",
+          "api_version",
+          "data"
+        ],
+        "error_fields": [
+          "ok",
+          "error",
+          "code"
+        ],
+        "content_type": "application/json"
+      },
+      "compatibility": {
+        "additive_only": true,
+        "defaults_for_missing_fields": true,
+        "min_supported_version": "v1"
+      },
+      "endpoints": [
+        {
+          "method": "POST",
+          "path": "/api/idea-generator/sessions",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "projectId": {
+              "type": "string"
+            },
+            "topic": {
+              "type": "string"
+            }
+          },
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+        },
+        {
+          "method": "POST",
+          "path": "/api/idea-generator/sessions/{id}/message",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "message": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+        },
+        {
+          "method": "GET",
+          "path": "/api/idea-generator/sessions/{id}",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+        },
+        {
+          "method": "POST",
+          "path": "/api/idea-generator/sessions/{id}/promote",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "ideaId": {
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            }
+          },
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Promotes an idea to a project or Planning Worksheet."
+        }
+      ]
+    },
+    {
+      "id": "vibe.planning.v1",
+      "api_version": "v1",
+      "discovery_endpoint": "/api/capabilities",
+      "capabilities": [
+        "structured_clarifying_prompts",
+        "planning_worksheets",
+        "worksheet_jump_nav",
+        "worksheet_one_click_apply"
+      ],
+      "envelope": {
+        "success_fields": [
+          "ok",
+          "api_version",
+          "data"
+        ],
+        "error_fields": [
+          "ok",
+          "error",
+          "code"
+        ],
+        "content_type": "application/json"
+      },
+      "compatibility": {
+        "additive_only": true,
+        "defaults_for_missing_fields": true,
+        "min_supported_version": "v1"
+      },
+      "endpoints": [
+        {
+          "method": "POST",
+          "path": "/api/prompts/clarify",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "prompt": {
+              "type": "string",
+              "required": true
+            },
+            "projectId": {
+              "type": "string"
+            }
+          },
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. data.questions: dropdowns or checkboxes with suggested ideas and optional custom input."
+        },
+        {
+          "method": "GET",
+          "path": "/api/worksheets",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+        },
+        {
+          "method": "POST",
+          "path": "/api/worksheets",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "title": {
+              "type": "string",
+              "required": true
+            },
+            "projectId": {
+              "type": "string"
+            },
+            "sections": {
+              "type": "array"
+            }
+          },
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Sections hold decisions with defaults, dropdowns or checkboxes and notes."
+        },
+        {
+          "method": "GET",
+          "path": "/api/worksheets/{id}",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. data carries sections for jump navigation, defaults, notes and progress."
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/worksheets/{id}",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "title": {
+              "type": "string"
+            },
+            "sections": {
+              "type": "array"
+            }
+          },
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Omitted fields are unchanged."
+        },
+        {
+          "method": "POST",
+          "path": "/api/worksheets/{id}/apply",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. One-click apply; unanswered decisions use their defaults."
+        }
+      ]
+    },
+    {
+      "id": "vibe.context.v1",
+      "api_version": "v1",
+      "discovery_endpoint": "/api/capabilities",
+      "capabilities": [
+        "system_learned_context",
+        "bidirectional_sync",
+        "context_pin",
+        "context_forget"
+      ],
+      "envelope": {
+        "success_fields": [
+          "ok",
+          "api_version",
+          "data"
+        ],
+        "error_fields": [
+          "ok",
+          "error",
+          "code"
+        ],
+        "content_type": "application/json"
+      },
+      "compatibility": {
+        "additive_only": true,
+        "defaults_for_missing_fields": true,
+        "min_supported_version": "v1"
+      },
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/context/system",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+        },
+        {
+          "method": "PUT",
+          "path": "/api/context/system",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "items": {
+              "type": "array",
+              "required": true
+            }
+          },
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+        },
+        {
+          "method": "POST",
+          "path": "/api/context/system/sync",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "items": {
+              "type": "array"
+            },
+            "cursor": {
+              "type": "string"
+            }
+          },
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+        },
+        {
+          "method": "POST",
+          "path": "/api/context/system/{id}/pin",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "pinned": {
+              "type": "boolean"
+            }
+          },
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. pinned defaults to true."
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/context/system/{id}",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Forgets the item; sync must not restore it."
+        }
+      ]
+    },
+    {
+      "id": "vibe.storage.v1",
+      "api_version": "v1",
+      "discovery_endpoint": "/api/capabilities",
+      "capabilities": [
+        "independent_durable_backends",
+        "independent_blob_backends"
+      ],
+      "envelope": {
+        "success_fields": [
+          "ok",
+          "api_version",
+          "data"
+        ],
+        "error_fields": [
+          "ok",
+          "error",
+          "code"
+        ],
+        "content_type": "application/json"
+      },
+      "compatibility": {
+        "additive_only": true,
+        "defaults_for_missing_fields": true,
+        "min_supported_version": "v1"
+      },
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/storage/config",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Reports the durable and blob backends selected independently. Never returns credentials."
+        }
+      ]
+    },
+    {
+      "id": "vibe.collaboration.v1",
+      "api_version": "v1",
+      "discovery_endpoint": "/api/capabilities",
+      "capabilities": [
+        "per_user_tenant_isolation",
+        "project_sharing_rbac",
+        "bot_activity_updates",
+        "bot_item_marking",
+        "guided_setup_wizard",
+        "email_preferences"
+      ],
+      "envelope": {
+        "success_fields": [
+          "ok",
+          "api_version",
+          "data"
+        ],
+        "error_fields": [
+          "ok",
+          "error",
+          "code"
+        ],
+        "content_type": "application/json"
+      },
+      "compatibility": {
+        "additive_only": true,
+        "defaults_for_missing_fields": true,
+        "min_supported_version": "v1"
+      },
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/projects/{id}/shares",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Lists the users a project is shared with and their RBAC roles. Every user has an isolated tenant by default; a project is visible outside it only through an explicit share."
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/{id}/shares",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Explicitly shares a project with another user under an RBAC role; requires permission to manage that project's shares."
+        },
+        {
+          "method": "GET",
+          "path": "/api/projects/{id}/activity",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Lists the project's activity updates, each attributed to its author and identified as human or bot. Shown in web, vibe-app and bots-app."
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/{id}/activity",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Posts an activity update, including from bots. The server derives attribution from the authenticated caller, never from the request body."
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/{id}/marks",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Marks or tags a project item or milestone, including from bots, with server-derived attribution. Marks are shown in web, vibe-app and bots-app."
+        },
+        {
+          "method": "GET",
+          "path": "/api/onboarding/status",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Returns the caller's guided setup wizard progress and the architecture walkthrough."
+        },
+        {
+          "method": "GET",
+          "path": "/api/email/preferences",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Returns the caller's email notification preferences for Cloudflare Email Sending."
+        },
+        {
+          "method": "PUT",
+          "path": "/api/email/preferences",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": {
+              "type": "boolean"
+            },
+            "api_version": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
+          },
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Updates the caller's own preferences. Optional notifications honor them; verification and security/2FA email is always sent."
+        }
+      ]
+    }
+  ],
+  "consumes": [
+    {
+      "service": "core",
+      "interface": "core.jobs.v1",
+      "api_version": "v1",
+      "required_capabilities": [
+        "work_type_routing",
+        "resolved_model_metadata",
+        "job_submission",
+        "job_status"
+      ],
+      "required_endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/health"
+        },
+        {
+          "method": "POST",
+          "path": "/api/tasks/submit",
+          "required_request_fields": [
+            "prompt"
+          ],
+          "required_response_fields": [
+            "task_ids"
+          ]
+        },
+        {
+          "method": "GET",
+          "path": "/api/jobs/{id}",
+          "required_response_fields": [
+            "task_id",
+            "status"
+          ]
+        }
+      ],
+      "fallback_behavior": "Report that code jobs are unavailable and keep the user's draft; never report an unsubmitted job as accepted."
+    },
+    {
+      "service": "core",
+      "interface": "core.voice.v1",
+      "api_version": "v1",
+      "required_capabilities": [
+        "voice_presets",
+        "voice_overrides"
+      ],
+      "required_endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/voice-models"
+        }
+      ],
+      "fallback_behavior": "Use the client's built-in voice list and show which voice is in use."
+    },
+    {
+      "service": "core",
+      "interface": "core.access.v1",
+      "api_version": "v1",
+      "required_capabilities": [
+        "rbac",
+        "mfa_totp"
+      ],
+      "required_endpoints": [
+        {
+          "method": "POST",
+          "path": "/api/auth/login"
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/verify"
+        }
+      ],
+      "fallback_behavior": "Fail closed: refuse sign-in and protected actions."
+    },
+    {
+      "service": "core",
+      "interface": "core.context.v1",
+      "api_version": "v1",
+      "required_capabilities": [
+        "system_learned_context",
+        "bidirectional_sync",
+        "context_pin",
+        "context_forget"
+      ],
+      "required_endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/context/system"
+        },
+        {
+          "method": "POST",
+          "path": "/api/context/system/sync"
+        },
+        {
+          "method": "POST",
+          "path": "/api/context/system/{id}/pin"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/context/system/{id}"
+        }
+      ],
+      "fallback_behavior": "Show context as unsynced and retry pin and forget later; never report them as applied."
+    },
+    {
+      "service": "core",
+      "interface": "core.tenants.v1",
+      "api_version": "v1",
+      "required_capabilities": [
+        "per_user_tenant_isolation",
+        "project_sharing_rbac"
+      ],
+      "required_endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/tenants/me"
+        },
+        {
+          "method": "GET",
+          "path": "/api/projects/{id}/shares"
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/{id}/shares"
+        }
+      ],
+      "fallback_behavior": "Fail closed: deny cross-tenant and shared-project access, and never report an unsaved share as granted."
+    },
+    {
+      "service": "core",
+      "interface": "core.email.v1",
+      "api_version": "v1",
+      "required_capabilities": [
+        "cloudflare_send_email",
+        "email_preferences"
+      ],
+      "required_endpoints": [
+        {
+          "method": "POST",
+          "path": "/api/email/send"
+        },
+        {
+          "method": "GET",
+          "path": "/api/email/preferences"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/email/preferences"
+        }
+      ],
+      "fallback_behavior": "Report that email or preferences are unavailable; never report an unsent message or unsaved preference as done."
+    },
+    {
+      "service": "core",
+      "interface": "core.onboarding.v1",
+      "api_version": "v1",
+      "required_capabilities": [
+        "guided_setup_wizard",
+        "architecture_walkthrough"
+      ],
+      "required_endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/onboarding/status"
+        }
+      ],
+      "fallback_behavior": "Show setup status as unavailable without blocking the workspace."
+    }
+  ]
+}

@@ -1,123 +1,74 @@
-const el = id => document.getElementById(id);
-const notice = message => el("notice").textContent = message;
-async function api(path, data, method = data ? "POST" : "GET") {
-  const response = await fetch("/api/" + path, { method, headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data) });
-  const result = await response.json();
-  if (!response.ok) throw Error(result.error);
-  return result;
+const badge = document.querySelector("#status");
+const detail = document.querySelector("#detail");
+const message = document.querySelector("#message");
+
+function enableForms(enabled) {
+  for (const fields of document.querySelectorAll("fieldset")) fields.disabled = !enabled;
 }
-function on(id, fn, event = "click") {
-  el(id).addEventListener(event, async e => {
-    e.preventDefault();
-    notice("");
-    try { await fn(); } catch (error) { notice(error.message); }
+
+function display(data) {
+  const labels = { missing_key: "No license key", unavailable: "Verification unavailable",
+    invalid: "Invalid license", expired: "Expired", revoked: "Revoked", suspended: "Suspended" };
+  badge.classList.toggle("active", data.valid && data.mode !== "grace");
+  badge.textContent = data.valid ? (data.mode === "grace" ? "Offline grace" : data.is_trial ? "Trial" : "Active")
+    : labels[data.status] || "Inactive";
+  const info = [];
+  if (data.valid) {
+    info.push(data.mode === "self_hosted" ? "Self-hosted" : data.plan);
+    if (data.is_comped) info.push("Complimentary");
+    const days = data.trial_days_remaining;
+    if (data.is_trial && days != null) info.push(days + (days === 1 ? " day left" : " days left"));
+    if (data.expires_at) info.push("Expires " + new Date(data.expires_at).toLocaleDateString());
+    if (data.grace_until) info.push("Grace ends " + new Date(data.grace_until).toLocaleString());
+  } else {
+    info.push(data.status === "unavailable" ? "Try again when Admin is reachable." : "Activate a key or redeem a code below.");
+  }
+  detail.textContent = info.join(" · ");
+}
+
+async function loadStatus() {
+  try {
+    const response = await fetch("/api/license/status", { cache: "no-store", signal: AbortSignal.timeout(12000) });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (data.api_version !== "1" || typeof data.valid !== "boolean") return;
+    display(data);
+    enableForms(true);
+  } catch { /* Keep the static, disabled view. */ }
+}
+
+for (const form of document.forms) {
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const input = form.querySelector("input");
+    const activate = input.id === "key";
+    const value = input.value.trim();
+    if (!value) return;
+    enableForms(false);
+    message.textContent = "Checking…";
+    try {
+      const response = await fetch("/api/license/" + (activate ? "activate" : "redeem"), {
+        method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
+        body: JSON.stringify(activate ? { license_key: value } : { code: value }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const data = await response.json();
+      if (response.ok && data.valid) {
+        display(data);
+        form.reset();
+        message.textContent = activate ? "License activated." : "Code redeemed.";
+      } else {
+        const errors = { environment_key: "This license is managed by the server.",
+          admin_required: "Redemption requires a Blasto Admin connection.",
+          invalid: activate ? "Check your license key." : "Check your redemption code.",
+          expired: "This license has expired." };
+        message.textContent = errors[data.status] || "Could not verify the license. Try again later.";
+      }
+    } catch {
+      message.textContent = "Could not reach the Vibe server.";
+    } finally {
+      enableForms(true);
+    }
   });
 }
-const links = new URLSearchParams(location.hash.slice(1));
-history.replaceState(null, "", "/");
-const fields = el("access").elements;
-const actions = { login: "Sign in", signup: "Create account", "forgot-password": "Request password reset",
-  "reset-password": "Reset password", "verify-email/confirm": "Verify email" };
-let action;
-function show(next) {
-  action = next;
-  el("workspace").hidden = el("logout").hidden = true;
-  el("auth").hidden = false;
-  el("heading").textContent = el("submit").textContent = actions[next];
-  el("access").reset();
-  for (const [field, visible] of [
-    [fields.email, ["login", "signup", "forgot-password"].includes(next)],
-    [fields.password, ["login", "signup", "reset-password"].includes(next)],
-    [fields.token, next === "signup"],
-  ]) field.disabled = field.parentElement.hidden = !visible;
-  fields.password.autocomplete = next === "login" ? "current-password" : "new-password";
-  if (next === "signup") fields.token.value = links.get("invite") || "";
-  for (const id of ["signup", "login"]) el(id).hidden = next === id;
-}
-on("login", () => show("login"));
-on("signup", () => show("signup"));
-on("forgot", () => show("forgot-password"));
-on("access", async () => {
-  const data = Object.fromEntries(new FormData(el("access")));
-  if (action === "reset-password") data.token = links.get("password_reset");
-  if (action === "verify-email/confirm") data.token = links.get("email_verification");
-  await api("auth/" + action, data);
-  if (action === "forgot-password") {
-    show("login");
-    notice("If the account exists, check your email for a reset link.");
-  } else {
-    await load();
-    if (action === "reset-password") notice("Password updated. Sign in again.");
-    if (action === "verify-email/confirm") notice("Email verified.");
-  }
-}, "submit");
-
-const hints = {
-  owner: "Sign in with your workspace account.",
-  storage: "Start the server with VIBE_DB on persistent storage.",
-  email: "The owner can configure sending and run the test below.",
-  worker: "Have your worker post a heartbeat every minute.",
-  services: "Connect both services using their heartbeat tokens.",
-  mobile: "Sign in from a compatible mobile client.",
-};
-async function refresh(dismissed) {
-  const walk = await (dismissed === undefined ? api("setup/walkthrough") :
-    api("setup/walkthrough/progress", { dismissed }));
-  el("guide").hidden = walk.dismissed;
-  el("open").hidden = !walk.dismissed;
-  el("steps").replaceChildren(...walk.steps.map(step => {
-    const item = document.createElement("li");
-    const badge = document.createElement("b");
-    badge.className = badge.textContent = step.status;
-    item.append(step.label, badge);
-    if (step.status !== "complete") {
-      const hint = document.createElement("small");
-      hint.textContent = hints[step.id];
-      item.append(hint);
-    }
-    return item;
-  }));
-  if (!el("admin").hidden) {
-    const status = await api("email/status");
-    el("delivery").textContent = status.configured ?
-      status.mode + (status.tested ? " · Test accepted" : " · Test pending") : "Local outbox only";
-  }
-}
-async function load() {
-  const { user, ownerNeeded } = await api("auth/me");
-  if (!user) return show(ownerNeeded ? "signup" : "login");
-  el("auth").hidden = true;
-  el("workspace").hidden = el("logout").hidden = false;
-  el("identity").textContent = user.email + " · " + user.role + (user.verified ? " · Verified" : " · Unverified");
-  el("verify").hidden = user.verified;
-  el("admin").hidden = user.role !== "owner";
-  const prefs = await api("notifications/email/preferences");
-  for (const box of el("preferences").querySelectorAll("input")) box.checked = prefs[box.name];
-  await refresh();
-}
-on("dismiss", () => refresh(true));
-on("open", () => refresh(false));
-on("refresh", () => refresh());
-on("logout", async () => { await api("auth/logout", {}); location.reload(); });
-on("test", async () => {
-  const status = await api("email/test", {});
-  notice(status.tested ? "Test accepted. Check your inbox." : "Test saved in local outbox.");
-  await refresh();
-});
-on("verify", async () => { await api("auth/verify-email/request", {}); notice("Check your email or development outbox."); });
-on("invite", async () => {
-  await api("invites", Object.fromEntries(new FormData(el("invite"))));
-  el("invite").reset();
-  notice("Invitation created.");
-}, "submit");
-on("preferences", async () => {
-  const data = {};
-  for (const box of el("preferences").querySelectorAll("input")) data[box.name] = box.checked;
-  await api("notifications/email/preferences", data, "PUT");
-  notice("Preferences saved.");
-}, "submit");
-if (links.has("password_reset")) show("reset-password");
-else if (links.has("email_verification")) show("verify-email/confirm");
-else if (links.has("invite")) show("signup");
-else load().catch(error => notice(error.message));
+if (location.protocol !== "file:") loadStatus();

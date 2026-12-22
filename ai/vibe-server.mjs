@@ -1,0 +1,252 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { pathToFileURL } from "node:url";
+
+const api_version = "2026-12-22";
+const roles = ["viewer", "collaborator", "editor", "admin"];
+const kinds = ["update", "milestone", "review", "alert", "decision"];
+const files = new Map([
+  ["/vibe/index.html", "text/html"],
+  ["/vibe/workspace.css", "text/css"],
+  ["/vibe/workspace.js", "text/javascript"],
+]);
+
+function check(condition, message = "Invalid request", status = 400) {
+  if (!condition) throw Object.assign(new Error(message), { status });
+}
+
+function string(value) {
+  check(typeof value === "string" && value.trim(), "Expected non-empty text");
+  return value.trim();
+}
+
+function object(value) {
+  check(value && typeof value === "object" && !Array.isArray(value), "Expected an object");
+  return value;
+}
+
+function choice(value, options) {
+  check(options.includes(value), "Expected one of " + options.join(", "));
+  return value;
+}
+
+function marking({ marked, tags, mark_label }) {
+  check(typeof marked === "boolean", "Expected a boolean for marked");
+  const fields = { marked };
+  if (tags !== undefined) {
+    check(Array.isArray(tags), "Expected a list of tags");
+    fields.tags = tags.map(string);
+  }
+  if (mark_label !== undefined) check(typeof mark_label === "string", "Expected a mark label");
+  if (!marked || mark_label !== undefined) fields.mark_label = marked ? mark_label.trim() || undefined : undefined;
+  return fields;
+}
+
+function authorFor(author = {}, user) {
+  object(author);
+  const kind = choice(author.kind ?? "human", ["human", "bot"]);
+  if (kind === "human") {
+    check(author.id === undefined || author.id === user, "Author must match the active user");
+    return { kind, id: user, name: string(author.name ?? user) };
+  }
+  const id = string(author.id ?? author.bot_id);
+  return { kind, id, name: string(author.name ?? id), bot_id: string(author.bot_id ?? id) };
+}
+
+function route(state, { headers, method }, url, body) {
+  const query = url.searchParams;
+  const [, , resource, id, section, item, action, ...extra] = url.pathname.split("/").map(decodeURIComponent);
+  const get = method === "GET";
+  const post = method === "POST";
+  const patch = method === "PATCH";
+  const remove = method === "DELETE";
+  check(!extra.length, "Not found", 404);
+  if (get && resource === "capabilities" && !id) {
+    return { capabilities: { multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
+  }
+
+  // On share requests user_id identifies the recipient, never the caller.
+  const user_id = string(headers["x-blasto-user-id"] ?? query.get("user_id") ??
+    body.actor_user_id ?? (section === "shares" ? undefined : body.user_id) ?? "default");
+  const workspace_id = string(headers["x-blasto-workspace-id"] ?? query.get("workspace_id") ??
+    body.workspace_id ?? "default");
+  const owned = row => row.owner_user_id === user_id && row.workspace_id === workspace_id;
+
+  if (["context", "settings"].includes(resource) && !id) {
+    let workspace = state.workspaces.find(owned);
+    if (post || patch || method === "PUT") {
+      if (!workspace) {
+        workspace = { owner_user_id: user_id, workspace_id };
+        state.workspaces.push(workspace);
+      }
+      const value = object(body[resource]);
+      workspace[resource] = patch ? { ...workspace[resource], ...value } : value;
+    } else check(get, "Method not allowed", 405);
+    return { workspace_id, [resource]: workspace?.[resource] ?? {} };
+  }
+
+  check(resource === "projects", "Not found", 404);
+  function roleFor(project) {
+    if (owned(project)) return "admin";
+    return project.shares.find(share => share.user_id === user_id)?.role;
+  }
+  function summary(project) {
+    const { shares, activity, ...fields } = project;
+    return { ...fields, role: roleFor(project) };
+  }
+  if (get && (!id || id === "shared") && !section) {
+    const visible = state.projects.filter(p => roleFor(p) && (id !== "shared" || !owned(p)));
+    return { user_id, workspace_id, projects: visible.map(summary) };
+  }
+  if (post && !id && !section) {
+    const project = { id: randomUUID(), name: string(body.name), owner_user_id: user_id,
+      workspace_id, shares: [], activity: [] };
+    state.projects.push(project);
+    return { project: summary(project) };
+  }
+
+  const project = state.projects.find(p => p.id === id);
+  const role = project && roleFor(project);
+  check(role, "Project not found", 404);
+  function requireRole(minimum) {
+    check(roles.indexOf(role) >= roles.indexOf(minimum), "Insufficient project permissions", 403);
+  }
+  const { shares, activity } = project;
+  if (!section && item === undefined) {
+    if (patch) {
+      requireRole("editor");
+      project.name = string(body.name);
+    } else if (remove) {
+      requireRole("admin");
+      state.projects.splice(state.projects.indexOf(project), 1);
+      return { ok: true, project_id: id };
+    } else check(get, "Method not allowed", 405);
+    return { project: summary(project) };
+  }
+  if (section === "shares" && action === undefined) {
+    requireRole("admin");
+    if (get && !item) return { project_id: id, owner_user_id: project.owner_user_id,
+      workspace_id: project.workspace_id, shares };
+    if (post && !item) {
+      const email = body.email === undefined ? undefined : string(body.email);
+      const recipient = string(body.user_id ?? email);
+      check(![".", ".."].includes(recipient), "Invalid recipient");
+      check(recipient !== project.owner_user_id, "The owner already has access");
+      const share = { user_id: recipient, email, role: choice(body.role, roles) };
+      if (body.display_name !== undefined) share.display_name = string(body.display_name);
+      const existing = shares.find(s => s.user_id === recipient);
+      if (existing) Object.assign(existing, share);
+      else shares.push(share);
+      return { share: existing ?? share, shares };
+    }
+    if (remove && item) {
+      const index = shares.findIndex(s => s.user_id === item);
+      check(index !== -1, "Share not found", 404);
+      shares.splice(index, 1);
+      return { ok: true, project_id: id, user_id: item, shares };
+    }
+  }
+  if (section === "activity") {
+    if (get && !item && action === undefined) {
+      const marked = query.get("marked");
+      const kind = query.get("kind");
+      const author = query.get("author_kind");
+      if (marked !== null) choice(marked, ["true", "false"]);
+      if (kind !== null) choice(kind, kinds);
+      if (author !== null) choice(author, ["human", "bot"]);
+      const entries = activity.filter(e => (!kind || kind === e.kind) && (!author || author === e.author.kind));
+      return { project_id: id, marked_count: entries.filter(e => e.marked).length,
+        activity: entries.filter(e => marked === null || e.marked === (marked === "true")) };
+    }
+    requireRole("collaborator");
+    if (post && !item && action === undefined) {
+      const entry = { id: randomUUID(), project_id: id, workspace_id: project.workspace_id,
+        kind: choice(body.kind ?? "update", kinds), author: authorFor(body.author, user_id),
+        message: string(body.message), ...marking({ marked: false, tags: [], ...body }),
+        created_at: new Date().toISOString() };
+      if (body.target_ref !== undefined) entry.target_ref = string(body.target_ref);
+      activity.unshift(entry);
+      return { entry };
+    }
+    if (patch && item && action === "mark") {
+      const entry = activity.find(e => e.id === item);
+      check(entry, "Activity not found", 404);
+      Object.assign(entry, marking(body));
+      return { entry };
+    }
+  }
+  check(false, "Not found", 404);
+}
+
+async function readBody(request) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    check(size <= 65536, "Request too large", 413);
+    chunks.push(chunk);
+  }
+  return size ? object(JSON.parse(Buffer.concat(chunks).toString())) : {};
+}
+
+export function createVibeHandler(file) {
+  let state = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  state.projects ??= [];
+  state.workspaces ??= [];
+  for (const row of [...state.projects, ...state.workspaces]) {
+    row.owner_user_id ??= "default";
+    row.workspace_id ??= "default";
+  }
+  for (const project of state.projects) {
+    project.shares ??= [];
+    project.activity ??= [];
+  }
+  if (state.context || state.settings) {
+    state.workspaces.push({ owner_user_id: "default", workspace_id: "default",
+      context: state.context, settings: state.settings });
+    delete state.context;
+    delete state.settings;
+  }
+
+  return async (request, response) => {
+    response.setHeader("Cache-Control", "no-store");
+    try {
+      const url = new URL(request.url, "http://localhost");
+      if (request.method === "GET" && ["/", "/vibe", "/vibe/"].includes(url.pathname)) {
+        url.pathname = "/vibe/index.html";
+      }
+      if (request.method === "GET" && files.has(url.pathname)) {
+        response.setHeader("Content-Type", files.get(url.pathname) + "; charset=utf-8");
+        return response.end(readFileSync(new URL("../website/public" + url.pathname, import.meta.url)));
+      }
+      check(url.pathname.startsWith("/api/"), "Not found", 404);
+      const write = request.method !== "GET";
+      if (write) check(request.headers["sec-fetch-site"] !== "cross-site", "Cross-site write denied", 403);
+      const body = write ? await readBody(request) : {};
+      const next = write ? structuredClone(state) : state;
+      const result = route(next, request, url, body);
+      if (write && file) {
+        writeFileSync(file + ".tmp", JSON.stringify(next), { mode: 0o600 });
+        renameSync(file + ".tmp", file);
+      }
+      state = next;
+      response.setHeader("Content-Type", "application/json");
+      response.end(JSON.stringify({ api_version, ...result }));
+    } catch (error) {
+      const invalid = error instanceof SyntaxError || error instanceof URIError;
+      response.writeHead(error.status ?? (invalid ? 400 : 500), { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ api_version, error: error.status ? error.message :
+        invalid ? "Invalid request" : "Server error" }));
+    }
+  };
+}
+
+export function createVibeServer(file) {
+  return createServer(createVibeHandler(file));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  createVibeServer(process.env.VIBE_STATE || "vibe-state.json").listen(
+    Number(process.env.PORT || 3000), "127.0.0.1");
+}

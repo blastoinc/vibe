@@ -5,6 +5,12 @@ import { timingSafeEqual } from "node:crypto";
 import { accounts, day, digest, minute, passwordHash, preferences, secret } from "./accounts.mjs";
 import { createMailer } from "./email.mjs";
 
+// Keep the setup server's public URLs separate from the workspace and license pages.
+const setupAssets = new Map([
+  ["/", "/setup.html"],
+  ["/settings.js", "/setup.js"],
+  ["/settings.css", "/setup.css"],
+]);
 const discovery = { api_version: 1, capabilities: ["setup_walkthrough", "email_preferences",
   "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions"] };
 const events = {
@@ -217,8 +223,8 @@ export function createVibe({ env = process.env, file = env.VIBE_DB, now = Date.n
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'");
     try {
-      if (req.method === "GET" && ["/", "/settings.js", "/settings.css"].includes(req.url)) {
-        const file = req.url === "/" ? "/index.html" : req.url;
+      const file = setupAssets.get(req.url);
+      if (req.method === "GET" && file) {
         res.setHeader("Content-Type", file.endsWith("js") ? "text/javascript" :
           file.endsWith("css") ? "text/css" : "text/html; charset=utf-8");
         return res.end(await readFile(new URL("../website/public/vibe" + file, import.meta.url)));

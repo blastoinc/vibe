@@ -1,0 +1,25 @@
+* { box-sizing: border-box }
+body { margin: auto; max-width: 1080px; padding: 24px; background: #f5f7fa; color: #202940; font: 15px/1.5 system-ui; overflow-wrap: anywhere }
+header, form, .row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 12px 0 }
+header { border-bottom: 1px solid #d6dce6; padding-bottom: 18px }
+header strong { font-size: 22px; color: #4036ab }
+main { display: grid; grid-template-columns: minmax(240px, 28%) minmax(0, 1fr); gap: 28px; align-items: start }
+aside, section { background: white; border: 1px solid #dfe3ec; border-radius: 14px; padding: 20px; margin-bottom: 18px }
+h1 { margin-top: 0; font-size: 24px }
+h2 { margin: 0; font-size: 17px }
+nav, #feed { margin-top: 12px }
+form + h2 { margin-top: 28px }
+input, select, button { min-width: 0; border: 1px solid #cbd2e0; padding: 9px; border-radius: 7px; background: white; color: inherit; font: inherit }
+input:not([type]) { flex: 1 }
+button { cursor: pointer; color: #4036ab; font-weight: 600 }
+form button { background: #453bb8; color: white; border-color: transparent }
+nav button { width: 100%; text-align: left; border: none }
+button:hover { filter: brightness(.93) }
+[aria-current=true], .bot { background: #edeaff; color: #4036ab }
+.entry { border-top: 1px solid #e3e6ee; padding-top: 16px; margin-top: 16px }
+.entry p { white-space: pre-wrap }
+.human { background: #e2f5ef; color: #14604e }
+.bot, .human { padding: 3px 7px; border-radius: 6px; margin-right: 8px; font-size: 13px; font-weight: 650 }
+#error { color: #a22239 }
+[hidden] { display: none }
+@media (max-width: 720px) { main { display: block } body { padding: 12px } }
