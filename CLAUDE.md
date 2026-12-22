@@ -14,3 +14,11 @@ placeholders and no empty values. Use datetime.mjs for English and Spanish
 dates and times. Never hardcode English formats or show raw timestamps.
 Keep locale fields additive and preserve offline schemas and machine prompts.
 Run node ai/test-i18n.mjs and node ai/test-vibe.mjs on Node 22 before submitting.
+
+## Help & Docs
+
+Keep the frozen help articles in both catalogs with matching stable IDs and
+update the release in `ai/help.mjs` when shipping a new version. Preserve the
+desktop shortcuts and authenticated routes. Use only the signed-in account's
+Core token and server-selected Vibe guides. Keep chat history scoped to the
+account in sessionStorage. CI runs the help coverage through `ai/test-vibe.mjs`.

@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Blasto Vibe · Workspace</title>
+<link rel="stylesheet" href="/vibe/help.css">
 <body hidden>
 <header>
   <strong>Blasto Vibe</strong>
@@ -58,6 +59,7 @@
   </form>
 </details>
 <script type="module">
+  await import("/vibe/help.mjs");
   // Each server serves /vibe/ with its own project API and client assets.
   try {
     const response = await fetch("/api/capabilities");

@@ -1,3 +1,4 @@
+import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -10,7 +11,7 @@ const files = new Map([
   ["/vibe/index.html", "text/html"],
   ["/vibe/workspace.css", "text/css"],
   ["/vibe/workspace.js", "text/javascript"],
-  ["/vibe/languages.mjs", "text/javascript"],
+  ...Array.from(helpAssets, ([name, type]) => ["/vibe/" + name, type]),
   ["/vibe/datetime.mjs", "text/javascript"],
 ]);
 
@@ -65,7 +66,7 @@ function route(state, { headers, method }, url, body) {
   const remove = method === "DELETE";
   check(!extra.length, "Not found", 404);
   if (get && resource === "capabilities" && !id) {
-    return { capabilities: { multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
+    return { capabilities: { ...helpCapabilities, multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
   }
 
   // On share requests user_id identifies the recipient, never the caller.
@@ -225,6 +226,7 @@ export function createVibeHandler(file) {
       check(url.pathname.startsWith("/api/"), "Not found", 404);
       const write = request.method !== "GET";
       if (write) check(request.headers["sec-fetch-site"] !== "cross-site", "Cross-site write denied", 403);
+      if (url.pathname.startsWith("/api/help/")) return await serveHelp(request, response, url);
       const body = write ? await readBody(request) : {};
       const next = write ? structuredClone(state) : state;
       const result = route(next, request, url, body);

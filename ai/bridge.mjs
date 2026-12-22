@@ -1,3 +1,4 @@
+import { helpAssets, helpCapabilities, serveHelp, handleHelp } from "./help.mjs";
 import { createServer } from "node:http";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { checkStorage, fields, localConfig, providers } from "./storage.mjs";
@@ -7,6 +8,7 @@ export const capabilities = {
   api_version: API_VERSION,
   service: "vibe",
   capabilities: {
+    ...helpCapabilities,
     shared_projects: true,
     bidirectional_context_sync: true,
     bot_chat_actions: true,
@@ -143,6 +145,7 @@ async function readBody(req) {
 }
 
 export async function handleVibeRequest(req, store) {
+  if (new URL(req.url).pathname.startsWith("/api/help/")) return handleHelp(req);
   return route(req, store, await readBody(req));
 }
 
@@ -205,7 +208,7 @@ const assets = new Map([
   ["/vibe/", ["index.html", "text/html"]],
   ["/vibe/index.html", ["index.html", "text/html"]],
   ["/vibe/bridge.js", ["bridge.js", "text/javascript"]],
-  ["/vibe/languages.mjs", ["languages.mjs", "text/javascript"]],
+  ...Array.from(helpAssets, ([name, type]) => ["/vibe/" + name, [name, type]]),
   ["/vibe/datetime.mjs", ["datetime.mjs", "text/javascript"]],
   ["/vibe/bridge.css", ["bridge.css", "text/css"]],
 ]);
@@ -226,6 +229,7 @@ export function createVibeServer({ file, store = createVibeStore() } = {}) {
         res.end(readFileSync(new URL("../website/public/vibe/" + name, import.meta.url)));
         return;
       }
+      if (url.pathname.startsWith("/api/help/")) return await serveHelp(req, res, url);
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = chunks.length ? Buffer.concat(chunks) : undefined;

@@ -8,6 +8,7 @@
     "Require 100% key and placeholder parity with no empty values in both catalogs.",
     "Use shared Intl.DateTimeFormat helpers for locale-aware English and Spanish dates and times. No hardcoded English-only dates or times.",
     "Normalize BCP-47 primary subtags. Prefer preferred_language or locale, then device languages or weighted Accept-Language, then en.",
+    "Bundle help.* guides and chat copy in both catalogs. Keep IDs aligned and resolve an explicit help language before saved preference, weighted Accept-Language and en.",
     "Keep API fields optional, additive and backward-compatible. Preserve existing sample schemas and prompts."
   ]
 }
