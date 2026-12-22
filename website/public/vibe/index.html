@@ -3,19 +3,52 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Blasto Vibe · Workspace</title>
-<link rel="stylesheet" href="bridge.css">
-<script type="module" src="bridge.js"></script>
-<header><strong>Blasto / Vibe</strong><button id="refresh">Refresh</button></header>
-<h1>Workspace</h1>
+<body hidden>
+<header>
+  <strong>Blasto Vibe</strong>
+  <span data-view="workspace" id="identity"></span>
+  <button data-view="bridge" id="refresh">Refresh</button>
+</header>
+<p id="error" role="alert"></p>
+<h1 data-view="bridge">Workspace</h1>
 <main>
   <aside>
-    <h2>Projects</h2>
-    <form id="create"><input name="name" required placeholder="Project name" aria-label="Project name"><button>Add</button></form>
-    <nav aria-label="Projects"></nav>
+    <h2 data-view="workspace">My projects</h2>
+    <nav data-view="workspace" id="mine" aria-label="My projects"></nav>
+    <h2 data-view="bridge">Projects</h2>
+    <form id="create">
+      <input name="name" placeholder="New project" aria-label="Project name" required>
+      <button>Create</button>
+    </form>
+    <nav data-view="bridge" aria-label="Projects"></nav>
+    <h2 data-view="workspace">Shared with me</h2>
+    <nav data-view="workspace" id="shared" aria-label="Shared with me"></nav>
   </aside>
-  <article aria-live="polite"></article>
+  <article data-view="workspace">
+    <h1 id="title">Create a project to get started</h1>
+    <section id="sharing" hidden>
+      <h2>Project sharing</h2>
+      <div id="shares"></div>
+      <form id="invite">
+        <input name="recipient" placeholder="Email or user ID" aria-label="Email or user ID" required>
+        <select name="role" aria-label="Role">
+          <option>viewer</option><option>collaborator</option><option>editor</option><option>admin</option>
+        </select>
+        <button>Save share</button>
+      </form>
+    </section>
+    <section id="activity" hidden>
+      <div class="row"><h2>Project activity</h2><label><input type="checkbox" id="marked"> Marked only</label></div>
+      <form id="post">
+        <input name="message" placeholder="Write an update" aria-label="Update" required>
+        <button>Post</button>
+      </form>
+      <div id="feed" aria-live="polite"></div>
+    </section>
+  </article>
+  <article data-view="bridge" aria-live="polite"></article>
 </main>
-<details>
+<details data-view="bridge">
   <summary>Setup / Storage</summary>
   <p>Vibe only · Enter binding and environment variable names. Keep credentials out of this form.</p>
   <form id="storage">
@@ -24,5 +57,29 @@
     <output></output>
   </form>
 </details>
-<p id="error" role="alert"></p>
+<script type="module">
+  // Each server serves /vibe/ with its own project API and client assets.
+  try {
+    const response = await fetch("/api/capabilities");
+    if (!response.ok) throw new Error("Could not load workspace capabilities.");
+    const { capabilities } = await response.json();
+    const view = capabilities?.multi_tenant_workspaces ? "workspace"
+      : capabilities?.shared_projects ? "bridge" : null;
+    if (!view) throw new Error("No supported workspace available.");
+    for (const element of document.querySelectorAll("[data-view]")) {
+      if (element.dataset.view !== view) element.remove();
+    }
+    const style = document.createElement("link");
+    style.rel = "stylesheet";
+    style.href = `/vibe/${view}.css`;
+    document.head.append(style);
+    await import(`/vibe/${view}.js`);
+  } catch (error) {
+    document.body.replaceChildren(document.getElementById("error"));
+    document.getElementById("error").textContent = error.message;
+  } finally {
+    document.body.hidden = false;
+  }
+</script>
+</body>
 </html>
