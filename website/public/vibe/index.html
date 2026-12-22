@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blasto Vibe · Workspace</title>
+<link rel="stylesheet" href="/settings.css">
+<script type="module" src="/settings.js"></script>
+<header><strong>Blasto Vibe</strong><button id="logout" hidden>Sign out</button></header>
+<main>
+<p id="notice" role="status"></p>
+<section id="auth" hidden>
+<h1 id="heading"></h1>
+<form id="access">
+<label>Email<input required name="email" type="email" autocomplete="email"></label>
+<label>Password<input required name="password" type="password" minlength="12" placeholder="At least 12 characters"></label>
+<label>Owner key or invitation token<input required name="token" type="password"></label>
+<button id="submit"></button>
+</form>
+<nav><button id="login">Sign in</button><button id="signup">Create account</button><button id="forgot">Forgot password?</button></nav>
+</section>
+<div id="workspace" hidden>
+<h1>Workspace settings</h1>
+<p id="identity"></p>
+<button id="verify">Send verification email</button>
+<button id="open">Open setup walkthrough</button>
+<section id="guide">
+<h2>Setup walkthrough</h2>
+<ol id="steps"></ol>
+<button id="refresh">Refresh checks</button>
+<button id="dismiss">Dismiss</button>
+</section>
+<section id="admin" hidden>
+<h2>Cloudflare Email Sending</h2>
+<p id="delivery"></p>
+<button id="test">Send test email</button>
+<form id="invite"><label>Invite a member<input required type="email" name="email"></label><button>Send invitation</button></form>
+</section>
+<section>
+<h2>Email notifications</h2>
+<form id="preferences">
+<label><input type="checkbox" name="human_needed"> Planning Worksheets needing input</label>
+<label><input type="checkbox" name="bot_activity"> Bot activity and milestones</label>
+<label><input type="checkbox" name="worker_health"> Worker health alerts</label>
+<p>Password resets and security alerts are always enabled.</p>
+<button>Save preferences</button>
+</form>
+</section>
+</div>
+</main>
+</html>
