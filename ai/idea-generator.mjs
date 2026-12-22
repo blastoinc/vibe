@@ -1,0 +1,119 @@
+import { handleWorksheets } from "./worksheets.mjs";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { join, extname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import interview from "../website/public/vibe/interview.js";
+import { api_version, check, required, SystemContextStore, handleSystemContext } from "./system-context.mjs";
+
+const capabilities = ["idea_generator", "system_context"];
+const directory = fileURLToPath(new URL("../website/public/vibe/", import.meta.url));
+
+export class IdeaGenerator {
+  constructor(contextStore = new SystemContextStore()) {
+    this.contextStore = contextStore;
+    this.sessions = new Map();
+  }
+
+  start() {
+    const session = interview.start(randomUUID(), this.contextStore.list().entries);
+    this.sessions.set(session.id, session);
+    return session;
+  }
+
+  run(id, action, body) {
+    const session = this.sessions.get(id);
+    check(session, "Interview not found.", 404, "not_found");
+    if (!action) return { session };
+    if (action === "answer") {
+      check(session.next_question && (body.question_id === undefined || body.question_id === session.next_question.id),
+        "Answer the current question.", 409, "question_mismatch");
+      const answer = required(interview.normalizeAnswer(body), "answer");
+      check(/[^;\s]/.test(answer), "Provide an answer.");
+      const { next_question, progress, ready_to_generate } = interview.answer(session, answer);
+      return { session, next_question, progress, ready_to_generate };
+    }
+    check(session.ready_to_generate, "Finish the interview first.", 409, "interview_incomplete");
+    if (action === "generate") return { session, ideas: interview.generate(session) };
+    const ideaId = action === "refine" ? required(body.idea_id, "idea_id") : body.idea_id ?? session.selected;
+    const idea = session.ideas.find(item => item.id === ideaId);
+    check(idea, "Idea not found.", 404, "not_found");
+    if (action === "refine") return { session, idea: interview.refine(session, idea, required(body.feedback, "feedback")) };
+    const name = body.project_name === undefined ? idea.title : required(body.project_name, "project name");
+    const result = interview.project(session, idea, randomUUID(), name);
+    const { learned, revision } = this.contextStore.learn({ entries: interview.learning(session) });
+    return { ...result, learned_entries: learned, revision };
+  }
+}
+
+export function handleIdeaGenerator(generator, method, url, body) {
+  const path = url.pathname.slice("/api/idea-generator/sessions".length);
+  if (!path && method === "POST") return { session: generator.start(), capabilities };
+  const match = path.match(/^\/([^/]+)(?:\/(answer|generate|refine|create-project))?$/);
+  if (match && method === (match[2] ? "POST" : "GET")) return generator.run(match[1], match[2], body);
+}
+
+async function readBody(req) {
+  let text = "";
+  req.setEncoding("utf8");
+  for await (const chunk of req) {
+    text += chunk;
+    check(text.length <= 1048576, "Request too large.", 413, "too_large");
+  }
+  let body;
+  try { body = JSON.parse(text || "{}"); }
+  catch { check(false, "Provide valid JSON.", 400, "invalid_json"); }
+  check(body && typeof body === "object" && !Array.isArray(body), "Provide a JSON object.");
+  return body;
+}
+
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg" };
+
+export function createVibeServer({ contextStore, ideaGenerator, staticDir = directory } = {}) {
+  const store = contextStore ?? ideaGenerator?.contextStore ?? new SystemContextStore();
+  const generator = ideaGenerator ?? new IdeaGenerator(store);
+  const worksheets = new Map();
+  return createServer(async (req, res) => {
+    function send(status, data) {
+      res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ ok: status === 200, api_version, ...data }));
+    }
+    try {
+      const url = new URL(req.url, "http://localhost");
+      const path = url.pathname;
+      const { method } = req;
+      let result;
+      if (path.startsWith("/api/")) {
+        const body = await readBody(req);
+        if (path === "/api/capabilities" && method === "GET") result = { service: "vibe", capabilities };
+        if (/^\/api\/context\/system(\/|$)/.test(path)) result = handleSystemContext(store, method, url, body);
+        if (/^\/api\/idea-generator\/sessions(\/|$)/.test(path)) result = handleIdeaGenerator(generator, method, url, body);
+        if (/^\/api\/worksheets(\/|$)/.test(path)) {
+          result = handleWorksheets(worksheets, generator, store, method, url, body);
+        }
+        if (result) return send(200, result);
+      } else if (method === "GET" || method === "HEAD") {
+        const file = path === "/" ? "idea-generator.html" : path.replace(/^\/(website\/public\/vibe\/|vibe\/)?/, "");
+        const type = types[extname(file)];
+        if (/^[\w.-]+$/.test(file) && type) {
+          const data = await readFile(join(staticDir, file));
+          res.writeHead(200, { "Content-Type": type });
+          return res.end(data);
+        }
+      }
+      check(false, "Route not found.", 404, "not_found");
+    } catch (error) {
+      if (error.code === "ENOENT") return send(404, { error: { code: "not_found", message: "File not found." } });
+      if (error instanceof URIError) return send(400, { error: { code: "invalid_request", message: "Invalid URL." } });
+      const { status, code, message } = error;
+      send(status || 500, { error: status ? { code, message } : { code: "internal_error", message: "Request failed." } });
+    }
+  });
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const port = Number(process.env.PORT || 3000);
+  const contextStore = new SystemContextStore({ filePath: process.env.VIBE_CONTEXT_FILE });
+  createVibeServer({ contextStore }).listen(port, "127.0.0.1", () => console.log("Blasto Vibe http://127.0.0.1:" + port));
+}

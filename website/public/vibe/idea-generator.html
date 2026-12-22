@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Idea Generator · Blasto Vibe</title>
+<link rel="stylesheet" href="idea-generator.css">
+<header>
+  <strong><span class="mark">✳</span> Blasto Vibe</strong>
+  <button id="context">System Context</button>
+</header>
+<main>
+  <p id="mode" hidden>Offline preview · Changes last until you reload.</p>
+  <nav class="row" aria-label="Workspace">
+    <button id="ideas" aria-pressed="true">Idea Generator</button>
+    <button id="plan" aria-pressed="false">Planning Worksheet</button>
+    <button id="reset">Start over</button>
+  </nav>
+  <section id="planner" hidden>
+    <form class="interview" id="topic">
+      <label>Project topic<input type="text" required placeholder="Community garden calendar"></label>
+      <button class="primary">New worksheet</button>
+      <button type="button" id="from-session">Use current interview</button>
+    </form>
+    <div id="sheet"></div>
+  </section>
+  <section id="workspace" aria-live="polite">Loading your interview…</section>
+</main>
+<dialog>
+  <div class="row"><h2>System Context</h2><button id="close">Close</button></div>
+  <label><input type="checkbox" id="auto"> Learn automatically when I create projects or submit worksheets</label>
+  <p>Changes to saved context apply to new interviews.</p>
+  <form id="add">
+    <select aria-label="Category"></select>
+    <textarea required placeholder="What should Blasto Vibe remember?" aria-label="New context"></textarea>
+    <button class="primary">Add entry</button>
+  </form>
+  <section id="entries"></section>
+</dialog>
+<script src="interview.js"></script>
+<script src="worksheet.js"></script>
+<script src="idea-generator.js"></script>
+</html>
