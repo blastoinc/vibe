@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { closeSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
 import { read } from "./context.mjs";
 import { rehearse } from "./vibe.mjs";
+import { checkVcs } from "./test-vcs.mjs";
 
 const question = "Does this app already have a Codemagic account it can use for builds?";
 const switchedQuestion = "Does this app already have a Bitrise account it can use for builds?";
@@ -12,8 +15,23 @@ const local = file => read(new URL(file, import.meta.url));
 const command = fileURLToPath(new URL("vibe.mjs", import.meta.url));
 
 function run(...args) {
-  const result = spawnSync(process.execPath, [command, ...args],
-    { encoding: "utf8", env: {}, timeout: 5000, maxBuffer: 4096 });
+  const options = { encoding: "utf8", env: {}, timeout: 5000, maxBuffer: 4096 };
+  let result = spawnSync(process.execPath, [command, ...args], options);
+  // Some sandboxes disallow the socket pairs Node uses for stdio pipes.
+  if (result.error?.code === "EPERM") {
+    const dir = mkdtempSync(join(tmpdir(), "vibe-test-"));
+    const files = ["stdout", "stderr"].map(name => join(dir, name));
+    const fds = [];
+    try {
+      for (const file of files) fds.push(openSync(file, "wx"));
+      result = spawnSync(process.execPath, [command, ...args], { ...options, stdio: ["ignore", ...fds] });
+      [result.stdout, result.stderr] = files.map(file => readFileSync(file, "utf8"));
+      assert.ok(Buffer.byteLength(result.stdout + result.stderr) <= options.maxBuffer);
+    } finally {
+      for (const fd of fds) closeSync(fd);
+      rmSync(dir, { recursive: true });
+    }
+  }
   assert.ok(!result.error && !(result.stdout + result.stderr).includes("PRIVATE"));
   return result;
 }
@@ -291,4 +309,7 @@ export function checkVibe() {
   checkDisconnectedTrials();
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) checkVibe();
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  checkVibe();
+  await checkVcs();
+}

@@ -1,4 +1,5 @@
-// Offline examples only. No service calls, credential resolution or commands.
+// The sample CLI stays offline. VCS clients are created only by callers.
+export * from "./vcs.mjs";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
