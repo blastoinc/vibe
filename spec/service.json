@@ -83,6 +83,11 @@
   },
   "invariants": [
     {
+      "id": "local-recovery",
+      "rule": "The loopback-only Node --serve mode provides versioned_migrations and crash_recovery_rollback independently of workspace storage. GET /api/health and GET /api/migrations/status report local state. POST /api/migrations/run supports dry_run. GET and POST /api/recovery/snapshots list and create snapshots. POST /api/recovery/rollback restores a verified snapshot and POST /api/recovery/crash-report records a crash. Preserve existing fields during migration and keep state, journal and snapshots in the private local data directory.",
+      "severity": "must"
+    },
+    {
       "id": "visible-resolved-model",
       "rule": "The resolved model, family and speed are always visible, including when selection is auto.",
       "severity": "must"

@@ -1,7 +1,13 @@
-// The sample CLI stays offline. Callers explicitly create VCS clients and start the workspace server.
+// The sample reviewer remains offline. Only --serve opens a local listener.
+import { createServer } from "node:http";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { createRecovery } from "./recovery.mjs";
+import { object } from "./migrations.mjs";
+import { createVibeServer as createWorkspaceServer } from "./bridge.mjs";
 export * from "./vcs.mjs";
-export { API_VERSION, capabilities, createVibeServer, createVibeStore, handleVibeRequest } from "./bridge.mjs";
-import { realpathSync } from "node:fs";
+export { API_VERSION, capabilities, createVibeStore, handleVibeRequest } from "./bridge.mjs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
 import { exact, read, requireThat } from "./context.mjs";
@@ -167,29 +173,121 @@ export function reviewSamples(preferences = {}) {
   return { locale, reviewedAt, reviewed: formatDateTime(reviewedAt, locale), reviews };
 }
 
+const api = {
+  api_version: "2026-12-22",
+  capabilities: ["versioned_migrations", "crash_recovery_rollback"],
+};
+
+async function options(req, field) {
+  let body = "";
+  req.setEncoding("utf8");
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 4096) throw Error();
+  }
+  const input = body ? JSON.parse(body) : {};
+  if (!object(input) || Object.keys(input).some(key => key !== field)) throw Error();
+  if (field === "dry_run" && field in input && typeof input[field] !== "boolean") throw Error();
+  if (field === "snapshot_id" && field in input &&
+      (typeof input[field] !== "string" || !/^[a-f0-9]{64}$/.test(input[field]))) throw Error();
+  return input[field];
+}
+
+export function createVibeServer(options) {
+  return typeof options === "string" ? createRecoveryServer(options) : createWorkspaceServer(options);
+}
+
+export function createRecoveryServer(dir = process.env.VIBE_DATA_DIR || join(homedir(), ".blasto", "vibe")) {
+  const settings = readFileSync(new URL("settings.html", import.meta.url), "utf8");
+  const assets = new Map(["datetime.mjs", "languages.mjs", "i18n.mjs", "locales/en.json", "locales/es.json"]
+    .map(name => ["/" + name, readFileSync(new URL("../website/public/vibe/" + name, import.meta.url))]));
+  const engine = createRecovery(dir);
+  engine.boot();
+  const routes = new Map([
+    ["GET /api/health", [engine.status]],
+    ["GET /api/migrations/status", [engine.status]],
+    ["POST /api/migrations/run", [engine.run, "dry_run"]],
+    ["GET /api/recovery/snapshots", [() => ({ snapshots: engine.snapshots() })]],
+    ["POST /api/recovery/snapshots", [engine.snapshot]],
+    ["POST /api/recovery/rollback", [engine.rollback, "snapshot_id"]],
+    ["POST /api/recovery/crash-report", [engine.reportCrash]],
+  ]);
+  const server = createServer(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Frame-Options", "DENY");
+    function reply(code, data) {
+      res.writeHead(code, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ...api, ...data }));
+    }
+    const host = req.headers.host;
+    if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host) ||
+        (req.headers.origin && req.headers.origin !== "http://" + host) ||
+        req.headers["sec-fetch-site"] === "cross-site")
+      return reply(403, { error: "Local requests only" });
+    const path = req.url.split("?")[0];
+    if (req.method === "GET" && assets.has(path)) {
+      res.setHeader("Content-Type", path.endsWith(".json") ? "application/json" : "text/javascript");
+      return res.end(assets.get(path));
+    }
+    if (req.method === "GET" && ["/", "/settings"].includes(path)) {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      const query = new URLSearchParams(req.url.split("?")[1] || "");
+      const lang = resolveLanguage({ preferred_language: query.get("preferred_language"),
+        locale: query.get("locale"), acceptLanguage: req.headers["accept-language"] });
+      return res.end(settings.replace("{{lang}}", lang).replace("{{heading}}", t("health.heading", lang)));
+    }
+    const route = routes.get(req.method + " " + path);
+    if (!route) return reply(404, { error: "Unknown endpoint" });
+    let value;
+    try { if (req.method === "POST") value = await options(req, route[1]); }
+    catch { return reply(400, { error: "Invalid request" }); }
+    try { reply(200, route[0](value)); }
+    catch (error) {
+      reply(409, { error: error.code === "BUSY" ? "Migration in progress" :
+        "Operation failed. Check system health and snapshot integrity.", ...engine.status() });
+    }
+  });
+  function stable() {
+    try { engine.stable(); }
+    catch { console.error("Blasto Vibe could not verify startup state."); }
+  }
+  const timer = setTimeout(stable, 60_000);
+  timer.unref();
+  server.once("close", () => { clearTimeout(timer); stable(); });
+  return server;
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    const args = process.argv.slice(2);
-    const flags = new Map([["--flow", "flow"], ["--model", "model"], ["--voice-model", "voiceModel"]]);
-    const picks = {};
-    while (flags.has(args.at(-2))) {
-      const [flag, value] = args.splice(-2);
-      requireThat(!Object.hasOwn(picks, flags.get(flag)), invalidPick);
-      picks[flags.get(flag)] = value;
+  const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === "--serve") {
+    const server = createRecoveryServer();
+    for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => server.close());
+    server.listen(Number(process.env.PORT || 3000), "127.0.0.1", () => {
+      console.log("Blasto Vibe http://127.0.0.1:" + server.address().port + "/settings");
+    });
+  } else {
+    try {
+      const flags = new Map([["--flow", "flow"], ["--model", "model"], ["--voice-model", "voiceModel"]]);
+      const picks = {};
+      while (flags.has(args.at(-2))) {
+        const [flag, value] = args.splice(-2);
+        requireThat(!Object.hasOwn(picks, flags.get(flag)), invalidPick);
+        picks[flags.get(flag)] = value;
+      }
+      requireThat(args.length === 1 || args.length === 2, invalid);
+      const { view } = rehearse(args[0], args[1], undefined, undefined, picks);
+      if (process.env.VIBE_LOCALE) {
+        const locale = resolveLanguage({ locale: process.env.VIBE_LOCALE });
+        const [id] = args;
+        const { app, revision } = samples.get(id);
+        const { title, stages, questions } = localizeReview({ id, app, revision, view }, locale);
+        view.locale = locale;
+        view.localized = { mode: t("mode", locale), title, stages, questions };
+      }
+      console.log(JSON.stringify(view, null, 2));
+    } catch {
+      console.error(t("usage", process.env.VIBE_LOCALE));
+      process.exitCode = 1;
     }
-    requireThat(args.length === 1 || args.length === 2, invalid);
-    const { view } = rehearse(args[0], args[1], undefined, undefined, picks);
-    if (process.env.VIBE_LOCALE) {
-      const locale = resolveLanguage({ locale: process.env.VIBE_LOCALE });
-      const [id] = args;
-      const { app, revision } = samples.get(id);
-      const { title, stages, questions } = localizeReview({ id, app, revision, view }, locale);
-      view.locale = locale;
-      view.localized = { mode: t("mode", locale), title, stages, questions };
-    }
-    console.log(JSON.stringify(view, null, 2));
-  } catch {
-    console.error(t("usage", process.env.VIBE_LOCALE));
-    process.exitCode = 1;
   }
 }
