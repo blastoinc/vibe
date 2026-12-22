@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { handleRequest } from "./server.mjs";
 import { rehearse } from "./vibe.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
-import { normalizeLanguage, languageFromAcceptLanguage, resolveLanguage, localeFor,
+import { normalizeLanguage, languageFromAcceptLanguage, resolveLanguage, localeFor, atTimeWord,
   SUPPORTED_LANGUAGES, DEFAULT_LANGUAGE } from "../website/public/vibe/languages.mjs";
 import { formatDate, formatTime, formatDateTime, formatRelativeTime } from "../website/public/vibe/datetime.mjs";
 
@@ -12,11 +12,38 @@ const web = join(import.meta.dirname, "../website/public/vibe");
 const catalog = lang => JSON.parse(readFileSync(join(web, "locales", lang + ".json"), "utf8"));
 const en = catalog("en");
 const es = catalog("es");
+
+const informal = new RegExp(
+  String.raw`(?<![\p{L}\p{N}_])(?:tú|tu|tus|ti|contigo|tuy[oa]s?|te|puedes|quieres|tienes|decides|necesitas|debes|` +
+  String.raw`sabes|haces|eliges|cambias|cambiáis|digas|puedas|quieras|tengas|hagas|necesites|pegues|inténtalo|pruébalo|conviértela)(?![\p{L}\p{N}_])`, "iu");
+// Clause boundaries distinguish commands from descriptions like "El servidor vuelve".
+const commands = [
+  "empieza|crea|elige|configura|contacta|instala|abre|selecciona|escribe|haz|pon|revisa|guarda|pulsa|usa|vuelve",
+  "lee|descubre|conoce|conecta|activa|cambia|añade|agrega|envía|ejecuta|conserva|toma|observa|espera|termina|ahorra|inicia",
+  "comprueba|evita|anota|describe|mejora|verifica|pide|registra|comparte|fija|edita|olvida|indica|prepara|incluye",
+  "resuelve|confirma|accede|diagnostica|elimina|ve a|pregunta (?:cómo|sobre)",
+  // These also name things, e.g. "Prueba gratuita" and "Descarga completada".
+  String.raw`(?:prueba|descarga|consulta)\s+(?:el|la|los|las|un|una|con|aquí|ahora|Blasto)`,
+].join("|");
+const informalCommand = new RegExp(
+  String.raw`(?:^|[.!?¡:;,\n·]|\s(?:y|e|o)\s)\s*(?:${commands})(?![\p{L}\p{N}_])`, "iu");
+
+function checkSpanish(key, value) {
+  const copy = value.replace(/{{\w+}}|{\w+}/g, " ").trim();
+  assert.doesNotMatch(copy, informal, key + " must use usted");
+  assert.doesNotMatch(copy, informalCommand, key + " must use formal commands");
+  if (!/^(?:[^—]*·\s*)?—$/u.test(value.trim())) assert.doesNotMatch(value, /—/u, key + " contains an em dash");
+}
+
+// The catalog includes all frozen guides and Help Assistant fallbacks.
+// The date/time connector is the only inline translation.
+checkSpanish("atTimeWord", atTimeWord("es"));
 const placeholders = text => [...text.matchAll(/{{(\w+)}}|{(\w+)}/g)].map(m => m[1] ?? m[2]).sort();
 assert.deepEqual(Object.keys(en).sort(), Object.keys(es).sort());
 for (const key of Object.keys(en)) {
   for (const value of [en[key], es[key]]) assert.ok(typeof value === "string" && value.trim(), key);
   assert.deepEqual(placeholders(en[key]), placeholders(es[key]), key);
+  checkSpanish(key, es[key]);
 }
 assert.equal(t("account", "es-MX", { service: "ABC" }), es.account.replace("{{service}}", "ABC"));
 
