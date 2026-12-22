@@ -1,5 +1,10 @@
-// Offline examples only. No service calls, credential resolution or commands.
-import { realpathSync } from "node:fs";
+// The sample reviewer remains offline. Only --serve opens a local listener.
+import { createServer } from "node:http";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { createRecovery } from "./recovery.mjs";
+import { object } from "./migrations.mjs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
 import { exact, read, requireThat } from "./context.mjs";
@@ -104,13 +109,92 @@ export function rehearse(selection, stage, inventory, saved) {
   return { view, prompt: build ? buildPrompt(build.status) : null };
 }
 
+const api = {
+  api_version: "2026-12-22",
+  capabilities: ["versioned_migrations", "crash_recovery_rollback"],
+};
+
+async function options(req, field) {
+  let body = "";
+  req.setEncoding("utf8");
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 4096) throw Error();
+  }
+  const input = body ? JSON.parse(body) : {};
+  if (!object(input) || Object.keys(input).some(key => key !== field)) throw Error();
+  if (field === "dry_run" && field in input && typeof input[field] !== "boolean") throw Error();
+  if (field === "snapshot_id" && field in input &&
+      (typeof input[field] !== "string" || !/^[a-f0-9]{64}$/.test(input[field]))) throw Error();
+  return input[field];
+}
+
+export function createVibeServer(dir = process.env.VIBE_DATA_DIR || join(homedir(), ".blasto", "vibe")) {
+  const settings = readFileSync(new URL("settings.html", import.meta.url));
+  const engine = createRecovery(dir);
+  engine.boot();
+  const routes = new Map([
+    ["GET /api/health", [engine.status]],
+    ["GET /api/migrations/status", [engine.status]],
+    ["POST /api/migrations/run", [engine.run, "dry_run"]],
+    ["GET /api/recovery/snapshots", [() => ({ snapshots: engine.snapshots() })]],
+    ["POST /api/recovery/snapshots", [engine.snapshot]],
+    ["POST /api/recovery/rollback", [engine.rollback, "snapshot_id"]],
+    ["POST /api/recovery/crash-report", [engine.reportCrash]],
+  ]);
+  const server = createServer(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Frame-Options", "DENY");
+    function reply(code, data) {
+      res.writeHead(code, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ...api, ...data }));
+    }
+    const host = req.headers.host;
+    if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host) ||
+        (req.headers.origin && req.headers.origin !== "http://" + host) ||
+        req.headers["sec-fetch-site"] === "cross-site")
+      return reply(403, { error: "Local requests only" });
+    const path = req.url.split("?")[0];
+    if (req.method === "GET" && ["/", "/settings"].includes(path)) {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      return res.end(settings);
+    }
+    const route = routes.get(req.method + " " + path);
+    if (!route) return reply(404, { error: "Unknown endpoint" });
+    let value;
+    try { if (req.method === "POST") value = await options(req, route[1]); }
+    catch { return reply(400, { error: "Invalid request" }); }
+    try { reply(200, route[0](value)); }
+    catch (error) {
+      reply(409, { error: error.code === "BUSY" ? "Migration in progress" :
+        "Operation failed. Check system health and snapshot integrity.", ...engine.status() });
+    }
+  });
+  function stable() {
+    try { engine.stable(); }
+    catch { console.error("Blasto Vibe could not verify startup state."); }
+  }
+  const timer = setTimeout(stable, 60_000);
+  timer.unref();
+  server.once("close", () => { clearTimeout(timer); stable(); });
+  return server;
+}
+
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    const args = process.argv.slice(2);
-    requireThat(args.length === 1 || args.length === 2, invalid);
-    console.log(JSON.stringify(rehearse(...args).view, null, 2));
-  } catch {
-    console.error("Use steakhouse, steakhouse@2, steakhouse@3, steakhouse@4 or shop with optional develop, build or deploy. Check the saved samples.");
-    process.exitCode = 1;
+  const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === "--serve") {
+    const server = createVibeServer();
+    for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => server.close());
+    server.listen(Number(process.env.PORT || 3000), "127.0.0.1", () => {
+      console.log("Blasto Vibe http://127.0.0.1:" + server.address().port + "/settings");
+    });
+  } else {
+    try {
+      requireThat(args.length === 1 || args.length === 2, invalid);
+      console.log(JSON.stringify(rehearse(...args).view, null, 2));
+    } catch {
+      console.error("Use steakhouse, steakhouse@2, steakhouse@3, steakhouse@4 or shop with optional develop, build or deploy. Check the saved samples.");
+      process.exitCode = 1;
+    }
   }
 }
