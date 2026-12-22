@@ -11,7 +11,7 @@ const invalidReference = "Reference an existing asset once, from a project that 
 const unknownProject = "Use a project ID from this tree.";
 const unknownAsset = "Use an asset ID from this project.";
 
-const matches = (value, pattern) => typeof value === "string" && pattern.test(value);
+export const matches = (value, pattern) => typeof value === "string" && pattern.test(value);
 const checkName = name => requireThat(matches(name, /^(?=.*\S)\P{Cc}{1,100}$/u), "Use a name of up to 100 characters.");
 
 function checkAsset(asset) {
@@ -30,7 +30,7 @@ function checkAsset(asset) {
     JSON.stringify(metadata).length <= 2048, "Use metadata with string values, up to 2048 characters of JSON.");
 }
 
-const flatten = project => [project, ...project.subprojects.flatMap(flatten)];
+export const flatten = project => [project, ...project.subprojects.flatMap(flatten)];
 
 function checkTree(root) {
   const projectIds = new Set();

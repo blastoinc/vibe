@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
 import { read } from "./context.mjs";
 import {
+  badgeCount, badges, clear, createNotification, listRegistrations, markProjectRead, markRead, register, totalBadge, unregister,
+} from "./notifications.mjs";
+import {
   addAsset, addSubproject, attachAsset, detachAsset, findProject, listAssets, listSubprojects, removeAsset, removeSubproject,
 } from "./projects.mjs";
 import { rehearse } from "./vibe.mjs";
@@ -381,6 +384,103 @@ function checkAssets() {
   }
 }
 
+function checkNotifications() {
+  const empty = freeze({ registrations: [], notifications: [] });
+  const web = freeze({
+    id: "laptop", kind: "web", endpoint: "https://push.example.com/send/abc?v=1",
+    keys: { p256dh: "BA" + "x".repeat(85), auth: "a-_4".repeat(5) + "aA" },
+  });
+  const apns = freeze({ id: "iphone", kind: "apns", token: "0a".repeat(32) });
+  const fcm = freeze({ id: "pixel", kind: "fcm", token: "fid:APA91b_-" + "x".repeat(130) });
+  const devices = freeze([web, apns, fcm].reduce(register, empty));
+  assert.deepEqual(devices, { registrations: [web, apns, fcm], notifications: [] });
+  assert.deepEqual(listRegistrations(devices), [web, apns, fcm]);
+  for (const row of [web, apns, fcm]) assert.deepEqual(listRegistrations(devices, row.kind), [row]);
+
+  // The same ID, endpoint or token replaces the old registration, even two at once.
+  const rotated = { ...web, endpoint: "https://push.example.com/send/new" };
+  for (const [row, expected] of [
+    [rotated, [apns, fcm, rotated]],
+    [{ ...web, id: "desktop" }, [apns, fcm, { ...web, id: "desktop" }]],
+    [{ ...apns, id: "ipad", token: "0A".repeat(32) }, [web, fcm, { ...apns, id: "ipad", token: "0A".repeat(32) }]],
+    [{ ...fcm, id: "iphone" }, [web, { ...fcm, id: "iphone" }]],
+  ]) assert.deepEqual(register(devices, row).registrations, expected);
+  assert.deepEqual(unregister(devices, "iphone").registrations, [web, fcm]);
+  for (const id of ["PRIVATE", "missing", undefined]) rejectEdit(() => unregister(devices, id));
+  for (const kind of ["PRIVATE", "__proto__", null]) rejectEdit(() => listRegistrations(devices, kind));
+
+  const { keys, ...missingKeys } = web;
+  for (const bad of [
+    null, "PRIVATE", [], {}, missingKeys, { ...web, id: "PRIVATE" }, { ...web, kind: "PRIVATE" }, { ...web, kind: "__proto__" },
+    { ...web, notes: "PRIVATE" }, { ...web, token: "PRIVATE" }, { ...apns, privateKey: "PRIVATE" }, { ...apns, kind: "fcm" },
+    ...["http://push.example.com/PRIVATE", "https://PRIVATE@push.example.com/", "https://push.example.com/#PRIVATE",
+      "https://push.example.com/PRIVATE key", "https://", "https://[PRIVATE", "HTTPS://push.example.com/",
+      "https://push.example.com/" + "a".repeat(2048), null].map(endpoint => ({ ...web, endpoint })),
+    ...[null, {}, { ...keys, privateKey: "PRIVATE" }, { ...keys, p256dh: "x".repeat(43) }, { ...keys, p256dh: "A" + "x".repeat(86) },
+      { ...keys, auth: "PRIVATE" }, { ...keys, auth: "a".repeat(22) + "==" }, { ...keys, auth: "+".repeat(22) },
+    ].map(value => ({ ...web, keys: value })),
+    ...["PRIVATE", "0a", "0g".repeat(32), "0".repeat(65), "0a".repeat(101), null].map(token => ({ ...apns, token })),
+    ...["PRIVATE", "x".repeat(99), "x".repeat(4097), "-----BEGIN PRIVATE KEY-----" + "x".repeat(130), null]
+      .map(token => ({ ...fcm, token })),
+  ]) rejectEdit(() => register(devices, bad));
+
+  const tree = freeze(project("app", {
+    subprojects: [project("site", { subprojects: [project("blog")] }), project("shop")],
+  }));
+  const note = freeze({ id: "built", projectId: "app", title: "Build finished" });
+  const full = freeze({ id: "posted", projectId: "blog", title: "Post ready", body: "Two\nlines", createdAt: 1700000000000 });
+  const state = freeze([
+    note, full, { ...note, id: "deployed", projectId: "site" }, { ...note, id: "sold", projectId: "shop" },
+  ].reduce((current, row) => freeze(createNotification(current, row, tree)), devices));
+  assert.deepEqual(state.registrations, devices.registrations);
+  assert.deepEqual(state.notifications.slice(0, 2), [{ ...note, read: false }, { ...full, read: false }]);
+
+  assert.deepEqual(badges(empty, tree), { app: 0, site: 0, blog: 0, shop: 0 });
+  assert.deepEqual(badges(state, tree), { app: 4, site: 2, blog: 1, shop: 1 });
+  for (const [id, count] of Object.entries(badges(state, tree))) assert.equal(badgeCount(state, tree, id), count);
+  assert.deepEqual([totalBadge(empty), totalBadge(state)], [0, 4]);
+
+  const read = freeze(markRead(state, "posted"));
+  assert.deepEqual(badges(read, tree), { app: 3, site: 1, blog: 0, shop: 1 });
+  assert.deepEqual(markRead(read, "posted"), read);
+  const siteRead = markProjectRead(state, tree, "site");
+  assert.deepEqual(badges(siteRead, tree), { app: 2, site: 0, blog: 0, shop: 1 });
+  assert.equal(totalBadge(siteRead), 2);
+  assert.equal(totalBadge(markProjectRead(state, tree, "app")), 0);
+  assert.deepEqual(clear(read), devices);
+
+  // Without a tree, any well-formed project ID is accepted. Only the total counts it.
+  const other = createNotification(state, { ...note, id: "other", projectId: "missing" });
+  assert.deepEqual([totalBadge(other), badgeCount(other, tree, "app")], [5, 4]);
+
+  const fresh = { ...note, id: "fresh" };
+  rejectEdit(() => createNotification(state, { ...fresh, projectId: "missing" }, tree));
+  rejectEdit(() => createNotification(state, fresh, null));
+  for (const bad of [
+    null, "PRIVATE", [], {}, note, { ...fresh, read: true }, { ...fresh, notes: "PRIVATE" }, { ...fresh, id: "PRIVATE" },
+    { ...fresh, projectId: "PRIVATE" }, { ...fresh, projectId: undefined },
+    ...["", " ", "PRIVATE\n", "a".repeat(101), null].map(title => ({ ...fresh, title })),
+    ...["", "\n", "PRIVATE\0", "a".repeat(1001), null].map(body => ({ ...fresh, body })),
+    ...[-1, 1.5, "PRIVATE", NaN, null].map(createdAt => ({ ...fresh, createdAt })),
+  ]) rejectEdit(() => createNotification(state, bad, tree));
+  for (const id of ["PRIVATE", "missing", undefined]) {
+    rejectEdit(() => markRead(state, id));
+    for (const action of [badgeCount, markProjectRead]) rejectEdit(() => action(state, tree, id));
+  }
+  for (const bad of [null, {}, project("PRIVATE")]) rejectEdit(() => badges(state, bad));
+  const [first] = state.notifications;
+  for (const bad of [
+    null, [], {}, { ...state, notes: "PRIVATE" }, { ...state, registrations: {} }, { ...state, registrations: [web, web] },
+    { ...state, registrations: [web, { ...web, id: "twin" }] }, { ...state, registrations: Array(1) },
+    { ...state, notifications: [first, first] }, { ...state, notifications: [note] },
+    { ...state, notifications: [{ ...first, read: "PRIVATE" }] }, { ...state, notifications: [null] },
+  ]) {
+    for (const action of [totalBadge, clear, listRegistrations, value => register(value, web), value => badges(value, tree)]) {
+      rejectEdit(() => action(bad));
+    }
+  }
+}
+
 export function checkVibe() {
   const first = checkSteakhouse("steakhouse", "Codemagic", question);
   const switched = checkSteakhouse("steakhouse@2", "Bitrise", switchedQuestion);
@@ -410,6 +510,7 @@ export function checkVibe() {
   checkPicks();
   checkSubprojects();
   checkAssets();
+  checkNotifications();
   checkFailures();
   checkSwitchFailures();
   const saved = local("vibe-steakhouse-replies.json");

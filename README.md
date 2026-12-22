@@ -71,3 +71,26 @@ listAssets(app, "site"); // the logo, stored on app and referenced from site
 
 Project IDs and asset IDs are each unique across the tree. Removing an asset, or a sub-project that stores it, also drops every reference to it.
 These are records only; nothing reads or writes the files they describe.
+
+## Push notifications and badges
+
+`ai/notifications.mjs` records push registrations, notifications and unread badges as plain JSON. Nothing is actually sent, and each edit returns a new state:
+
+```js
+import { badgeCount, createNotification, markProjectRead, register, totalBadge } from "./ai/notifications.mjs";
+
+let state = { registrations: [], notifications: [] };
+state = register(state, { id: "iphone", kind: "apns", token: "0a".repeat(32) });
+state = createNotification(state, { id: "built", projectId: "site", title: "Build finished" }, app); // app is the tree above
+badgeCount(state, app, "app"); // 1, because site is a sub-project of app
+state = markProjectRead(state, app, "app");
+totalBadge(state); // 0
+```
+
+- **Registrations:** `register`, `unregister` and `listRegistrations`, app-wide. The kind is `web` (an `endpoint` and its `p256dh` and `auth` `keys`), `apns` or `fcm` (a `token`). Registering the same ID, endpoint or token again replaces the old registration.
+- **Notifications:** `createNotification` takes an optional `body` and `createdAt` (milliseconds). Pass the project tree to check that the project exists.
+- **Badges:** `badgeCount` includes sub-projects, `badges` returns that count for every project, and `totalBadge` counts the whole app.
+- **Reading:** `markRead`, `markProjectRead` (includes sub-projects) and `clear` (removes all notifications, keeps registrations).
+
+Unknown registration, notification and project IDs are rejected. Notifications for a project since removed from the tree count only toward `totalBadge`.
+State holds device tokens and `auth` keys, so store it privately.
