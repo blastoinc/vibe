@@ -1,3 +1,4 @@
+import { guardedFetch } from "./trust.mjs";
 import { t } from "./i18n.mjs";
 import { browserLanguage } from "./languages.mjs";
 
@@ -192,7 +193,7 @@ function render({ articles, categories, app_version }, scope, tab, close, curren
     const turns = [...messages, { role: "user", content }].slice(-24);
     status.textContent = label("waiting");
     try {
-      const response = await fetch("/api/help/ask", {
+      const response = await guardedFetch("/api/help/ask", {
         method: "POST", headers: { "Content-Type": "application/json", "X-Vibe-Help-User": scope },
         body: JSON.stringify({ language, page: location.pathname,
           platform: navigator.userAgent.includes("Electron") ? "desktop" : "web",
@@ -210,8 +211,8 @@ function render({ articles, categories, app_version }, scope, tab, close, curren
         sources: data.citations.map(c => c.id) }].slice(-24);
       question.value = status.textContent = "";
       draw();
-    } catch {
-      status.textContent = label("error");
+    } catch (error) {
+      status.textContent = error.trust ? error.message : label("error");
     } finally {
       send.disabled = clear.disabled = question.disabled = false;
       if (current === generation && !chat.hidden) question.focus();

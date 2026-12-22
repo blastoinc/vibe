@@ -1,3 +1,4 @@
+import { mountTrust } from "/vibe/trust.mjs";
 import { helpSession } from "/vibe/help.mjs";
 const el = id => document.getElementById(id);
 const notice = message => el("notice").textContent = message;
@@ -90,6 +91,7 @@ async function load() {
   helpSession(help_scope);
   if (!user) return show(ownerNeeded ? "signup" : "login");
   el("auth").hidden = true;
+  if (user.verified) mountTrust();
   el("workspace").hidden = el("logout").hidden = false;
   el("identity").textContent = user.email + " · " + user.role + (user.verified ? " · Verified" : " · Unverified");
   el("verify").hidden = user.verified;

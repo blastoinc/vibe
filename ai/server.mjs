@@ -1,3 +1,4 @@
+import { discoveryWithTrust, serveTrust } from "./trust.mjs";
 import { helpAssets, helpCapabilities, helpScope, serveHelp } from "./help.mjs";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
@@ -98,6 +99,7 @@ export function createVibe({ env = process.env, sendCore = fetch, file = env.VIB
   }) } = {}) {
   const origin = new URL(env.VIBE_URL || "http://localhost:8787").origin;
   const database = accounts(file, now);
+  const options = { database, env, send: sendCore };
   const { state, save, issue, lookup, consume, limited } = database;
   const find = email => state.users.find(user => user.email === email);
   const admin = user => user?.role === "owner";
@@ -151,7 +153,7 @@ export function createVibe({ env = process.env, sendCore = fetch, file = env.VIB
     const session = lookup(state.sessions, bearer || cookie);
     const user = session && find(session.email);
     const ok = { ok: true };
-    if (path === "GET /api/capabilities") return discovery;
+    if (path === "GET /api/capabilities") return discoveryWithTrust(discovery, options);
     if (path === "GET /api/auth/me") return { ...discovery, help_scope: user ? helpScope(user) : null,
       ownerNeeded: !state.users.length,
       user: user ? { email: user.email, role: user.role, verified: user.verified } : null };
@@ -287,9 +289,8 @@ export function createVibe({ env = process.env, sendCore = fetch, file = env.VIB
       }
       res.setHeader("Content-Type", "application/json");
       if (req.headers.origin && req.method !== "GET") check(req.headers.origin === origin, 403);
-      if (url.pathname.startsWith("/api/help/")) {
-        return await serveHelp(req, res, url, { database, env, send: sendCore });
-      }
+      if (url.pathname.startsWith("/api/trust/")) return await serveTrust(req, res, url, options);
+      if (url.pathname.startsWith("/api/help/")) return await serveHelp(req, res, url, options);
       res.end(JSON.stringify(await route(req, res)));
     } catch (error) {
       res.statusCode = error.status || 500;

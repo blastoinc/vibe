@@ -1,3 +1,4 @@
+import { guardedFetch } from "./trust.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { formatDateTime } from "./datetime.mjs";
 
@@ -7,7 +8,7 @@ let selected;
 
 async function api(path, method = "GET", data) {
   find("#error").textContent = "";
-  const response = await fetch("/api/" + path, {
+  const response = await guardedFetch("/api/" + path, {
     method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
   });
   const result = await response.json();

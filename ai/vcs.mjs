@@ -1,3 +1,5 @@
+import { guarded, TrustError, trustFailure } from "./trust.mjs";
+
 export const providers = Object.freeze(["github", "bitbucket", "origin"]);
 export const products = Object.freeze(["core", "vibe", "bots", "blasto"]);
 const originApi = "https://api.cursor.com/v1/origin";
@@ -229,7 +231,7 @@ export function createVcs({ fetch = globalThis.fetch, env = process.env } = {}) 
   return { connectRepo, listRepos: () => [...repos.values()], repository };
 }
 
-async function route(request, vcs, { pathname, searchParams }) {
+async function route(request, vcs, { pathname, searchParams }, options) {
   const match = /^\/api\/vcs\/(providers|repos|pulls|actions|cross-links)(?:\/([^/]+)(?:\/(reviews|merge-status|merge|cancel))?)?$/.exec(pathname);
   check(match, "Unknown endpoint", 404);
   const [, resource, id, operation] = match;
@@ -240,26 +242,39 @@ async function route(request, vcs, { pathname, searchParams }) {
   if (!id && resource === "providers" && !post) return providers;
   if (!id && resource === "repos") return post ? vcs.connectRepo(input) : vcs.listRepos();
   const client = vcs.repository(input.repo);
+  const run = (action, execute, calls = 1) =>
+    guarded(request, options, { action, input, calls }, execute);
+  const read = (execute, calls) => run("connector.read", execute, calls);
   if (!id) {
-    if (resource === "pulls") return post ? client.createPull(input) : client.listPulls();
-    if (resource === "actions") return post ? client.triggerAction(input) : client.listActions();
+    if (resource === "pulls") return post ? run("connector.invoke", client.createPull) : read(client.listPulls);
+    if (resource === "actions") return post ? run("connector.invoke", client.triggerAction) : read(client.listActions);
     if (resource === "cross-links") return post ? client.bind(input) : client.listLinks();
   }
   if (resource === "pulls" && id) {
-    if (!operation && !post) return client.getPull(id);
-    if (operation === "reviews") return post ? client.submitReview(id, input) : client.listReviews(id);
-    if (operation === "merge-status" && !post) return client.mergeStatus(id);
-    if (operation === "merge" && post) return client.merge(id, input);
+    if (!operation && !post) return read(() => client.getPull(id));
+    if (operation === "reviews") return post ? run("vcs.review", body => client.submitReview(id, body),
+      input.repo.startsWith("bitbucket:") && input.body && input.event && input.event !== "comment" ? 2 : 1)
+      : read(() => client.listReviews(id), 2);
+    if (operation === "merge-status" && !post) return read(() => client.mergeStatus(id));
+    if (operation === "merge" && post) return run(input.repo.startsWith("github:") ? "github.merge" : "connector.invoke",
+      async (body, user) => {
+        if (user) {
+          const current = await client.mergeStatus(id);
+          if (!current.mergeable || !current.sha || current.sha !== body.sha || current.base !== body.base)
+            throw new TrustError(409, "approval_invalid");
+        }
+        return client.merge(id, body);
+      }, 2);
   }
   if (resource === "actions" && operation === "cancel" && post)
-    return client.cancelAction(decodeURIComponent(id));
+    return run("connector.invoke", () => client.cancelAction(decodeURIComponent(id)));
   check(false, "Method not allowed", 405);
 }
 
-export async function handleVcsRequest(request, vcs) {
+export async function handleVcsRequest(request, vcs, options = {}) {
   try {
     const url = new URL(request.url);
-    const data = await route(request, vcs, url);
+    const data = await route(request, vcs, url, options);
     if (url.pathname === "/api/vcs/providers" || url.pathname === "/api/vcs/cross-links") {
       // Keep legacy arrays and binding objects intact unless the caller opts in.
       const headers = {
@@ -275,6 +290,7 @@ export async function handleVcsRequest(request, vcs) {
     }
     return Response.json(data);
   } catch (error) {
+    if (error instanceof TrustError) return trustFailure(error, request.headers);
     const status = error.status || 502;
     return Response.json({ error: error.status ? error.message : "Provider request failed" }, { status });
   }

@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 2,
+  "revision": 3,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -82,6 +82,11 @@
     }
   },
   "invariants": [
+    {
+      "id": "trust-guardrails",
+      "rule": "Discover Core trust_guardrails v1 per feature. Use only the verified caller's personal Core bearer. Core owns risk floors, decisions, reservations, redaction, audit, undo, stops and breaker windows. Commit downstream actions once before dispatch. Never double-charge Core operations. Bind bot attribution server-side, issue a short-lived single-scope task lease and send one vibe signal per bot invariant violation or execution error. Never expose or persist lease tokens.",
+      "severity": "must"
+    },
     {
       "id": "local-recovery",
       "rule": "The loopback-only Node --serve mode provides versioned_migrations and crash_recovery_rollback independently of workspace storage. GET /api/health and GET /api/migrations/status report local state. POST /api/migrations/run supports dry_run. GET and POST /api/recovery/snapshots list and create snapshots. POST /api/recovery/rollback restores a verified snapshot and POST /api/recovery/crash-report records a crash. Preserve existing fields during migration and keep state, journal and snapshots in the private local data directory.",
@@ -164,7 +169,8 @@
         "project_assets",
         "push_notifications",
         "in_app_docs",
-        "help_assistant"
+        "help_assistant",
+        "trust_guardrails"
       ],
       "envelope": {
         "success_fields": [
@@ -216,6 +222,7 @@
           "path": "/api/help/ask",
           "auth": "bearer_or_session",
           "request_fields": {
+            "approval_id": { "type": "string", "required": false },
             "messages": { "type": "array", "required": true, "description": "1–24 user or assistant messages of 1–4000 trimmed characters ending with a user turn." },
             "language": { "type": "string", "required": false },
             "platform": { "type": "string", "required": false },
@@ -261,7 +268,20 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+          "notes": "Workspace discovery preserves the outer version and existing capabilities shape. Optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirrors supported Core v1 flags. Missing flags are unavailable."
+        },
+        {
+          "method": "POST",
+          "path": "/api/vibe/projects/{id}/actions",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "type": { "type": "string", "required": true },
+            "payload": { "type": "object" },
+            "approval_id": { "type": "string" },
+            "task_id": { "type": "string" },
+            "bot_id": { "type": "string" }
+          },
+          "notes": "Guarded bridge actions, project mutations and VCS dispatches accept optional approval_id. Retry only after approval with unchanged input. Preserve existing offline behavior, success shapes and bridge error.code."
         },
         {
           "method": "POST",
@@ -1277,9 +1297,124 @@
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Updates the caller's own preferences. Optional notifications honor them; verification and security/2FA email is always sent."
         }
       ]
+    },
+    {
+      "id": "vibe.trust.v1",
+      "api_version": "v1",
+      "discovery_endpoint": "/api/capabilities",
+      "capabilities": ["trust_guardrails", "risk_tiers", "approvals", "hard_caps", "audit", "undo", "scoped_leases", "secret_redaction", "kill_switch", "dry_run", "circuit_breakers"],
+      "envelope": {
+        "success_fields": ["ok", "api_version"],
+        "error_fields": ["ok", "api_version", "code", "error"],
+        "content_type": "application/json"
+      },
+      "compatibility": { "additive_only": true, "defaults_for_missing_fields": true },
+      "endpoints": [
+        {
+          "method": "GET", "path": "/api/trust/approvals", "auth": "bearer_or_session",
+          "request_fields": {"status": {"type": "string"}, "bot": {"type": "string"}, "user": {"type": "string"}, "risk_tier": {"type": "string"}},
+          "response_fields": {"approvals": {"type": "array"}}
+        },
+        {
+          "method": "POST", "path": "/api/trust/approvals/{id}/approve", "auth": "bearer_or_session",
+          "request_fields": {"reason": {"type": "string"}},
+          "response_fields": {"approval": {"type": "object"}}
+        },
+        {
+          "method": "POST", "path": "/api/trust/approvals/{id}/deny", "auth": "bearer_or_session",
+          "request_fields": {"reason": {"type": "string"}},
+          "response_fields": {"approval": {"type": "object"}}
+        },
+        {
+          "method": "GET", "path": "/api/trust/caps", "auth": "bearer_or_session",
+          "response_fields": {"policies": {"type": "array"}}
+        },
+        {
+          "method": "GET", "path": "/api/trust/usage", "auth": "bearer_or_session",
+          "request_fields": {"bot_id": {"type": "string"}},
+          "response_fields": {"headroom": {"type": "array"}, "alerts": {"type": "array"}, "frozen": {"type": "boolean"}}
+        },
+        {
+          "method": "GET", "path": "/api/trust/audit", "auth": "bearer_or_session",
+          "request_fields": {"actor": {"type": "string"}, "bot": {"type": "string"}, "tenant": {"type": "string"}, "action": {"type": "string"}, "risk_tier": {"type": "string"}, "surface": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"}, "q": {"type": "string"}, "limit": {"type": "integer"}},
+          "response_fields": {"entries": {"type": "array"}}
+        },
+        {
+          "method": "GET", "path": "/api/trust/audit/export", "auth": "bearer_or_session",
+          "request_fields": {"actor": {"type": "string"}, "bot": {"type": "string"}, "tenant": {"type": "string"}, "action": {"type": "string"}, "risk_tier": {"type": "string"}, "surface": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"}, "q": {"type": "string"}, "limit": {"type": "integer"}, "format": {"type": "string"}},
+          "response_fields": {"entries": {"type": "array"}},
+          "notes": "The same filters apply to JSON and text/csv. Set format=csv to download the redacted CSV."
+        },
+        {
+          "method": "POST", "path": "/api/trust/audit/{id}/undo", "auth": "bearer_or_session",
+          "request_fields": {"reason": {"type": "string"}},
+          "response_fields": {"undone": {"type": "boolean"}, "audit_id": {"type": "string"}}
+        },
+        {
+          "method": "GET", "path": "/api/trust/kill-switch", "auth": "bearer_or_session",
+          "response_fields": {"paused": {"type": "boolean"}, "stops": {"type": "array"}}
+        },
+        {
+          "method": "POST", "path": "/api/trust/kill-switch/pause", "auth": "bearer_or_session",
+          "request_fields": {"scope": {"type": "string", "required": true}, "scope_id": {"type": "string"}, "reason": {"type": "string"}},
+          "response_fields": {"stop": {"type": "object"}, "drained": {"type": "object"}},
+          "notes": "Use scope_id for bot, store or org. Omit it for user."
+        },
+        {
+          "method": "POST", "path": "/api/trust/kill-switch/resume", "auth": "bearer_or_session",
+          "request_fields": {"scope": {"type": "string", "required": true}, "scope_id": {"type": "string"}, "reason": {"type": "string", "required": true}},
+          "response_fields": {"resumed": {"type": "boolean"}},
+          "notes": "Use scope_id for bot, store or org. Omit it for user."
+        },
+        {
+          "method": "GET", "path": "/api/trust/breakers", "auth": "bearer_or_session",
+          "response_fields": {"rules": {"type": "array"}, "alerts": {"type": "array"}}
+        },
+        {
+          "method": "POST", "path": "/api/trust/breakers/{id}/reset", "auth": "bearer_or_session",
+          "request_fields": {"reason": {"type": "string", "required": true}},
+          "response_fields": {"rule": {"type": "object"}}
+        },
+        {
+          "method": "POST", "path": "/api/trust/dry-run", "auth": "bearer_or_session",
+          "request_fields": {"action": {"type": "string", "required": true}, "payload": {"type": "object"}, "risk_tier": {"type": "string"}, "bot_id": {"type": "string"}, "task_id": {"type": "string"}, "store_id": {"type": "string"}, "org_id": {"type": "string"}, "usage": {"type": "object"}},
+          "response_fields": {"action": {"type": "string"}, "risk_tier": {"type": "string"}, "decision": {"type": "string"}, "code": {"type": "string"}, "headroom": {"type": "array"}, "preview": {"type": "json"}, "side_effects": {"type": "array"}}
+        }
+      ]
     }
   ],
   "consumes": [
+    {
+      "service": "core",
+      "interface": "core.trust.v1",
+      "api_version": "v1",
+      "required_capabilities": ["trust_guardrails"],
+      "required_endpoints": [
+        {"method": "GET", "path": "/api/capabilities"},
+        {"method": "GET", "path": "/api/trust/approvals"},
+        {"method": "POST", "path": "/api/trust/approvals/{id}/approve"},
+        {"method": "POST", "path": "/api/trust/approvals/{id}/deny"},
+        {"method": "GET", "path": "/api/trust/caps"},
+        {"method": "GET", "path": "/api/trust/usage"},
+        {"method": "GET", "path": "/api/trust/audit"},
+        {"method": "GET", "path": "/api/trust/audit/export"},
+        {"method": "POST", "path": "/api/trust/audit/{id}/undo"},
+        {"method": "GET", "path": "/api/trust/kill-switch"},
+        {"method": "POST", "path": "/api/trust/kill-switch/pause"},
+        {"method": "POST", "path": "/api/trust/kill-switch/resume"},
+        {"method": "GET", "path": "/api/trust/breakers"},
+        {"method": "POST", "path": "/api/trust/breakers/{id}/reset"},
+        {"method": "POST", "path": "/api/trust/dry-run"},
+        {"method": "POST", "path": "/api/trust/evaluate"},
+        {"method": "POST", "path": "/api/trust/actions/commit"},
+        {"method": "POST", "path": "/api/trust/leases"},
+        {"method": "POST", "path": "/api/trust/leases/verify"},
+        {"method": "POST", "path": "/api/trust/leases/{id}/revoke"},
+        {"method": "POST", "path": "/api/trust/redact"},
+        {"method": "POST", "path": "/api/trust/breakers/signals"}
+      ],
+      "fallback_behavior": "Use legacy operations if Core has no trust_guardrails block. Hide missing flags. Fail closed on unavailable or invalid guarded decisions. Forward Core v1 JSON and filtered audit CSV. Never retry commits or external effects automatically."
+    },
     {
       "service": "core",
       "interface": "core.jobs.v1",
