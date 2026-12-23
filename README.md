@@ -204,7 +204,8 @@ keep their storage until `VIBE_DATABASE` or `BLASTO_DATABASE` is set.
 
 Vibe also accepts Core's shared names. `BLASTO_DATABASE=hyperdrive_mysql` means
 Hyperdrive on Cloudflare and direct MySQL through `MYSQL_URL` on your own server.
-`BLASTO_DATABASE=d1` means D1. `VIBE_DATABASE` and `VIBE_DATABASE_URL` win when set.
+`BLASTO_DATABASE=d1` means D1 on Cloudflare. On your own server Vibe then keeps its
+built-in storage. `VIBE_DATABASE` and `VIBE_DATABASE_URL` win when set.
 
 ## Independent Vibe storage
 

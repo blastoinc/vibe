@@ -30,7 +30,15 @@ assert.equal(await openDatabase({ ...shared, VIBE_DATABASE: "local" }), null);
 assert.equal(await openDatabase({ BLASTO_DATABASE: "", MYSQL_URL: "" }), null);
 assert.equal(await openDatabase({ MYSQL_URL: url }), null);
 await assert.rejects(openDatabase({ BLASTO_DATABASE: "hyperdrive_mysql" }), /MYSQL_URL/);
-await assert.rejects(openDatabase({ BLASTO_DATABASE: "d1", MYSQL_URL: url }), /named DB/);
+// Core's older Compose file passes d1 to Vibe on a server, which keeps its files. A Worker needs the binding.
+assert.equal(await openDatabase({ BLASTO_DATABASE: "d1", MYSQL_URL: "" }), null);
+const runtime = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+Object.defineProperty(globalThis, "navigator", { value: { userAgent: "Cloudflare-Workers" }, configurable: true });
+try {
+  await assert.rejects(openDatabase({ BLASTO_DATABASE: "d1" }), /named DB/);
+} finally {
+  Object.defineProperty(globalThis, "navigator", runtime);
+}
 await assert.rejects(openDatabase({ BLASTO_DATABASE: "other" }), /BLASTO_DATABASE must be hyperdrive_mysql or d1/);
 await assert.rejects(openDatabase({ ...shared,
   HYPERDRIVE: { host: "db", connectionString: "postgres://db" } }), /HYPERDRIVE binding must point to a MySQL/);

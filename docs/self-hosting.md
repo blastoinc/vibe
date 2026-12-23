@@ -97,8 +97,14 @@ Vibe also accepts the names Core uses, `BLASTO_DATABASE=hyperdrive_mysql` and
 `MYSQL_URL`. On a server `hyperdrive_mysql` means a direct MySQL connection. A
 `VIBE_` name wins over the matching shared name when both are set. Give Vibe its
 own database and write TLS options as shown above, not in Core's `ssl_ca` form.
-`BLASTO_DATABASE=d1` needs a Cloudflare binding, so Vibe does not start with it
-on a server unless `VIBE_DATABASE` selects another database.
+`BLASTO_DATABASE=d1` needs a Cloudflare binding. On a server Vibe logs a warning
+and keeps its files under `VIBE_STATE` and `VIBE_DB` unless `VIBE_DATABASE`
+selects another database.
+
+MySQL 8 can refuse a sign-in without TLS unless the URL ends with
+`?allowPublicKeyRetrieval=true`. Use that option only on a private network. Vibe
+adds it itself for the bundled server of Core's Compose file, whose URL has the
+form `mysql://user:password@mysql:3306/vibe` with no options.
 
 The first start copies the existing `VIBE_STATE` and `VIBE_DB` files into the
 database. The files stay as they were and receive no more changes. Keep one

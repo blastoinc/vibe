@@ -62,7 +62,12 @@ function selectProvider(env) {
   if (env.VIBE_DATABASE) return env.VIBE_DATABASE;
   switch (env.BLASTO_DATABASE || "") {
     case "": return "local";
-    case "d1": return "d1";
+    case "d1":
+      if (typeof env.DB?.prepare === "function" || globalThis.navigator?.userAgent === "Cloudflare-Workers") return "d1";
+      // Core's older Compose file passes its own choice to Vibe. Refusing it would stop existing installs.
+      console.warn("Blasto Vibe: BLASTO_DATABASE=d1 works only on a Cloudflare Worker. Using built-in storage. " +
+        "Set VIBE_DATABASE=mysql and VIBE_DATABASE_URL to use MySQL.");
+      return "local";
     // Hyperdrive exists only as a Worker binding. A server connects to MySQL directly.
     case "hyperdrive_mysql": return env.HYPERDRIVE ? "hyperdrive" : "mysql";
     default: throw new Error("BLASTO_DATABASE must be hyperdrive_mysql or d1.");
@@ -94,7 +99,10 @@ function connect(provider, env) {
       throw new Error("MySQL needs VIBE_DATABASE_URL or MYSQL_URL, for example mysql://user:password@host:3306/vibe. " +
         "On a Cloudflare Worker, add a Hyperdrive binding named HYPERDRIVE.");
     }
-    return mysql({ uri });
+    // Core's older installer writes this exact URL form for its bundled server, which only the private Compose
+    // network can reach. Without TLS the driver needs this option to sign in to MySQL 8.
+    const bundled = /^mysql:\/\/[^@/?#]*@mysql:3306\/\w+$/.test(uri);
+    return mysql({ uri, ...(bundled && { allowPublicKeyRetrieval: true }) });
   }
   throw new Error("VIBE_DATABASE must be hyperdrive, d1, mysql or local.");
 }
