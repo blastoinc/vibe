@@ -1,4 +1,5 @@
 import worker from "./worker.mjs";
+import { checkIn } from "./check-in.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign as signBytes } from "node:crypto";
@@ -156,4 +157,20 @@ test("Worker blocks unpaid requests before origin dispatch and resumes after ren
   check.mock.mockImplementation(async () => reply());
   assert.deepEqual(await (await worker.fetch(request, env)).json(), { projects: [] });
   assert.equal(dispatched, 1);
+});
+
+test("check-in uses the ADMIN service binding unless fetch is injected", async t => {
+  const direct = t.mock.method(globalThis, "fetch", async () => reply());
+  const ADMIN = { fetch: t.mock.fn(async () => reply()) };
+  const env = { ...config, BLASTO_LICENSE_KEY: key, ADMIN };
+  assert.equal((await checkIn({ env })).valid, true);
+  const [url, init] = ADMIN.fetch.mock.calls[0].arguments;
+  assert.equal(url, admin + "/api/v1/licenses/checkin");
+  assert.equal(init.method, "POST");
+  assert.equal(ADMIN.fetch.mock.calls[0].this, ADMIN);
+  const injected = t.mock.fn(async () => reply());
+  assert.equal((await checkIn({ env, fetch: injected })).valid, true);
+  assert.equal(injected.mock.callCount(), 1);
+  assert.equal(ADMIN.fetch.mock.callCount(), 1);
+  assert.equal(direct.mock.callCount(), 0);
 });
