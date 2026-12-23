@@ -1,6 +1,6 @@
 import en from './locales/en.json' with { type: 'json' };
 import es from './locales/es.json' with { type: 'json' };
-import { DEFAULT_LANGUAGE, normalizeLanguage } from './languages.mjs';
+import { browserLanguage, DEFAULT_LANGUAGE, normalizeLanguage } from './languages.mjs';
 
 const catalogs = { en, es };
 
@@ -18,4 +18,20 @@ export function showSuspension(node, data, language) {
   link.textContent = t("license.renew", language);
   if (link.protocol === "https:") node.append(" ", link);
   return true;
+
+export function translatedValue(key, lang, fallback) {
+  return Object.hasOwn(en, key) ? t(key, lang) : fallback;
+}
+
+export function localizePage() {
+  const lang = browserLanguage();
+  const copy = (key, values) => t(key, lang, values);
+  document.documentElement.lang = lang;
+  for (const node of document.querySelectorAll("[data-copy]")) node.textContent = copy(node.dataset.copy);
+  for (const attr of ["placeholder", "aria-label"]) {
+    for (const node of document.querySelectorAll("[data-" + attr + "]")) {
+      node.setAttribute(attr, copy(node.getAttribute("data-" + attr)));
+    }
+  }
+  return { copy, lang };
 }

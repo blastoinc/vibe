@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import { accounts, digest } from "./accounts.mjs";
+import { createVibeStore, handleVibeRequest } from "./bridge.mjs";
+import { createVcs, handleVcsRequest } from "./vcs.mjs";
+
+export async function checkTrust() {
+  const database = accounts(null, Date.now);
+  const email = "test@example.org";
+  database.state.users.push({ email, verified: true });
+  database.state.sessions.push({ email, hash: digest("session"), expires: Date.now() + 60000 });
+  const env = { VIBE_CORE_URL: "https://core.example.org", VIBE_CORE_USER_TOKENS: JSON.stringify({ [email]: "personal" }) };
+  const features = { api_version: "v1", base: "/api/trust", approvals: true, risk_tiers: true, dry_run: true,
+    hard_caps: true, audit: true, undo: true, scoped_leases: true, secret_redaction: true,
+    circuit_breakers: true, kill_switch: true, future: true };
+  const store = createVibeStore();
+  const calls = [];
+  let block, respond;
+  const ok = data => Response.json({ ok: true, api_version: "v1", ...data });
+  const options = { env, database, async send(url, init) {
+    if (url.pathname === "/api/capabilities") {
+      assert.equal(init.headers.Authorization, undefined);
+      return Response.json({ api_version: "2026-12-22", capabilities: { trust_guardrails: block } });
+    }
+    assert.equal(init.headers.Authorization, "Bearer personal");
+    assert.equal(init.headers["X-Blasto-Surface"], "vibe");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.headers["X-Blasto-User-Id"], undefined);
+    const path = url.pathname.slice("/api/trust/".length) + url.search;
+    const body = init.body && JSON.parse(init.body);
+    calls.push({ path, body });
+    return respond(path, body);
+  } };
+  function request(path, body, headers) {
+    return new Request("https://vibe.example.org/api/" + path, {
+      method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined,
+      headers: { authorization: "Bearer session", "content-type": "application/json",
+        "x-blasto-user-id": "other", "accept-language": "es", ...headers },
+    });
+  }
+  const api = (path, body, headers) => handleVibeRequest(request(path, body, headers), store, options);
+  const projects = "vibe/projects";
+  const project = (await (await api(projects, { name: "Legacy" })).json()).project;
+  assert.equal((await (await api("capabilities")).json()).capabilities.trust_guardrails, undefined);
+  block = { ...features, api_version: "v2" };
+  assert.equal((await api(projects, { name: "Blocked" })).status, 502);
+  block = { ...features, approvals: false };
+  assert.equal((await api("trust/approvals")).status, 404);
+  block = features;
+  const discovery = await (await api("capabilities")).json();
+  assert.equal(discovery.api_version, "2026-12-22");
+  assert.equal(discovery.capabilities.trust_guardrails.future, undefined);
+  assert.equal((await api("trust/audit", null, { authorization: "" })).status, 401);
+  assert.equal((await api("trust/leases", {})).status, 404);
+  assert.equal((await api("trust/actions/commit", {})).status, 404);
+  assert.equal((await api("trust/breakers/1/reset", { reason: " " })).status, 400);
+  assert.equal((await api("trust/kill-switch/resume", { scope: "bot", reason: "ok" })).status, 400);
+  assert.equal((await api("trust/kill-switch/pause", { scope: "user" }, { origin: "https://other.example" })).status, 403);
+  assert.equal(calls.length, 0);
+
+  respond = () => ok({});
+  await api("trust/kill-switch/pause", { scope: "user", scope_id: "other", actor: "other" });
+  assert.deepEqual(calls.pop().body, { scope: "user", surface: "vibe" });
+  await api("trust/kill-switch/resume", { scope: "org", scope_id: "a/b", reason: "fixed" });
+  assert.deepEqual(calls.pop().body, { scope: "org", scope_id: "a/b", surface: "vibe", reason: "fixed" });
+  await api("trust/breakers/a%2Fb/reset", { reason: "fixed" });
+  assert.deepEqual(calls.pop(), { path: "breakers/a%2Fb/reset", body: { surface: "vibe", reason: "fixed" } });
+  await api("trust/approvals/a%2Fb/approve", { actor: "other" });
+  assert.deepEqual(calls.pop(), { path: "approvals/a%2Fb/approve", body: { surface: "vibe" } });
+  await api("trust/approvals/a%2Fb/deny", { actor: "other", surface: "admin" });
+  assert.deepEqual(calls.pop(), { path: "approvals/a%2Fb/deny", body: { surface: "vibe" } });
+  await api("trust/audit/a%2Fb/undo", { undo: { code: "invalid" } });
+  assert.deepEqual(calls.pop(), { path: "audit/a%2Fb/undo", body: { surface: "vibe" } });
+  await api("trust/usage?bot_id=a%2Fb&actor=other");
+  assert.equal(calls.pop().path, "usage?bot_id=a%2Fb");
+  respond = () => new Response("id,at", { headers: { "Content-Type": "text/csv" } });
+  assert.equal(await (await api("trust/audit/export?q=jobs.submit&format=csv")).text(), "id,at");
+  assert.equal(calls.pop().path, "audit/export?q=jobs.submit&format=csv");
+  respond = () => ok({ preview: "[redacted]", decision: "deny", code: "paused" });
+  const dry = await api("trust/dry-run", { action: "github.merge", actor: "other", lease_token: "hidden" });
+  assert.equal((await dry.json()).preview, "[redacted]");
+  assert.deepEqual(calls.pop(), { path: "dry-run", body: { action: "github.merge", surface: "vibe" } });
+
+  const effects = [];
+  const vcs = createVcs({ env: {}, fetch: async url => {
+    effects.push(url);
+    return Response.json({ id: 1, body: "ok" });
+  } });
+  const repo = vcs.connectRepo("https://github.com/blastoinc/vibe").id;
+  const review = extra => handleVcsRequest(request("vcs/pulls/1/reviews", { repo, body: "ok", ...extra }), vcs, options);
+  respond = () => ok({ decision: "approval_required", approval: { id: "once", status: "pending", preview: "safe" } });
+  const pending = await review();
+  assert.equal(pending.status, 409);
+  assert.equal((await pending.json()).approval.id, "once");
+  const evaluated = calls.pop();
+  assert.equal(evaluated.path, "evaluate");
+  assert.equal(evaluated.body.action, "vcs.review");
+  assert.equal(effects.length, 0);
+  respond = () => ok({ decision: "allow", audit_id: "audit" });
+  assert.equal((await review({ approval_id: "once" })).status, 200);
+  assert.deepEqual(calls.pop(), { path: "actions/commit", body: { ...evaluated.body, approval_id: "once" } });
+  assert.equal(effects.length, 1);
+  respond = () => Response.json({ ok: false, api_version: "v1", code: "cap_exceeded", frozen: true,
+    error: "private", alerts: [{ threshold: 75 }, { threshold: 90 }] }, { status: 429 });
+  const frozen = await review();
+  assert.equal(frozen.status, 429);
+  const failure = await frozen.json();
+  assert.ok(failure.frozen && failure.alerts.length === 2 && !failure.error.includes("private"));
+  for (const code of ["paused", "breaker_open", "approval_invalid"]) {
+    respond = () => ok({ decision: "deny", code });
+    const denied = await review({ approval_id: "spent" });
+    assert.equal(denied.status, 409);
+    assert.equal((await denied.json()).code, code);
+  }
+  respond = () => ok({ decision: "allow" });
+  assert.equal((await review()).status, 502); // Missing commit audit ID.
+  assert.equal(effects.length, 1);
+  calls.length = 0;
+
+  env.VIBE_CORE_BOTS = JSON.stringify({ [email]: "builder" });
+  const path = projects + "/" + project.id + "/actions";
+  const action = { type: "create_task", title: "Task", task_id: "job", bot_id: "builder" };
+  respond = (path, body) => {
+    if (path === "redact") return ok({ value: { ...body.value, title: "[redacted]" } });
+    if (path === "leases") return ok({ lease_token: "private", lease: { id: "a/b" } });
+    if (path === "leases/verify") return ok({ valid: true });
+    return ok({ decision: "allow", audit_id: "audit" });
+  };
+  assert.equal((await api(path, { ...action, type: "invalid" })).status, 400);
+  assert.deepEqual(calls.splice(0), [{ path: "breakers/signals", body: {
+    bot_id: "builder", service: "vibe", signal: "invariant", source: "vibe" } }]);
+  const normal = respond;
+  respond = (path, body) => path === "leases/verify" ? ok({ valid: false }) : normal(path, body);
+  assert.equal((await api(path, action)).status, 403);
+  assert.equal(store.projects[0].actions.length, 0);
+  assert.deepEqual(calls.splice(0).map(c => c.path), ["redact", "evaluate", "leases", "leases/verify",
+    "leases/a%2Fb/revoke"]);
+  respond = normal;
+  const result = await api(path, action);
+  assert.equal(result.status, 201);
+  assert.deepEqual(calls.map(c => c.path), ["redact", "evaluate", "leases", "leases/verify", "actions/commit",
+    "leases/a%2Fb/revoke"]);
+  const lease = { bot_id: "builder", task_id: "job", surface: "vibe", scopes: ["tasks:write"] };
+  assert.deepEqual(calls[2].body, { ...lease, ttl_seconds: 60 });
+  assert.deepEqual(calls[3].body, { ...lease, lease_token: "private" });
+  assert.deepEqual(calls[4].body, { ...calls[1].body, lease_token: "private" });
+  assert.equal(store.projects[0].actions[0].title, "[redacted]");
+  assert.ok(!(await result.text()).includes("private") && !JSON.stringify(store).includes("private"));
+  calls.length = 0;
+  const failing = createVcs({ env: {}, fetch: async () => { throw Error("network"); } });
+  failing.connectRepo("https://github.com/blastoinc/vibe");
+  const error = await handleVcsRequest(request("vcs/pulls", { repo, title: "PR", head: "topic", base: "main" }),
+    failing, options);
+  assert.equal(error.status, 502);
+  assert.deepEqual(calls.filter(c => c.path === "breakers/signals").map(c => c.body.signal), ["error"]);
+}

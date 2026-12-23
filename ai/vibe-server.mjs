@@ -1,4 +1,7 @@
 import { protect } from "./licensing.mjs";
+
+import { discoveryWithTrust, guarded, serveTrust, TrustError, trustFailure, workspaceUser } from "./trust.mjs";
+import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from "./signup.mjs";
 import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -13,7 +16,6 @@ const files = new Map([
   ["/vibe/workspace.css", "text/css"],
   ["/vibe/workspace.js", "text/javascript"],
   ...Array.from(helpAssets, ([name, type]) => ["/vibe/" + name, type]),
-  ["/vibe/datetime.mjs", "text/javascript"],
 ]);
 
 function check(condition, message = "Invalid request", status = 400) {
@@ -67,7 +69,7 @@ function route(state, { headers, method }, url, body) {
   const remove = method === "DELETE";
   check(!extra.length, "Not found", 404);
   if (get && resource === "capabilities" && !id) {
-    return { capabilities: { ...helpCapabilities, multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
+    return { capabilities: { ...helpCapabilities, ...signupCapabilities, multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
   }
 
   // On share requests user_id identifies the recipient, never the caller.
@@ -194,7 +196,8 @@ async function readBody(request) {
   return size ? object(JSON.parse(Buffer.concat(chunks).toString())) : {};
 }
 
-export function createVibeHandler(file) {
+export function createVibeHandler(file, options = {}) {
+  const { waitlist } = signupService(process.env, fetch);
   let state = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   state.projects ??= [];
   state.workspaces ??= [];
@@ -216,6 +219,7 @@ export function createVibeHandler(file) {
   return async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
     try {
+      if (waitlistPath(request.url)) return handleWaitlist(request, response, waitlist);
       const url = new URL(request.url, "http://localhost");
       if (request.method === "GET" && ["/", "/vibe", "/vibe/"].includes(url.pathname)) {
         url.pathname = "/vibe/index.html";
@@ -227,18 +231,40 @@ export function createVibeHandler(file) {
       check(url.pathname.startsWith("/api/"), "Not found", 404);
       const write = request.method !== "GET";
       if (write) check(request.headers["sec-fetch-site"] !== "cross-site", "Cross-site write denied", 403);
-      if (url.pathname.startsWith("/api/help/")) return await serveHelp(request, response, url);
+      if (url.pathname.startsWith("/api/help/")) return await serveHelp(request, response, url, options);
+      if (url.pathname.startsWith("/api/trust/")) return await serveTrust(request, response, url, options);
       const body = write ? await readBody(request) : {};
-      const next = write ? structuredClone(state) : state;
-      const result = route(next, request, url, body);
-      if (write && file) {
-        writeFileSync(file + ".tmp", JSON.stringify(next), { mode: 0o600 });
-        renameSync(file + ".tmp", file);
+      function apply(input, user, validate = false) {
+        const next = write ? structuredClone(state) : state;
+        const caller = user ? { method: request.method, headers: { ...request.headers,
+          "x-blasto-user-id": user.email } } : request;
+        const result = route(next, caller, url, input);
+        if (validate) return;
+        if (write && file) {
+          writeFileSync(file + ".tmp", JSON.stringify(next), { mode: 0o600 });
+          renameSync(file + ".tmp", file);
+        }
+        state = next;
+        return result;
       }
-      state = next;
+      let result;
+      const projects = decodeURIComponent(url.pathname.split("/")[2]) === "projects";
+      if (write && projects) {
+        result = await guarded(request, options, {
+          action: request.method === "DELETE" ? "data.delete" : "tasks.write", input: body,
+          validate: (input, user) => apply(input, user, true),
+        }, apply);
+      } else {
+        result = apply(body, projects ? await workspaceUser(request, options) : undefined);
+        if (url.pathname === "/api/capabilities") result = await discoveryWithTrust(result, options);
+      }
       response.setHeader("Content-Type", "application/json");
       response.end(JSON.stringify({ api_version, ...result }));
     } catch (error) {
+      if (error instanceof TrustError) {
+        response.writeHead(error.status, { "Content-Type": "application/json" });
+        return response.end(await trustFailure(error, request.headers).text());
+      }
       const invalid = error instanceof SyntaxError || error instanceof URIError;
       response.writeHead(error.status ?? (invalid ? 400 : 500), { "Content-Type": "application/json" });
       response.end(JSON.stringify({ api_version, error: error.status ? error.message :
@@ -247,8 +273,8 @@ export function createVibeHandler(file) {
   };
 }
 
-export function createVibeServer(file) {
-  return createServer(createVibeHandler(file));
+export function createVibeServer(file, options) {
+  return createServer(createVibeHandler(file, options));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

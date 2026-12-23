@@ -1,9 +1,17 @@
+import { guardedFetch, mountTrust } from "/vibe/trust.mjs";
+mountTrust();
+import { localizePage, translatedValue } from "./i18n.mjs";
+const { copy, lang } = localizePage();
+
+function stateLabel(value) {
+  return translatedValue("vcs." + String(value).toLowerCase(), lang, value);
+}
 const $ = selector => document.querySelector(selector);
 const repo = $("#repo");
 let selected;
 
 async function api(path, data) {
-  const response = await fetch("/api/vcs/" + path + (data ? "" : "?repo=" + encodeURIComponent(repo.value)),
+  const response = await guardedFetch("/api/vcs/" + path + (data ? "" : "?repo=" + encodeURIComponent(repo.value)),
     data && { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...data, repo: repo.value }) });
   const result = await response.json();
@@ -15,14 +23,14 @@ async function api(path, data) {
 function task(fn) {
   return async event => {
     event?.preventDefault();
-    $("#notice").textContent = "Working…";
-    document.querySelectorAll("button,select,input").forEach(el => el.disabled = true);
+    $("#notice").textContent = copy("vcs.working");
+    document.querySelectorAll("section button,section select,section input").forEach(el => el.disabled = true);
     try {
       $("#notice").textContent = await fn() || "";
     } catch (error) {
-      $("#notice").textContent = error.message;
+      $("#notice").textContent = copy("vcs.failure");
     } finally {
-      document.querySelectorAll("button,select,input").forEach(el => el.disabled = false);
+      document.querySelectorAll("section button,section select,section input").forEach(el => el.disabled = false);
     }
   };
 }
@@ -39,7 +47,7 @@ async function list(target, path, render) {
   list.replaceChildren();
   try {
     const rows = await api(path);
-    if (!rows.length) list.textContent = "No entries";
+    if (!rows.length) list.textContent = copy("vcs.empty");
     for (const row of rows) {
       const item = document.createElement("li");
       const [label, action, handler] = render(row);
@@ -57,19 +65,19 @@ async function list(target, path, render) {
       list.append(item);
     }
   } catch (error) {
-    list.textContent = error.message;
+    list.textContent = copy("vcs.failure");
   }
 }
 
 const pulls = () => list("#prList", "pulls", pr =>
-  ["#" + pr.id + " " + pr.title + " · " + pr.state, "Inspect", () => inspect(pr.id)]);
+  ["#" + pr.id + " " + pr.title + " · " + stateLabel(pr.state), copy("vcs.inspectAction"), () => inspect(pr.id)]);
 const links = () => list("#linkList", "cross-links", link => [link.product + " / " + link.workspace]);
 const runs = () => list("#runList", "actions", run => [
-  (run.name || run.id) + " · " + run.status, "Cancel", async () => {
-    if (!confirm("Cancel run " + run.id + "?")) return;
+  (run.name || run.id) + " · " + stateLabel(run.status), copy("vcs.cancel"), async () => {
+    if (!confirm(copy("vcs.confirmCancel", { id: run.id }))) return;
     await api("actions/" + encodeURIComponent(run.id) + "/cancel", {});
     await runs();
-    return "Cancellation requested";
+    return copy("vcs.cancelledRequest");
   },
 ]);
 
@@ -86,12 +94,12 @@ async function inspect(number) {
   $("article").hidden = true;
   selected = await api("pulls/" + number + "/merge-status");
   $("#inspect input").value = selected.id;
-  const status = selected.mergeable === null ? "Mergeability unknown" : selected.mergeable ? "Mergeable" : "Blocked";
+  const status = selected.mergeable === null ? copy("vcs.unknown") : selected.mergeable ? copy("vcs.mergeable") : copy("vcs.blocked");
   $("#status").textContent = "#" + selected.id + " " + selected.title + " · " + selected.head + " → " + selected.base + " · " + status;
   $("#merge button").hidden = selected.mergeable === false;
   $("article").hidden = false;
   await list("#reviews", "pulls/" + number + "/reviews", row =>
-    [(row.author || "Reviewer") + " · " + row.event + " " + row.body]);
+    [(row.author || copy("vcs.reviewer")) + " · " + stateLabel(row.event) + " " + row.body]);
 }
 
 repo.onchange = task(refresh);
@@ -106,7 +114,7 @@ form("#connect", async data => {
 form("#create", async data => {
   const pr = await api("pulls", data);
   await pulls();
-  return "Created #" + pr.id;
+  return copy("vcs.created", { id: pr.id });
 });
 form("#inspect", data => inspect(data.number));
 form("#review", async data => {
@@ -115,15 +123,15 @@ form("#review", async data => {
   await inspect(selected.id);
 });
 form("#merge", async data => {
-  if (!confirm(data.strategy + " " + repo.value + " #" + selected.id + " into " + selected.base + "?")) return;
-  const result = await api("pulls/" + selected.id + "/merge", { ...data, sha: selected.sha });
+  if (!confirm(copy("vcs.confirmMerge", { strategy: stateLabel(data.strategy), repo: repo.value, id: selected.id, base: selected.base }))) return;
+  const result = await api("pulls/" + selected.id + "/merge", { ...data, sha: selected.sha, base: selected.base });
   await refresh();
-  return result.merged ? "Merged" : "Merge not confirmed. Check provider status.";
+  return result.merged ? copy("vcs.merged") : copy("vcs.unconfirmed");
 });
 form("#trigger", async data => {
   await api("actions", data);
   await runs();
-  return "Run requested";
+  return copy("vcs.requested");
 });
 form("#bind", async data => {
   await api("cross-links", data);

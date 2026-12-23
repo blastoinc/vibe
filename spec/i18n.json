@@ -4,6 +4,7 @@
   "default_language": "en",
   "intl_locales": { "en": "en-US", "es": "es-ES" },
   "invariants": [
+    "Localize Trust & Guardrails errors by code, risk tiers, thresholds, metrics and controls. Preserve opaque IDs and redact previews. Format UTC instants and numbers in the user locale.",
     "Localize all user-facing copy. No hardcoded UI copy.",
     "Use plain, formal Latin American Spanish (usted) in all Spanish copy, including help guides and fallbacks. Do not use em dashes.",
     "Require 100% key and placeholder parity with no empty values in both catalogs.",

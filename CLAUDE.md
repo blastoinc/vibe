@@ -31,3 +31,32 @@ launcher with Ed25519 verification and live check-in, including loopback
 with BLASTO_LOCAL_MODE=true. Preserve data and propagate suspended_unpaid
 as HTTP 402 with LICENSE_SUSPENDED and renewUrl. Never grant offline grace.
 Use formal usted in Spanish and avoid em dashes in both languages.
+
+## Trust & Guardrails
+
+Follow Blasto Core's `spec/trust-guardrails.blasto.json` v1. Discover each flag
+before use. Keep personal credentials and task leases server-side. Use the
+verified account, never a project grant or caller-supplied identity. Gate
+downstream effects with one allowed commit. Use existing Core routes directly.
+Send one signal per bot failure and let Core count and pause. Reset and resume
+are separate, explicit actions. Keep previews and audit data redacted.
+
+## Invite-only signup
+
+New owners and members need a Blasto invite code in addition to the owner
+key or member invitation. Send `invite_code` or `inviteCode` to
+`POST /api/auth/signup`. Existing accounts sign in without a code.
+Request access at [the waitlist](https://blasto.dev/#waitlist) or send
+`name` and `email` to `POST /api/v1/waitlist` (alias `/api/waitlist`).
+
+Keep BlastoSpec v5 in `spec/service.json` aligned with Blasto Admin.
+Redeem once on the server before creating the account. Reserve
+`BLASTO_INVITE_CODES` for offline fixtures and CI. Keep English and formal
+Spanish copy aligned and avoid long dashes in both languages.
+
+Set `BLASTO_INVITE_SERVICE_SECRET` in the Worker or server secret manager
+to the same value as in Blasto Admin. Only the backend sends it in
+`X-Blasto-Service-Secret` during redemption. Never expose it to browsers
+or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
+or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
+Existing accounts can still sign in.

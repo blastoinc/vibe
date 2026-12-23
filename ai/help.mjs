@@ -1,10 +1,12 @@
 import { denial, suspension } from "./check-in.mjs";
-import { accounts, digest } from "./accounts.mjs";
+import { TrustError, trustFailure } from "./trust.mjs";
+import { accounts, sessionUser, digest } from "./accounts.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { normalizeLanguage, resolveLanguage } from "../website/public/vibe/languages.mjs";
 
 export const helpCapabilities = { in_app_docs: true, help_assistant: true };
 export const helpAssets = new Map([
+  ["trust.mjs", "text/javascript"], ["trust.css", "text/css"], ["datetime.mjs", "text/javascript"],
   ["help.mjs", "text/javascript"], ["help.css", "text/css"],
   ["i18n.mjs", "text/javascript"], ["languages.mjs", "text/javascript"],
   ["locales/en.json", "application/json"], ["locales/es.json", "application/json"],
@@ -66,30 +68,26 @@ async function askCore(env, email, payload, send) {
       ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) return;
     const response = await send(url, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(30000),
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      headers: { "X-Blasto-Surface": payload.surface || "vibe", Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
     if (response.status === 402) return suspension(await response.json().catch(() => ({})));
-    if (!response.ok) return;
-    const result = await response.json();
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (result?.api_version === "v1" && result.ok === false) {
+        return new TrustError(response.status, result.code, result);
+      }
+      return;
+    }
     if (result.status === "suspended_unpaid" || result.code === "LICENSE_SUSPENDED") return suspension(result);
     if (result.ok && result.ai_configured === true && typeof result.answer === "string" &&
         result.answer.trim()) return result;
   } catch { /* A missing connection or provider must leave local help available. */ }
 }
 
-function helpUser(headers, database) {
-  const bearer = headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
-  const cookie = headers.get("cookie")?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
-  if (!bearer && !cookie) return;
-  const { state, lookup } = database ?? accounts(process.env.VIBE_DB || ".vibe.json", Date.now);
-  const session = lookup(state.sessions, bearer || cookie);
-  if (session) return state.users.find(user => user.email === session.email);
-}
-
 export async function handleHelp(req, { database, env = process.env, send = fetch } = {}) {
   const url = new URL(req.url);
-  const user = helpUser(req.headers, database);
+  const user = sessionUser(req.headers, database, env);
   const service = { api_version: release, service: "vibe" };
   const headers = { "Cache-Control": "no-store" };
   let language = normalizeLanguage(url.searchParams.get("lang")) ?? resolveLanguage({
@@ -127,14 +125,20 @@ export async function handleHelp(req, { database, env = process.env, send = fetc
   }
   const docs = retrieve(articlesFor(language), messages.at(-1).content);
   const product = "vibe";
-  const result = user.verified && await askCore(env, user.email, { product, messages, language, platform, page, docs }, send);
-  if (result?.code === "LICENSE_SUSPENDED") {
-    return Response.json({ ...denial(result, language).body, ...service }, { status: 402, headers });
+  const payload = { product, messages, language, platform, page, docs };
+  if (req.headers.get("x-blasto-surface") === "carplay" || body.surface === "carplay") payload.surface = "carplay";
+  if (typeof body.approval_id === "string" && body.approval_id) payload.approval_id = body.approval_id;
+  const answerFromCore = user.verified && await askCore(env, user.email, payload, send);
+  if (answerFromCore?.code === "LICENSE_SUSPENDED") {
+    return Response.json({ ...denial(answerFromCore, language).body, ...service }, { status: 402, headers });
   }
+  const blocked = answerFromCore instanceof TrustError;
+  if (blocked && answerFromCore.code === "approval_required") return trustFailure(answerFromCore, req.headers);
+  const result = blocked ? null : answerFromCore;
   const sources = Array.isArray(result?.citations)
     ? docs.filter(doc => result.citations.some(c => c?.id === doc.id)) : [];
   const citations = (sources.length ? sources : docs).map(({ id, title, category }) => ({ id, title, category }));
-  const answer = result?.answer ?? [t("help.fallback", language),
+  const answer = result?.answer ?? [blocked ? t("trust." + answerFromCore.code, language) : t("help.fallback", language),
     ...docs.map(doc => doc.title + "\n" + doc.body.split("\n")[0])].join("\n\n");
   return success({ product, answer, citations, ai_configured: !!result,
     provider: typeof result?.provider === "string" ? result.provider : null,

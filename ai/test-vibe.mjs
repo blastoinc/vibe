@@ -8,6 +8,7 @@ import { isDeepStrictEqual as same } from "node:util";
 import { read } from "./context.mjs";
 import { checkVcs } from "./test-vcs.mjs";
 import { checkHelp } from "./test-help.mjs";
+import { checkTrust } from "./test-trust.mjs";
 import {
   badgeCount, badges, clear, createNotification, listRegistrations, markProjectRead, markRead, register, totalBadge, unregister,
 } from "./notifications.mjs";
@@ -683,5 +684,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   await checkVcs();
   await checkBridge();
   await checkHelp();
+  await checkTrust();
   console.log("Vibe bridge and storage checks passed.");
 }

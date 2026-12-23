@@ -1,4 +1,7 @@
 import { protect } from "./licensing.mjs";
+
+import { discoveryWithTrust, serveTrust } from "./trust.mjs";
+import { signupCapabilities, signupService, handleWaitlist, waitlistPath, inviteCode, address, input, check } from "./signup.mjs";
 import { helpAssets, helpCapabilities, helpScope, serveHelp } from "./help.mjs";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
@@ -63,42 +66,24 @@ const setupAssets = new Map([
   ["/settings.js", "/setup.js"],
   ["/settings.css", "/setup.css"],
 ]);
-const discovery = { api_version: 1, ...helpCapabilities, capabilities: [...Object.keys(helpCapabilities), "setup_walkthrough", "email_preferences",
-  "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions"] };
+const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities,
+  capabilities: [...Object.keys(helpCapabilities), "setup_walkthrough", "email_preferences",
+  "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions", ...Object.keys(signupCapabilities)] };
 const events = {
   human_needed: "Planning Worksheet awaiting your input",
   bot_activity: "Bot activity or milestone in Blasto Vibe",
   worker_health: "Worker health alert",
 };
-function check(ok, status = 400, message = "Invalid or expired request") {
-  if (!ok) throw Object.assign(new Error(message), { status });
-}
-function address(value) {
-  check(typeof value === "string" && value.length <= 254 && /^[^@\s<>;,]+@[^@\s<>;,]+\.[^@\s<>;,]+$/u.test(value));
-  return value.toLowerCase();
-}
-async function input(req) {
-  if (req.method === "GET") return {};
-  check(req.headers["content-type"]?.split(";")[0] === "application/json", 415);
-  let data = "";
-  req.setEncoding("utf8");
-  for await (const chunk of req) {
-    data += chunk;
-    check(data.length <= 8192, 413);
-  }
-  try {
-    const body = JSON.parse(data || "{}");
-    if (body && typeof body === "object" && !Array.isArray(body)) return body;
-  } catch {}
-  check(false);
-}
 
-export function createVibe({ env = process.env, sendCore = fetch, file = env.VIBE_DB, now = Date.now,
+export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fetch, file = env.VIBE_DB, now = Date.now,
   mail = createMailer(env, fetch, item => {
     if (env.VIBE_DEV_OUTBOX === "1") console.log(item.text);
   }) } = {}) {
   const origin = new URL(env.VIBE_URL || "http://localhost:8787").origin;
+  const { redeem, waitlist } = signupService(env, sendAdmin);
+  const pending = new Set();
   const database = accounts(file, now);
+  const options = { database, env, send: sendCore };
   const { state, save, issue, lookup, consume, limited } = database;
   const find = email => state.users.find(user => user.email === email);
   const admin = user => user?.role === "owner";
@@ -152,7 +137,7 @@ export function createVibe({ env = process.env, sendCore = fetch, file = env.VIB
     const session = lookup(state.sessions, bearer || cookie);
     const user = session && find(session.email);
     const ok = { ok: true };
-    if (path === "GET /api/capabilities") return discovery;
+    if (path === "GET /api/capabilities") return discoveryWithTrust(discovery, options);
     if (path === "GET /api/auth/me") return { ...discovery, help_scope: user ? helpScope(user) : null,
       ownerNeeded: !state.users.length,
       user: user ? { email: user.email, role: user.role, verified: user.verified } : null };
@@ -195,10 +180,16 @@ export function createVibe({ env = process.env, sendCore = fetch, file = env.VIB
       const signup = path.endsWith("signup");
       let account = find(email);
       if (signup) {
+        const code = inviteCode(body);
         const owner = !state.users.length;
         if (owner) check(env.VIBE_OWNER_KEY && body.token === env.VIBE_OWNER_KEY, 403);
         else check(lookup(state.tokens, body.token, "invite")?.email === email, 403);
         const credentials = await newPassword(body.password);
+        const key = owner ? "owner" : email;
+        check(!pending.has(key) && !find(email) && (owner ? !state.users.length : lookup(state.tokens, body.token, "invite")?.email === email), 409);
+        pending.add(key);
+        try { await redeem(code, email, body.username); }
+        finally { pending.delete(key); }
         check(!find(email) && (owner ? !state.users.length : consume(body.token, "invite")?.email === email));
         account = { email, ...credentials, role: owner ? "owner" : "member",
           preferences: { ...preferences }, verified: !owner };
@@ -278,6 +269,7 @@ export function createVibe({ env = process.env, sendCore = fetch, file = env.VIB
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'");
+    if (waitlistPath(req.url)) return handleWaitlist(req, res, waitlist);
     try {
       const url = new URL(req.url, origin);
       const file = setupAssets.get(url.pathname);
@@ -288,12 +280,18 @@ export function createVibe({ env = process.env, sendCore = fetch, file = env.VIB
       }
       res.setHeader("Content-Type", "application/json");
       if (req.headers.origin && req.method !== "GET") check(req.headers.origin === origin, 403);
-      if (url.pathname.startsWith("/api/help/")) {
-        return await serveHelp(req, res, url, { database, env, send: sendCore });
-      }
+      if (url.pathname.startsWith("/api/trust/")) return await serveTrust(req, res, url, options);
+      if (url.pathname.startsWith("/api/help/")) return await serveHelp(req, res, url, options);
       res.end(JSON.stringify(await route(req, res)));
     } catch (error) {
       res.statusCode = error.status || 500;
+      if (error.signupError) {
+        if (error.retryAfter) res.setHeader("Retry-After", error.retryAfter);
+        const locale = resolveLanguage({ acceptLanguage: req.headers["accept-language"] });
+        const code = error.signupError;
+        return res.end(JSON.stringify({ ok: false, api_version: "1", error: code, locale,
+          message: t("signup." + code, locale) }));
+      }
       res.end(JSON.stringify({ error: error.status ? error.message : "Server error" }));
     }
   });

@@ -2,7 +2,8 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Source control · Blasto Vibe</title>
+<link rel="stylesheet" href="/vibe/trust.css">
+<title data-copy="vcs.title"></title>
 <style>
   * { box-sizing:border-box }
   body { max-width:960px; margin:auto; padding:4vw; background:#f4f6fa; color:#182338; font:16px/1.5 system-ui }
@@ -24,59 +25,59 @@
   #notice { position:sticky; top:0; background:#f4f6fa; padding:6px }
   small { color:#53617a }
 </style>
-<header>BLASTO / VIBE</header>
-<h1>Source control</h1>
+<header>Blasto Vibe</header>
+<h1 data-copy="vcs.control"></h1>
 <output id="notice" role="status"></output>
 <section>
-  <h2>Repository</h2>
+  <h2 data-copy="vcs.repository"></h2>
   <form id="connect">
-    <select name="provider" aria-label="Provider"><option value="">Detect provider</option>
-      <option value="github">GitHub</option><option value="bitbucket">Bitbucket</option><option value="origin">Origin</option>
+    <select name="provider" data-aria-label="vcs.provider"><option value="" data-copy="vcs.detect"></option>
+      <option value="github">GitHub</option><option value="bitbucket">Bitbucket</option><option value="origin" data-copy="vcs.origin"></option>
     </select>
-    <input name="url" aria-label="Repository URL" placeholder="https://github.com/blastoinc/vibe" required>
-    <button>Connect</button>
+    <input name="url" data-aria-label="vcs.url" placeholder="https://github.com/blastoinc/vibe" required>
+    <button data-copy="vcs.connect"></button>
   </form>
-  <label>Active repository <select id="repo"></select></label>
-  <small>Connections and links last until the server stops.</small>
+  <label><span data-copy="vcs.active"></span> <select id="repo"></select></label>
+  <small data-copy="vcs.temporary"></small>
 </section>
 <main hidden>
   <section>
-    <div class="row"><h2>Pull requests</h2><button id="pulls">Refresh</button></div>
+    <div class="row"><h2 data-copy="vcs.pulls"></h2><button id="pulls" data-copy="vcs.refresh"></button></div>
     <ul id="prList"></ul>
     <form id="create">
-      <input name="title" placeholder="Title" required><input name="head" placeholder="Source branch" required>
-      <input name="base" placeholder="Target branch" required><button>Create PR</button>
+      <input name="title" data-placeholder="vcs.name" required><input name="head" data-placeholder="vcs.head" required>
+      <input name="base" data-placeholder="vcs.base" required><button data-copy="vcs.create"></button>
     </form>
-    <h2>Review and merge</h2>
-    <form id="inspect"><input name="number" type="number" min="1" placeholder="PR number" required><button>Inspect PR</button></form>
+    <h2 data-copy="vcs.review"></h2>
+    <form id="inspect"><input name="number" type="number" min="1" data-placeholder="vcs.number" required><button data-copy="vcs.inspect"></button></form>
     <article hidden>
       <output id="status"></output>
       <ul id="reviews"></ul>
       <form id="review">
-        <select name="event" aria-label="Review decision"><option value="comment">Comment</option>
-          <option value="approve">Approve</option><option value="request_changes">Request changes</option></select>
-        <input name="body" placeholder="Review message"><button>Submit review</button>
+        <select name="event" data-aria-label="vcs.decision"><option value="comment" data-copy="vcs.comment"></option>
+          <option value="approve" data-copy="vcs.approve"></option><option value="request_changes" data-copy="vcs.request_changes"></option></select>
+        <input name="body" data-placeholder="vcs.message"><button data-copy="vcs.submit"></button>
       </form>
       <form id="merge">
-        <select name="strategy" aria-label="Merge strategy"><option>merge</option><option>squash</option><option>rebase</option></select>
-        <button value="merge">Merge PR</button>
+        <select name="strategy" data-aria-label="vcs.strategy"><option value="merge" data-copy="vcs.merge"></option><option value="squash" data-copy="vcs.squash"></option><option value="rebase" data-copy="vcs.rebase"></option></select>
+        <button value="merge" data-copy="vcs.mergePr"></button>
       </form>
     </article>
   </section>
   <section>
-    <div class="row"><h2>Actions &amp; pipelines</h2><button id="runs">Refresh</button></div>
-    <small id="gateway" hidden>Origin requires an Actions gateway configured on the server.</small>
+    <div class="row"><h2 data-copy="vcs.actions"></h2><button id="runs" data-copy="vcs.refresh"></button></div>
+    <small id="gateway" hidden data-copy="vcs.gateway"></small>
     <ul id="runList"></ul>
-    <form id="trigger"><input name="workflow" placeholder="Workflow file or custom pipeline">
-      <input name="ref" placeholder="Branch" required><button>Run</button></form>
+    <form id="trigger"><input name="workflow" data-placeholder="vcs.workflow">
+      <input name="ref" data-placeholder="vcs.branch" required><button data-copy="vcs.run"></button></form>
   </section>
   <section>
-    <h2>Workspace links</h2>
+    <h2 data-copy="vcs.links"></h2>
     <ul id="linkList"></ul>
     <form id="bind">
-      <select name="product" aria-label="Product"><option>core</option><option>vibe</option><option>bots</option><option>blasto</option></select>
-      <input name="workspace" placeholder="Workspace" required><input name="url" type="url" placeholder="HTTPS workspace URL" required>
-      <button>Link workspace</button>
+      <select name="product" data-aria-label="vcs.product"><option value="core">Blasto Core</option><option value="vibe">Blasto Vibe</option><option value="bots">Blasto Bots</option><option value="blasto">Blasto</option></select>
+      <input name="workspace" data-placeholder="vcs.workspace" required><input name="url" type="url" data-placeholder="vcs.https" required>
+      <button data-copy="vcs.link"></button>
     </form>
   </section>
 </main>

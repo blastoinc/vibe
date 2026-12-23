@@ -160,7 +160,7 @@ export class SystemContextStore {
     let merged_count = 0;
     for (const url of new Set([core_url, bots_url].filter(Boolean))) {
       const response = await fetchImpl(url + "/api/context/system/sync", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json", "X-Blasto-Surface": "vibe" },
         body: JSON.stringify({ source_service: service, revision: this.revision, entries: this.state.entries }),
       });
       check(response.ok, "Peer sync failed.", 502, "sync_failed");

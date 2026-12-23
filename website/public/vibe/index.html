@@ -2,6 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/vibe/trust.css">
 <title>Blasto Vibe · Workspace</title>
 <link rel="stylesheet" href="/vibe/help.css">
 <body hidden>
@@ -64,7 +65,10 @@
   try {
     const response = await fetch("/api/capabilities");
     if (!response.ok) throw new Error("Could not load workspace capabilities.");
-    const { capabilities } = await response.json();
+    const info = await response.json();
+    const { capabilities } = info;
+    const { mountTrust } = await import("/vibe/trust.mjs");
+    mountTrust(info);
     const view = capabilities?.multi_tenant_workspaces ? "workspace"
       : capabilities?.shared_projects ? "bridge" : null;
     if (!view) throw new Error("No supported workspace available.");

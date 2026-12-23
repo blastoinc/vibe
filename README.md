@@ -291,3 +291,58 @@ object mapping lowercase Vibe account emails to individual Core bearer tokens.
 Verify the account email in Blasto Vibe before using AI. Provision each mapping only after confirming account ownership. Remove it when
 access ends. The service heartbeat token cannot enable AI. Configure each
 user's provider and model in Blasto Core. Leave the mapping unset for local excerpts.
+
+## Trust & Guardrails
+
+Use the same private `VIBE_DB`, `VIBE_CORE_URL` and `VIBE_CORE_USER_TOKENS`
+configuration described above on the account, workspace, bridge and source
+control servers. Use a verified account and a personal Blasto Core bearer
+with `fleet:manage`. Keep the bridge and provider credentials isolated per
+installation. A project share grants no access to another user's controls.
+In a guarded workspace, share with the verified email of the recipient.
+
+For automation, set `VIBE_CORE_BOTS` in the server environment to a JSON
+object mapping each dedicated Vibe account email to its bot ID. Authenticate
+requests with that account's Vibe session. Core requires the owner role for
+lease issuance. Supply a stable `task_id` and any applicable `store_id` or
+`org_id`. Without a task ID, Vibe derives one from the operation. Each bot
+commit uses a single action scope and a 60-second lease that Vibe revokes
+after dispatch. Configure separate error and invariant rules for service
+`vibe` in Core. Core counts occurrences and pauses the bot.
+
+Open Trust & Guardrails in the page header. Preview an action by name and
+JSON input, inspect pending approvals, check daily and monthly usage by bot,
+or search and export the audit log. Undo appears only for reversible events
+with an undo hook. Emergency Stop targets the signed-in user, a bot, a store
+or an organization. Reset each open breaker with a reason before resuming
+the affected bot. Resume leaves cancelled approvals and jobs inactive.
+
+Older Core installations without `capabilities.trust_guardrails` retain
+legacy behavior. Vibe uses the v1 flags individually and keeps credentials
+server-side. For a pending action, approve or deny the redacted preview.
+Approval alone does not dispatch. Resubmit the same operation with its
+`approval_id` or choose Approve and run in the original dialog. Check the
+audit log after an interrupted request before taking further action.
+
+## Invite-only signup
+
+New owners and members need a Blasto invite code in addition to the owner
+key or member invitation. Send `invite_code` or `inviteCode` to
+`POST /api/auth/signup`. Existing accounts sign in without a code.
+Request access at [the waitlist](https://blasto.dev/#waitlist) or send
+`name` and `email` to `POST /api/v1/waitlist` (alias `/api/waitlist`).
+
+The account server uses `ADMIN_API_URL`, then `BLASTO_ADMIN_URL`, then
+`https://admin.blasto.dev`. It sends the code, email, username (defaulting
+to the local part of the email) and product `vibe` to
+`POST /api/v1/invites/redeem`. Each successful call consumes one use.
+
+Set `BLASTO_INVITE_SERVICE_SECRET` in the Worker or server secret manager
+to the same value as in Blasto Admin. Only the backend sends it in
+`X-Blasto-Service-Secret` during redemption. Never expose it to browsers
+or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
+or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
+Existing accounts can still sign in.
+
+For offline development or CI only, `BLASTO_INVITE_CODES` replaces redemption
+with a comma-separated list of reusable codes. This logs one warning per isolate. Leave it unset in production.
