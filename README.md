@@ -15,7 +15,7 @@ paste a key. Start with [Install Blasto Vibe](docs/SETUP.md#install-blasto-vibe)
 
 The rest of this README is for developers and administrators.
 
-See [self-hosting](docs/self-hosting.md) and the [commercial license](LICENSE) before starting any HTTP server. Workers, Docker and local Node require an Ed25519 license and live check-in. Offline sample review remains separate.
+See [self-hosting](docs/self-hosting.md), [data migrations](docs/data-migrations.md) and the [commercial license](LICENSE) before starting any HTTP server. Workers, Docker and local Node require an Ed25519 license and live check-in. Offline sample review remains separate.
 
 Marketing pages and site assets for Blasto Vibe (`blasto.dev/vibe/`) now live in the unified private website repository [`blastoinc/website`](https://github.com/blastoinc/website).
 
