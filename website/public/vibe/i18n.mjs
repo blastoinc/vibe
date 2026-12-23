@@ -18,6 +18,7 @@ export function showSuspension(node, data, language) {
   link.textContent = t("license.renew", language);
   if (link.protocol === "https:") node.append(" ", link);
   return true;
+}
 
 export function translatedValue(key, lang, fallback) {
   return Object.hasOwn(en, key) ? t(key, lang) : fallback;
