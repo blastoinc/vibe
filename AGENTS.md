@@ -85,7 +85,7 @@ never to code customers write in Vibe.
 
 ## Trust & Guardrails
 
-Follow Blasto Core's `spec/trust-guardrails.blasto.json` v1. Discover each flag
+Follow Blasto Core's `spec/trust-guardrails.blasto.blastospec` v1. Discover each flag
 before use. Keep personal credentials and task leases server-side. Use the
 verified account, never a project grant or caller-supplied identity. Gate
 downstream effects with one allowed commit. Use existing Core routes directly.
