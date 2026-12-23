@@ -1,9 +1,10 @@
 // Fields ending in ? may be omitted. The workspace uses the same schema.
 export const fields = {
   database: {
-    local: ["path?"],
-    d1: ["binding", "database_id"],
     hyperdrive: ["binding", "hyperdrive_id", "connection_env?"],
+    d1: ["binding", "database_id"],
+    mysql: ["connection_env"],
+    local: ["path?"],
   },
   object_storage: {
     local: ["path?"],

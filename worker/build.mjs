@@ -1,0 +1,66 @@
+// Builds the Cloudflare Worker bundle for the Vibe origin (Durable Object) from ai/ sources.
+// Usage: npm ci && node worker/build.mjs
+import { build, transform } from "esbuild";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { extname, join, relative } from "node:path";
+
+const root = new URL("..", import.meta.url).pathname;
+const W = join(root, "worker");
+const fsAlias = {
+  name: "fs-shim",
+  setup(b) {
+    b.onResolve({ filter: /^node:fs$/ }, () => ({ path: join(W, "fs-shim.mjs") }));
+    b.onResolve({ filter: /^node:fs\/promises$/ }, () => ({ path: join(W, "fs-promises-shim.mjs") }));
+  },
+};
+
+const compiled = { minify: true, sourcemap: false, legalComments: "none" };
+const minify = async (code, options) => (await transform(code, { ...compiled, ...options })).code;
+// Bundles stay readable until their asset URLs are replaced. Minifying first would break the patterns.
+async function bundle(entry) {
+  const { outputFiles } = await build({
+    entryPoints: [join(root, entry)], bundle: true, platform: "node", format: "esm", write: false,
+    sourcemap: false, legalComments: "none", plugins: [fsAlias], external: ["mysql2/promise"],
+  });
+  return outputFiles[0].text;
+}
+const writeBundle = async (name, code) =>
+  writeFileSync(join(W, name), await minify(code, { platform: "node", format: "esm" }));
+
+let vibe = await bundle("ai/vibe-server.mjs");
+vibe = vibe.replace(/readFileSync\(new URL\("\.\.\/website\/public" \+ url\.pathname, import\.meta\.url\)\)/g,
+  'readFileSync("/blasto-assets" + url.pathname)');
+await writeBundle("vibe-bundle.mjs", vibe);
+
+let acct = await bundle("ai/server.mjs");
+acct = acct.replace(/new URL\("\.\.\/website\/public([^"]*)"(?:, import\.meta\.url)?\)/g, '"/blasto-assets$1"');
+acct = acct.split('new URL("../website/public/vibe/" + name, import.meta.url)').join('"/blasto-assets/vibe/" + name');
+acct = acct.split('new URL("../website/public/vibe" + file2, import.meta.url)').join('"/blasto-assets/vibe" + file2');
+acct = acct.split('new URL("settings.html", import.meta.url)').join('"/blasto-assets/ai/settings.html"');
+acct = acct.split('var root = "/blasto-assets/vibe/";').join('var root = "/blasto-assets/vibe/";');
+acct = acct.replace(/new URL\((file === "index\.html" \? "viewer\.html" : file), root\)/g, "root + ($1)");
+await writeBundle("account-bundle.mjs", acct);
+
+// Only these types ship, so source maps and anything else are left out.
+const types = {
+  ".html": text => text,
+  ".css": text => minify(text, { loader: "css" }),
+  ".js": text => minify(text, { loader: "js" }),
+  ".mjs": text => minify(text, { loader: "js" }),
+  ".json": text => JSON.stringify(JSON.parse(text)),
+};
+const assets = {};
+async function walk(dir) {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    const compile = types[extname(name)];
+    if (statSync(p).isDirectory()) await walk(p);
+    else if (compile) {
+      assets["/" + relative(join(root, "website/public"), p)] =
+        Buffer.from(await compile(readFileSync(p, "utf8"))).toString("base64");
+    }
+  }
+}
+await walk(join(root, "website/public/vibe"));
+writeFileSync(join(W, "assets.mjs"), "export const assets = " + JSON.stringify(assets) + ";\n");
+console.log("built", Object.keys(assets).length, "assets");

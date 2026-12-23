@@ -1,3 +1,4 @@
+[hidden] { display:none !important }
 body { margin:0; background:#f2f6f5; color:#173135; font:16px/1.5 system-ui }
 main,header { max-width:42rem; margin:auto; padding:1rem }
 header { display:flex; align-items:center; justify-content:space-between; font-size:1.3rem }
@@ -9,7 +10,7 @@ input { accent-color:#006756 }
 button { cursor:pointer; font:inherit; font-weight:600; border:none; border-radius:9px; padding:.6rem .9rem; margin:.2rem; background:#006756; color:white }
 nav button,header button,#dismiss { background:#e6efed; color:#174c46 }
 button:hover { text-decoration:underline }
-ol { padding-left:1.4rem }
+ol,ul { padding-left:1.4rem }
 li { padding:.7rem 0; border-top:1px solid #e4edeb }
 small { display:block; color:#506461 }
 b { display:inline-block; margin-left:.4rem; padding:.1rem .5rem; border-radius:1rem; background:#edf1f4; font-size:.85rem }

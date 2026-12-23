@@ -5,6 +5,10 @@ import { protect } from "./licensing.mjs";
 import { discoveryWithTrust, guarded, serveTrust, TrustError, trustFailure, workspaceUser } from "./trust.mjs";
 import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from "./signup.mjs";
 import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
+import { accounts } from "./accounts.mjs";
+import { openDatabase } from "./database.mjs";
+import { t } from "../website/public/vibe/i18n.mjs";
+import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -205,23 +209,29 @@ async function readBody(request) {
 
 export function createVibeHandler(file, options = {}) {
   const { waitlist } = signupService(process.env, fetch);
-  let state = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-  state.projects ??= [];
-  state.workspaces ??= [];
-  for (const row of [...state.projects, ...state.workspaces]) {
-    row.owner_user_id ??= "default";
-    row.workspace_id ??= "default";
+  const { document } = options;
+  let state;
+  function load(text) {
+    state = text === undefined ? {} : JSON.parse(text);
+    state.projects ??= [];
+    state.workspaces ??= [];
+    for (const row of [...state.projects, ...state.workspaces]) {
+      row.owner_user_id ??= "default";
+      row.workspace_id ??= "default";
+    }
+    for (const project of state.projects) {
+      project.shares ??= [];
+      project.activity ??= [];
+    }
+    if (state.context || state.settings) {
+      state.workspaces.push({ owner_user_id: "default", workspace_id: "default",
+        context: state.context, settings: state.settings });
+      delete state.context;
+      delete state.settings;
+    }
   }
-  for (const project of state.projects) {
-    project.shares ??= [];
-    project.activity ??= [];
-  }
-  if (state.context || state.settings) {
-    state.workspaces.push({ owner_user_id: "default", workspace_id: "default",
-      context: state.context, settings: state.settings });
-    delete state.context;
-    delete state.settings;
-  }
+  load(document ? document.text : file && existsSync(file) ? readFileSync(file, "utf8") : undefined);
+  document?.onRestore(load);
 
   return async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
@@ -244,7 +254,8 @@ export function createVibeHandler(file, options = {}) {
       const parts = url.pathname.split("/");
       const projects = decodeURIComponent(parts[2]) === "projects";
       const schedules = url.pathname === "/api/schedules" || (projects && parts[4] === "schedules");
-      const account = (projects || schedules) && sessionUser(new Headers(request.headers), options.database, options.env);
+      const account = (projects || schedules) && await sessionUser(new Headers(request.headers), options.database, options.env);
+      if (document) await document.ready();
       function apply(input, user, validate = false) {
         if (!user && projects && account?.verified) user = account;
         const next = write ? structuredClone(state) : state;
@@ -252,11 +263,17 @@ export function createVibeHandler(file, options = {}) {
           "x-blasto-user-id": user.email } } : request;
         const result = route(next, caller, url, input);
         if (validate) return;
-        if (write && file) {
+        if (write && document) document.write(JSON.stringify(next));
+        else if (write && file) {
           writeFileSync(file + ".tmp", JSON.stringify(next), { mode: 0o600 });
           renameSync(file + ".tmp", file);
         }
         state = next;
+        return result;
+      }
+      async function commit(input, user) {
+        const result = apply(input, user);
+        if (write && document) await document.flush();
         return result;
       }
       let result;
@@ -272,9 +289,9 @@ export function createVibeHandler(file, options = {}) {
         result = await guarded(request, options, {
           action: request.method === "DELETE" ? "data.delete" : "tasks.write", input: body,
           validate: (input, user) => apply(input, user, true),
-        }, apply);
+        }, commit);
       } else {
-        result = apply(body, projects ? await workspaceUser(request, options) : undefined);
+        result = await commit(body, projects ? await workspaceUser(request, options) : undefined);
         if (url.pathname === "/api/capabilities") result = await discoveryWithTrust(result, options);
       }
       response.end(JSON.stringify({ api_version, ...result }));
@@ -282,6 +299,11 @@ export function createVibeHandler(file, options = {}) {
       if (error instanceof TrustError) {
         response.writeHead(error.status, { "Content-Type": "application/json" });
         return response.end(await trustFailure(error, request.headers).text());
+      }
+      if (error.code === "DATABASE_UNAVAILABLE") {
+        const locale = resolveLanguage({ acceptLanguage: request.headers["accept-language"] });
+        response.writeHead(error.status, { "Content-Type": "application/json" });
+        return response.end(JSON.stringify({ api_version, error: t("database.unavailable", locale), code: error.code }));
       }
       const invalid = error instanceof SyntaxError || error instanceof URIError;
       response.writeHead(error.status ?? (invalid ? 400 : 500), { "Content-Type": "application/json" });
@@ -296,7 +318,12 @@ export function createVibeServer(file, options) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const server = createVibeServer(process.env.VIBE_STATE || "vibe-state.json");
+  const file = process.env.VIBE_STATE || "vibe-state.json";
+  const database = await openDatabase();
+  const server = createVibeServer(file, database ? {
+    document: await database.document("workspace", existsSync(file) ? readFileSync(file, "utf8") : undefined),
+    database: async () => accounts({ text: await database.read("accounts") }, Date.now, true),
+  } : {});
   protect(server).listen(
     Number(process.env.PORT || 3000), process.env.BLASTO_LOCAL_MODE === "true" ? "127.0.0.1" : process.env.VIBE_HOST || "127.0.0.1");
 }

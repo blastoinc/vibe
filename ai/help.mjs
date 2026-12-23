@@ -88,7 +88,7 @@ async function askCore(env, email, payload, send) {
 
 export async function handleHelp(req, { database, env = process.env, send = fetch } = {}) {
   const url = new URL(req.url);
-  const user = sessionUser(req.headers, database, env);
+  const user = await sessionUser(req.headers, database, env);
   const service = { api_version: release, service: "vibe" };
   const headers = { "Cache-Control": "no-store" };
   let language = normalizeLanguage(url.searchParams.get("lang")) ?? resolveLanguage({

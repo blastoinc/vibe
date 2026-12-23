@@ -2,6 +2,19 @@
 
 Blasto Vibe is the commercial AI coding workspace. This repository is private.
 
+## Install
+
+People who install Vibe need to know their domain at most and should never have to
+paste a key. Start with [Install Blasto Vibe](docs/SETUP.md#install-blasto-vibe).
+
+- The [stack installer](https://github.com/blastoinc/stack-installer) handles the
+  technical setup, with windows or on the command line. It is still in development.
+- [Blasto Node](https://github.com/blastoinc/node-desktop) installs compute and the
+  AI worker.
+- Setup offers **Hyperdrive with MySQL (recommended)** or **D1**.
+
+The rest of this README is for developers and administrators.
+
 See [self-hosting](docs/self-hosting.md) and the [commercial license](LICENSE) before starting any HTTP server. Workers, Docker and local Node require an Ed25519 license and live check-in. Offline sample review remains separate.
 
 Marketing pages and site assets for Blasto Vibe (`blasto.dev/vibe/`) now live in the unified private website repository [`blastoinc/website`](https://github.com/blastoinc/website).
@@ -171,6 +184,29 @@ For embedding, pass a Fetch `Request` and a reusable `createVibeStore()` to
   for update_status. Tasks and artifacts are queued in the project. Subprojects
   and status changes apply immediately.
 
+## Database
+
+Setup offers two standard choices. Hyperdrive with MySQL is recommended because it
+is more reliable. D1 is supported and works well for many workspaces. The stack
+installer applies the choice for the user. The settings below are for administrators
+and installer developers.
+
+| Choice | Runs on | `VIBE_DATABASE` | Also needs |
+| --- | --- | --- | --- |
+| Hyperdrive with MySQL (recommended) | Cloudflare | `hyperdrive` | Hyperdrive binding `HYPERDRIVE` |
+| D1 | Cloudflare | `d1` | D1 binding `DB` |
+| MySQL, connected directly | Your own server | `mysql` | `VIBE_DATABASE_URL` |
+| Built-in storage (when unset) | Either | `local` | `VIBE_DB` and `VIBE_STATE` files on Node |
+
+To set it by hand on Cloudflare run `node worker/setup.mjs` and follow [the Worker guide](worker/README.md).
+On your own server follow [self-hosting](docs/self-hosting.md). Existing installs
+keep their storage until `VIBE_DATABASE` or `BLASTO_DATABASE` is set.
+
+Vibe also accepts Core's shared names. `BLASTO_DATABASE=hyperdrive_mysql` means
+Hyperdrive on Cloudflare and direct MySQL through `MYSQL_URL` on your own server.
+`BLASTO_DATABASE=d1` means D1 on Cloudflare. On your own server Vibe then keeps its
+built-in storage. `VIBE_DATABASE` and `VIBE_DATABASE_URL` win when set.
+
 ## Independent Vibe storage
 
 Setup / Storage edits Vibe's settings independently of core and Bots. GET
@@ -180,7 +216,7 @@ for validation without saving. Omit the test body to check saved settings.
 
 ```json
 {
-  "database": { "provider": "d1", "binding": "VIBE_DB", "database_id": "db-1" },
+  "database": { "provider": "d1", "binding": "DB", "database_id": "db-1" },
   "object_storage": { "provider": "r2", "binding": "VIBE_FILES", "bucket": "vibe" }
 }
 ```
@@ -188,12 +224,16 @@ for validation without saving. Omit the test body to check saved settings.
 | Section | Provider | Required fields | Optional fields |
 | --- | --- | --- | --- |
 | Either | local (default) | - | path |
+| database | hyperdrive (recommended) | binding, hyperdrive_id | connection_env |
 | database | d1 | binding, database_id | - |
-| database | hyperdrive | binding, hyperdrive_id | connection_env |
+| database | mysql | connection_env | - |
 | object_storage | r2 | binding, bucket | endpoint, prefix |
 | object_storage | s3 | bucket, region, access_key_env, secret_key_env | endpoint, prefix |
 | object_storage | azure_blob | account, container, credential_env | endpoint, prefix |
 | object_storage | gcs | bucket, project_id, credential_env | endpoint, prefix |
+
+These settings record names for embedding hosts. `VIBE_DATABASE` selects the
+database that the running servers use.
 
 Use environment variable names only for connection strings, keys, Azure SAS
 or GCS credentials. Use HTTP(S) endpoints without credentials or query strings.
@@ -297,6 +337,8 @@ Vibe uses `VIBE_CORE_URL` and `VIBE_CORE_TOKEN` as fallbacks when `CORE_URL`
 and `CORE_API_TOKEN`, respectively, are unset or empty.
 
 ## Trust & Guardrails
+
+Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.
 
 Use the same private `VIBE_DB`, `CORE_URL` and `VIBE_CORE_USER_TOKENS`
 configuration described above on the account, workspace, bridge and source

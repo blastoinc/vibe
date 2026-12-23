@@ -76,12 +76,32 @@ on("access", async () => {
 
 const hints = {
   owner: "Sign in with your workspace account.",
-  storage: "Start the server with VIBE_DB on persistent storage.",
+  storage: copy("database.hint"),
   email: "The owner can configure sending and run the test below.",
   worker: "Have your worker post a heartbeat every minute.",
   services: "Connect both services using their heartbeat tokens.",
   mobile: "Sign in from a compatible mobile client.",
 };
+function showDatabase({ provider, recommended, choices }) {
+  el("databaseCurrent").textContent = copy("database.current", { name: copy("database." + provider) });
+  el("databaseChoices").replaceChildren(...choices.map(choice => {
+    const item = document.createElement("li");
+    item.append(copy("database." + choice.provider));
+    if (choice.provider === recommended) {
+      const badge = document.createElement("b");
+      badge.className = "complete";
+      badge.textContent = copy("database.recommended");
+      item.append(badge);
+    }
+    for (const text of [copy("database." + choice.provider + ".detail"),
+      copy("database.settings", { settings: choice.settings.join(", ") })]) {
+      const line = document.createElement("small");
+      line.textContent = text;
+      item.append(line);
+    }
+    return item;
+  }));
+}
 async function refresh(dismissed) {
   const walk = await (dismissed === undefined ? api("setup/walkthrough") :
     api("setup/walkthrough/progress", { dismissed }));
@@ -99,6 +119,8 @@ async function refresh(dismissed) {
     }
     return item;
   }));
+  el("database").hidden = el("admin").hidden || !walk.database;
+  if (!el("database").hidden) showDatabase(walk.database);
   if (!el("admin").hidden) {
     const status = await api("email/status");
     el("delivery").textContent = status.configured ?

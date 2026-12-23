@@ -2,6 +2,7 @@ import { discoveryWithTrust, guarded, handleTrust, TrustError, trustFailure } fr
 import { helpAssets, helpCapabilities, serveHelp, handleHelp } from "./help.mjs";
 import { createServer } from "node:http";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { databaseSetup } from "./database.mjs";
 import { checkStorage, fields, localConfig, providers } from "./storage.mjs";
 
 export const API_VERSION = "2026-12-22";
@@ -181,7 +182,8 @@ function route(req, store, data) {
   const { method } = req;
   const { projects } = store;
   const config = pathname === "/api/storage/config";
-  if (config && method === "GET") return success({ config: store.config, providers, fields });
+  if (config && method === "GET") return success({ config: store.config, providers, fields,
+    recommended: { database: databaseSetup.recommended } });
   const match = /^\/api\/vibe\/projects(?:\/([^/]+)(?:\/(context|actions))?)?$/.exec(pathname);
   const missing = () => failure(404, "not_found", "Route or project not found");
   const test = pathname === "/api/storage/test" && method === "POST";

@@ -91,9 +91,9 @@ export async function discoveryWithTrust(data, options = {}) {
     { ...data, capabilities: { ...data.capabilities, trust_guardrails } };
 }
 
-function client(headers, options) {
+async function client(headers, options) {
   const env = options.env ?? process.env;
-  const user = sessionUser(headers, options.database, env);
+  const user = await sessionUser(headers, options.database, env);
   if (!user) throw new TrustError(401, "unauthorized");
   if (!user.verified) throw new TrustError(403, "forbidden");
   let token, bot;
@@ -133,7 +133,7 @@ reads["audit/export"] = [...reads.audit, "format"];
 async function management(req, options, features) {
   const url = new URL(req.url);
   let path = url.pathname.slice(base.length + 1);
-  const { call } = client(req.headers, options);
+  const { call } = await client(req.headers, options);
   const enabled = key => {
     if (!features?.[key]) throw new TrustError(404, "not_found");
   };
@@ -237,7 +237,7 @@ async function reserve(call, features, action, approval_id, execute) {
 }
 
 export async function workspaceUser(req, options) {
-  if ((await discoverCore(options)).trust_guardrails) return client(new Headers(req.headers), options).user;
+  if ((await discoverCore(options)).trust_guardrails) return (await client(new Headers(req.headers), options)).user;
 }
 
 // Validate against a disposable snapshot before reserving. Apply synchronously to
@@ -247,7 +247,7 @@ export async function guarded(req, options, { action, input, validate, calls = 1
   if (!features) return execute(input);
   const headers = new Headers(req.headers);
   checkWrite(headers, options.env ?? process.env);
-  const { call, bot, user } = client(headers, options);
+  const { call, bot, user } = await client(headers, options);
   const signal = async signal => {
     if (bot && features.circuit_breakers) {
       await call("breakers/signals", { bot_id: bot, service: "vibe", signal, source: surface }).catch(() => {});

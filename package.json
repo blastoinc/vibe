@@ -1,0 +1,13 @@
+{
+  "name": "blasto-vibe",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "mysql2": "3.27.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "wrangler": "4.177.0"
+  }
+}

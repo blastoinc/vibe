@@ -21,3 +21,6 @@
 !website/public/vibe/schedules.mjs
 !website/public/vibe/trust.mjs
 !website/public/vibe/trust.css
+!ai/database.mjs
+!package.json
+!package-lock.json

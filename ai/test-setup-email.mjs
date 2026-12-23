@@ -191,6 +191,11 @@ try {
   await call("auth/verify-email/request", {});
   time += day;
   await call("auth/verify-email/confirm", { token: token("email_verification") }, 400);
+  // Email links follow publicOrigin when the host supplies one, and VIBE_URL or localhost otherwise.
+  assert.ok(messages("email_verification").at(-1).text.includes("http://localhost:8787/#email_verification="));
+  app = createVibe({ ...options, publicOrigin: () => "https://vibe.example.org" });
+  await call("auth/verify-email/request", {});
+  assert.ok(app.mail.outbox.at(-1).text.includes("https://vibe.example.org/#email_verification="));
   app = createVibe({ ...options, env: { ...env, ...config }, mail: rest });
   assert.equal((await walk()).dismissed, true);
   assert.equal((await walk()).steps[2].status, "pending");

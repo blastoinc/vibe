@@ -4,7 +4,7 @@ For Claude Code, Codex and every other coding agent.
 
 ## Before any change
 
-Read [`spec/service.json`](spec/service.json). It defines what Vibe provides, what it consumes from Blasto Core, and the invariants. Endpoints noted "Planned" are the target contract, not working code.
+Read [`spec/service.blastospec`](spec/service.blastospec). It defines what Vibe provides, what it consumes from Blasto Core, and the invariants. Endpoints noted "Planned" are the target contract, not working code.
 
 ## Contracts
 
@@ -16,14 +16,14 @@ Read [`spec/service.json`](spec/service.json). It defines what Vibe provides, wh
 Validate from the repo root, with `BLASTO` and `CORE` pointing at checkouts of `blastoinc/blasto` and `blastoinc/core`:
 
 ```sh
-node "$BLASTO/spec/contracts.mjs" check spec/service.json
+node "$BLASTO/spec/contracts.mjs" check spec/service.blastospec
 
 # Cross-repo contracts
-node "$BLASTO/spec/contracts.mjs" check spec/service.json "$CORE/spec/service.json" --strict-all
+node "$BLASTO/spec/contracts.mjs" check spec/service.blastospec "$CORE/spec/service.blastospec" --strict-all
 
 # Breaking changes against main (skip only while main has no spec)
 base=$(mktemp) && git show origin/main:spec/service.json > "$base" &&
-  node "$BLASTO/spec/contracts.mjs" check spec/service.json --against "$base"
+  node "$BLASTO/spec/contracts.mjs" check spec/service.blastospec --against "$base"
 ```
 
 ## Collaboration
@@ -54,7 +54,7 @@ Follow [spec/schedules.blasto.json](spec/schedules.blasto.json) for project sche
 
 ## Localization
 
-Every PR must follow spec/i18n.json. Localize all user-facing copy through
+Every PR must follow spec/i18n.blastospec. Localize all user-facing copy through
 website/public/vibe/i18n.mjs and both en/es catalogs with identical keys and
 placeholders and no empty values. Use datetime.mjs for English and Spanish
 dates and times. Never hardcode English formats or show raw timestamps.
@@ -78,9 +78,18 @@ with BLASTO_LOCAL_MODE=true. Preserve data and propagate suspended_unpaid
 as HTTP 402 with LICENSE_SUSPENDED and renewUrl. Never grant offline grace.
 Use formal usted in Spanish and avoid em dashes in both languages.
 
+## Compiled-only distribution
+
+Customer packages (the Docker image and Cloudflare Worker bundles) contain only
+minified production output. Never ship Vibe's raw server or browser source,
+source maps, tests or specs. Build the Worker with `worker/build.mjs` and the
+image with the multi-stage `Dockerfile`. CI checks both with
+`scripts/verify-compiled.mjs`. This applies only to Vibe's own shipped code,
+never to code customers write in Vibe.
+
 ## Trust & Guardrails
 
-Follow Blasto Core's `spec/trust-guardrails.blasto.json` v1. Discover each flag
+Follow Blasto Core's `spec/trust-guardrails.blasto.blastospec` v1. Discover each flag
 before use. Keep personal credentials and task leases server-side. Use the
 verified account, never a project grant or caller-supplied identity. Gate
 downstream effects with one allowed commit. Use existing Core routes directly.
@@ -95,7 +104,7 @@ key or member invitation. Send `invite_code` or `inviteCode` to
 Request access at [the waitlist](https://blasto.dev/#waitlist) or send
 `name` and `email` to `POST /api/v1/waitlist` (alias `/api/waitlist`).
 
-Keep BlastoSpec v5 in `spec/service.json` aligned with Blasto Admin.
+Keep BlastoSpec v5 in `spec/service.blastospec` aligned with Blasto Admin.
 Redeem once on the server before creating the account. Reserve
 `BLASTO_INVITE_CODES` for offline fixtures and CI. Keep English and formal
 Spanish copy aligned and avoid long dashes in both languages.
@@ -106,3 +115,7 @@ to the same value as in Blasto Admin. Only the backend sends it in
 or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
 or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
 Existing accounts can still sign in.
+
+## Core safety
+
+Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.
