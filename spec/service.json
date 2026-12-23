@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 6,
+  "revision": 9,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -16,6 +16,7 @@
     "rules": [
       "Never remove or rename endpoints, fields or capabilities, or change response shapes or types.",
       "New request fields are optional with sensible defaults; new response fields are additive.",
+      "Learned context accepts and preserves mobile source_service IDs vibe-mobile and bots-mobile and their legacy aliases vibe-app and bots-app.",
       "Responses the Flutter app already reads are flat JSON and stay flat. The declared envelope applies to endpoints returning data:object; never retrofit it onto others.",
       "Endpoints noted as Planned are the target contract; remove the note in the PR that implements them."
     ]
@@ -24,12 +25,13 @@
     "boundaries": [
       "Vibe owns the workspace UI and its /api surface.",
       "Core owns job routing and execution, voice presets, access control, tenancy, email delivery and preferences, onboarding state and canonical learned context; Vibe reaches them only through the declared core.* interfaces.",
-      "The Flutter client lives in blastoinc/vibe-app and talks only to the public /api surface."
+      "The Flutter client lives in blastoinc/vibe-mobile and talks only to the public /api surface."
     ],
     "storage": {
       "durable_backends": [
         "d1",
         "hyperdrive",
+        "mysql",
         "durable_objects"
       ],
       "blob_backends": [
@@ -41,7 +43,10 @@
       "worker_local_rules": [
         "Worker memory and isolate globals are disposable caches; never the only copy of state.",
         "The cloudflare-worker runtime has no durable local filesystem.",
-        "Durable and blob backends are chosen independently."
+        "Durable and blob backends are chosen independently.",
+        "VIBE_DATABASE selects hyperdrive (binding HYPERDRIVE, MySQL only, caching disabled), d1 (binding DB), mysql (VIBE_DATABASE_URL, for self-hosted Node) or local. Unset means local: a private file on Node, Durable Object storage on Workers.",
+        "When VIBE_DATABASE is unset, BLASTO_DATABASE from Core's shared install applies: hyperdrive_mysql means the HYPERDRIVE binding on Workers and direct MySQL on Node, d1 means the DB binding on Workers and, with a warning, local on Node. MYSQL_URL is used when VIBE_DATABASE_URL is unset. VIBE_* names take precedence.",
+        "Acknowledge a write only after the selected database commits it. Refuse a save based on a stale version."
       ]
     },
     "auth": {
@@ -73,15 +78,20 @@
       "origin"
     ],
     "client_parity": {
-      "counterpart_repo": "blastoinc/vibe-app",
+      "counterpart_repo": "blastoinc/vibe-mobile",
       "rules": [
-        "Any user-facing feature or API change ships in the web client and vibe-app, or links a tracking PR or issue for the other.",
+        "Any user-facing feature or API change ships in the web client and vibe-mobile, or links a tracking PR or issue for the other.",
         "Un-updated mobile builds must keep working against a newer server.",
         "Clients ignore unknown response fields and default missing ones."
       ]
     }
   },
   "invariants": [
+    {
+      "id": "core-safety",
+      "rule": "Open-source core-safety (https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.",
+      "severity": "must"
+    },
     {
       "id": "commercial-licensing",
       "rule": "Workers and Node including Docker and loopback POST license_key and optional tenant_id to Admin /api/v1/licenses/checkin. Verify signed with Ed25519 SPKI, configured tenant and vibe or * entitlement. Only during outages reuse a cached signed manifest within expiry and signed offlineGraceHours (default 72) after nextCheckInAt. Missing, invalid, expired and suspended licenses return flat HTTP 402 with ok=false, error and code LICENSE_SUSPENDED. Include renewUrl for signed suspensions. Preserve data.",
@@ -109,7 +119,7 @@
     },
     {
       "id": "flutter-parity",
-      "rule": "Web features and APIs stay in parity with the Flutter app in blastoinc/vibe-app.",
+      "rule": "Web features and APIs stay in parity with the Flutter app in blastoinc/vibe-mobile.",
       "severity": "must"
     },
     {
@@ -139,17 +149,22 @@
     },
     {
       "id": "attributed-bot-activity",
-      "rule": "Bots post activity and mark or tag items and milestones only within their tenant and granted scopes; each is attributed server-side and shown in web, vibe-app and bots-app.",
+      "rule": "Bots post activity and mark or tag items and milestones only within their tenant and granted scopes; each is attributed server-side and shown in web, vibe-mobile and bots-mobile.",
       "severity": "must"
     },
     {
       "id": "guided-setup",
-      "rule": "Users have a guided setup wizard and an architecture walkthrough.",
+      "rule": "Users have a guided setup wizard and an architecture walkthrough. Setup offers Hyperdrive with MySQL and D1 as the standard database choices and recommends Hyperdrive with MySQL. GET /api/setup/walkthrough returns database with provider, recommended and choices.",
       "severity": "must"
     },
     {
       "id": "email-preferences",
-      "rule": "Email goes through Core using Cloudflare Email Sending; optional notifications honor user preferences, while verification and security/2FA email is always sent.",
+      "rule": "Email goes through Core using Cloudflare Email Sending; optional notifications honor user preferences, while verification and security/2FA email is always sent. Links in account email use the deployment's own address: VIBE_URL when set, otherwise the request origin on the Worker.",
+      "severity": "must"
+    },
+    {
+      "id": "compiled-only-distribution",
+      "rule": "Customer packages, meaning the Docker image and Cloudflare Worker bundles, contain only minified production output, with no raw server or browser source, source maps, tests or specs. This covers Vibe's own shipped code and never restricts code customers write in Vibe.",
       "severity": "must"
     },
     {
@@ -1167,7 +1182,8 @@
       "discovery_endpoint": "/api/capabilities",
       "capabilities": [
         "independent_durable_backends",
-        "independent_blob_backends"
+        "independent_blob_backends",
+        "database_setup_choice"
       ],
       "envelope": {
         "success_fields": [
@@ -1203,7 +1219,7 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Reports the durable and blob backends selected independently. Never returns credentials."
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Reports the durable and blob backends selected independently. Never returns credentials. The bridge store returns the saved names flat as config, providers, fields and recommended. Saving names does not switch the running database; VIBE_DATABASE does."
         }
       ]
     },
@@ -1287,7 +1303,7 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Lists the project's activity updates, each attributed to its author and identified as human or bot. Shown in web, vibe-app and bots-app."
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Lists the project's activity updates, each attributed to its author and identified as human or bot. Shown in web, vibe-mobile and bots-mobile."
         },
         {
           "method": "POST",
@@ -1321,7 +1337,7 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Marks or tags a project item or milestone, including from bots, with server-derived attribution. Marks are shown in web, vibe-app and bots-app."
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Marks or tags a project item or milestone, including from bots, with server-derived attribution. Marks are shown in web, vibe-mobile and bots-mobile."
         },
         {
           "method": "GET",

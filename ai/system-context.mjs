@@ -3,7 +3,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
 export const api_version = "2026-12-22";
 const categories = ["background", "interest", "preference", "convention", "project_learning", "goal"];
-const services = ["core", "vibe", "bots", "vibe-app", "bots-app"];
+const services = ["core", "vibe", "bots", "vibe-mobile", "bots-mobile", "vibe-app", "bots-app"];
 const peers = { core_url: "", vibe_url: "", bots_url: "" };
 const service = "vibe";
 

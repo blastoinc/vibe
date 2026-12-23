@@ -1,15 +1,35 @@
 # Set up Blasto Vibe
 
+## Install Blasto Vibe
+
+You do not need technical knowledge to install Vibe. The most you need to know is the domain you want to use, such as `vibe.example.com`. You should never have to paste a key.
+
+| App | What it does |
+| --- | --- |
+| [Stack installer](https://github.com/blastoinc/stack-installer) | Handles the technical setup of Vibe and the other Blasto services. Use its windows or its command line. |
+| [Blasto Node](https://github.com/blastoinc/node-desktop) | Installs compute and the AI worker on the computer that will do the work. |
+
+Setup gives you one choice, the database that keeps your accounts and projects:
+
+- **Hyperdrive with MySQL (recommended)** is more reliable than D1.
+- **D1** is supported and works well for many workspaces.
+
+If you are not sure, keep the recommended choice. When the installation finishes, open your Vibe address, create the owner account with your email, a password and your Blasto invite code, then follow the setup walkthrough. **Workspace settings** shows which database is in use.
+
+> **Status:** the stack installer is still in development. Until it is released, an administrator completes the technical setup below. Everything after this point is for administrators and installer developers.
+
+## Technical setup
+
 Before starting a server, configure [licensing and deployment](self-hosting.md). The Node listener checks the signed license with Admin before dispatching each request.
 
-Start with the local workspace, try a reset, then connect Cloudflare and your other services. You need Node.js 22 or later. The application has no package install step.
+Start with the local workspace, try a reset, then connect Cloudflare and your other services. You need Node.js 22 or later. Local storage needs no package install step. A MySQL or D1 database does.
 
 ## How the pieces fit together
 
 ```text
-Blasto Core  ↔  Blasto Bots  ↔  Blasto Vibe  ↔  Flutter vibe-app
+Blasto Core  ↔  Blasto Bots  ↔  Blasto Vibe  ↔  Flutter vibe-mobile
                      ↕               ↕
-              Flutter bots-app   Node HTTP server
+           Flutter bots-mobile   Node HTTP server
                                      ├── workspace account file
                                      └── Cloudflare Email Sending
 ```
@@ -37,6 +57,8 @@ VIBE_DEV_OUTBOX=1 node ai/server.mjs
 Without sending credentials, messages go to the last 100 entries in `createVibe().mail.outbox` in memory. The development flag also prints message text including private links. Disable it before sharing logs or deploying. Restarting clears previews. Never use the preview mode for real recovery.
 
 ## 2. Plan storage and tenant boundaries
+
+Setup offers Hyperdrive with MySQL (recommended) or D1. The stack installer applies the choice. To do it by hand on Cloudflare, use Hyperdrive with MySQL or D1 as described in [the Worker guide](../worker/README.md). On your own server set `VIBE_DATABASE=mysql` and `VIBE_DATABASE_URL`, as described in [self-hosting](self-hosting.md). Without `VIBE_DATABASE` or `BLASTO_DATABASE`, or with only `BLASTO_DATABASE=d1` on your own server, Vibe uses the local files below. The owner sees the active database and the choices under **Database** in Workspace settings.
 
 Run **one Node process per workspace**. The default `.vibe.json` stores scrypt password hashes, SHA-256 token and session digests, preferences, and setup progress. Vibe replaces the file on updates. Choose a private persistent directory with write access and back it up securely. Use separate files, hosts, owner keys and integration credentials for different tenants. There is no tenant selector or cross-workspace access. Stop the process before restoring a backup. Multiple replicas sharing the file are unsupported.
 
@@ -91,7 +113,11 @@ For an optional Worker caller, copy the commented fragment in [wrangler.jsonc](.
 
 ## 5. Connect services and notifications
 
-Generate distinct secrets for `VIBE_CORE_TOKEN`, `VIBE_BOTS_TOKEN`, and `VIBE_WORKER_TOKEN` on the Vibe host. Give each caller only its own secret. Restart Vibe. Configure each service to send a heartbeat every minute while healthy. For example, from the worker environment run
+Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.
+
+Set `CORE_URL` to the trusted Blasto Core HTTPS origin for Help and Trust. Vibe falls back to `VIBE_CORE_URL` if `CORE_URL` is unset or empty. Supply personal credentials through [`VIBE_CORE_USER_TOKENS`](../README.md#help--docs).
+
+Generate distinct heartbeat secrets for `CORE_API_TOKEN`, `VIBE_BOTS_TOKEN`, and `VIBE_WORKER_TOKEN` on the Vibe host. Vibe falls back to `VIBE_CORE_TOKEN` if `CORE_API_TOKEN` is unset or empty. Give each caller only its own secret. Restart Vibe. Configure each service to send a heartbeat every minute while healthy. For example, from the worker environment run
 
 ```sh
 curl -fsS "$VIBE_URL/api/setup/heartbeat" \
@@ -114,7 +140,7 @@ Use `bot_activity` or `worker_health` for the other events. The recipient can di
 
 ## 6. Pair a mobile client
 
-In a compatible Flutter vibe-app client, select the Vibe HTTPS origin and sign in. For bots-app use the Bots origin and configure its Vibe integration separately if supported. Check discovery for `mobile_sessions` before using this flow. Existing client builds without this capability need no change to keep using their existing service.
+In a compatible Flutter client from `vibe-mobile`, select the Vibe HTTPS origin and sign in. For `bots-mobile`, use the Bots origin and configure its Vibe integration separately if supported. Check discovery for `mobile_sessions` before using this flow. Existing client builds without this capability need no change to keep using their existing service.
 
 The client posts JSON to `/api/auth/login` with `email`, `password` and `mobile: true`. Store the returned `token` in platform secure storage and send it as a Bearer token. Confirm the account with `GET /api/auth/me`. Refresh the walkthrough in the browser for the same account. Pairing reflects a live mobile session. To disconnect, post an empty JSON object to `/api/auth/logout` with that token and erase it locally. Never put service secrets in the app.
 

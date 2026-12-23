@@ -29,13 +29,13 @@ base=$(mktemp) && git show origin/main:spec/service.json > "$base" &&
 ## Collaboration
 
 - **Tenancy:** each user's tenant is isolated by default. Share projects only explicitly, with RBAC checked on the server.
-- **Bots:** activity updates and item or milestone marks stay within the bot's granted scopes, are attributed server-side, and show in web, `vibe-app` and `bots-app`.
+- **Bots:** activity updates and item or milestone marks stay within the bot's granted scopes, are attributed server-side, and show in web, `vibe-mobile` and `bots-mobile`.
 - **Setup:** keep the guided setup wizard and architecture walkthrough current with the architecture.
 - **Email:** send through Core (Cloudflare Email Sending). Optional notifications honor preferences; verification and security/2FA email is always sent.
 
 ## App parity
 
-When a feature or API changes, keep the Flutter app in step with its web counterpart: `blastoinc/vibe-app` with `blastoinc/vibe`, and `blastoinc/bots-app` with `blastoinc/bots`.
+When a feature or API changes, keep the Flutter app in step with its web counterpart: `blastoinc/vibe-mobile` with `blastoinc/vibe`, and `blastoinc/bots-mobile` with `blastoinc/bots`.
 
 ## Branding
 
@@ -74,6 +74,15 @@ with BLASTO_LOCAL_MODE=true. Preserve data and propagate suspended_unpaid
 as HTTP 402 with LICENSE_SUSPENDED and renewUrl. Never grant offline grace.
 Use formal usted in Spanish and avoid em dashes in both languages.
 
+## Compiled-only distribution
+
+Customer packages (the Docker image and Cloudflare Worker bundles) contain only
+minified production output. Never ship Vibe's raw server or browser source,
+source maps, tests or specs. Build the Worker with `worker/build.mjs` and the
+image with the multi-stage `Dockerfile`. CI checks both with
+`scripts/verify-compiled.mjs`. This applies only to Vibe's own shipped code,
+never to code customers write in Vibe.
+
 ## Trust & Guardrails
 
 Follow Blasto Core's `spec/trust-guardrails.blasto.json` v1. Discover each flag
@@ -102,3 +111,7 @@ to the same value as in Blasto Admin. Only the backend sends it in
 or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
 or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
 Existing accounts can still sign in.
+
+## Core safety
+
+Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.

@@ -32,6 +32,15 @@ with BLASTO_LOCAL_MODE=true. Preserve data and propagate suspended_unpaid
 as HTTP 402 with LICENSE_SUSPENDED and renewUrl. Never grant offline grace.
 Use formal usted in Spanish and avoid em dashes in both languages.
 
+## Compiled-only distribution
+
+Customer packages (the Docker image and Cloudflare Worker bundles) contain only
+minified production output. Never ship Vibe's raw server or browser source,
+source maps, tests or specs. Build the Worker with `worker/build.mjs` and the
+image with the multi-stage `Dockerfile`. CI checks both with
+`scripts/verify-compiled.mjs`. This applies only to Vibe's own shipped code,
+never to code customers write in Vibe.
+
 ## Trust & Guardrails
 
 Follow Blasto Core's `spec/trust-guardrails.blasto.json` v1. Discover each flag
@@ -60,3 +69,7 @@ to the same value as in Blasto Admin. Only the backend sends it in
 or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
 or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
 Existing accounts can still sign in.
+
+## Core safety
+
+Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.

@@ -1,0 +1,15 @@
+{
+  // Vibe origin on Cloudflare Workers: the Node workspace and account servers run inside one
+  // Durable Object, and worker/entry.mjs requires a Vibe sign-in before any workspace request.
+  "name": "blasto-vibe",
+  "main": "entry.mjs",
+  "compatibility_date": "2026-05-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
+  "minify": true,
+  "upload_source_maps": false,
+  "workers_dev": false,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "VIBE", "class_name": "VibeDO" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VibeDO"] }],
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }]
+}

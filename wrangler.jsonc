@@ -3,6 +3,7 @@
   "main": "ai/worker.mjs",
   "compatibility_date": "2025-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
+  "minify": true,
   "upload_source_maps": false,
   "services": [
     { "binding": "VIBE_ORIGIN", "service": "blasto-vibe-origin" }

@@ -1,5 +1,5 @@
 import { denial, suspension } from "./check-in.mjs";
-import { TrustError, trustFailure } from "./trust.mjs";
+import { coreUrl, TrustError, trustFailure } from "./trust.mjs";
 import { accounts, sessionUser, digest } from "./accounts.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { normalizeLanguage, resolveLanguage } from "../website/public/vibe/languages.mjs";
@@ -60,10 +60,11 @@ export function retrieve(articles, query) {
 // Only the server maps a signed-in account to its private Core credential.
 async function askCore(env, email, payload, send) {
   try {
-    if (!env.VIBE_CORE_URL || !env.VIBE_CORE_USER_TOKENS) return;
+    const base = coreUrl(env);
+    if (!base || !env.VIBE_CORE_USER_TOKENS) return;
     const token = JSON.parse(env.VIBE_CORE_USER_TOKENS)[email];
     if (typeof token !== "string" || !token.trim()) return;
-    const url = new URL(env.VIBE_CORE_URL.replace(/\/+$/, "") + "/api/help/ask");
+    const url = new URL(base.replace(/\/+$/, "") + "/api/help/ask");
     if (url.protocol !== "https:" && !(url.protocol === "http:" &&
       ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) return;
     const response = await send(url, {
@@ -87,7 +88,7 @@ async function askCore(env, email, payload, send) {
 
 export async function handleHelp(req, { database, env = process.env, send = fetch } = {}) {
   const url = new URL(req.url);
-  const user = sessionUser(req.headers, database, env);
+  const user = await sessionUser(req.headers, database, env);
   const service = { api_version: release, service: "vibe" };
   const headers = { "Cache-Control": "no-store" };
   let language = normalizeLanguage(url.searchParams.get("lang")) ?? resolveLanguage({
