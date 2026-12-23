@@ -25,8 +25,9 @@ export async function checkHelp() {
   assert.ok(capabilities.capabilities.in_app_docs && capabilities.capabilities.help_assistant);
 
   const email = "owner@example.org";
-  const env = { BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap", VIBE_CORE_TOKEN: "heartbeat",
-    VIBE_CORE_URL: "https://core.example.org/", VIBE_CORE_USER_TOKENS: JSON.stringify({ [email]: "personal" }) };
+  const env = { BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap", CORE_API_TOKEN: "heartbeat",
+    CORE_URL: "https://core.example.org/", VIBE_CORE_URL: "https://legacy.example.org/",
+    VIBE_CORE_USER_TOKENS: JSON.stringify({ [email]: "personal" }) };
   const calls = [];
   let mode = "ready";
   const { server, mail } = createVibe({ env, async sendCore(url, options) {
@@ -80,8 +81,10 @@ export async function checkHelp() {
   assert.equal(answer.answer, "Review the diff.");
   assert.ok(answer.ai_configured && answer.provider === "local" && answer.model === "demo");
   assert.deepEqual(answer.citations, [{ id: "git", title: en[3].title, category: en[3].category }]);
+  delete env.CORE_URL;
   mode = "pending";
   assert.equal((await ask([question], 409)).approval.id, "pending");
+  assert.equal(calls[1].url, "https://legacy.example.org/api/help/ask");
   mode = "ready";
   await ask([question], 200, { approval_id: "pending" });
   assert.deepEqual(calls[2].body, { ...calls[1].body, approval_id: "pending" });

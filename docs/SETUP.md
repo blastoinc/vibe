@@ -7,9 +7,9 @@ Start with the local workspace, try a reset, then connect Cloudflare and your ot
 ## How the pieces fit together
 
 ```text
-Blasto Core  ↔  Blasto Bots  ↔  Blasto Vibe  ↔  Flutter vibe-app
+Blasto Core  ↔  Blasto Bots  ↔  Blasto Vibe  ↔  Flutter vibe-mobile
                      ↕               ↕
-              Flutter bots-app   Node HTTP server
+           Flutter bots-mobile   Node HTTP server
                                      ├── workspace account file
                                      └── Cloudflare Email Sending
 ```
@@ -91,7 +91,9 @@ For an optional Worker caller, copy the commented fragment in [wrangler.jsonc](.
 
 ## 5. Connect services and notifications
 
-Generate distinct secrets for `VIBE_CORE_TOKEN`, `VIBE_BOTS_TOKEN`, and `VIBE_WORKER_TOKEN` on the Vibe host. Give each caller only its own secret. Restart Vibe. Configure each service to send a heartbeat every minute while healthy. For example, from the worker environment run
+Set `CORE_URL` to the trusted Blasto Core HTTPS origin for Help and Trust. Vibe falls back to `VIBE_CORE_URL` if `CORE_URL` is unset or empty. Supply personal credentials through [`VIBE_CORE_USER_TOKENS`](../README.md#help--docs).
+
+Generate distinct heartbeat secrets for `CORE_API_TOKEN`, `VIBE_BOTS_TOKEN`, and `VIBE_WORKER_TOKEN` on the Vibe host. Vibe falls back to `VIBE_CORE_TOKEN` if `CORE_API_TOKEN` is unset or empty. Give each caller only its own secret. Restart Vibe. Configure each service to send a heartbeat every minute while healthy. For example, from the worker environment run
 
 ```sh
 curl -fsS "$VIBE_URL/api/setup/heartbeat" \
@@ -114,7 +116,7 @@ Use `bot_activity` or `worker_health` for the other events. The recipient can di
 
 ## 6. Pair a mobile client
 
-In a compatible Flutter vibe-app client, select the Vibe HTTPS origin and sign in. For bots-app use the Bots origin and configure its Vibe integration separately if supported. Check discovery for `mobile_sessions` before using this flow. Existing client builds without this capability need no change to keep using their existing service.
+In a compatible Flutter client from `vibe-mobile`, select the Vibe HTTPS origin and sign in. For `bots-mobile`, use the Bots origin and configure its Vibe integration separately if supported. Check discovery for `mobile_sessions` before using this flow. Existing client builds without this capability need no change to keep using their existing service.
 
 The client posts JSON to `/api/auth/login` with `email`, `password` and `mobile: true`. Store the returned `token` in platform secure storage and send it as a Bearer token. Confirm the account with `GET /api/auth/me`. Refresh the walkthrough in the browser for the same account. Pairing reflects a live mobile session. To disconnect, post an empty JSON object to `/api/auth/logout` with that token and erase it locally. Never put service secrets in the app.
 

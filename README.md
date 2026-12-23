@@ -7,6 +7,7 @@ See [self-hosting](docs/self-hosting.md) and the [commercial license](LICENSE) b
 Marketing pages and site assets for Blasto Vibe (`blasto.dev/vibe/`) now live in the unified private website repository [`blastoinc/website`](https://github.com/blastoinc/website).
 
 See the [end-to-end setup and architecture guide](docs/SETUP.md) for the web workspace, account recovery, Cloudflare email, and mobile pairing.
+The Flutter clients live in [blastoinc/vibe-mobile](https://github.com/blastoinc/vibe-mobile) and [blastoinc/bots-mobile](https://github.com/blastoinc/bots-mobile).
 
 ## Seeded from blastoinc/blasto
 
@@ -285,16 +286,19 @@ and serve them behind the same origin so the sign-in cookie reaches Help.
 Only the account server writes this file. Mobile clients use their Vibe bearer
 session. A workspace user ID alone does not authenticate a request.
 
-Set `VIBE_CORE_URL` to the trusted HTTPS base URL (HTTP for loopback development)
+Set `CORE_URL` to the trusted HTTPS base URL (HTTP for loopback development)
 and supply `VIBE_CORE_USER_TOKENS` through the server secret store as a JSON
 object mapping lowercase Vibe account emails to individual Core bearer tokens.
 Verify the account email in Blasto Vibe before using AI. Provision each mapping only after confirming account ownership. Remove it when
-access ends. The service heartbeat token cannot enable AI. Configure each
+access ends. The Core heartbeat token (`CORE_API_TOKEN`) cannot enable AI. Configure each
 user's provider and model in Blasto Core. Leave the mapping unset for local excerpts.
+
+Vibe uses `VIBE_CORE_URL` and `VIBE_CORE_TOKEN` as fallbacks when `CORE_URL`
+and `CORE_API_TOKEN`, respectively, are unset or empty.
 
 ## Trust & Guardrails
 
-Use the same private `VIBE_DB`, `VIBE_CORE_URL` and `VIBE_CORE_USER_TOKENS`
+Use the same private `VIBE_DB`, `CORE_URL` and `VIBE_CORE_USER_TOKENS`
 configuration described above on the account, workspace, bridge and source
 control servers. Use a verified account and a personal Blasto Core bearer
 with `fleet:manage`. Keep the bridge and provider credentials isolated per
