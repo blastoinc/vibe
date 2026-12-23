@@ -6,6 +6,10 @@ Read `spec/service.blastospec` before making any change.
 
 For tenancy, project sharing, bot activity and marking, guided setup or email work, follow the Collaboration rules in `AGENTS.md`.
 
+## Scheduled tasks
+
+Follow [spec/schedules.blasto.json](spec/schedules.blasto.json) for project schedules and findings. Blasto Core owns timing and submission.
+
 ## Localization
 
 Every PR must follow spec/i18n.blastospec. Localize all user-facing copy through

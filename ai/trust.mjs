@@ -1,3 +1,4 @@
+import { denial, suspension } from "./check-in.mjs";
 import { digest, sessionUser } from "./accounts.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
@@ -26,12 +27,14 @@ export class TrustError extends Error {
 
 export function trustFailure(error, headers) {
   const { status, code, details } = error instanceof TrustError ? error : new TrustError();
-  const language = resolveLanguage({ acceptLanguage: new Headers(headers).get("accept-language") });
+  const acceptLanguage = new Headers(headers).get("accept-language");
+  if (status === 402) return Response.json(denial(suspension(error), acceptLanguage).body, { status, headers: noStore });
+  const language = resolveLanguage({ acceptLanguage });
   return Response.json({ ok: false, api_version: "v1", code, error: t("trust." + code, language), ...details },
     { status, headers: noStore });
 }
 
-function checkWrite(headers, env) {
+export function checkWrite(headers, env) {
   const origin = headers.get("origin");
   const site = headers.get("sec-fetch-site");
   const expected = env.VIBE_URL ? [new URL(env.VIBE_URL).origin] :
@@ -43,35 +46,46 @@ function checkWrite(headers, env) {
 
 export const coreUrl = env => env.CORE_URL || env.VIBE_CORE_URL;
 
-async function core({ env = process.env, send = fetch }, path, token, body, origin = surface) {
+export async function coreRequest({ env = process.env, send = fetch }, path,
+  { token, body, origin = surface, method = body ? "POST" : "GET", userId } = {}) {
   try {
     const url = new URL(coreUrl(env).replace(/\/+$/, "") + path);
     if (url.username || url.password || (url.protocol !== "https:" && !(url.protocol === "http:" &&
       ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) throw new TrustError();
     const headers = { "X-Blasto-Surface": origin };
+    if (userId) headers["X-Blasto-User-Id"] = userId;
     if (token) headers.Authorization = "Bearer " + token;
     if (body) headers["Content-Type"] = "application/json";
-    return await send(url, { method: body ? "POST" : "GET", headers, body: JSON.stringify(body),
+    const response = await send(url, { method, headers, body: JSON.stringify(body),
       redirect: "error", signal: AbortSignal.timeout(10000) });
-  } catch { throw new TrustError(); }
+    if (response.status === 402) {
+      const data = await response.json().catch(() => null);
+      throw Object.assign(new TrustError(402), { renewUrl: data?.renewUrl });
+    }
+    return response;
+  } catch (error) { throw error instanceof TrustError ? error : new TrustError(); }
 }
 
-async function discover(options) {
-  if (!coreUrl(options.env ?? process.env)) return;
-  const response = await core(options, "/api/capabilities");
-  if (response.status === 404) return;
+export async function discoverCore(options) {
+  if (!coreUrl(options.env ?? process.env)) return {};
+  const response = await coreRequest(options, "/api/capabilities");
+  if (response.status === 404) return {};
   const info = await response.json().catch(() => null);
   if (!response.ok || !object(info) || info.ok === false) throw new TrustError();
   const block = info.capabilities?.trust_guardrails;
-  if (!block) return;
+  const schedules = info.capabilities?.schedules === true && info.capabilities.schedules_api_version === "v1";
+  if (!block) return { schedules };
   if (block.api_version !== "v1" || block.base !== base) throw new TrustError();
   const result = { api_version: "v1", base };
   for (const key of flags) if (block[key] === true) result[key] = true;
-  return result;
+  return { schedules, trust_guardrails: result };
 }
 
 export async function discoveryWithTrust(data, options = {}) {
-  const trust_guardrails = await discover(options).catch(() => null);
+  const { schedules, trust_guardrails } = await discoverCore(options).catch(() => ({}));
+  if (data.capabilities?.multi_tenant_workspaces && schedules && (options.env ?? process.env).CORE_API_TOKEN) {
+    data = { ...data, capabilities: { ...data.capabilities, schedules: true, schedules_api_version: "v1" } };
+  }
   if (!trust_guardrails) return data;
   return Array.isArray(data.capabilities) ? { ...data, trust_guardrails } :
     { ...data, capabilities: { ...data.capabilities, trust_guardrails } };
@@ -91,7 +105,7 @@ async function client(headers, options) {
 
   async function call(path, body) {
     const origin = requestSurface(headers, body);
-    const response = await core(options, base + "/" + path, token, body, origin);
+    const response = await coreRequest(options, base + "/" + path, { token, body, origin });
     if (response.status === 200 && path.startsWith("audit/export?") &&
         response.headers.get("content-type")?.startsWith("text/csv")) {
       return new Response(response.body, { headers: { ...noStore, "Content-Type": "text/csv",
@@ -167,7 +181,7 @@ async function management(req, options, features) {
 
 export async function handleTrust(req, options = {}) {
   try {
-    const data = await management(req, options, await discover(options));
+    const data = await management(req, options, (await discoverCore(options)).trust_guardrails);
     return data instanceof Response ? data : Response.json(data, { headers: noStore });
   } catch (error) { return trustFailure(error, req.headers); }
 }
@@ -223,13 +237,13 @@ async function reserve(call, features, action, approval_id, execute) {
 }
 
 export async function workspaceUser(req, options) {
-  if (await discover(options)) return (await client(new Headers(req.headers), options)).user;
+  if ((await discoverCore(options)).trust_guardrails) return (await client(new Headers(req.headers), options)).user;
 }
 
 // Validate against a disposable snapshot before reserving. Apply synchronously to
 // the latest state after authorization so concurrent saves and RBAC changes survive.
-export async function guarded(req, options, { action, input, validate, calls = 1 }, execute) {
-  const features = await discover(options);
+export async function guarded(req, options, { action, input, validate, calls = 1, discovery }, execute) {
+  const features = (discovery ?? await discoverCore(options)).trust_guardrails;
   if (!features) return execute(input);
   const headers = new Headers(req.headers);
   checkWrite(headers, options.env ?? process.env);

@@ -1,3 +1,5 @@
+import { sessionUser } from "./accounts.mjs";
+import { handleSchedules, repository } from "./schedules.mjs";
 import { protect } from "./licensing.mjs";
 
 import { discoveryWithTrust, guarded, serveTrust, TrustError, trustFailure, workspaceUser } from "./trust.mjs";
@@ -19,6 +21,7 @@ const files = new Map([
   ["/vibe/index.html", "text/html"],
   ["/vibe/workspace.css", "text/css"],
   ["/vibe/workspace.js", "text/javascript"],
+  ["/vibe/schedules.mjs", "text/javascript"],
   ...Array.from(helpAssets, ([name, type]) => ["/vibe/" + name, type]),
 ]);
 
@@ -64,6 +67,11 @@ function authorFor(author = {}, user) {
   return { kind, id, name: string(author.name ?? id), bot_id: string(author.bot_id ?? id) };
 }
 
+function projectRole(project, user, workspace) {
+  if (project.owner_user_id === user && (!workspace || project.workspace_id === workspace)) return "admin";
+  return project.shares.find(share => share.user_id === user)?.role;
+}
+
 function route(state, { headers, method }, url, body) {
   const query = url.searchParams;
   const [, , resource, id, section, item, action, ...extra] = url.pathname.split("/").map(decodeURIComponent);
@@ -97,10 +105,7 @@ function route(state, { headers, method }, url, body) {
   }
 
   check(resource === "projects", "Not found", 404);
-  function roleFor(project) {
-    if (owned(project)) return "admin";
-    return project.shares.find(share => share.user_id === user_id)?.role;
-  }
+  const roleFor = project => projectRole(project, user_id, workspace_id);
   function summary(project) {
     const { shares, activity, ...fields } = project;
     return { ...fields, role: roleFor(project) };
@@ -112,6 +117,7 @@ function route(state, { headers, method }, url, body) {
   if (post && !id && !section) {
     const project = { id: randomUUID(), name: string(body.name), owner_user_id: user_id,
       workspace_id, shares: [], activity: [] };
+    if (body.repo) project.repo = repository(body.repo);
     state.projects.push(project);
     return { project: summary(project) };
   }
@@ -126,7 +132,8 @@ function route(state, { headers, method }, url, body) {
   if (!section && item === undefined) {
     if (patch) {
       requireRole("editor");
-      project.name = string(body.name);
+      if (body.name !== undefined || body.repo === undefined) project.name = string(body.name);
+      if (body.repo !== undefined) project.repo = repository(body.repo);
     } else if (remove) {
       requireRole("admin");
       state.projects.splice(state.projects.indexOf(project), 1);
@@ -244,8 +251,13 @@ export function createVibeHandler(file, options = {}) {
       if (url.pathname.startsWith("/api/help/")) return await serveHelp(request, response, url, options);
       if (url.pathname.startsWith("/api/trust/")) return await serveTrust(request, response, url, options);
       const body = write ? await readBody(request) : {};
+      const parts = url.pathname.split("/");
+      const projects = decodeURIComponent(parts[2]) === "projects";
+      const schedules = url.pathname === "/api/schedules" || (projects && parts[4] === "schedules");
+      const account = (projects || schedules) && await sessionUser(new Headers(request.headers), options.database, options.env);
       if (document) await document.ready();
       function apply(input, user, validate = false) {
+        if (!user && projects && account?.verified) user = account;
         const next = write ? structuredClone(state) : state;
         const caller = user ? { method: request.method, headers: { ...request.headers,
           "x-blasto-user-id": user.email } } : request;
@@ -265,8 +277,15 @@ export function createVibeHandler(file, options = {}) {
         return result;
       }
       let result;
-      const projects = decodeURIComponent(url.pathname.split("/")[2]) === "projects";
-      if (write && projects) {
+      response.setHeader("Content-Type", "application/json");
+      if (schedules) {
+        const workspace = request.headers["x-blasto-workspace-id"] ?? url.searchParams.get("workspace_id");
+        const visible = () => state.projects.map(p => ({
+          id: p.id, repo: p.repo, role: projectRole(p, account.email, workspace),
+        })).filter(p => p.role);
+        result = await handleSchedules(request, url, body, options, account, visible);
+        if (request.method === "POST" && url.pathname.endsWith("/schedules")) response.writeHead(201);
+      } else if (write && projects) {
         result = await guarded(request, options, {
           action: request.method === "DELETE" ? "data.delete" : "tasks.write", input: body,
           validate: (input, user) => apply(input, user, true),
@@ -275,7 +294,6 @@ export function createVibeHandler(file, options = {}) {
         result = await commit(body, projects ? await workspaceUser(request, options) : undefined);
         if (url.pathname === "/api/capabilities") result = await discoveryWithTrust(result, options);
       }
-      response.setHeader("Content-Type", "application/json");
       response.end(JSON.stringify({ api_version, ...result }));
     } catch (error) {
       if (error instanceof TrustError) {

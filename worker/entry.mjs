@@ -6,6 +6,7 @@ import { createVibe } from "./account-bundle.mjs";
 import { bindSql, loadFiles, seed, existsSync, readFileSync, writeFileSync } from "./fs-shim.mjs";
 import { assets } from "./assets.mjs";
 import { checkIn, denial } from "../ai/check-in.mjs";
+import { accounts } from "../ai/accounts.mjs";
 import { openDatabase } from "../ai/database.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
@@ -38,7 +39,11 @@ async function openDocuments(env) {
 let workspaceHandler;
 function workspace() {
   if (!workspaceHandler) {
-    const server = createVibeServer(STATE, { document: documents.workspace });
+    // Schedules and trust checks look up the signed-in account, read-only.
+    const stored = () => documents.accounts ? documents.accounts.text :
+      existsSync(ACCOUNTS) ? readFileSync(ACCOUNTS, "utf8") : undefined;
+    const server = createVibeServer(STATE, { document: documents.workspace,
+      database: () => accounts({ text: stored() }, Date.now, true) });
     server.listen(3000);
     workspaceHandler = httpServerHandler(server);
   }
