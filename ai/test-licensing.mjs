@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { activateLicense, getLicenseStatus, handleLicenseRequest, redeemCode, verifyOffline } from "./licensing.mjs";
+import { activateLicense, getLicenseStatus, handleLicenseRequest, redeemCode, protect, verifyOffline } from "./licensing.mjs";
 
 function setup(t, env = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "vibe-"));
@@ -15,37 +15,77 @@ function setup(t, env = {}) {
 }
 
 const admin = "https://admin.example";
-const trial = { valid: true, plan: "team", is_trial: true,
-  expires_at: new Date(Date.now() + 36 * 3600000).toISOString(), entitlements: { max_users: 5 } };
+const hour = 3600000;
+const time = hours => new Date(Date.now() + hours * hour).toISOString();
+const trial = { plan: "team", is_trial: true, license_id: "id", tenant_id: "tenant",
+  issuedAt: time(-2), nextCheckInAt: time(1), expires_at: time(36), offlineGraceHours: 72,
+  state: "active", access: "active", entitlements: { products: ["vibe"] }, renewUrl: admin + "/renew" };
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-const pem = publicKey.export({ type: "spki", format: "pem" });
-const config = { BLASTO_ADMIN_URL: admin, BLASTO_LICENSE_PUBLIC_KEY: pem };
+const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64url");
+const config = { BLASTO_ADMIN_URL: admin, LICENSE_ED25519_PUBLIC_KEY: spki };
+const key = "opaque-admin-key";
 function sign(data) {
   const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
-  return "BLASTO-" + payload + "." + signBytes(null, Buffer.from(payload), privateKey).toString("base64url");
+  return payload + "." + signBytes(null, Buffer.from(payload), privateKey).toString("base64url");
 }
-const key = sign(trial);
+function reply(fields = {}, status = 200) {
+  const manifest = { ...trial, ...fields };
+  return Response.json({ ok: status === 200, api_version: "1", ...manifest,
+    ...(status === 402 && { code: "LICENSE_SUSPENDED" }), signed: sign(manifest) }, { status });
+}
 
-test("local and hosted installs require a signed key and live check-in", async t => {
-  const options = setup(t, { ...config, BLASTO_LOCAL_MODE: "true" });
-  assert.equal((await getLicenseStatus(setup(t))).status, "missing_key");
+test("check-in enforces tenant, product and signed grace during outages", async t => {
+  const options = setup(t, { ...config, LICENSE_TENANT_ID: "tenant" });
   assert.equal((await getLicenseStatus(options)).status, "missing_key");
-  assert.equal(verifyOffline(key, "wrong").valid, false);
-  assert.equal(verifyOffline(sign({ expires_at: "2020-01-01" }), pem).status, "expired");
   options.fetch = async (url, init) => {
-    assert.equal(url, admin + "/api/licenses/verify");
-    assert.deepEqual(JSON.parse(init.body), { license_key: key });
-    return Response.json(trial);
+    assert.equal(url, admin + "/api/v1/licenses/checkin");
+    assert.equal(init.method, "POST");
+    assert.deepEqual(JSON.parse(init.body), { license_key: key, tenant_id: "tenant" });
+    return reply({ nextCheckInAt: time(-1) });
   };
   assert.equal((await activateLicense(key, options)).trial_days_remaining, 2);
-  assert.equal((await activateLicense(key.slice(0, -4), options)).valid, false);
-  assert.equal((await getLicenseStatus(options)).plan, "team");
-  options.fetch = async () => Response.json({ status: "suspended_unpaid" });
-  assert.equal((await getLicenseStatus(options)).code, "LICENSE_SUSPENDED");
   options.fetch = async () => { throw Error("offline"); };
+  assert.equal((await getLicenseStatus(options)).status, "grace");
+  for (const fields of [{ tenant_id: "other" }, { entitlements: { products: ["core"] } },
+    { issuedAt: time(1) }, { nextCheckInAt: time(-73) }, { state: "revoked" }]) {
+    options.fetch = async () => reply(fields);
+    assert.equal((await getLicenseStatus(options)).valid, false);
+  }
+  options.fetch = async () => Response.json({ renewUrl: admin + "/fake" }, { status: 402 });
+  const invalid = await getLicenseStatus(options);
+  assert.equal(invalid.status, "invalid");
+  assert.equal(invalid.renewUrl, undefined);
+  assert.equal(verifyOffline(sign(trial) + "x", spki).valid, false);
+  options.fetch = async () => new Response(null, { status: 502 });
   assert.equal((await getLicenseStatus(options)).status, "unavailable");
-  options.fetch = async () => Response.json({ valid: false, status: "revoked" });
-  assert.equal((await getLicenseStatus(options)).status, "revoked");
+});
+
+test("Node and Worker HTTP gates return 402 for missing, invalid and expired licenses", async t => {
+  const env = { ...config, BLASTO_LOCAL_MODE: "true",
+    VIBE_ORIGIN: { fetch: () => new Response("allowed") } };
+  const options = setup(t, env);
+  const server = protect(createServer((req, res) => res.end("allowed")), options);
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const http = globalThis.fetch;
+  const url = "http://127.0.0.1:" + server.address().port + "/api/projects";
+  const adminReply = async () => {
+    if (env.BLASTO_LICENSE_KEY === "invalid") return new Response(null, { status: 403 });
+    if (env.BLASTO_LICENSE_KEY === "expired") return reply({ expires_at: time(-1) });
+    return reply({ expires_at: null, entitlements: { products: ["*"] } });
+  };
+  options.fetch = adminReply;
+  t.mock.method(globalThis, "fetch", adminReply);
+  for (const request of [() => http(url), () => worker.fetch(new Request(url), env)]) {
+    for (const license of [undefined, "invalid", "expired"]) {
+      env.BLASTO_LICENSE_KEY = license;
+      const response = await request();
+      assert.equal(response.status, 402);
+      assert.equal((await response.json()).code, "LICENSE_SUSPENDED");
+    }
+    env.BLASTO_LICENSE_KEY = key;
+    assert.equal(await (await request()).text(), "allowed");
+  }
 });
 
 test("redeem verifies and stores the returned key", async t => {
@@ -53,19 +93,19 @@ test("redeem verifies and stores the returned key", async t => {
   const calls = [];
   options.fetch = async (url, init) => {
     calls.push([url, JSON.parse(init.body)]);
-    return Response.json(url.endsWith("redeem") ? { license_key: key } : trial);
+    return url.endsWith("redeem") ? Response.json({ license_key: key }) : reply();
   };
   assert.equal((await redeemCode("CODE", options)).valid, true);
   assert.deepEqual(calls, [[admin + "/api/licenses/redeem", { code: "CODE" }],
-    [admin + "/api/licenses/verify", { license_key: key }]]);
+    [admin + "/api/v1/licenses/checkin", { license_key: key }]]);
   options.fetch = async () => new Response(null, { status: 502 });
-  assert.equal((await getLicenseStatus(options)).status, "unavailable");
+  assert.equal((await getLicenseStatus(options)).mode, "offline");
 });
 
 test("HTTP routes handle JSON, hide credentials and pass through other paths", async t => {
   const options = setup(t, config);
-  options.fetch = async url => Response.json(url.endsWith("redeem")
-    ? { license_key: key } : { ...trial, license_key: key });
+  options.fetch = async url => url.endsWith("redeem")
+    ? Response.json({ license_key: key }) : reply();
   const server = createServer(async (req, res) => {
     if (!await handleLicenseRequest(req, res, options)) res.writeHead(404).end();
   });
@@ -85,14 +125,14 @@ test("HTTP routes handle JSON, hide credentials and pass through other paths", a
     assert.equal(JSON.parse(body).plan, "team");
   }
   const renewUrl = admin + "/renew";
-  options.fetch = async () => Response.json({ code: "LICENSE_SUSPENDED", renewUrl }, { status: 402 });
+  options.fetch = async () => reply({ access: "suspended_unpaid", state: "suspended_unpaid", renewUrl }, 402);
   const blocked = await request("status");
   assert.equal(blocked.status, 402);
   const result = await blocked.json();
   assert.equal(result.status, "suspended_unpaid");
   assert.equal(result.renewUrl, renewUrl);
   assert.equal(result.valid, false);
-  options.fetch = async () => Response.json(trial);
+  options.fetch = async () => reply();
   assert.equal((await getLicenseStatus(options)).valid, true);
 });
 
@@ -105,7 +145,7 @@ test("Worker blocks unpaid requests before origin dispatch and resumes after ren
     VIBE_ORIGIN: { fetch() { dispatched++; return Response.json({ projects: [] }); } } };
   const renewUrl = admin + "/renew";
   const check = t.mock.method(globalThis, "fetch", async () =>
-    Response.json({ status: "suspended_unpaid", renewUrl }, { status: 402 }));
+    reply({ access: "suspended_unpaid", state: "suspended_unpaid", renewUrl }, 402));
   const blocked = await worker.fetch(request, env);
   assert.equal(blocked.status, 402);
   const body = await blocked.json();
@@ -113,7 +153,7 @@ test("Worker blocks unpaid requests before origin dispatch and resumes after ren
   assert.equal(body.renewUrl, renewUrl);
   assert.match(body.error, /Sus datos se conservan/);
   assert.equal(dispatched, 0);
-  check.mock.mockImplementation(async () => Response.json(trial));
+  check.mock.mockImplementation(async () => reply());
   assert.deepEqual(await (await worker.fetch(request, env)).json(), { projects: [] });
   assert.equal(dispatched, 1);
 });

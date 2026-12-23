@@ -10,18 +10,19 @@ Provision these values through the host's secret manager before starting Vibe.
 
 | Variable | Value |
 | --- | --- |
-| `BLASTO_LICENSE_KEY` | Signed commercial key issued to this installation |
-| `BLASTO_LICENSE_PUBLIC_KEY` | Trusted Ed25519 SPKI public PEM, with real newlines or literal `\n` |
+| `BLASTO_LICENSE_KEY` | HMAC license key issued by Admin |
+| `LICENSE_ED25519_PUBLIC_KEY` | Base64url SPKI DER verification key. SPKI PEM and the legacy `BLASTO_LICENSE_PUBLIC_KEY` variable are also supported. |
+| `LICENSE_TENANT_ID` | Optional tenant binding |
 | `BLASTO_ADMIN_URL` | Trusted HTTPS Admin base URL with no query or fragment |
 
-Keep the signing key with the issuer. Vibe expects
-`BLASTO-<base64url JSON>.<base64url Ed25519 signature>`, signed over the
-encoded payload. Confirm this format with your issuer before rollout.
-Replace legacy HMAC keys. Each request requires signature verification
-and a successful `POST /api/licenses/verify` with `{"license_key":"…"}`.
-Admin must return JSON with `valid: true` and an active or trial license.
-Missing credentials, invalid signatures and outages block access.
-There is no cached success or grace period.
+Vibe posts `license_key` and optional `tenant_id` to `/api/v1/licenses/checkin`
+on each request. Only Admin's signed manifest grants access to Vibe.
+Missing, invalid, expired and suspended licenses return HTTP 402 with
+`LICENSE_SUSPENDED`. During outages a warm process or Worker isolate can
+reuse a verified manifest until its expiry or the signed grace deadline
+(default 72 hours after the next check-in), whichever comes first.
+A rejection clears that cached manifest. Without a cached manifest an
+outage returns HTTP 503.
 
 On non-payment the server returns HTTP 402 Payment Required, for example
 
@@ -52,7 +53,7 @@ the repository root and pass the variables from the environment.
 ```sh
 docker build -t blasto-vibe .
 docker run --name vibe -p 127.0.0.1:3000:3000 -v vibe-data:/data \
-  -e BLASTO_LICENSE_KEY -e BLASTO_LICENSE_PUBLIC_KEY -e BLASTO_ADMIN_URL blasto-vibe
+  -e BLASTO_LICENSE_KEY -e LICENSE_ED25519_PUBLIC_KEY -e BLASTO_ADMIN_URL blasto-vibe
 ```
 
 The image serves the project workspace. Setup, recovery and Core run separately.

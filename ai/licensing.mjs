@@ -83,7 +83,7 @@ export async function handleLicenseRequest(req, res, options) {
   const activate = route === "/api/license/activate";
   if (!status && !activate && route !== "/api/license/redeem") return false;
   function send(code, result) {
-    if (result.code === "LICENSE_SUSPENDED") {
+    if (result.code === "LICENSE_SUSPENDED" || ["missing_key", "invalid", "admin_required"].includes(result.status)) {
       code = 402;
       result = denial(result, req.headers["accept-language"]).body;
     }
@@ -102,6 +102,7 @@ export async function handleLicenseRequest(req, res, options) {
       return send(415, failure("json_required"));
     }
     const body = await readBody(req);
+    if (!body) return send(400, failure("invalid_json"));
     const result = activate ? await activateLicense(body?.license_key, options)
       : await redeemCode(body?.code, options);
     return send(result.valid ? 200 : result.status === "unavailable" ? 503 : 400, result);
