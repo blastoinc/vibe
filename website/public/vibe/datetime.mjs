@@ -36,4 +36,6 @@ export function formatRelativeTime(value, lang, now = Date.now()) {
   return new Intl.RelativeTimeFormat(localeFor(lang), { numeric: 'auto' }).format(Math.round(seconds / size), unit);
 }
 
-export const localTimeZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+export function localTimeZone() {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+}

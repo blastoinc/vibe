@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { accounts, digest, sessionUser } from "./accounts.mjs";
 import { denial, suspension } from "./check-in.mjs";
-import { core, coreUrl, requestSurface, TrustError, trustFailure } from "./trust.mjs";
+import { coreRequest, coreUrl, requestSurface, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 
@@ -214,12 +214,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   async function call(token, path, { method = "GET", body, surface } = {}) {
     const write = method !== "GET";
     const lost = () => new CodingError(502, write ? "unconfirmed" : "core_unavailable");
-    const response = await core({ env, send }, "/api/" + path, token, body, surface, { method, timeout: write ? 30000 : 15000 })
-      .catch(() => { throw lost(); });
+    const suspended = data => Object.assign(new CodingError(402, "LICENSE_SUSPENDED"), { license: suspension(data) });
+    const response = await coreRequest({ env, send }, "/api/" + path,
+      { token, body, origin: surface, method, timeout: write ? 30000 : 15000 })
+      .catch(error => { throw error.status === 402 ? suspended(error) : lost(); });
     const data = await response.json().catch(() => null);
-    if (response.status === 402 || data?.code === "LICENSE_SUSPENDED") {
-      throw Object.assign(new CodingError(402, "LICENSE_SUSPENDED"), { license: suspension(data) });
-    }
+    if (data?.code === "LICENSE_SUSPENDED") throw suspended(data);
     if (response.ok) {
       if (data === null) throw lost();
       return data;

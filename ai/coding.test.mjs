@@ -21,6 +21,7 @@ function setup() {
   };
   async function send(url, init) {
     if (core.down) throw new Error("offline");
+    if (core.suspended) return Response.json({ code: "LICENSE_SUSPENDED", renewUrl: "https://blasto.dev/renew" }, { status: 402 });
     const path = url.pathname.slice("/api/".length);
     core.calls.push({ path, method: init.method, body: init.body && JSON.parse(init.body), token: init.headers.Authorization });
     if (path === "projects") return Response.json({ projects: core.projects, active_project: "default", providers: {} });
@@ -104,4 +105,14 @@ test("the saved copy stays readable while Core is down", async () => {
   assert.deepEqual([copy.online, copy.jobs.length, copy.schedules.length], [false, 1, 1]);
   assert.equal((await (await api("copy?job=a")).json()).job.patch, "+line");
   assert.equal(await code("copy?project=other&job=a"), "not_found");
+});
+
+test("a suspended Core license is reported as 402 with its renewal link", async () => {
+  const { api, core } = setup();
+  core.suspended = true;
+  for (const [path, options] of [["projects"], ["copy"], ["jobs/a/stop", { method: "POST", body: {} }]]) {
+    const response = await api(path, options);
+    const { code, renewUrl } = await response.json();
+    assert.deepEqual([response.status, code, renewUrl], [402, "LICENSE_SUSPENDED", "https://blasto.dev/renew"], path);
+  }
 });

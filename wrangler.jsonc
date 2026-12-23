@@ -2,8 +2,12 @@
   "name": "blasto-vibe",
   "main": "ai/worker.mjs",
   "compatibility_date": "2025-12-01",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
   "minify": true,
   "upload_source_maps": false,
-  "services": [{ "binding": "VIBE_ORIGIN", "service": "blasto-vibe-origin" }]
+  "services": [
+    { "binding": "VIBE_ORIGIN", "service": "blasto-vibe-origin" }
+    // Optional: reach Blasto Admin on the same Cloudflare account. BLASTO_ADMIN_URL is still required.
+    // , { "binding": "ADMIN", "service": "blasto-admin" }
+  ]
 }

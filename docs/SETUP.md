@@ -113,7 +113,24 @@ For an optional Worker caller, copy the commented fragment in [wrangler.jsonc](.
 
 ## 5. Connect services and notifications
 
+Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.
+
 Set `CORE_URL` to the trusted Blasto Core HTTPS origin for Coding, Help and Trust. Vibe falls back to `VIBE_CORE_URL` if `CORE_URL` is unset or empty. Supply personal credentials through [`VIBE_CORE_USER_TOKENS`](../README.md#help--docs).
+
+On the project workspace server, enable [scheduled tasks](../spec/schedules.blasto.json)
+with the same private `VIBE_DB`, trusted Core URL and personal tokens used by Trust.
+Set `CORE_API_TOKEN` on that server to a Core service bearer authorized to delegate
+the verified account email. Keep this secret separate from the account server's
+heartbeat secret. Serve both Vibe processes on the same origin so the sign-in cookie
+reaches the workspace. Core must advertise schedules v1 and allow the repository
+in its default project.
+
+Open a project and choose **Schedules**. **Daily bug review** schedules a report
+at 09:00 in your browser's time zone. If the project has no repository, enter
+`owner/repository` and save. Use **Edit** to change the time, zone or interval.
+**Run now** submits an extra job even while paused. Choose **Refresh** or
+**Run history** to see the latest findings. Core keeps running schedules while
+Vibe is closed. Delete unwanted schedules before removing a project.
 
 Generate distinct heartbeat secrets for `CORE_API_TOKEN`, `VIBE_BOTS_TOKEN`, and `VIBE_WORKER_TOKEN` on the Vibe host. Vibe falls back to `VIBE_CORE_TOKEN` if `CORE_API_TOKEN` is unset or empty. Give each caller only its own secret. Restart Vibe. Configure each service to send a heartbeat every minute while healthy. For example, from the worker environment run
 

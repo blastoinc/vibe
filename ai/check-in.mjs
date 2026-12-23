@@ -75,10 +75,14 @@ export async function post({ env, fetch = globalThis.fetch }, action, body) {
       return failure("invalid");
     }
     const path = action === "checkin" ? "/api/v1/licenses/checkin" : "/api/licenses/" + action;
-    const response = await fetch(env.BLASTO_ADMIN_URL.replace(/\/+$/, "") + path, {
+    const target = env.BLASTO_ADMIN_URL.replace(/\/+$/, "") + path;
+    const init = {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body), signal: AbortSignal.timeout(8000), redirect: "error",
-    });
+    };
+    // Workers on one Cloudflare account reach Admin through a service binding. An injected fetch wins.
+    const bound = fetch === globalThis.fetch && typeof env.ADMIN?.fetch === "function";
+    const response = await (bound ? env.ADMIN.fetch(target, init) : fetch(target, init));
     const data = await response.json().catch(() => null);
     if (action === "checkin") {
       if (response.status >= 500) return failure("unavailable");

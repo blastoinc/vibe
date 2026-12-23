@@ -99,6 +99,8 @@ try {
   assert.equal(database.provider, provider);
   assert.equal(database.recommended, "hyperdrive");
   await call("projects", { token, body: { name: "Kept in " + provider } });
+  // A signed-in but unverified account is recognized, then refused.
+  await call("schedules", { token, status: 403 });
   await verificationLink(token, base);
   await stop();
 

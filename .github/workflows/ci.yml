@@ -13,6 +13,7 @@ jobs:
       - run: node ai/test-vibe.mjs
       - run: node ai/test-setup-email.mjs
       - run: node ai/test-i18n.mjs
+      - run: node --test ai/test-schedules.mjs
       - run: node --test ai/test-licensing.mjs
       - run: node --test ai/coding.test.mjs
       - run: docker build -t blasto-vibe:ci .

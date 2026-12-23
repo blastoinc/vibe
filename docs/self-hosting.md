@@ -48,6 +48,8 @@ key overrides saved activation and prevents replacement.
 
 ## What an installer supplies
 
+Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.
+
 The user chooses a database and gives a domain at most. An installer obtains or
 generates everything else, stores it in the host's secret manager and never shows it.
 

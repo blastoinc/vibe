@@ -3,8 +3,9 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 10,
+  "revision": 12,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
+  "screens": ["website/public/vibe/index.html", "website/public/vibe/coding.html", "website/public/vibe/idea-generator.html", "website/public/vibe/settings.html", "website/public/vibe/setup.html", "website/public/vibe/vcs.html", "website/public/vibe/viewer.html"],
   "runtime": [
     "node",
     "cloudflare-worker"
@@ -88,6 +89,11 @@
     }
   },
   "invariants": [
+    {
+      "id": "core-safety",
+      "rule": "Open-source core-safety (https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.",
+      "severity": "must"
+    },
     {
       "id": "commercial-licensing",
       "rule": "Workers and Node including Docker and loopback POST license_key and optional tenant_id to Admin /api/v1/licenses/checkin. Verify signed with Ed25519 SPKI, configured tenant and vibe or * entitlement. Only during outages reuse a cached signed manifest within expiry and signed offlineGraceHours (default 72) after nextCheckInAt. Missing, invalid, expired and suspended licenses return flat HTTP 402 with ok=false, error and code LICENSE_SUSPENDED. Include renewUrl for signed suspensions. Preserve data.",
@@ -176,6 +182,11 @@
     {
       "id": "blasto-branding",
       "rule": "User-facing surfaces and docs use only Blasto branding: Blasto, Blasto Core, Blasto Vibe, Blasto Bots, Blasto Inc, blastoinc, blasto.dev.",
+      "severity": "must"
+    },
+    {
+      "id": "scheduled-tasks",
+      "rule": "Follow spec/schedules.blasto.json. Core owns scheduling. Use verified account delegation, project RBAC and matching owner and Vibe source for every schedule. Verify job, run and project provenance before displaying findings.",
       "severity": "must"
     }
   ],
@@ -362,7 +373,7 @@
               "type": "object"
             }
           },
-          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Workspace discovery preserves the outer version and capabilities object, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring supported Core v1 flags."
+          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Workspace discovery preserves the outer version and capabilities object, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring supported Core v1 flags. Configured workspaces mirror Core schedules and schedules_api_version v1."
         },
         {
           "method": "POST",
@@ -566,7 +577,7 @@
               "type": "array"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. The app keeps its project tree on the device today."
+          "notes": "Owned and explicitly shared workspace projects may include repo."
         },
         {
           "method": "POST",
@@ -579,6 +590,10 @@
             },
             "parentId": {
               "type": "string"
+            },
+            "repo": {
+              "type": "string",
+              "required": false
             }
           },
           "response_fields": {
@@ -590,9 +605,19 @@
             },
             "parentId": {
               "type": "string"
+            },
+            "project": {
+              "type": "object",
+              "description": "Workspace project including optional repo."
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. parentId creates a sub-project."
+          "notes": "Workspace returns project. Planned mobile fields include parentId for a sub-project."
+        },
+        {
+          "method": "PATCH", "path": "/api/projects/{projectId}", "auth": "bearer_or_session",
+          "request_fields": {"name": {"type": "string"}, "repo": {"type": "string"}},
+          "response_fields": {"project": {"type": "object"}},
+          "notes": "Editors and admins can set a default repository for project schedules."
         },
         {
           "method": "POST",
@@ -669,7 +694,19 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Same shape as register."
-        }
+        },
+        {"method": "POST", "path": "/api/setup/heartbeat", "auth": "bearer_or_session", "notes": "Implemented. Records setup progress."},
+        {"method": "POST", "path": "/api/auth/forgot-password", "auth": "bearer_or_session", "notes": "Implemented. Sends a password reset email."},
+        {"method": "POST", "path": "/api/auth/reset-password", "auth": "bearer_or_session", "notes": "Implemented. Sets a new password from a reset token."},
+        {"method": "POST", "path": "/api/auth/verify-email/request", "auth": "bearer_or_session", "notes": "Implemented. Sends an email verification message."},
+        {"method": "POST", "path": "/api/auth/verify-email/confirm", "auth": "bearer_or_session", "notes": "Implemented. Confirms an email verification token."},
+        {"method": "POST", "path": "/api/auth/logout", "auth": "bearer_or_session", "notes": "Implemented. Ends the session."},
+        {"method": "POST", "path": "/api/invites", "auth": "bearer_or_session", "notes": "Implemented. Creates an invite."},
+        {"method": "GET", "path": "/api/vibe/capabilities", "auth": "bearer_or_session", "notes": "Implemented. Same discovery as GET /api/capabilities."},
+        {"method": "GET", "path": "/api/vibe/projects", "auth": "bearer_or_session", "notes": "Implemented. Lists projects shared with the caller."},
+        {"method": "GET", "path": "/api/vibe/projects/{id}/context", "auth": "bearer_or_session", "notes": "Implemented. Reads shared project context."},
+        {"method": "POST", "path": "/api/vibe/projects/{id}/context", "auth": "bearer_or_session", "notes": "Implemented. Adds shared project context."},
+        {"method": "GET", "path": "/api/projects/shared", "auth": "bearer_or_session", "notes": "Implemented. Lists projects shared with the caller."}
       ]
     },
     {
@@ -758,7 +795,9 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. method is merge, squash or rebase. The server rechecks permission, open state, passing checks, mergeability and conflicts, and refuses otherwise."
-        }
+        },
+        {"method": "GET", "path": "/api/vcs/providers", "auth": "bearer_or_session", "notes": "Implemented. Lists source control providers: GitHub, Bitbucket and Origin."},
+        {"method": "GET", "path": "/api/vcs/cross-links", "auth": "bearer_or_session", "notes": "Implemented. Lists cross links between providers."}
       ]
     },
     {
@@ -877,7 +916,11 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Promotes an idea to a project or Planning Worksheet."
-        }
+        },
+        {"method": "POST", "path": "/api/idea-generator/sessions/{id}/answer", "auth": "bearer_or_session", "notes": "Implemented. Answers a clarifying question."},
+        {"method": "POST", "path": "/api/idea-generator/sessions/{id}/generate", "auth": "bearer_or_session", "notes": "Implemented. Generates ideas for a session."},
+        {"method": "POST", "path": "/api/idea-generator/sessions/{id}/refine", "auth": "bearer_or_session", "notes": "Implemented. Refines generated ideas."},
+        {"method": "POST", "path": "/api/idea-generator/sessions/{id}/create-project", "auth": "bearer_or_session", "notes": "Implemented. Creates a project from an idea."}
       ]
     },
     {
@@ -1039,7 +1082,8 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. One-click apply; unanswered decisions use their defaults."
-        }
+        },
+        {"method": "POST", "path": "/api/worksheets/{id}/submit", "auth": "bearer_or_session", "notes": "Implemented. Submits worksheet answers."}
       ]
     },
     {
@@ -1174,7 +1218,8 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Forgets the item; sync must not restore it."
-        }
+        },
+        {"method": "PUT", "path": "/api/context/system/settings", "auth": "bearer_or_session", "notes": "Implemented. Saves learned context settings."}
       ]
     },
     {
@@ -1221,7 +1266,9 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Reports the durable and blob backends selected independently. Never returns credentials. The bridge store returns the saved names flat as config, providers, fields and recommended. Saving names does not switch the running database; VIBE_DATABASE does."
-        }
+        },
+        {"method": "PUT", "path": "/api/storage/config", "auth": "bearer_or_session", "notes": "Implemented. Saves the storage configuration."},
+        {"method": "POST", "path": "/api/storage/test", "auth": "bearer_or_session", "notes": "Implemented. Tests a storage configuration without saving it."}
       ]
     },
     {
@@ -1390,7 +1437,16 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Updates the caller's own preferences. Optional notifications honor them; verification and security/2FA email is always sent."
-        }
+        },
+        {"method": "POST", "path": "/api/setup/walkthrough/progress", "auth": "bearer_or_session", "notes": "Implemented. Saves guided setup walkthrough progress."},
+        {"method": "GET", "path": "/api/setup/walkthrough", "auth": "bearer_or_session", "notes": "Implemented. Returns the guided setup walkthrough."},
+        {"method": "GET", "path": "/api/notifications/email/preferences", "auth": "bearer_or_session", "notes": "Implemented. Returns email notification preferences."},
+        {"method": "PUT", "path": "/api/notifications/email/preferences", "auth": "bearer_or_session", "notes": "Implemented. Saves email notification preferences."},
+        {"method": "POST", "path": "/api/notifications/email", "auth": "bearer_or_session", "notes": "Implemented. Service bearer only. Sends a notification email."},
+        {"method": "GET", "path": "/api/email/status", "auth": "bearer_or_session", "notes": "Implemented. Returns whether email is configured."},
+        {"method": "POST", "path": "/api/email/test", "auth": "bearer_or_session", "notes": "Implemented. Sends a test email."},
+        {"method": "DELETE", "path": "/api/projects/{id}/shares/{userId}", "auth": "bearer_or_session", "notes": "Implemented. Removes a project share."},
+        {"method": "PATCH", "path": "/api/projects/{id}/activity/{activityId}/mark", "auth": "bearer_or_session", "notes": "Implemented. Marks or unmarks an activity entry."}
       ]
     },
     {
@@ -1538,9 +1594,90 @@
           "response_fields": {"action": {"type": "string"}, "risk_tier": {"type": "string"}, "decision": {"type": "string"}, "code": {"type": "string"}, "headroom": {"type": "array"}, "preview": {"type": "json"}, "side_effects": {"type": "array"}}
         }
       ]
+    },
+    {
+      "id": "vibe.schedules.v1",
+      "api_version": "v1",
+      "discovery_endpoint": "/api/capabilities",
+      "capabilities": ["schedules", "schedules_api_version"],
+      "envelope": {"success_fields": ["ok", "api_version"], "error_fields": ["ok", "error", "code"], "content_type": "application/json"},
+      "compatibility": {"additive_only": true, "defaults_for_missing_fields": true, "min_supported_version": "v1"},
+      "endpoints": [
+        {
+          "method": "GET", "path": "/api/schedules", "auth": "bearer_or_session",
+          "request_fields": {"project_id": {"type": "string", "required": false}, "status": {"type": "string", "required": false}},
+          "response_fields": {"schedules": {"type": "array"}},
+          "notes": "Return schedules across accessible projects. Optional project_id and status (active or paused)."
+        },
+        {
+          "method": "GET", "path": "/api/projects/{projectId}/schedules", "auth": "bearer_or_session",
+          "response_fields": {"schedules": {"type": "array"}, "runs": {"type": "array"}},
+          "notes": "Return schedules and runs with findings for the ten most recent last runs, newest first."
+        },
+        {
+          "method": "POST", "path": "/api/projects/{projectId}/schedules", "auth": "bearer_or_session",
+          "request_fields": {"approval_id": {"type": "string", "required": false}, "name": {"type": "string", "required": false}, "prompt": {"type": "string", "required": false}, "task": {"type": "json", "required": false}, "trigger": {"type": "object", "required": false}, "repo": {"type": "string", "required": false}, "preset": {"type": "string", "required": false}, "timezone": {"type": "string", "required": false}},
+          "response_fields": {"schedule": {"type": "object"}},
+          "notes": "Input with task and trigger or preset. Return 201 and schedule."
+        },
+        {
+          "method": "PATCH", "path": "/api/projects/{projectId}/schedules/{scheduleId}", "auth": "bearer_or_session",
+          "request_fields": {"approval_id": {"type": "string", "required": false}, "name": {"type": "string", "required": false}, "prompt": {"type": "string", "required": false}, "task": {"type": "json", "required": false}, "trigger": {"type": "object", "required": false}, "repo": {"type": "string", "required": false}},
+          "response_fields": {"schedule": {"type": "object"}},
+          "notes": "Update name, task, prompt, repo or trigger. Return schedule."
+        },
+        {
+          "method": "POST", "path": "/api/projects/{projectId}/schedules/{scheduleId}/pause", "auth": "bearer_or_session",
+          "request_fields": {"approval_id": {"type": "string", "required": false}},
+          "response_fields": {"schedule": {"type": "object"}},
+          "notes": "Return paused schedule."
+        },
+        {
+          "method": "POST", "path": "/api/projects/{projectId}/schedules/{scheduleId}/resume", "auth": "bearer_or_session",
+          "request_fields": {"approval_id": {"type": "string", "required": false}},
+          "response_fields": {"schedule": {"type": "object"}},
+          "notes": "Return active schedule."
+        },
+        {
+          "method": "POST", "path": "/api/projects/{projectId}/schedules/{scheduleId}/run", "auth": "bearer_or_session",
+          "request_fields": {"approval_id": {"type": "string", "required": false}},
+          "response_fields": {"schedule": {"type": "object"}, "run": {"type": "object"}},
+          "notes": "Return schedule and run. A manual run preserves the scheduled deadline."
+        },
+        {
+          "method": "DELETE", "path": "/api/projects/{projectId}/schedules/{scheduleId}", "auth": "bearer_or_session",
+          "request_fields": {"approval_id": {"type": "string", "required": false}},
+          "response_fields": {"deleted": {"type": "boolean"}, "id": {"type": "string"}},
+          "notes": "Return deleted true and id. Existing jobs continue."
+        },
+        {
+          "method": "GET", "path": "/api/projects/{projectId}/schedules/{scheduleId}/runs", "auth": "bearer_or_session",
+          "request_fields": {"offset": {"type": "integer", "required": false}},
+          "response_fields": {"runs": {"type": "array"}, "next_offset": {"type": "integer"}},
+          "notes": "Return runs with findings, newest first, ten per page. Pass offset from next_offset until null."
+        }
+      ]
     }
   ],
   "consumes": [
+    {
+      "service": "core",
+      "interface": "core.schedules.v1",
+      "api_version": "v1",
+      "required_capabilities": ["schedules", "schedules_api_version"],
+      "required_endpoints": [
+        {"method": "GET", "path": "/api/v1/schedules"},
+        {"method": "POST", "path": "/api/v1/schedules"},
+        {"method": "GET", "path": "/api/v1/schedules/{id}"},
+        {"method": "PATCH", "path": "/api/v1/schedules/{id}"},
+        {"method": "DELETE", "path": "/api/v1/schedules/{id}"},
+        {"method": "POST", "path": "/api/v1/schedules/{id}/pause"},
+        {"method": "POST", "path": "/api/v1/schedules/{id}/resume"},
+        {"method": "POST", "path": "/api/v1/schedules/{id}/run"},
+        {"method": "GET", "path": "/api/v1/schedules/{id}/runs"}
+      ],
+      "fallback_behavior": "Require schedules v1 discovery before use. Return unavailable without a supported Core or a configured service token. Never schedule locally. Coding shows its saved copy while Core is unreachable."
+    },
     {
       "service": "admin",
       "interface": "admin.signup.v1",
@@ -1559,7 +1696,8 @@
           "required_request_fields": ["name", "email", "company", "use_case", "language", "source"],
           "required_response_fields": ["ok", "api_version", "data"]
         }
-      ]
+      ],
+      "fallback_behavior": "Fail closed on unavailable invite redemption and report waitlist errors without creating an account."
     },
     {
       "service": "core",
@@ -1653,23 +1791,6 @@
         { "method": "GET", "path": "/api/workspaces" }
       ],
       "fallback_behavior": "Report that machines are unavailable. Keep projects, jobs and review usable."
-    },
-    {
-      "service": "core",
-      "interface": "core.schedules.v1",
-      "api_version": "v1",
-      "required_capabilities": ["schedules"],
-      "required_endpoints": [
-        { "method": "GET", "path": "/api/v1/schedules" },
-        { "method": "POST", "path": "/api/v1/schedules" },
-        { "method": "PATCH", "path": "/api/v1/schedules/{id}" },
-        { "method": "DELETE", "path": "/api/v1/schedules/{id}" },
-        { "method": "POST", "path": "/api/v1/schedules/{id}/pause" },
-        { "method": "POST", "path": "/api/v1/schedules/{id}/resume" },
-        { "method": "POST", "path": "/api/v1/schedules/{id}/run" },
-        { "method": "GET", "path": "/api/v1/schedules/{id}/runs" }
-      ],
-      "fallback_behavior": "Report that schedules are unavailable and show the saved coding copy while Core is unreachable."
     },
     {
       "service": "core",

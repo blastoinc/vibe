@@ -100,7 +100,7 @@ export async function guardedFetch(url, options, retried = false) {
   }
   const details = limits(data.alerts?.length ? data.alerts : data.headroom);
   const notice = join(message(code), data.metric && label(data.metric), ...details.map(row => row.textContent));
-  throw Object.assign(Error(notice), { trust: true });
+  throw Object.assign(Error(notice), { trust: true, code });
 }
 
 export async function mountTrust(info) {

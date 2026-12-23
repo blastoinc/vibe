@@ -60,12 +60,15 @@ let workspaceHandler;
 function workspace(env) {
   if (!workspaceHandler) {
     const { accounts: document, workspace, coding, details } = documents;
+    // Coding, schedules and trust checks look up the signed-in account, read-only.
+    const stored = () => document ? document.text :
+      existsSync(ACCOUNTS) ? readFileSync(ACCOUNTS, "utf8") : undefined;
     const server = createVibeServer(STATE, {
       document: workspace,
       coding: { document: coding, details },
       // Same accounts as the sign-in server. VIBE_URL is for email links only, and fetch() below checks the origin.
       env: { ...env, VIBE_DB: ACCOUNTS, VIBE_URL: undefined },
-      database: document && (() => accounts({ text: document.text }, Date.now, true)),
+      database: () => accounts({ text: stored() }, Date.now, true),
     });
     server.listen(3000);
     workspaceHandler = httpServerHandler(server);

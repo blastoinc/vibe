@@ -20,6 +20,10 @@
 !LICENSE
 !ai/trust.mjs
 !ai/signup.mjs
+!ai/schedules.mjs
+!website/public/vibe/schedules.mjs
+!website/public/vibe/trust.mjs
+!website/public/vibe/trust.css
 !ai/database.mjs
 !ai/coding.mjs
 !package.json
