@@ -1,3 +1,4 @@
+[hidden] { display:none !important }
 body { margin:0; background:#f2f6f5; color:#173135; font:16px/1.5 system-ui }
 main,header { max-width:42rem; margin:auto; padding:1rem }
 header { display:flex; align-items:center; justify-content:space-between; font-size:1.3rem }

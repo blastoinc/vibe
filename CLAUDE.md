@@ -69,3 +69,7 @@ to the same value as in Blasto Admin. Only the backend sends it in
 or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
 or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
 Existing accounts can still sign in.
+
+## Core safety
+
+Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.
