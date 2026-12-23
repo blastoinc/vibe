@@ -170,6 +170,22 @@ For embedding, pass a Fetch `Request` and a reusable `createVibeStore()` to
   for update_status. Tasks and artifacts are queued in the project. Subprojects
   and status changes apply immediately.
 
+## Database
+
+Setup offers two standard choices. Hyperdrive with MySQL is recommended because it
+is more reliable. D1 is supported and works well for many workspaces.
+
+| Choice | Runs on | `VIBE_DATABASE` | Also needs |
+| --- | --- | --- | --- |
+| Hyperdrive with MySQL (recommended) | Cloudflare | `hyperdrive` | Hyperdrive binding `HYPERDRIVE` |
+| D1 | Cloudflare | `d1` | D1 binding `DB` |
+| MySQL, connected directly | Your own server | `mysql` | `VIBE_DATABASE_URL` |
+| Built-in storage (when unset) | Either | `local` | `VIBE_DB` and `VIBE_STATE` files on Node |
+
+On Cloudflare run `node worker/setup.mjs` and follow [the Worker guide](worker/README.md).
+On your own server follow [self-hosting](docs/self-hosting.md). Existing installs
+keep their storage until `VIBE_DATABASE` is set.
+
 ## Independent Vibe storage
 
 Setup / Storage edits Vibe's settings independently of core and Bots. GET
@@ -179,7 +195,7 @@ for validation without saving. Omit the test body to check saved settings.
 
 ```json
 {
-  "database": { "provider": "d1", "binding": "VIBE_DB", "database_id": "db-1" },
+  "database": { "provider": "d1", "binding": "DB", "database_id": "db-1" },
   "object_storage": { "provider": "r2", "binding": "VIBE_FILES", "bucket": "vibe" }
 }
 ```
@@ -187,12 +203,16 @@ for validation without saving. Omit the test body to check saved settings.
 | Section | Provider | Required fields | Optional fields |
 | --- | --- | --- | --- |
 | Either | local (default) | - | path |
+| database | hyperdrive (recommended) | binding, hyperdrive_id | connection_env |
 | database | d1 | binding, database_id | - |
-| database | hyperdrive | binding, hyperdrive_id | connection_env |
+| database | mysql | connection_env | - |
 | object_storage | r2 | binding, bucket | endpoint, prefix |
 | object_storage | s3 | bucket, region, access_key_env, secret_key_env | endpoint, prefix |
 | object_storage | azure_blob | account, container, credential_env | endpoint, prefix |
 | object_storage | gcs | bucket, project_id, credential_env | endpoint, prefix |
+
+These settings record names for embedding hosts. `VIBE_DATABASE` selects the
+database that the running servers use.
 
 Use environment variable names only for connection strings, keys, Azure SAS
 or GCS credentials. Use HTTP(S) endpoints without credentials or query strings.

@@ -1,7 +1,7 @@
 # Deploy Blasto Vibe
 
-The [commercial license](../LICENSE) applies to every deployment. The workspace
-uses a single writable JSON state file. Keep one process per file, back up
+The [commercial license](../LICENSE) applies to every deployment. By default the
+workspace uses a single writable JSON state file. Keep one process per file, back up
 the volume before upgrades and restore only while the process is stopped.
 
 ## License and check-in
@@ -56,6 +56,27 @@ docker run --name vibe -p 127.0.0.1:3000:3000 -v vibe-data:/data \
   -e BLASTO_LICENSE_KEY -e LICENSE_ED25519_PUBLIC_KEY -e BLASTO_ADMIN_URL blasto-vibe
 ```
 
+### MySQL
+
+Hyperdrive and D1 are Cloudflare bindings. On your own server connect to MySQL
+8 or later directly. Create an empty database and a user with CREATE, SELECT,
+INSERT, UPDATE and DELETE on it. Keep the URL in the secret manager.
+
+| Variable | Value |
+| --- | --- |
+| `VIBE_DATABASE` | `mysql` |
+| `VIBE_DATABASE_URL` | `mysql://user:password@host:3306/vibe`. For TLS add `?ssl=%7B%22rejectUnauthorized%22%3Atrue%7D`. |
+
+Set both for `ai/vibe-server.mjs` and `ai/server.mjs`. Run `npm ci --omit=dev`
+once in a source checkout. The image already contains the driver. Pass
+`-e VIBE_DATABASE -e VIBE_DATABASE_URL` to `docker run`.
+
+The first start copies the existing `VIBE_STATE` and `VIBE_DB` files into the
+database. The files stay as they were and receive no more changes. Keep one
+workspace process and one setup process per database. If two overlap during
+a restart, Vibe refuses the stale save with HTTP 503 and
+`DATABASE_UNAVAILABLE` instead of losing data.
+
 The image serves the project workspace. Setup, recovery and Core run separately.
 The container listens on its private interface and the published port stays on
 host loopback. Do not set local mode inside a bridged container because its
@@ -80,13 +101,17 @@ restart loops.
 
 ## Cloudflare Workers
 
+To run Vibe entirely on Cloudflare, follow [the Worker guide](../worker/README.md).
+It covers the choice between Hyperdrive with MySQL (recommended) and D1. To put
+a Worker in front of your own origin, use the gateway below.
+
 Deploy a private origin Worker implementing the workspace or forwarding
 to the authenticated Node gateway. Bind it as VIBE_ORIGIN in
 `wrangler.jsonc` (default service blasto-vibe-origin). Configure the three
 license variables as Worker secrets, deploy ai/worker.mjs with the checked-in
 configuration and route the public hostname only to that Worker. Source map
 uploads are disabled. The gateway checks every request before forwarding.
-Keep Node file storage on the origin. The Worker has no durable filesystem.
+Keep the database or file storage on the origin. The Worker has no durable filesystem.
 
 ## One-Click Local Machine Install
 

@@ -2,7 +2,7 @@
 
 Before starting a server, configure [licensing and deployment](self-hosting.md). The Node listener checks the signed license with Admin before dispatching each request.
 
-Start with the local workspace, try a reset, then connect Cloudflare and your other services. You need Node.js 22 or later. The application has no package install step.
+Start with the local workspace, try a reset, then connect Cloudflare and your other services. You need Node.js 22 or later. Local storage needs no package install step. A MySQL or D1 database does.
 
 ## How the pieces fit together
 
@@ -37,6 +37,8 @@ VIBE_DEV_OUTBOX=1 node ai/server.mjs
 Without sending credentials, messages go to the last 100 entries in `createVibe().mail.outbox` in memory. The development flag also prints message text including private links. Disable it before sharing logs or deploying. Restarting clears previews. Never use the preview mode for real recovery.
 
 ## 2. Plan storage and tenant boundaries
+
+Choose the database first. On Cloudflare use Hyperdrive with MySQL (recommended) or D1, as described in [the Worker guide](../worker/README.md). On your own server set `VIBE_DATABASE=mysql` and `VIBE_DATABASE_URL`, as described in [self-hosting](self-hosting.md). Without `VIBE_DATABASE`, Vibe uses the local files below. The owner sees the active database and the choices under **Database** in Workspace settings.
 
 Run **one Node process per workspace**. The default `.vibe.json` stores scrypt password hashes, SHA-256 token and session digests, preferences, and setup progress. Vibe replaces the file on updates. Choose a private persistent directory with write access and back it up securely. Use separate files, hosts, owner keys and integration credentials for different tenants. There is no tenant selector or cross-workspace access. Stop the process before restoring a backup. Multiple replicas sharing the file are unsupported.
 
