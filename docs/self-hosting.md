@@ -58,7 +58,7 @@ generates everything else, stores it in the host's secret manager and never show
 | License values above | Blasto Admin |
 | `VIBE_OWNER_KEY` | Generated. Open `<Vibe address>/#invite=<owner key>` for the user, which fills the key into the signup form. Treat that link as a secret. |
 | `BLASTO_INVITE_SERVICE_SECRET` | The same value as in Blasto Admin |
-| `VIBE_CORE_TOKEN`, `VIBE_BOTS_TOKEN`, `VIBE_WORKER_TOKEN` | Generated, one for each connected service |
+| `CORE_API_TOKEN`, `VIBE_BOTS_TOKEN`, `VIBE_WORKER_TOKEN` | Generated, one for each connected service |
 | Email settings | The Cloudflare account, as described in [email setup](SETUP.md#3-enable-cloudflare-email-sending) |
 
 The user still types an email, a password and a Blasto invite code to create the
