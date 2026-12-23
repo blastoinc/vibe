@@ -142,6 +142,8 @@ In a compatible Flutter client from `vibe-mobile`, select the Vibe HTTPS origin 
 
 The client posts JSON to `/api/auth/login` with `email`, `password` and `mobile: true`. Store the returned `token` in platform secure storage and send it as a Bearer token. Confirm the account with `GET /api/auth/me`. Refresh the walkthrough in the browser for the same account. Pairing reflects a live mobile session. To disconnect, post an empty JSON object to `/api/auth/logout` with that token and erase it locally. Never put service secrets in the app.
 
+With [Core sign-in](../README.md#sign-in-with-blasto-core) the same request takes a Core password. Accounts that need two-factor authentication must also send `mfa_code` or sign in from a browser.
+
 ## Troubleshooting and checks
 
 - **403 on forms** - Match the browser scheme, hostname and port to VIBE_URL. The default uses localhost. Admin controls require owner access.

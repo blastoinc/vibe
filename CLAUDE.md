@@ -69,3 +69,14 @@ to the same value as in Blasto Admin. Only the backend sends it in
 or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
 or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
 Existing accounts can still sign in.
+
+## Core sign-in
+
+`ai/core-sso.mjs` replaces local passwords only when `CORE_SSO_URL` is set.
+Leave local accounts unchanged without it. Match the contract in Blasto Core's
+`cloudflare/src/idp.ts`. Confirm access with Core introspection at sign-in and
+at most every 15 seconds. Refuse requests with 503 while Core is unavailable
+and never fall back to local passwords. Check `readOnly` on the server before
+any change to a workspace, Coding or Trust. Keep heartbeat and worker tokens
+independent of Core sign-in. Never log passwords, tokens or
+`CORE_SSO_CLIENT_SECRET`. CI runs `node --test ai/test-core-sso.mjs`.

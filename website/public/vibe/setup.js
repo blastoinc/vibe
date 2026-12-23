@@ -29,6 +29,7 @@ const fields = el("access").elements;
 const actions = { login: copy("signup.login"), signup: copy("signup.signup"), "forgot-password": "Request password reset",
   "reset-password": "Reset password", "verify-email/confirm": "Verify email" };
 let action;
+let sso = false;
 function show(next) {
   action = next;
   el("workspace").hidden = el("logout").hidden = true;
@@ -45,6 +46,8 @@ function show(next) {
   fields.password.autocomplete = next === "login" ? "current-password" : "new-password";
   if (next === "signup") fields.token.value = links.get("invite") || "";
   for (const id of ["signup", "login"]) el(id).hidden = next === id;
+  el("sso").hidden = !sso;
+  el("access").hidden = el("choices").hidden = sso;
 }
 on("login", () => show("login"));
 on("signup", () => show("signup"));
@@ -128,7 +131,8 @@ async function refresh(dismissed) {
   }
 }
 async function load() {
-  const { user, ownerNeeded, help_scope } = await api("auth/me");
+  const { user, ownerNeeded, help_scope, sso_enabled } = await api("auth/me");
+  sso = sso_enabled === true;
   helpSession(help_scope);
   if (!user) return show(ownerNeeded ? "signup" : "login");
   el("auth").hidden = true;
@@ -136,7 +140,8 @@ async function load() {
   el("workspace").hidden = el("logout").hidden = false;
   el("identity").textContent = user.email + " · " + user.role + (user.verified ? " · Verified" : " · Unverified");
   el("verify").hidden = user.verified;
-  el("admin").hidden = user.role !== "owner";
+  el("admin").hidden = !["owner", "admin"].includes(user.role);
+  el("invite").hidden = sso;
   const prefs = await api("notifications/email/preferences");
   for (const box of el("preferences").querySelectorAll("input")) box.checked = prefs[box.name];
   await refresh();
@@ -144,7 +149,12 @@ async function load() {
 on("dismiss", () => refresh(true));
 on("open", () => refresh(false));
 on("refresh", () => refresh());
-on("logout", async () => { await api("auth/logout", {}); helpSession(false); location.reload(); });
+on("logout", async () => {
+  const { logout_url } = await api("auth/logout", {});
+  helpSession(false);
+  if (logout_url) location.assign(logout_url);
+  else location.reload();
+});
 on("test", async () => {
   const status = await api("email/test", {});
   notice(status.tested ? "Test accepted. Check your inbox." : "Test saved in local outbox.");

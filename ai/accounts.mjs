@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scrypt } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { promisify } from "node:util";
+import { ssoEnabled, ssoUser } from "./core-sso.mjs";
 
 export const digest = value => createHash("sha256").update(value).digest("hex");
 export const secret = () => randomBytes(32).toString("hex");
@@ -36,6 +37,7 @@ export function accounts(source, now, readOnly = false) {
     for (const key of ["tokens", "sessions", "attempts"]) {
       state[key] = state[key].filter(row => row.expires > now());
     }
+    if (state.revoked_sids) state.revoked_sids = state.revoked_sids.filter(row => row.expires > now());
     document?.write(JSON.stringify(state));
     if (file) {
       writeFileSync(file + ".tmp", JSON.stringify(state), { mode: 0o600 });
@@ -72,15 +74,17 @@ export function accounts(source, now, readOnly = false) {
     return false;
   }
   if (!readOnly) save();
-  return { state, save, issue, lookup, consume, limited };
+  return { state, save, issue, lookup, consume, limited, now, readOnly };
 }
 
 // database may be a function that loads the accounts another process owns.
-export async function sessionUser(headers, database, env = process.env) {
+export async function sessionUser(headers, database, env = process.env, send) {
   const bearer = headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
   const cookie = headers.get("cookie")?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
   if (!bearer && !cookie) return;
-  const { state, lookup } = (typeof database === "function" ? await database() : database) ?? accounts(env.VIBE_DB || ".vibe.json", Date.now, true);
+  const store = (typeof database === "function" ? await database() : database) ?? accounts(env.VIBE_DB || ".vibe.json", Date.now, true);
+  if (ssoEnabled(env)) return ssoUser(store, { bearer, cookie }, env, send);
+  const { state, lookup } = store;
   const session = lookup(state.sessions, bearer || cookie);
   if (session) return state.users.find(user => user.email === session.email);
 }

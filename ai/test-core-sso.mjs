@@ -1,0 +1,352 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { after, test } from "node:test";
+import { createVibe } from "./server.mjs";
+import { accounts } from "./accounts.mjs";
+import { createVibeServer } from "./vibe-server.mjs";
+
+const core = "https://core.example.org";
+const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+const newKey = () => crypto.subtle.generateKey(
+  { ...algorithm, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ["sign", "verify"]);
+const pair = await newKey();
+const publicJwk = { ...await crypto.subtle.exportKey("jwk", pair.publicKey), kid: "k1" };
+const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+async function sign(claims, typ = "JWT", key = pair.privateKey) {
+  const data = encode({ alg: "RS256", kid: "k1", typ }) + "." + encode(claims);
+  return data + "." + Buffer.from(await crypto.subtle.sign(algorithm, key, Buffer.from(data))).toString("base64url");
+}
+
+const roles = { admin: ["vibe:read", "vibe:chat", "vibe:code", "vibe:admin"],
+  developer: ["vibe:read", "vibe:chat", "vibe:code"], viewer: ["vibe:read"], none: [] };
+const user = (sub, app_role, extra) => ({ sub, email: sub + "@example.org", username: sub, core_role: "member",
+  app_role, permissions: roles[app_role], ...extra });
+
+const servers = [];
+after(() => {
+  for (const server of servers) {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+async function serve(server) {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  servers.push(server);
+  const base = "http://127.0.0.1:" + server.address().port;
+  return async (path, { body, form, method = body || form ? "POST" : "GET", status = 200, ...headers } = {}) => {
+    const response = await fetch(base + path, { method, redirect: "manual",
+      body: form ? new URLSearchParams(form) : body && JSON.stringify(body),
+      headers: { ...(!form && { "Content-Type": "application/json" }), ...headers } });
+    const text = await response.text();
+    assert.equal(response.status, status, path + " " + text);
+    return { headers: response.headers, cookies: response.headers.getSetCookie(), text,
+      get data() { return JSON.parse(text); } };
+  };
+}
+
+// A small Core with the behavior of cloudflare/src/idp.ts, plus the two Vibe servers that share its accounts.
+async function setup(extra) {
+  let time = Date.now();
+  const now = () => time;
+  const idp = { down: false, calls: [], sessions: {}, codes: {}, users: {
+    owner: user("owner", "admin", { core_role: "owner" }), dev: user("dev", "developer"),
+    viewer: user("viewer", "viewer"), stranger: user("stranger", "none") } };
+  let count = 0;
+  const open = name => {
+    const sid = "sid-" + name + "-" + ++count;
+    idp.sessions[sid] = name;
+    return sid;
+  };
+  const claims = (sid, more) => ({ iss: core, aud: "vibe", azp: "vibe", app: "vibe", sid, sub: idp.sessions[sid],
+    iat: Math.floor(time / 1000), exp: Math.floor(time / 1000) + 300, ...more });
+  async function send(url, { method = "GET", body } = {}) {
+    const { origin, pathname: path } = new URL(url);
+    assert.equal(origin, core);
+    const data = Object.fromEntries(body ?? []);
+    idp.calls.push({ path, data });
+    if (idp.down) throw new Error("offline");
+    if (path === "/.well-known/jwks.json") return Response.json({ keys: [publicJwk] });
+    assert.equal(method, "POST");
+    assert.equal(data.client_id, "vibe");
+    if (data.client_secret !== "test-secret") return Response.json({ error: "invalid_client" }, { status: 401 });
+    if (path === "/revoke") {
+      delete idp.sessions[data.token];
+      return Response.json({ ok: true });
+    }
+    if (path === "/introspect") {
+      assert.equal(data.app, "vibe");
+      const sid = data.token.includes(".") ? JSON.parse(Buffer.from(data.token.split(".")[1], "base64url")).sid : data.token;
+      const found = idp.users[idp.sessions[sid]];
+      return Response.json(found ? { active: true, sid, ...found } : { active: false });
+    }
+    assert.equal(path, "/token");
+    let sid, nonce;
+    if (data.grant_type === "password") {
+      const found = Object.values(idp.users).find(row => [row.email, row.username].includes(data.username));
+      if (!found || data.password !== "core password") return Response.json({ error: "invalid_grant" }, { status: 400 });
+      if (found.mfa && data.mfa_code !== "123456") return Response.json({ error: "mfa_required" }, { status: 403 });
+      sid = open(found.sub);
+    } else {
+      const grant = idp.codes[data.code];
+      delete idp.codes[data.code];
+      if (!grant || grant.redirect_uri !== data.redirect_uri ||
+          grant.code_challenge !== createHash("sha256").update(data.code_verifier).digest("base64url")) {
+        return Response.json({ error: "invalid_grant" }, { status: 400 });
+      }
+      ({ sid, nonce } = grant);
+    }
+    return Response.json({ sid, token_type: "Bearer", id_token: await sign(claims(sid, { token_use: "id", nonce, ...idp.claims })) });
+  }
+
+  const document = { text: undefined, onRestore() {}, async ready() {}, async flush() {}, write(text) { this.text = text; } };
+  const env = { CORE_SSO_URL: core + "/", CORE_SSO_CLIENT_SECRET: "test-secret", CORE_API_TOKEN: "core.heartbeat.key",
+    VIBE_WORKER_TOKEN: "worker-key", VIBE_OWNER_KEY: "bootstrap", BLASTO_INVITE_CODES: "CI-CODE", ...extra };
+  const publicOrigin = () => "https://vibe.example.org";
+  const app = await serve(createVibe({ env, document, now, publicOrigin, sendCore: send }).server);
+  const workspace = await serve(createVibeServer(undefined, { env, send,
+    database: () => accounts({ text: document.text }, now, true) }));
+
+  // Follows the browser to Core and back.
+  async function authorize(name, more) {
+    const start = await app("/api/auth/sso/login", { status: 302 });
+    const query = Object.fromEntries(new URL(start.headers.get("location")).searchParams);
+    idp.codes.code = { sid: open(name), ...query, ...more };
+    return { start, query, state: start.cookies[0].split(";")[0] };
+  }
+  async function signIn(name) {
+    const { query, state } = await authorize(name);
+    const done = await app("/api/auth/sso/callback?code=code&state=" + query.state, { status: 302, cookie: state });
+    return { cookie: done.cookies[0].split(";")[0], sid: Object.keys(idp.sessions).at(-1), done };
+  }
+  const me = async headers => (await app("/api/auth/me", headers)).data.user;
+  return { idp, app, workspace, authorize, signIn, me, claims, open, env, send,
+    state: () => JSON.parse(document.text), wait(ms) { time += ms; } };
+}
+
+test("sign-in uses PKCE, state and nonce and creates a session tied to Core", async () => {
+  const { app, idp, authorize, signIn, me, state } = await setup();
+  const { start, query, state: cookie } = await authorize("owner");
+  assert.ok(start.headers.get("location").startsWith(core + "/authorize?"));
+  assert.equal(query.redirect_uri, "https://vibe.example.org/api/auth/sso/callback");
+  assert.equal(query.response_type, "code");
+  assert.equal(query.scope, "openid profile email");
+  assert.equal(query.code_challenge_method, "S256");
+  assert.match(query.code_challenge, /^[\w-]{43}$/);
+  for (const part of ["HttpOnly", "SameSite=Lax", "Max-Age=300", "Path=/", "Secure"]) assert.ok(start.cookies[0].includes(part));
+
+  const callback = "/api/auth/sso/callback?code=code&state=";
+  await app(callback + "other", { status: 400, cookie });
+  await app(callback + query.state, { status: 400 });
+  assert.equal(idp.calls.length, 0);
+
+  const { cookie: session, done, sid } = await signIn("owner");
+  assert.equal(done.headers.get("location"), "/");
+  assert.match(done.cookies[0], /^vibe=[a-f0-9]{64}; Path=\/; HttpOnly; SameSite=Lax;.*Secure$/);
+  assert.match(done.cookies[1], /^blasto_sso_state=;.*Max-Age=0/);
+  assert.deepEqual(await me({ cookie: session }), { email: "owner@example.org", role: "owner", verified: true,
+    app_role: "admin", permissions: roles.admin, read_only: false });
+  const saved = state();
+  assert.equal(saved.sessions[0].core_sid, sid);
+  assert.equal(saved.users[0].core_sub, "owner");
+
+  // Signing in again, also after an email change in Core, keeps the account.
+  idp.users.owner.email = "new@example.org";
+  await signIn("owner");
+  assert.deepEqual(state().users.map(row => row.email), ["owner@example.org"]);
+  // Another Core user cannot take over a linked account.
+  idp.users.dev.email = "owner@example.org";
+  const other = await authorize("dev");
+  await app(callback + other.query.state, { status: 409, cookie: other.state });
+});
+
+test("a tampered token or a missing role is refused", async () => {
+  const { app, idp, authorize, signIn, me } = await setup();
+  const attempt = async (name, status, headers) => {
+    const { query, state } = await authorize(name);
+    const result = await app("/api/auth/sso/callback?code=code&state=" + query.state, { status, cookie: state, ...headers });
+    assert.ok(result.cookies.every(value => !value.startsWith("vibe=")));
+    return result;
+  };
+  for (const claims of [{ nonce: "other" }, { aud: "bots" }, { iss: "https://other.example.org" }, { exp: 1 }]) {
+    idp.claims = claims;
+    await attempt("dev", 400);
+  }
+  delete idp.claims;
+  assert.equal((await attempt("stranger", 403)).data.code, "ACCESS_DENIED");
+  const page = await attempt("stranger", 403, { accept: "text/html", "accept-language": "es" });
+  assert.match(page.text, /no tiene acceso a Blasto Vibe/);
+  assert.ok(page.text.includes(core + "/logout?"));
+  // A single Vibe permission is enough without a role.
+  idp.users.stranger.permissions = ["vibe:chat"];
+  assert.equal((await me({ cookie: (await signIn("stranger")).cookie })).role, "member");
+});
+
+test("viewers can read but not change workspaces or coding", async () => {
+  const { signIn, workspace, idp, wait } = await setup();
+  const viewer = { cookie: (await signIn("viewer")).cookie };
+  const dev = { cookie: (await signIn("dev")).cookie };
+  await workspace("/api/projects", { status: 401, "x-blasto-user-id": "dev@example.org" });
+  const { data } = await workspace("/api/projects", { ...dev, body: { name: "One" }, "x-blasto-user-id": "owner@example.org" });
+  assert.equal(data.project.owner_user_id, "dev@example.org");
+  assert.deepEqual((await workspace("/api/projects", viewer)).data.projects, []);
+  assert.equal((await workspace("/api/projects", { ...viewer, body: { name: "No" }, status: 403 })).data.code, "READ_ONLY");
+  await workspace("/api/settings", { ...viewer, method: "PUT", body: { settings: {} }, status: 403 });
+
+  // A changed role applies within 15 seconds without signing in again.
+  Object.assign(idp.users.dev, { app_role: "viewer", permissions: roles.viewer });
+  wait(15000);
+  await workspace("/api/projects", { ...dev, body: { name: "Two" }, status: 403 });
+});
+
+test("Core is asked at most every 15 seconds and ends or keeps sessions", async () => {
+  const { signIn, me, idp, state, wait, app, workspace } = await setup();
+  const { cookie } = await signIn("dev");
+  const checks = () => idp.calls.filter(call => call.path === "/introspect").length;
+  const before = checks();
+  await me({ cookie });
+  await me({ cookie });
+  assert.equal(checks(), before);
+  wait(15000);
+  await Promise.all([me({ cookie }), me({ cookie })]);
+  assert.equal(checks(), before + 1);
+
+  // An outage admits nobody and signs nobody out.
+  wait(15000);
+  idp.down = true;
+  assert.equal((await app("/api/auth/me", { cookie, status: 503 })).data.code, "CORE_UNAVAILABLE");
+  await workspace("/api/projects", { cookie, status: 503 });
+  idp.down = false;
+  assert.equal((await me({ cookie })).role, "member");
+
+  idp.users.dev = user("dev", "none");
+  wait(15000);
+  assert.equal(await me({ cookie }), null);
+  assert.equal(state().sessions.length, 0);
+});
+
+test("back-channel logout ends the sessions of a verified token only", async () => {
+  const { signIn, me, app, claims, state, workspace } = await setup();
+  const { cookie, sid } = await signIn("dev");
+  const path = "/api/auth/sso/backchannel-logout";
+  const events = { "http://schemas.openid.net/event/backchannel-logout": {} };
+  const notice = claims(sid, { events });
+  const forged = (await newKey()).privateKey;
+  for (const logout_token of ["", "a.b.c", await sign(notice), await sign(notice, "logout+jwt", forged),
+    await sign({ ...notice, events: {} }, "logout+jwt"), await sign({ ...notice, aud: "bots" }, "logout+jwt")]) {
+    await app(path, { form: { logout_token }, status: 400 });
+  }
+  assert.ok(await me({ cookie }));
+  assert.deepEqual((await app(path, { form: { logout_token: await sign(notice, "logout+jwt") } })).data, { ok: true });
+  assert.equal(await me({ cookie }), null);
+  await workspace("/api/projects", { cookie, status: 401 });
+  assert.deepEqual(state().revoked_sids.map(row => row.sid), [sid]);
+});
+
+test("sign-out revokes the Core session and returns the global sign-out address", async () => {
+  const { signIn, me, app, idp } = await setup();
+  const logout_url = core + "/logout?post_logout_redirect_uri=" + encodeURIComponent("https://vibe.example.org/");
+  const { cookie, sid } = await signIn("dev");
+  const result = await app("/api/auth/logout", { cookie, body: {} });
+  assert.deepEqual(result.data, { ok: true, logout_url });
+  assert.match(result.cookies[0], /^vibe=;.*Max-Age=0/);
+  assert.equal(idp.sessions[sid], undefined);
+  assert.equal(await me({ cookie }), null);
+
+  // An outage does not stop anyone from signing out here, and the same Core session can come back.
+  const second = await signIn("dev");
+  idp.down = true;
+  assert.equal((await app("/api/auth/logout", { cookie: second.cookie, body: {} })).data.logout_url, logout_url);
+  idp.down = false;
+  assert.equal(await me({ cookie: second.cookie }), null);
+});
+
+test("older apps sign in with a password that Core checks", async () => {
+  const { app, me, idp, signIn } = await setup();
+  const login = (body, status = 200) => app("/api/auth/login", { body: { password: "core password", ...body }, status });
+  const { data, cookies } = await login({ email: "dev@example.org", mobile: true });
+  assert.equal(data.ok, true);
+  assert.equal(data.user.email, "dev@example.org");
+  assert.equal(data.user.role, "member");
+  assert.equal(cookies[0].split(";")[0], "vibe=" + data.token);
+  assert.equal((await me({ authorization: "Bearer " + data.token })).email, "dev@example.org");
+  const { data: sent } = idp.calls.find(call => call.path === "/token");
+  assert.equal(sent.grant_type, "password");
+  assert.equal(sent.scope, "openid profile email");
+  assert.equal((await login({ username: "dev" })).data.user.email, "dev@example.org");
+  assert.equal((await login({ email: "dev@example.org", password: "wrong" }, 401)).data.code, "INVALID_LOGIN");
+  assert.equal((await login({ email: "stranger@example.org" }, 403)).data.code, "ACCESS_DENIED");
+  idp.users.viewer.mfa = true;
+  assert.equal((await login({ email: "viewer@example.org" }, 403)).data.code, "MFA_REQUIRED");
+  await login({ email: "viewer@example.org", mfa_code: "123456" });
+
+  for (const path of ["auth/signup", "auth/forgot-password", "auth/reset-password"]) {
+    assert.equal((await app("/api/" + path, { body: {}, status: 403 })).data.code, "MANAGED_BY_CORE");
+  }
+  const { cookie } = await signIn("owner");
+  await app("/api/invites", { cookie, body: { email: "new@example.org" }, status: 403 });
+});
+
+test("Core access tokens work as bearers for Vibe apps only", async () => {
+  const { me, claims, open, app, idp } = await setup();
+  const sid = open("dev");
+  const bearer = async more => ({ authorization: "Bearer " + await sign(claims(sid, { token_use: "access", ...more })) });
+  assert.equal((await me(await bearer())).email, "dev@example.org");
+  assert.equal(await me(await bearer({ app: "bots" })), null);
+  assert.equal(await me(await bearer({ token_use: "id" })), null);
+  await app("/api/auth/logout", { ...await bearer(), body: {} });
+  assert.equal(idp.sessions[sid], undefined);
+  assert.equal(await me(await bearer()), null);
+});
+
+test("server calls use the CORE binding when it is present", async () => {
+  const binding = {};
+  const { signIn, idp, send, env } = await setup({ CORE: binding });
+  let used = 0;
+  binding.fetch = async request => {
+    used++;
+    return send(request.url, { method: request.method,
+      body: request.method === "POST" ? new URLSearchParams(await request.text()) : undefined });
+  };
+  assert.equal(env.CORE, binding);
+  await signIn("dev");
+  assert.equal(used, idp.calls.length);
+});
+
+test("heartbeats keep working while Core is down", async () => {
+  const { app, idp } = await setup();
+  idp.down = true;
+  for (const [service, token] of [["core", "core.heartbeat.key"], ["worker", "worker-key"]]) {
+    await app("/api/setup/heartbeat", { authorization: "Bearer " + token, body: { service } });
+  }
+  await app("/api/setup/heartbeat", { authorization: "Bearer wrong", body: { service: "core" }, status: 403 });
+  assert.equal(idp.calls.length, 0);
+});
+
+test("without CORE_SSO_URL the local accounts work as before", async () => {
+  const { app, idp, workspace } = await setup({ CORE_SSO_URL: "" });
+  const info = (await app("/api/auth/me")).data;
+  assert.equal(info.sso_enabled, false);
+  assert.equal(info.sso_login_url, undefined);
+  assert.equal(info.ownerNeeded, true);
+  const account = { email: "owner@example.org", password: "correct horse battery" };
+  const signup = await app("/api/auth/signup", { body: { ...account, token: "bootstrap", invite_code: "CI-CODE" } });
+  assert.deepEqual(signup.data, { ok: true });
+  assert.match(signup.cookies[0], /SameSite=Strict/);
+  const { data } = await app("/api/auth/login", { body: { ...account, mobile: true } });
+  assert.deepEqual(Object.keys(data), ["ok", "token"]);
+  const session = { authorization: "Bearer " + data.token };
+  assert.deepEqual((await app("/api/auth/me", session)).data.user, { email: account.email, role: "owner", verified: false });
+  assert.deepEqual((await app("/api/auth/logout", { ...session, body: {} })).data, { ok: true });
+  await app("/api/auth/sso/login", { status: 401 });
+  await workspace("/api/projects");
+  assert.equal(idp.calls.length, 0);
+});
+
+test("discovery tells clients about Core sign-in", async () => {
+  const { app, workspace } = await setup();
+  for (const [server, path] of [[app, "auth/me"], [app, "auth/session"], [app, "capabilities"], [workspace, "capabilities"]]) {
+    const { data } = await server("/api/" + path);
+    assert.equal(data.sso_enabled, true);
+    assert.equal(data.sso_login_url, "/api/auth/sso/login");
+  }
+});

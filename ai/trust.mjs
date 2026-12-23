@@ -1,4 +1,5 @@
 import { digest, sessionUser } from "./accounts.mjs";
+import { readOnly } from "./core-sso.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 
@@ -80,7 +81,7 @@ export async function discoveryWithTrust(data, options = {}) {
 
 async function client(headers, options) {
   const env = options.env ?? process.env;
-  const user = await sessionUser(headers, options.database, env);
+  const user = await sessionUser(headers, options.database, env, options.send);
   if (!user) throw new TrustError(401, "unauthorized");
   if (!user.verified) throw new TrustError(403, "forbidden");
   let token, bot;
@@ -120,7 +121,7 @@ reads["audit/export"] = [...reads.audit, "format"];
 async function management(req, options, features) {
   const url = new URL(req.url);
   let path = url.pathname.slice(base.length + 1);
-  const { call } = await client(req.headers, options);
+  const { call, user } = await client(req.headers, options);
   const enabled = key => {
     if (!features?.[key]) throw new TrustError(404, "not_found");
   };
@@ -141,6 +142,7 @@ async function management(req, options, features) {
     return call(path, { ...pick(body, ["action", "payload", "bot_id", "task_id", "store_id", "org_id",
       "usage", "risk_tier"]), surface });
   }
+  if (readOnly(user, options.env ?? process.env)) throw new TrustError(403, "forbidden");
   const input = { surface };
   if (body.reason !== undefined) {
     if (typeof body.reason !== "string" || body.reason.length > 1000) throw new TrustError(400, "invalid_request");

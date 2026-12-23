@@ -3,8 +3,9 @@ import { protect } from "./licensing.mjs";
 import { discoveryWithTrust, guarded, serveTrust, TrustError, trustFailure, workspaceUser } from "./trust.mjs";
 import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from "./signup.mjs";
 import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
-import { accounts } from "./accounts.mjs";
+import { accounts, sessionUser } from "./accounts.mjs";
 import { createCoding, fileDocument, serveCoding } from "./coding.mjs";
+import { readOnly, ssoDiscovery, ssoEnabled, ssoError, ssoFailure } from "./core-sso.mjs";
 import { openDatabase } from "./database.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
@@ -208,7 +209,7 @@ async function readBody(request) {
 
 export function createVibeHandler(file, options = {}) {
   const { waitlist } = signupService(process.env, fetch);
-  const { document } = options;
+  const { document, env = process.env } = options;
   const coding = options.coding && createCoding(options);
   let state;
   function load(text) {
@@ -251,6 +252,13 @@ export function createVibeHandler(file, options = {}) {
       if (url.pathname.startsWith("/api/help/")) return await serveHelp(request, response, url, options);
       if (url.pathname.startsWith("/api/trust/")) return await serveTrust(request, response, url, options);
       if (coding && url.pathname.startsWith("/api/coding/")) return await serveCoding(request, response, url, coding);
+      // With Core sign-in the session decides who is asking, not the identity header.
+      if (ssoEnabled(env) && url.pathname !== "/api/capabilities") {
+        const user = await sessionUser(new Headers(request.headers), options.database, env, options.send);
+        if (!user) throw ssoError("SIGN_IN_REQUIRED");
+        if (write && readOnly(user, env)) throw ssoError("READ_ONLY");
+        request.headers["x-blasto-user-id"] = user.email;
+      }
       const body = write ? await readBody(request) : {};
       if (document) await document.ready();
       function apply(input, user, validate = false) {
@@ -283,6 +291,7 @@ export function createVibeHandler(file, options = {}) {
         result = await commit(body, projects ? await workspaceUser(request, options) : undefined);
         if (url.pathname === "/api/capabilities") {
           if (coding) result.capabilities.coding = true;
+          if (ssoEnabled(env)) Object.assign(result, ssoDiscovery(env));
           result = await discoveryWithTrust(result, options);
         }
       }
@@ -297,6 +306,10 @@ export function createVibeHandler(file, options = {}) {
         const locale = resolveLanguage({ acceptLanguage: request.headers["accept-language"] });
         response.writeHead(error.status, { "Content-Type": "application/json" });
         return response.end(JSON.stringify({ api_version, error: t("database.unavailable", locale), code: error.code }));
+      }
+      if (error.ssoError) {
+        response.writeHead(error.status, { "Content-Type": "application/json" });
+        return response.end(JSON.stringify({ api_version, ...ssoFailure(error, request.headers) }));
       }
       const invalid = error instanceof SyntaxError || error instanceof URIError;
       response.writeHead(error.status ?? (invalid ? 400 : 500), { "Content-Type": "application/json" });
