@@ -15,3 +15,5 @@
 !website/public/vibe/locales/en.json
 !website/public/vibe/locales/es.json
 !LICENSE
+!ai/trust.mjs
+!ai/signup.mjs
