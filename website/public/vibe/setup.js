@@ -1,3 +1,4 @@
+import { mountTrust } from "/vibe/trust.mjs";
 import { localizePage } from "/vibe/i18n.mjs";
 import { helpSession } from "/vibe/help.mjs";
 const { copy, lang } = localizePage();
@@ -109,6 +110,7 @@ async function load() {
   helpSession(help_scope);
   if (!user) return show(ownerNeeded ? "signup" : "login");
   el("auth").hidden = true;
+  if (user.verified) mountTrust();
   el("workspace").hidden = el("logout").hidden = false;
   el("identity").textContent = user.email + " · " + user.role + (user.verified ? " · Verified" : " · Unverified");
   el("verify").hidden = user.verified;

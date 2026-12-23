@@ -1,3 +1,5 @@
+import { discoveryWithTrust, serveTrust } from "./trust.mjs";
+import { helpAssets } from "./help.mjs";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { createVcs, handleVcsRequest } from "./vcs.mjs";
@@ -13,7 +15,18 @@ createServer(async (req, res) => {
       return res.writeHead(403).end();
     res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'");
     res.setHeader("Cache-Control", "no-store");
-    const path = new URL(req.url, base).pathname;
+    const url = new URL(req.url, base);
+    const path = url.pathname;
+    const name = path.slice("/vibe/".length);
+    if (path.startsWith("/vibe/") && helpAssets.has(name)) {
+      res.setHeader("Content-Type", helpAssets.get(name));
+      return res.end(await readFile(new URL("../website/public/vibe/" + name, import.meta.url)));
+    }
+    if (path === "/api/capabilities") {
+      res.setHeader("Content-Type", "application/json");
+      return res.end(JSON.stringify(await discoveryWithTrust({ api_version: "2026-12-22", capabilities: {} })));
+    }
+    if (path.startsWith("/api/trust/")) return await serveTrust(req, res, url);
     if (["/", "/vcs.js", "/languages.mjs", "/i18n.mjs", "/locales/en.json", "/locales/es.json"].includes(path)) {
       const js = path.endsWith("js");
       const asset = new URL("../website/public/vibe" + (path === "/" ? "/vcs.html" : path), import.meta.url);
@@ -22,7 +35,7 @@ createServer(async (req, res) => {
     }
     if (!req.url.startsWith("/api/vcs/")) return res.writeHead(404).end();
     const request = new Request(base + req.url, {
-      method: req.method, body: req.method === "POST" ? req : undefined, duplex: "half",
+      method: req.method, headers: req.headers, body: req.method === "POST" ? req : undefined, duplex: "half",
     });
     const result = await handleVcsRequest(request, vcs);
     res.writeHead(result.status, Object.fromEntries(result.headers)).end(await result.text());

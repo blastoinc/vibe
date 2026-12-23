@@ -1,16 +1,17 @@
+import { guardedFetch, mountTrust } from "/vibe/trust.mjs";
+mountTrust();
 import { localizePage, translatedValue } from "./i18n.mjs";
 const { copy, lang } = localizePage();
 
 function stateLabel(value) {
   return translatedValue("vcs." + String(value).toLowerCase(), lang, value);
 }
-
 const $ = selector => document.querySelector(selector);
 const repo = $("#repo");
 let selected;
 
 async function api(path, data) {
-  const response = await fetch("/api/vcs/" + path + (data ? "" : "?repo=" + encodeURIComponent(repo.value)),
+  const response = await guardedFetch("/api/vcs/" + path + (data ? "" : "?repo=" + encodeURIComponent(repo.value)),
     data && { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...data, repo: repo.value }) });
   const result = await response.json();
@@ -23,13 +24,13 @@ function task(fn) {
   return async event => {
     event?.preventDefault();
     $("#notice").textContent = copy("vcs.working");
-    document.querySelectorAll("button,select,input").forEach(el => el.disabled = true);
+    document.querySelectorAll("section button,section select,section input").forEach(el => el.disabled = true);
     try {
       $("#notice").textContent = await fn() || "";
     } catch (error) {
       $("#notice").textContent = copy("vcs.failure");
     } finally {
-      document.querySelectorAll("button,select,input").forEach(el => el.disabled = false);
+      document.querySelectorAll("section button,section select,section input").forEach(el => el.disabled = false);
     }
   };
 }
@@ -123,7 +124,7 @@ form("#review", async data => {
 });
 form("#merge", async data => {
   if (!confirm(copy("vcs.confirmMerge", { strategy: stateLabel(data.strategy), repo: repo.value, id: selected.id, base: selected.base }))) return;
-  const result = await api("pulls/" + selected.id + "/merge", { ...data, sha: selected.sha });
+  const result = await api("pulls/" + selected.id + "/merge", { ...data, sha: selected.sha, base: selected.base });
   await refresh();
   return result.merged ? copy("vcs.merged") : copy("vcs.unconfirmed");
 });

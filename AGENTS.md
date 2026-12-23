@@ -65,6 +65,15 @@ desktop shortcuts and authenticated routes. Use only the signed-in account's
 Core token and server-selected Vibe guides. Keep chat history scoped to the
 account in sessionStorage. CI runs the help coverage through `ai/test-vibe.mjs`.
 
+## Trust & Guardrails
+
+Follow Blasto Core's `spec/trust-guardrails.blasto.json` v1. Discover each flag
+before use. Keep personal credentials and task leases server-side. Use the
+verified account, never a project grant or caller-supplied identity. Gate
+downstream effects with one allowed commit. Use existing Core routes directly.
+Send one signal per bot failure and let Core count and pause. Reset and resume
+are separate, explicit actions. Keep previews and audit data redacted.
+
 ## Invite-only signup
 
 New owners and members need a Blasto invite code in addition to the owner

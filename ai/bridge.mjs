@@ -1,3 +1,4 @@
+import { discoveryWithTrust, guarded, handleTrust, TrustError, trustFailure } from "./trust.mjs";
 import { helpAssets, helpCapabilities, serveHelp, handleHelp } from "./help.mjs";
 import { createServer } from "node:http";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -144,9 +145,34 @@ async function readBody(req) {
   }
 }
 
-export async function handleVibeRequest(req, store) {
-  if (new URL(req.url).pathname.startsWith("/api/help/")) return handleHelp(req);
-  return route(req, store, await readBody(req));
+export async function handleVibeRequest(req, store, options = {}) {
+  const { pathname } = new URL(req.url);
+  if (pathname.startsWith("/api/help/")) return handleHelp(req, options);
+  if (pathname.startsWith("/api/trust/")) return handleTrust(req, options);
+  if (req.method === "GET" && ["/api/capabilities", "/api/vibe/capabilities"].includes(pathname)) {
+    return success(await discoveryWithTrust(capabilities, options));
+  }
+  const data = await readBody(req);
+  function apply(body) {
+    const persist = options.file && req.method !== "GET" && pathname !== "/api/storage/test";
+    const draft = persist ? structuredClone(store) : store;
+    const response = route(req, draft, body);
+    if (persist && response.ok) {
+      writeFileSync(options.file + ".tmp", JSON.stringify(draft), { mode: 0o600 });
+      renameSync(options.file + ".tmp", options.file);
+      Object.assign(store, draft);
+    }
+    return response;
+  }
+  if (!data || req.method === "GET" || !pathname.startsWith("/api/vibe/projects")) return apply(data);
+  try {
+    return await guarded(req, options, { action: "tasks.write", input: data,
+      validate: body => route(req, structuredClone(store), body) }, apply);
+  } catch (error) {
+    if (!(error instanceof TrustError)) throw error;
+    const { code, error: message } = await trustFailure(error, req.headers).json();
+    return failure(error.status, code, message, { ...error.details, trust: true });
+  }
 }
 
 function route(req, store, data) {
@@ -154,9 +180,6 @@ function route(req, store, data) {
   const { pathname, searchParams } = new URL(req.url);
   const { method } = req;
   const { projects } = store;
-  if (method === "GET" && ["/api/capabilities", "/api/vibe/capabilities"].includes(pathname)) {
-    return success(capabilities);
-  }
   const config = pathname === "/api/storage/config";
   if (config && method === "GET") return success({ config: store.config, providers, fields });
   const match = /^\/api\/vibe\/projects(?:\/([^/]+)(?:\/(context|actions))?)?$/.exec(pathname);
@@ -209,11 +232,10 @@ const assets = new Map([
   ["/vibe/index.html", ["index.html", "text/html"]],
   ["/vibe/bridge.js", ["bridge.js", "text/javascript"]],
   ...Array.from(helpAssets, ([name, type]) => ["/vibe/" + name, [name, type]]),
-  ["/vibe/datetime.mjs", ["datetime.mjs", "text/javascript"]],
   ["/vibe/bridge.css", ["bridge.css", "text/css"]],
 ]);
 
-export function createVibeServer({ file, store = createVibeStore() } = {}) {
+export function createVibeServer({ file, store = createVibeStore(), ...options } = {}) {
   if (file && existsSync(file)) store = JSON.parse(readFileSync(file, "utf8"));
   if (!Array.isArray(store.projects) || checkStorage(store.config).some(check => !check.ok)) {
     throw new Error("Invalid workspace snapshot");
@@ -229,24 +251,16 @@ export function createVibeServer({ file, store = createVibeStore() } = {}) {
         res.end(readFileSync(new URL("../website/public/vibe/" + name, import.meta.url)));
         return;
       }
-      if (url.pathname.startsWith("/api/help/")) return await serveHelp(req, res, url);
+      if (url.pathname.startsWith("/api/help/")) return await serveHelp(req, res, url, options);
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = chunks.length ? Buffer.concat(chunks) : undefined;
-      const request = new Request(url, { method: req.method, body });
-      const data = await readBody(request);
-      // Keep the snapshot update synchronous so concurrent writes cannot overwrite each other.
-      const persist = file && req.method !== "GET" && url.pathname !== "/api/storage/test";
-      const draft = persist ? structuredClone(store) : store;
-      response = route(request, draft, data);
-      if (persist && response.ok) {
-        writeFileSync(file + ".tmp", JSON.stringify(draft), { mode: 0o600 });
-        renameSync(file + ".tmp", file);
-        Object.assign(store, draft);
-      }
+      const request = new Request(url, { method: req.method, headers: req.headers, body });
+      response = await handleVibeRequest(request, store, { ...options, file });
     } catch {
       response = failure(500, "workspace_error", "Could not access workspace");
     }
+    res.setHeader("Cache-Control", "no-store");
     res.writeHead(response.status, Object.fromEntries(response.headers));
     res.end(await response.text());
   });

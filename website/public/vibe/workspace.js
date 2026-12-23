@@ -1,3 +1,4 @@
+import { guardedFetch } from "./trust.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { formatDateTime } from "./datetime.mjs";
 
@@ -11,7 +12,7 @@ let current;
 let revision = 0;
 
 async function api(path = "", method = "GET", body) {
-  const response = await fetch("/api/projects" + path, {
+  const response = await guardedFetch("/api/projects" + path, {
     method, body: JSON.stringify(body),
     headers: { "Content-Type": "application/json", "X-Blasto-User-Id": user,
       "X-Blasto-Workspace-Id": workspace },
@@ -50,8 +51,9 @@ function list(id, projects) {
 }
 
 async function load(preferred) {
-  const [{ projects }, { projects: shared }] = await Promise.all([api(), api("/shared")]);
-  const mine = projects.filter(p => p.owner_user_id === user && p.workspace_id === workspace);
+  const [{ projects, user_id }, { projects: shared }] = await Promise.all([api(), api("/shared")]);
+  byId("identity").textContent = user_id + " / " + workspace;
+  const mine = projects.filter(p => p.owner_user_id === user_id && p.workspace_id === workspace);
   list("mine", mine);
   list("shared", shared);
   const project = projects.find(p => p.id === preferred) || mine[0] || shared[0];

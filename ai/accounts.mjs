@@ -14,7 +14,7 @@ export async function passwordHash(password, salt) {
 }
 
 // One Node process owns the file. Mutations are synchronous, including token consumption.
-export function accounts(file, now) {
+export function accounts(file, now, readOnly = false) {
   let state = { users: [], tokens: [], sessions: [], attempts: [] };
   if (file) {
     try {
@@ -61,6 +61,15 @@ export function accounts(file, now) {
     save();
     return false;
   }
-  save();
+  if (!readOnly) save();
   return { state, save, issue, lookup, consume, limited };
+}
+
+export function sessionUser(headers, database, env = process.env) {
+  const bearer = headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
+  const cookie = headers.get("cookie")?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
+  if (!bearer && !cookie) return;
+  const { state, lookup } = database ?? accounts(env.VIBE_DB || ".vibe.json", Date.now, true);
+  const session = lookup(state.sessions, bearer || cookie);
+  if (session) return state.users.find(user => user.email === session.email);
 }

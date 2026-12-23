@@ -30,7 +30,10 @@ export async function checkHelp() {
   const calls = [];
   let mode = "ready";
   const { server, mail } = createVibe({ env, async sendCore(url, options) {
+    if (url.pathname === "/api/capabilities") return Response.json({ capabilities: {} });
     calls.push({ url: String(url), auth: options.headers.Authorization, body: JSON.parse(options.body) });
+    if (mode === "pending") return Response.json({ ok: false, api_version: "v1",
+      code: "approval_required", approval: { id: "pending", status: "pending" } }, { status: 409 });
     if (mode === "offline") throw Error("private failure");
     return Response.json({ ok: true, ai_configured: mode === "ready", answer: "Review the diff.",
       provider: "local", model: "demo", citations: [{ id: "git" }, { id: "unknown" }] });
@@ -77,6 +80,12 @@ export async function checkHelp() {
   assert.equal(answer.answer, "Review the diff.");
   assert.ok(answer.ai_configured && answer.provider === "local" && answer.model === "demo");
   assert.deepEqual(answer.citations, [{ id: "git", title: en[3].title, category: en[3].category }]);
+  mode = "pending";
+  assert.equal((await ask([question], 409)).approval.id, "pending");
+  mode = "ready";
+  await ask([question], 200, { approval_id: "pending" });
+  assert.deepEqual(calls[2].body, { ...calls[1].body, approval_id: "pending" });
+  assert.ok(calls.every(call => call.url.endsWith("/api/help/ask")));
   for (mode of ["unconfigured", "offline", "disconnected"]) {
     if (mode === "disconnected") delete env.VIBE_CORE_USER_TOKENS;
     const fallback = await ask([question], 200, { language: "es" });
@@ -86,6 +95,6 @@ export async function checkHelp() {
     assert.ok(fallback.answer.includes(es[3].body.split("\n")[0]));
     assert.deepEqual(fallback.citations, [{ id: "git", title: es[3].title, category: es[3].category }]);
   }
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 5);
   await ask(Array(24).fill({ role: "user", content: "x".repeat(4000) }));
 }
