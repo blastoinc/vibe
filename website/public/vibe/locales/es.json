@@ -409,7 +409,7 @@
   "database.d1.detail": "La base de datos de Cloudflare. Funciona bien para muchos espacios de trabajo.",
   "database.d1.id": "ID de la base de datos D1:",
   "database.mysql": "MySQL en su propio servidor",
-  "database.mysql.detail": "Para Vibe en su propio servidor. Usa MySQL sin Cloudflare.",
+  "database.mysql.detail": "Para Vibe en su propio servidor, con MySQL y sin Cloudflare.",
   "database.local": "Almacenamiento integrado",
   "database.hint": "El instalador configura este paso. Si sigue pendiente, consulte a la persona que instaló Vibe.",
   "database.ask": "Escriba un número o presione Intro para usar la base de datos recomendada:",
