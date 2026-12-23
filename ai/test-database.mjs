@@ -1,0 +1,92 @@
+// Needs a disposable MySQL database in VIBE_TEST_MYSQL_URL. GitHub Actions provides one.
+import assert from "node:assert/strict";
+import { accounts } from "./accounts.mjs";
+import { openDatabase } from "./database.mjs";
+import { createVibe } from "./server.mjs";
+import { createVibeServer } from "./vibe-server.mjs";
+
+const url = process.env.VIBE_TEST_MYSQL_URL;
+assert.ok(url, "Set VIBE_TEST_MYSQL_URL");
+
+assert.equal(await openDatabase({}), null);
+assert.equal(await openDatabase({ VIBE_DATABASE: "local" }), null);
+await assert.rejects(openDatabase({ VIBE_DATABASE: "other" }), /must be hyperdrive, d1, mysql or local/);
+await assert.rejects(openDatabase({ VIBE_DATABASE: "d1" }), /named DB/);
+await assert.rejects(openDatabase({ VIBE_DATABASE: "hyperdrive" }), /VIBE_DATABASE=mysql and VIBE_DATABASE_URL/);
+await assert.rejects(openDatabase({ VIBE_DATABASE: "mysql" }), /VIBE_DATABASE_URL/);
+await assert.rejects(openDatabase({ VIBE_DATABASE: "hyperdrive",
+  HYPERDRIVE: { host: "db", connectionString: "postgres://db" } }), /MySQL/);
+await assert.rejects(openDatabase({ VIBE_DATABASE: "mysql", VIBE_DATABASE_URL: "mysql://root@127.0.0.1:1/vibe" }));
+
+const env = { VIBE_DATABASE: "mysql", VIBE_DATABASE_URL: url, VIBE_OWNER_KEY: "bootstrap", BLASTO_INVITE_CODES: "CI-CODE" };
+const servers = [];
+async function serve(server) {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  servers.push(server);
+  const base = "http://127.0.0.1:" + server.address().port + "/api/";
+  return async (path, { method = "GET", body, status = 200, ...headers } = {}) => {
+    const response = await fetch(base + path, { method, body: body && JSON.stringify(body),
+      headers: { "Content-Type": "application/json", ...headers } });
+    const data = await response.json();
+    assert.equal(response.status, status, path + " " + JSON.stringify(data));
+    return data;
+  };
+}
+async function accountServer() {
+  const document = await (await openDatabase(env)).document("accounts");
+  const call = await serve(createVibe({ env, document }).server);
+  await document.flush();
+  return call;
+}
+
+try {
+  const large = JSON.stringify({ text: "O'Brien \\ \"é\" 😀\n".repeat(60000) });
+  const imported = await (await openDatabase(env)).document("imported", large);
+  assert.equal(imported.text, large);
+  const reopened = await (await openDatabase(env)).document("imported", "{}");
+  assert.deepEqual(JSON.parse(reopened.text), JSON.parse(large));
+  reopened.write('{"text":"short"}');
+  await reopened.flush();
+  assert.equal(await (await openDatabase(env)).read("imported"), '{"text":"short"}');
+
+  const first = await accountServer();
+  const { token } = await first("auth/signup", { method: "POST", body: { email: "owner@example.org",
+    password: "correct horse battery", token: "bootstrap", invite_code: "CI-CODE", mobile: true } });
+  const session = { Authorization: "Bearer " + token };
+  const walk = await first("setup/walkthrough", session);
+  assert.equal(walk.database.provider, "mysql");
+  assert.equal(walk.database.recommended, "hyperdrive");
+  assert.deepEqual(walk.database.choices.slice(0, 2).map(choice => choice.provider), ["hyperdrive", "d1"]);
+  assert.equal(walk.steps.find(step => step.id === "storage").status, "complete");
+
+  const second = await accountServer();
+  assert.equal((await second("auth/me", session)).user.email, "owner@example.org");
+
+  // The second server saved last. A stale save is refused, then the first server catches up.
+  const preferences = "notifications/email/preferences";
+  await second(preferences, { method: "PUT", body: { bot_activity: false }, ...session });
+  const change = { method: "PUT", body: { worker_health: false }, ...session };
+  const refused = await first(preferences, { ...change, status: 503, "Accept-Language": "es" });
+  assert.equal(refused.code, "DATABASE_UNAVAILABLE");
+  assert.match(refused.error, /base de datos/);
+  const merged = await first(preferences, change);
+  assert.equal(merged.bot_activity, false);
+  assert.equal(merged.worker_health, false);
+
+  const database = await openDatabase(env);
+  const open = async () => serve(createVibeServer(undefined, { document: await database.document("workspace"),
+    database: async () => accounts({ text: await database.read("accounts") }, Date.now, true) }));
+  const workspace = await open();
+  const names = Array.from({ length: 8 }, (_, index) => "Project " + index);
+  await Promise.all(names.map(name => workspace("projects", { method: "POST", body: { name } })));
+  const { projects } = await (await open())("projects");
+  assert.deepEqual(projects.map(project => project.name).sort(), names);
+  await workspace("help/docs", { status: 401 });
+  await workspace("help/docs", session);
+  console.log("Blasto Vibe database checks passed");
+} finally {
+  for (const server of servers) {
+    server.close();
+    server.closeAllConnections();
+  }
+}

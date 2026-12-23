@@ -13,9 +13,18 @@ export async function passwordHash(password, salt) {
   return (await derive(password, salt, 64, { N: 65536, r: 8, p: 2, maxmem: 128 * 1024 ** 2 })).toString("hex");
 }
 
-// One Node process owns the file. Mutations are synchronous, including token consumption.
-export function accounts(file, now, readOnly = false) {
-  let state = { users: [], tokens: [], sessions: [], attempts: [] };
+const blank = () => ({ users: [], tokens: [], sessions: [], attempts: [] });
+
+// One Node process owns the file or database document (see database.mjs).
+// Mutations are synchronous, including token consumption.
+export function accounts(source, now, readOnly = false) {
+  const document = source && typeof source === "object" ? source : null;
+  const file = document ? null : source;
+  let state = document?.text ? JSON.parse(document.text) : blank();
+  document?.onRestore?.(text => {
+    for (const key of Object.keys(state)) delete state[key];
+    Object.assign(state, text ? JSON.parse(text) : blank());
+  });
   if (file) {
     try {
       state = JSON.parse(readFileSync(file, "utf8"));
@@ -27,6 +36,7 @@ export function accounts(file, now, readOnly = false) {
     for (const key of ["tokens", "sessions", "attempts"]) {
       state[key] = state[key].filter(row => row.expires > now());
     }
+    document?.write(JSON.stringify(state));
     if (file) {
       writeFileSync(file + ".tmp", JSON.stringify(state), { mode: 0o600 });
       renameSync(file + ".tmp", file);
@@ -65,11 +75,12 @@ export function accounts(file, now, readOnly = false) {
   return { state, save, issue, lookup, consume, limited };
 }
 
-export function sessionUser(headers, database, env = process.env) {
+// database may be a function that loads the accounts another process owns.
+export async function sessionUser(headers, database, env = process.env) {
   const bearer = headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
   const cookie = headers.get("cookie")?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
   if (!bearer && !cookie) return;
-  const { state, lookup } = database ?? accounts(env.VIBE_DB || ".vibe.json", Date.now, true);
+  const { state, lookup } = (typeof database === "function" ? await database() : database) ?? accounts(env.VIBE_DB || ".vibe.json", Date.now, true);
   const session = lookup(state.sessions, bearer || cookie);
   if (session) return state.users.find(user => user.email === session.email);
 }
