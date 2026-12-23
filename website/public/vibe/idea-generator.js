@@ -1,3 +1,31 @@
+// Local files cannot import JSON modules in browsers with opaque file origins.
+if (location.protocol === "file:") {
+  const script = document.createElement("script");
+  script.src = "idea-preview.js";
+  script.onload = () => initializeIdeas(window.ideaPreview);
+  document.head.append(script);
+} else import("./i18n.mjs").then(initializeIdeas);
+
+let copy, lang, translatedValue, t;
+
+function initializeIdeas(i18n) {
+  ({ copy, lang } = i18n.localizePage());
+  ({ translatedValue, t } = i18n);
+  find("#add select").innerHTML = options("interest");
+  run(startInterview);
+}
+
+function choiceLabel(label) {
+  return translatedValue("idea.choice." + label, lang, label);
+}
+
+function promptText(q) {
+  if (q.id === "target_users" && session.profile.interests) {
+    return copy("idea.audienceTopic", { topic: session.profile.interests });
+  }
+  return copy("idea.question." + q.id);
+}
+
 const find = selector => document.querySelector(selector);
 const workspace = find("#workspace");
 const drawer = find("dialog");
@@ -17,7 +45,7 @@ function escapeText(value) {
 async function request(path, method = "GET", body) {
   const response = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await response.json();
-  if (!response.ok || !data.ok) throw Error(data.error?.message || "Blasto Vibe is unavailable.");
+  if (!response.ok || !data.ok) throw Error(copy("idea.failure"));
   return data;
 }
 
@@ -25,7 +53,7 @@ async function run(task) {
   if (busy) return;
   busy = true;
   try { await task(); }
-  catch (error) { alert(error.message); }
+  catch (error) { alert(copy("idea.failure")); }
   finally { busy = false; }
 }
 
@@ -57,10 +85,10 @@ async function step(action, body = {}) {
     }
   }
   if (result?.project) {
-    workspace.innerHTML = `<article class="interview"><small>Blasto Vibe project created</small>
-      <h1>${escapeText(result.project.name)}</h1><h2>Starter brief</h2><pre>${escapeText(result.starter_brief)}</pre>
-      <h2>Blasto Vibe spec</h2><pre>${escapeText(JSON.stringify(result.blasto_spec, null, 2))}</pre>
-      <button class="primary">Download project JSON</button></article>`;
+    workspace.innerHTML = `<article class="interview"><small>${copy("idea.created")}</small>
+      <h1>${escapeText(result.project.name)}</h1><h2>${copy("idea.brief")}</h2><pre>${escapeText(result.starter_brief)}</pre>
+      <h2>${copy("idea.spec")}</h2><pre>${escapeText(JSON.stringify(result.blasto_spec, null, 2))}</pre>
+      <button class="primary">${copy("idea.download")}</button></article>`;
     workspace.querySelector("button").onclick = () => {
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([JSON.stringify(result.project, null, 2)], { type: "application/json" }));
@@ -74,15 +102,15 @@ async function step(action, body = {}) {
 function render() {
   const { ideas, next_question, progress, known_context, profile } = session;
   if (ideas.length) {
-    workspace.innerHTML = '<h1>Choose a direction</h1><div class="cards"></div>';
+    workspace.innerHTML = `<h1>${copy("idea.direction")}</h1><div class="cards"></div>`;
     for (const idea of ideas) {
       const card = document.createElement("article");
-      card.innerHTML = `<small>${escapeText(idea.platform)}</small><h2>${escapeText(idea.title)}</h2>
+      card.innerHTML = `<small>${escapeText(choiceLabel(idea.platform))}</small><h2>${escapeText(idea.title)}</h2>
         <p>${escapeText(idea.pitch)}</p><ul>${idea.core_features.map(x => "<li>" + escapeText(x) + "</li>").join("")}</ul>
-        <b>First release</b><p>${escapeText(idea.mvp_scope)}</p><p>${escapeText(idea.recommended_stack.join(" · "))}</p>
-        <b>Why it fits</b><p>${escapeText(idea.why_it_fits)}</p>
-        <form><textarea required aria-label="Feedback" placeholder="What would you change?"></textarea>
-        <button>Refine idea</button></form><button class="plan">Plan this idea</button><button class="primary">Create Blasto Vibe Project</button>`;
+        <b>${copy("idea.first")}</b><p>${escapeText(idea.mvp_scope)}</p><p>${escapeText(idea.recommended_stack.join(" · "))}</p>
+        <b>${copy("idea.fit")}</b><p>${escapeText(idea.why_it_fits)}</p>
+        <form><textarea required aria-label="${copy("idea.feedback")}" placeholder="${copy("idea.change")}"></textarea>
+        <button>${copy("idea.refine")}</button></form><button class="plan">${copy("idea.planIdea")}</button><button class="primary">${copy("idea.create")}</button>`;
       card.querySelector("form").onsubmit = event => {
         event.preventDefault();
         const feedback = card.querySelector("textarea").value.trim();
@@ -94,25 +122,25 @@ function render() {
     }
     return;
   }
-  workspace.innerHTML = `<section class="interview"><small>${progress.completed} of ${progress.total} topics covered</small>
+  workspace.innerHTML = `<section class="interview"><small>${copy("idea.progress", { count: progress.completed, total: progress.total })}</small>
     <progress value="${progress.completed}" max="${progress.total}"></progress>
-    <h1>${escapeText(next_question?.question ?? next_question?.text ?? "Ready to explore your ideas?")}</h1>
-    ${known_context.length ? "<aside>Using saved context · " + known_context.map(x => escapeText(x.content)).join(" · ") + "</aside>" : ""}
+    <h1>${escapeText(next_question ? promptText(next_question) : copy("idea.ready"))}</h1>
+    ${known_context.length ? "<aside>" + copy("idea.using") + " · " + known_context.map(x => escapeText(x.content)).join(" · ") + "</aside>" : ""}
     <form>${next_question ? controls(next_question) :
-      Object.entries(profile).map(([key, value]) => "<p><b>" + escapeText(key.replace("_", " ")) + "</b> " + escapeText(value) + "</p>").join("")}
-    <div class="actions"><button class="primary">${next_question ? "Continue →" : "Generate ideas"}</button></div></form></section>`;
+      Object.entries(profile).map(([key, value]) => "<p><b>" + escapeText(copy("idea." + key)) + "</b> " + escapeText(value.split("; ").map(choiceLabel).join("; ")) + "</p>").join("")}
+    <div class="actions"><button class="primary">${next_question ? copy("idea.continue") : copy("idea.generate")}</button></div></form></section>`;
   workspace.querySelector("form").onsubmit = event => {
     event.preventDefault();
     if (!next_question) return run(() => step("generate"));
     const { value, custom } = readAnswer(event.currentTarget, next_question);
     const body = { answer: value, custom, question_id: next_question.id };
-    if (!/[^;\s]/.test(interview.normalizeAnswer(body))) return alert("Choose an option or type an answer.");
+    if (!/[^;\s]/.test(interview.normalizeAnswer(body))) return alert(copy("idea.choose"));
     run(() => step("answer", body));
   };
 }
 
 function options(selected) {
-  return categories.map(key => `<option value="${key}" ${selected === key ? "selected" : ""}>${key.replace("_", " ")}</option>`).join("");
+  return categories.map(key => `<option value="${key}" ${selected === key ? "selected" : ""}>${copy("idea." + key)}</option>`).join("");
 }
 
 async function context() {
@@ -121,9 +149,9 @@ async function context() {
   find("#entries").replaceChildren();
   for (const entry of data.entries) {
     const card = document.createElement("article");
-    card.innerHTML = `<select aria-label="Category">${options(entry.category)}</select>
-      <textarea aria-label="Context">${escapeText(entry.content)}</textarea><div class="row">
-      <button>Save</button><button>${entry.pinned ? "Unpin" : "Pin"}</button><button>Forget</button></div>`;
+    card.innerHTML = `<select aria-label="${copy("idea.category")}">${options(entry.category)}</select>
+      <textarea aria-label="${copy("idea.entry")}">${escapeText(entry.content)}</textarea><div class="row">
+      <button>${copy("idea.save")}</button><button>${entry.pinned ? copy("idea.unpin") : copy("idea.pin")}</button><button>${copy("idea.forget")}</button></div>`;
     const [save, pin, forget] = card.querySelectorAll("button");
     function change(body) {
       run(async () => {
@@ -152,7 +180,6 @@ find("#auto").onchange = event => run(async () => {
   if (offline) memory.auto_learn = auto_learn;
   else await request(contextPath + "/settings", "PUT", { auto_learn });
 });
-find("#add select").innerHTML = options("interest");
 find("#add").onsubmit = event => {
   event.preventDefault();
   run(async () => {
@@ -165,24 +192,24 @@ find("#add").onsubmit = event => {
   });
 };
 
-run(async () => {
+async function startInterview() {
   if (!offline) {
     try { offline = !(await request("/api/capabilities")).capabilities.includes("idea_generator"); }
     catch { offline = true; }
   }
   find("#mode").hidden = !offline;
   await start();
-});
+}
 
 function controls(q, answer = {}) {
   const value = answer.value ?? q.default_value ?? "";
-  const label = escapeText(q.prompt ?? q.question ?? q.text);
+  const label = escapeText(promptText(q));
   let html;
   if (q.input_type === "select" || q.input_type === "multiselect") {
     const multiple = q.input_type === "multiselect";
     const choices = q.options.map(option => {
       const selected = [].concat(value).includes(option.value);
-      const text = escapeText(option.label) + (option.recommended ? " ★ Recommended" : "");
+      const text = escapeText(choiceLabel(option.label)) + (option.recommended ? " ★ " + copy("idea.recommended") : "");
       const attr = 'value="' + escapeText(option.value) + '"';
       return multiple
         ? `<label class="choice ${option.recommended ? "recommended" : ""}">
@@ -190,15 +217,15 @@ function controls(q, answer = {}) {
         : `<option ${attr} ${selected ? "selected" : ""}>${text}</option>`;
     }).join("");
     html = multiple ? `<div role="group" aria-label="${label}">${choices}</div>`
-      : `<select aria-label="${label}"><option value="">Choose an option…</option>${choices}</select>`;
+      : `<select aria-label="${label}"><option value="">${copy("idea.option")}</option>${choices}</select>`;
     if (q.allow_custom) {
       const input = q.question
-        ? '<textarea class="custom" placeholder="Share a few details…"></textarea>'
+        ? `<textarea class="custom" placeholder="${copy("idea.details")}"></textarea>`
         : `<input class="custom" type="text" value="${escapeText(answer.custom ?? "")}">`;
-      html += `<label>Custom answer (optional)${input}</label>`;
+      html += `<label>${copy("idea.custom")}${input}</label>`;
     }
   } else {
-    html = `<textarea aria-label="${label}">${escapeText(value)}</textarea>`;
+    html = `<textarea aria-label="${label}">${escapeText(q.id === "experiment" && value === q.default_value ? copy("idea.default") : value)}</textarea>`;
   }
   return html;
 }
@@ -235,7 +262,7 @@ async function newSheet(body) {
     const source = body.session_id ? session : undefined;
     previewIdea = source?.ideas.find(item => item.id === (body.idea_id ?? source.selected));
     sheet = planning.create(String(++previewId), body.topic ?? previewIdea?.title ??
-      source?.profile.interests ?? "New project", previewIdea, source?.profile);
+      source?.profile.interests ?? copy("idea.project"), previewIdea, source?.profile);
   } else sheet = (await request("/api/worksheets", "POST", body)).worksheet;
   showPlanner(true);
   renderSheet();
@@ -254,40 +281,40 @@ async function saveSheet(submit) {
       const path = "/api/worksheets/" + sheet.id + (submit ? "/submit" : "");
       sheet = (await request(path, submit ? "POST" : "PATCH", { answers: sheet.answers })).worksheet;
     }
-    find("#save-status").textContent = submit ? "Decisions applied" : "Draft saved";
+    find("#save-status").textContent = submit ? copy("idea.applied") : copy("idea.draft");
   } finally { form.inert = false; }
 }
 
 function renderSheet() {
   find("#sheet").innerHTML = `<form id="decisions" class="interview">
-    <small>Blasto Vibe · Planning Worksheet</small>
-    <h1>${escapeText(sheet.title)}</h1><p>${escapeText(sheet.summary)}</p>
+    <small>${copy("idea.sheet")}</small>
+    <h1>${escapeText(sheet.title)}</h1><p>${escapeText(sheet.summary === t("idea.summary", "en", { topic: sheet.title }) ? copy("idea.summary", { topic: sheet.title }) : sheet.summary)}</p>
     <label><span id="count"></span><progress></progress></label>
-    <nav class="actions" aria-label="Worksheet sections">${sheet.sections.map(section =>
-      `<a href="#section-${section.id}">${escapeText(section.title)}</a>`).join("")}</nav>
+    <nav class="actions" aria-label="${copy("idea.sections")}">${sheet.sections.map(section =>
+      `<a href="#section-${section.id}">${escapeText(copy("idea.section." + section.id))}</a>`).join("")}</nav>
     ${sheet.sections.map(section => `<section id="section-${section.id}">
-      <h2>${escapeText(section.title)}</h2>
+      <h2>${escapeText(copy("idea.section." + section.id))}</h2>
       ${section.questions.map(q => `<fieldset id="field-${q.id}">
-        <legend>${escapeText(q.prompt)}</legend>${controls(q, sheet.answers[q.id])}
-        <label>Notes (optional)<textarea class="note">${escapeText(sheet.answers[q.id].note ?? "")}</textarea></label>
+        <legend>${escapeText(promptText(q))}</legend>${controls(q, sheet.answers[q.id])}
+        <label>${copy("idea.notes")}<textarea class="note">${escapeText(sheet.answers[q.id].note ?? "")}</textarea></label>
       </fieldset>`).join("")}</section>`).join("")}
-    <p role="status" id="save-status">Review the suggested answers before submitting.</p>
-    <div class="actions"><button type="button" id="save">Save draft</button>
-    <button type="button" id="export">Export Markdown</button>
-    <button class="primary">Submit &amp; Apply Decisions</button></div></form>`;
+    <p role="status" id="save-status">${copy("idea.review")}</p>
+    <div class="actions"><button type="button" id="save">${copy("idea.saveDraft")}</button>
+    <button type="button" id="export">${copy("idea.export")}</button>
+    <button class="primary">${copy("idea.apply")}</button></div></form>`;
   const questions = sheet.sections.flatMap(section => section.questions);
   const bar = find("#decisions progress");
   bar.max = questions.length;
   function progress() {
     bar.value = questions.filter(q => planning.decision(q, sheet.answers[q.id])).length;
-    find("#count").textContent = bar.value + " of " + bar.max + " answered";
+    find("#count").textContent = copy("idea.answered", { count: bar.value, total: bar.max });
   }
   progress();
   for (const q of questions) {
     const field = find("#field-" + q.id);
     field.oninput = () => {
       sheet.answers[q.id] = { ...readAnswer(field, q), note: field.querySelector(".note").value.trim() };
-      find("#save-status").textContent = "Unsaved changes";
+      find("#save-status").textContent = copy("idea.unsaved");
       progress();
     };
   }

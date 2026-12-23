@@ -13,12 +13,22 @@
 <section id="auth" hidden>
 <h1 id="heading"></h1>
 <form id="access">
-<label>Email<input required name="email" type="email" autocomplete="email"></label>
-<label>Password<input required name="password" type="password" minlength="12" placeholder="At least 12 characters"></label>
-<label>Owner key or invitation token<input required name="token" type="password"></label>
+<label><span data-copy="signup.email"></span><input required name="email" type="email" autocomplete="email"></label>
+<label><span data-copy="signup.password"></span><input required name="password" type="password" minlength="12" data-placeholder="signup.minimum"></label>
+<label><span data-copy="signup.token"></span><input required name="token" type="password"></label>
+<label><span data-copy="signup.code"></span><input required name="invite_code" autocomplete="off"></label>
 <button id="submit"></button>
 </form>
-<nav><button id="login">Sign in</button><button id="signup">Create account</button><button id="forgot">Forgot password?</button></nav>
+<nav><button id="login" data-copy="signup.login"></button><button id="signup" data-copy="signup.signup"></button><button id="forgot" data-copy="signup.forgot"></button></nav>
+<details id="requestInvite" hidden>
+<summary data-copy="signup.need"></summary>
+<form id="waitlist">
+<label><span data-copy="signup.name"></span><input name="name" required autocomplete="name"></label>
+<label><span data-copy="signup.email"></span><input type="email" name="email" required autocomplete="email"></label>
+<button data-copy="signup.send"></button>
+</form>
+<a href="https://blasto.dev/#waitlist" data-copy="signup.site"></a>
+</details>
 </section>
 <div id="workspace" hidden>
 <h1>Workspace settings</h1>

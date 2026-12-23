@@ -16,20 +16,21 @@ createServer(async (req, res) => {
     res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'");
     res.setHeader("Cache-Control", "no-store");
     const url = new URL(req.url, base);
-    const name = url.pathname.slice("/vibe/".length);
-    if (url.pathname.startsWith("/vibe/") && helpAssets.has(name)) {
+    const path = url.pathname;
+    const name = path.slice("/vibe/".length);
+    if (path.startsWith("/vibe/") && helpAssets.has(name)) {
       res.setHeader("Content-Type", helpAssets.get(name));
       return res.end(await readFile(new URL("../website/public/vibe/" + name, import.meta.url)));
     }
-    if (url.pathname === "/api/capabilities") {
+    if (path === "/api/capabilities") {
       res.setHeader("Content-Type", "application/json");
       return res.end(JSON.stringify(await discoveryWithTrust({ api_version: "2026-12-22", capabilities: {} })));
     }
-    if (url.pathname.startsWith("/api/trust/")) return await serveTrust(req, res, url);
-    if (req.url === "/" || req.url === "/vcs.js") {
-      const js = req.url === "/vcs.js";
-      const asset = new URL("../website/public/vibe/vcs." + (js ? "js" : "html"), import.meta.url);
-      res.setHeader("Content-Type", js ? "text/javascript" : "text/html; charset=utf-8");
+    if (path.startsWith("/api/trust/")) return await serveTrust(req, res, url);
+    if (["/", "/vcs.js", "/languages.mjs", "/i18n.mjs", "/locales/en.json", "/locales/es.json"].includes(path)) {
+      const js = path.endsWith("js");
+      const asset = new URL("../website/public/vibe" + (path === "/" ? "/vcs.html" : path), import.meta.url);
+      res.setHeader("Content-Type", path.endsWith(".json") ? "application/json" : js ? "text/javascript" : "text/html; charset=utf-8");
       return res.end(await readFile(asset));
     }
     if (!req.url.startsWith("/api/vcs/")) return res.writeHead(404).end();

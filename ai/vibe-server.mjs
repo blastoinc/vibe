@@ -1,4 +1,5 @@
 import { discoveryWithTrust, guarded, serveTrust, TrustError, trustFailure, workspaceUser } from "./trust.mjs";
+import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from "./signup.mjs";
 import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -66,7 +67,7 @@ function route(state, { headers, method }, url, body) {
   const remove = method === "DELETE";
   check(!extra.length, "Not found", 404);
   if (get && resource === "capabilities" && !id) {
-    return { capabilities: { ...helpCapabilities, multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
+    return { capabilities: { ...helpCapabilities, ...signupCapabilities, multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
   }
 
   // On share requests user_id identifies the recipient, never the caller.
@@ -194,6 +195,7 @@ async function readBody(request) {
 }
 
 export function createVibeHandler(file, options = {}) {
+  const { waitlist } = signupService(process.env, fetch);
   let state = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   state.projects ??= [];
   state.workspaces ??= [];
@@ -215,6 +217,7 @@ export function createVibeHandler(file, options = {}) {
   return async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
     try {
+      if (waitlistPath(request.url)) return handleWaitlist(request, response, waitlist);
       const url = new URL(request.url, "http://localhost");
       if (request.method === "GET" && ["/", "/vibe", "/vibe/"].includes(url.pathname)) {
         url.pathname = "/vibe/index.html";
