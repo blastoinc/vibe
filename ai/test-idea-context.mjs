@@ -83,6 +83,14 @@ test("context settings, atomic batches, deduplication, edits and durable forgets
   await restored("PATCH", context + "/missing", { pinned: true }, 404);
 });
 
+test("learning and sync preserve current and legacy mobile service IDs", () => {
+  const sources = ["vibe-mobile", "bots-mobile", "vibe-app", "bots-app"];
+  const entries = sources.map(source_service => ({ ...interest, content: source_service, source_service }));
+  const { learned } = new SystemContextStore().learn({ entries });
+  const { delta } = new SystemContextStore().sync({ entries: learned });
+  assert.deepEqual(delta.map(row => row.source_service), sources);
+});
+
 test("peer exchange matches normalized entries and propagates pins and tombstones", async () => {
   const local = new SystemContextStore();
   const remote = api();

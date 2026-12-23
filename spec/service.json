@@ -16,6 +16,7 @@
     "rules": [
       "Never remove or rename endpoints, fields or capabilities, or change response shapes or types.",
       "New request fields are optional with sensible defaults; new response fields are additive.",
+      "Learned context accepts and preserves mobile source_service IDs vibe-mobile and bots-mobile and their legacy aliases vibe-app and bots-app.",
       "Responses the Flutter app already reads are flat JSON and stay flat. The declared envelope applies to endpoints returning data:object; never retrofit it onto others.",
       "Endpoints noted as Planned are the target contract; remove the note in the PR that implements them."
     ]
@@ -24,7 +25,7 @@
     "boundaries": [
       "Vibe owns the workspace UI and its /api surface.",
       "Core owns job routing and execution, voice presets, access control, tenancy, email delivery and preferences, onboarding state and canonical learned context; Vibe reaches them only through the declared core.* interfaces.",
-      "The Flutter client lives in blastoinc/vibe-app and talks only to the public /api surface."
+      "The Flutter client lives in blastoinc/vibe-mobile and talks only to the public /api surface."
     ],
     "storage": {
       "durable_backends": [
@@ -76,9 +77,9 @@
       "origin"
     ],
     "client_parity": {
-      "counterpart_repo": "blastoinc/vibe-app",
+      "counterpart_repo": "blastoinc/vibe-mobile",
       "rules": [
-        "Any user-facing feature or API change ships in the web client and vibe-app, or links a tracking PR or issue for the other.",
+        "Any user-facing feature or API change ships in the web client and vibe-mobile, or links a tracking PR or issue for the other.",
         "Un-updated mobile builds must keep working against a newer server.",
         "Clients ignore unknown response fields and default missing ones."
       ]
@@ -112,7 +113,7 @@
     },
     {
       "id": "flutter-parity",
-      "rule": "Web features and APIs stay in parity with the Flutter app in blastoinc/vibe-app.",
+      "rule": "Web features and APIs stay in parity with the Flutter app in blastoinc/vibe-mobile.",
       "severity": "must"
     },
     {
@@ -142,7 +143,7 @@
     },
     {
       "id": "attributed-bot-activity",
-      "rule": "Bots post activity and mark or tag items and milestones only within their tenant and granted scopes; each is attributed server-side and shown in web, vibe-app and bots-app.",
+      "rule": "Bots post activity and mark or tag items and milestones only within their tenant and granted scopes; each is attributed server-side and shown in web, vibe-mobile and bots-mobile.",
       "severity": "must"
     },
     {
@@ -1291,7 +1292,7 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Lists the project's activity updates, each attributed to its author and identified as human or bot. Shown in web, vibe-app and bots-app."
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Lists the project's activity updates, each attributed to its author and identified as human or bot. Shown in web, vibe-mobile and bots-mobile."
         },
         {
           "method": "POST",
@@ -1325,7 +1326,7 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Marks or tags a project item or milestone, including from bots, with server-derived attribution. Marks are shown in web, vibe-app and bots-app."
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Marks or tags a project item or milestone, including from bots, with server-derived attribution. Marks are shown in web, vibe-mobile and bots-mobile."
         },
         {
           "method": "GET",

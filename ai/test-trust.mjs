@@ -8,7 +8,7 @@ export async function checkTrust() {
   const email = "test@example.org";
   database.state.users.push({ email, verified: true });
   database.state.sessions.push({ email, hash: digest("session"), expires: Date.now() + 60000 });
-  const env = { VIBE_CORE_URL: "https://core.example.org", VIBE_CORE_USER_TOKENS: JSON.stringify({ [email]: "personal" }) };
+  const env = { CORE_URL: "https://core.example.org", VIBE_CORE_USER_TOKENS: JSON.stringify({ [email]: "personal" }) };
   const features = { api_version: "v1", base: "/api/trust", approvals: true, risk_tiers: true, dry_run: true,
     hard_caps: true, audit: true, undo: true, scoped_leases: true, secret_redaction: true,
     circuit_breakers: true, kill_switch: true, future: true };
@@ -17,6 +17,7 @@ export async function checkTrust() {
   let block, respond;
   const ok = data => Response.json({ ok: true, api_version: "v1", ...data });
   const options = { env, database, async send(url, init) {
+    assert.equal(url.origin, "https://core.example.org");
     if (url.pathname === "/api/capabilities") {
       assert.equal(init.headers.Authorization, undefined);
       return Response.json({ api_version: "2026-12-22", capabilities: { trust_guardrails: block } });
@@ -43,12 +44,16 @@ export async function checkTrust() {
   assert.equal((await (await api("capabilities")).json()).capabilities.trust_guardrails, undefined);
   block = { ...features, api_version: "v2" };
   assert.equal((await api(projects, { name: "Blocked" })).status, 502);
+  env.VIBE_CORE_URL = "https://legacy.example.org";
   block = { ...features, approvals: false };
   assert.equal((await api("trust/approvals")).status, 404);
   block = features;
   const discovery = await (await api("capabilities")).json();
   assert.equal(discovery.api_version, "2026-12-22");
   assert.equal(discovery.capabilities.trust_guardrails.future, undefined);
+  env.VIBE_CORE_URL = env.CORE_URL;
+  delete env.CORE_URL;
+  assert.deepEqual(await (await api("capabilities")).json(), discovery);
   assert.equal((await api("trust/audit", null, { authorization: "" })).status, 401);
   assert.equal((await api("trust/leases", {})).status, 404);
   assert.equal((await api("trust/actions/commit", {})).status, 404);

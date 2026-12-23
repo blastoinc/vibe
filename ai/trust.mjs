@@ -41,9 +41,11 @@ function checkWrite(headers, env) {
   }
 }
 
+export const coreUrl = env => env.CORE_URL || env.VIBE_CORE_URL;
+
 async function core({ env = process.env, send = fetch }, path, token, body, origin = surface) {
   try {
-    const url = new URL(env.VIBE_CORE_URL.replace(/\/+$/, "") + path);
+    const url = new URL(coreUrl(env).replace(/\/+$/, "") + path);
     if (url.username || url.password || (url.protocol !== "https:" && !(url.protocol === "http:" &&
       ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) throw new TrustError();
     const headers = { "X-Blasto-Surface": origin };
@@ -55,7 +57,7 @@ async function core({ env = process.env, send = fetch }, path, token, body, orig
 }
 
 async function discover(options) {
-  if (!(options.env ?? process.env).VIBE_CORE_URL) return;
+  if (!coreUrl(options.env ?? process.env)) return;
   const response = await core(options, "/api/capabilities");
   if (response.status === 404) return;
   const info = await response.json().catch(() => null);

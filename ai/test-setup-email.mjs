@@ -44,7 +44,7 @@ assert.equal(calls, before);
 
 const password = "correct horse battery";
 const env = { BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap", VIBE_WORKER_TOKEN: "worker-key",
-  VIBE_CORE_TOKEN: "core-key", VIBE_BOTS_TOKEN: "bots-key" };
+  CORE_API_TOKEN: "core-key", VIBE_BOTS_TOKEN: "bots-key" };
 const config = { EMAIL_FROM: "mail@example.org", EMAIL_FROM_NAME: "Blasto Vibe",
   EMAIL_REPLY_TO: "help@example.org", CLOUDFLARE_ACCOUNT_ID: "account", CLOUDFLARE_EMAIL_API_TOKEN: "test" };
 let sent;
@@ -141,6 +141,11 @@ try {
   for (const service of ["worker", "bots", "core"]) {
     await call("setup/heartbeat", { service }, 200, service + "-key");
   }
+  assert.equal((await walk()).steps.find(step => step.id === "services").status, "complete");
+  env.VIBE_CORE_TOKEN = "legacy-key";
+  await call("setup/heartbeat", { service: "core" }, 403, "legacy-key");
+  delete env.CORE_API_TOKEN;
+  await call("setup/heartbeat", { service: "core" }, 200, "legacy-key");
   // Login must work even with no allowlist and no redemption service.
   delete env.BLASTO_INVITE_CODES;
   const mobile = await call("auth/login", { email, password, mobile: true });
