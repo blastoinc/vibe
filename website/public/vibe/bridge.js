@@ -1,6 +1,7 @@
 import { guardedFetch } from "./trust.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { formatDateTime } from "./datetime.mjs";
+import { t, translatedValue } from "./i18n.mjs";
 
 const locale = browserLanguage();
 const find = selector => document.querySelector(selector);
@@ -93,7 +94,7 @@ find("#create").onsubmit = event => {
 };
 
 async function setup() {
-  const { config, fields } = await api("storage/config");
+  const { config, fields, recommended } = await api("storage/config");
   const form = find("#storage");
   const output = find("output");
   for (const [group, choices] of Object.entries(fields)) {
@@ -101,7 +102,10 @@ async function setup() {
     add(box, "legend", group.replaceAll("_", " "));
     const select = add(add(box, "label", "Provider"), "select");
     select.name = group + ".provider";
-    for (const key of Object.keys(choices)) select.add(new Option(key, key));
+    for (const key of Object.keys(choices)) {
+      const label = group === "database" ? translatedValue("database." + key, locale, key) : key;
+      select.add(new Option(recommended?.[group] === key ? `${label} (${t("database.recommended", locale)})` : label, key));
+    }
     select.value = config[group].provider;
     const inputs = add(box, "div");
     select.onchange = () => {

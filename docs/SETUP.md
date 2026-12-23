@@ -1,8 +1,28 @@
 # Set up Blasto Vibe
 
+## Install Blasto Vibe
+
+You do not need technical knowledge to install Vibe. The most you need to know is the domain you want to use, such as `vibe.example.com`. You should never have to paste a key.
+
+| App | What it does |
+| --- | --- |
+| [Stack installer](https://github.com/blastoinc/stack-installer) | Handles the technical setup of Vibe and the other Blasto services. Use its windows or its command line. |
+| [Blasto Node](https://github.com/blastoinc/node-desktop) | Installs compute and the AI worker on the computer that will do the work. |
+
+Setup gives you one choice, the database that keeps your accounts and projects:
+
+- **Hyperdrive with MySQL (recommended)** is more reliable than D1.
+- **D1** is supported and works well for many workspaces.
+
+If you are not sure, keep the recommended choice. When the installation finishes, open your Vibe address, create the owner account with your email, a password and your Blasto invite code, then follow the setup walkthrough. **Workspace settings** shows which database is in use.
+
+> **Status:** the stack installer is still in development. Until it is released, an administrator completes the technical setup below. Everything after this point is for administrators and installer developers.
+
+## Technical setup
+
 Before starting a server, configure [licensing and deployment](self-hosting.md). The Node listener checks the signed license with Admin before dispatching each request.
 
-Start with the local workspace, try a reset, then connect Cloudflare and your other services. You need Node.js 22 or later. The application has no package install step.
+Start with the local workspace, try a reset, then connect Cloudflare and your other services. You need Node.js 22 or later. Local storage needs no package install step. A MySQL or D1 database does.
 
 ## How the pieces fit together
 
@@ -37,6 +57,8 @@ VIBE_DEV_OUTBOX=1 node ai/server.mjs
 Without sending credentials, messages go to the last 100 entries in `createVibe().mail.outbox` in memory. The development flag also prints message text including private links. Disable it before sharing logs or deploying. Restarting clears previews. Never use the preview mode for real recovery.
 
 ## 2. Plan storage and tenant boundaries
+
+Setup offers Hyperdrive with MySQL (recommended) or D1. The stack installer applies the choice. To do it by hand on Cloudflare, use Hyperdrive with MySQL or D1 as described in [the Worker guide](../worker/README.md). On your own server set `VIBE_DATABASE=mysql` and `VIBE_DATABASE_URL`, as described in [self-hosting](self-hosting.md). Without `VIBE_DATABASE`, Vibe uses the local files below. The owner sees the active database and the choices under **Database** in Workspace settings.
 
 Run **one Node process per workspace**. The default `.vibe.json` stores scrypt password hashes, SHA-256 token and session digests, preferences, and setup progress. Vibe replaces the file on updates. Choose a private persistent directory with write access and back it up securely. Use separate files, hosts, owner keys and integration credentials for different tenants. There is no tenant selector or cross-workspace access. Stop the process before restoring a backup. Multiple replicas sharing the file are unsupported.
 

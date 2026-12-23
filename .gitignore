@@ -8,3 +8,7 @@ vibe.local.json.tmp
 
 node_modules/
 worker/.wrangler/
+worker/wrangler.local.jsonc
+worker/vibe-bundle.mjs
+worker/account-bundle.mjs
+worker/assets.mjs

@@ -6,6 +6,9 @@ import { createVibe } from "./account-bundle.mjs";
 import { bindSql, loadFiles, seed, existsSync, readFileSync, writeFileSync } from "./fs-shim.mjs";
 import { assets } from "./assets.mjs";
 import { checkIn, denial } from "../ai/check-in.mjs";
+import { openDatabase } from "../ai/database.mjs";
+import { t } from "../website/public/vibe/i18n.mjs";
+import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import settingsHtml from "../ai/settings.html";
 
 const STATE = "/data/vibe-state.json";
@@ -17,10 +20,23 @@ function seedAssets() {
   seed("/blasto-assets/ai/settings.html", Buffer.from(settingsHtml));
 }
 
+// With VIBE_DATABASE set, both servers save to D1 or MySQL and this object only orders the writes.
+// Existing Durable Object data is copied in the first time and stays as it was.
+let documents;
+async function openDocuments(env) {
+  const database = await openDatabase(env);
+  if (!database) return {};
+  const stored = path => existsSync(path) ? readFileSync(path, "utf8") : undefined;
+  return {
+    accounts: await database.document("accounts", stored(ACCOUNTS)),
+    workspace: await database.document("workspace", stored(STATE)),
+  };
+}
+
 let workspaceHandler;
-function workspace(env) {
+function workspace() {
   if (!workspaceHandler) {
-    const server = createVibeServer(STATE);
+    const server = createVibeServer(STATE, { document: documents.workspace });
     server.listen(3000);
     workspaceHandler = httpServerHandler(server);
   }
@@ -31,7 +47,7 @@ let accountHandler;
 function accountsApp(env) {
   if (!accountHandler) {
     const appEnv = { ...env, VIBE_URL: CANONICAL, VIBE_DB: ACCOUNTS };
-    const { server } = createVibe({ env: appEnv });
+    const { server } = createVibe({ env: appEnv, document: documents.accounts });
     server.listen(3001);
     accountHandler = httpServerHandler(server);
   }
@@ -52,9 +68,12 @@ function isAccountPath(pathname) {
 // name "chris". Give those legacy projects to the signed-in owner account, once.
 const LEGACY_OWNERS = new Set(["chris"]);
 function adoptLegacyProjects(user) {
-  if (user.role !== "owner" || !existsSync(STATE)) return;
+  if (user.role !== "owner") return;
+  const document = documents.workspace;
+  const text = document ? document.text : existsSync(STATE) && readFileSync(STATE, "utf8");
+  if (!text) return;
   let state;
-  try { state = JSON.parse(readFileSync(STATE, "utf8")); } catch { return; }
+  try { state = JSON.parse(text); } catch { return; }
   if (state.legacy_owner_adopted) return;
   const email = user.email;
   let changed = false;
@@ -65,7 +84,8 @@ function adoptLegacyProjects(user) {
     for (const item of row.activity || []) if (item.author && typeof item.author === "object") item.author.id = rename(item.author.id);
   }
   state.legacy_owner_adopted = email;
-  writeFileSync(STATE, JSON.stringify(state));
+  if (document) document.write(JSON.stringify(state));
+  else writeFileSync(STATE, JSON.stringify(state));
   void changed;
 }
 
@@ -115,6 +135,18 @@ export class VibeDO extends DurableObject {
     bindSql(this.ctx.storage.sql);
     loadFiles();
     seedAssets();
+    if (!documents) {
+      try {
+        documents = await (this.opening ??= openDocuments(this.env));
+      } catch (error) {
+        console.error("Blasto Vibe database:", error.message);
+        const locale = resolveLanguage({ acceptLanguage: request.headers.get("accept-language") });
+        return Response.json({ ok: false, error: t("database.unavailable", locale), code: "DATABASE_UNAVAILABLE" },
+          { status: 503, headers: { "Cache-Control": "no-store" } });
+      } finally {
+        this.opening = undefined;
+      }
+    }
     const url = new URL(request.url);
     const p = url.pathname;
     if (isAccountPath(p)) return accountsApp(this.env).fetch(withCanonicalOrigin(request));
@@ -134,7 +166,7 @@ export class VibeDO extends DurableObject {
     }
     if (!workspaceHandler) adoptLegacyProjects(user);
     // Shared discovery endpoints stay on the workspace server; everything else runs as the signed-in user.
-    return workspace(this.env).fetch(asUser(request, user));
+    return workspace().fetch(asUser(request, user));
   }
 }
 

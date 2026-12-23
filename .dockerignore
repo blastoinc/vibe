@@ -17,3 +17,6 @@
 !LICENSE
 !ai/trust.mjs
 !ai/signup.mjs
+!ai/database.mjs
+!package.json
+!package-lock.json

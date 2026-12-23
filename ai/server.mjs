@@ -4,11 +4,12 @@ import { discoveryWithTrust, serveTrust } from "./trust.mjs";
 import { signupCapabilities, signupService, handleWaitlist, waitlistPath, inviteCode, address, input, check } from "./signup.mjs";
 import { helpAssets, helpCapabilities, helpScope, serveHelp } from "./help.mjs";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 import { accounts, day, digest, minute, passwordHash, preferences, secret } from "./accounts.mjs";
+import { databaseSetup, openDatabase } from "./database.mjs";
 import { createMailer } from "./email.mjs";
 
 import { reviewSamples } from "./vibe.mjs";
@@ -67,7 +68,7 @@ const setupAssets = new Map([
   ["/settings.css", "/setup.css"],
 ]);
 const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities,
-  capabilities: [...Object.keys(helpCapabilities), "setup_walkthrough", "email_preferences",
+  capabilities: [...Object.keys(helpCapabilities), "setup_walkthrough", "database_setup_choice", "email_preferences",
   "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions", ...Object.keys(signupCapabilities)] };
 const events = {
   human_needed: "Planning Worksheet awaiting your input",
@@ -75,14 +76,14 @@ const events = {
   worker_health: "Worker health alert",
 };
 
-export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fetch, file = env.VIBE_DB, now = Date.now,
+export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fetch, file = env.VIBE_DB, document, now = Date.now,
   mail = createMailer(env, fetch, item => {
     if (env.VIBE_DEV_OUTBOX === "1") console.log(item.text);
   }) } = {}) {
   const origin = new URL(env.VIBE_URL || "http://localhost:8787").origin;
   const { redeem, waitlist } = signupService(env, sendAdmin);
   const pending = new Set();
-  const database = accounts(file, now);
+  const database = accounts(document ?? file, now);
   const options = { database, env, send: sendCore };
   const { state, save, issue, lookup, consume, limited } = database;
   const find = email => state.users.find(user => user.email === email);
@@ -101,9 +102,10 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
     const paired = state.sessions.some(s => s.mobile && s.email === user.email && s.expires > now());
     const step = (id, label, ready, fallback = "pending") =>
       ({ id, label, status: ready ? "complete" : fallback });
-    return { ...discovery, dismissed: !!user.dismissed, steps: [
+    return { ...discovery, dismissed: !!user.dismissed,
+      database: { provider: document?.provider ?? "local", ...databaseSetup }, steps: [
       step("owner", "Owner account and authentication", state.users.some(admin)),
-      step("storage", "Persistent account database", !!file),
+      step("storage", "Persistent account database", !!(document ?? file)),
       step("email", "Cloudflare Email Sending and test", status().tested, status().configured ? "pending" : "optional"),
       step("worker", "Worker or provider connection", active("worker")),
       step("services", "Blasto Core and Blasto Bots linked to Vibe", active("core") && active("bots"), "optional"),
@@ -111,6 +113,8 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
     ] };
   }
   async function send(email, type, options) {
+    // A link must never reach an inbox before its token is stored.
+    if (document) await document.flush();
     try {
       await mail.send(email, type, options);
     } catch {
@@ -283,11 +287,18 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       }
       res.setHeader("Content-Type", "application/json");
       if (req.headers.origin && req.method !== "GET") check(req.headers.origin === origin, 403);
+      if (document) await document.ready();
       if (url.pathname.startsWith("/api/trust/")) return await serveTrust(req, res, url, options);
       if (url.pathname.startsWith("/api/help/")) return await serveHelp(req, res, url, options);
-      res.end(JSON.stringify(await route(req, res)));
+      const result = await route(req, res);
+      if (document) await document.flush();
+      res.end(JSON.stringify(result));
     } catch (error) {
       res.statusCode = error.status || 500;
+      if (error.code === "DATABASE_UNAVAILABLE") {
+        const locale = resolveLanguage({ acceptLanguage: req.headers["accept-language"] });
+        return res.end(JSON.stringify({ error: t("database.unavailable", locale), code: error.code }));
+      }
       if (error.signupError) {
         if (error.retryAfter) res.setHeader("Retry-After", error.retryAfter);
         const locale = resolveLanguage({ acceptLanguage: req.headers["accept-language"] });
@@ -313,7 +324,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } else {
     const env = { VIBE_OWNER_KEY: secret(), ...process.env };
     const file = env.VIBE_DB || ".vibe.json";
-    const { server, hasOwner } = createVibe({ env, file });
+    const database = await openDatabase(env);
+    const document = await database?.document("accounts", existsSync(file) ? readFileSync(file, "utf8") : undefined);
+    const { server, hasOwner } = createVibe({ env, file, document });
     protect(server).listen(Number(env.PORT || 8787), "127.0.0.1", () => {
       console.log("Blasto Vibe", env.VIBE_URL || "http://localhost:8787");
       if (!process.env.VIBE_OWNER_KEY && !hasOwner()) console.log("Initial owner key:", env.VIBE_OWNER_KEY);
