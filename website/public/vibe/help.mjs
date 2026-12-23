@@ -1,5 +1,5 @@
 import { guardedFetch } from "./trust.mjs";
-import { t } from "./i18n.mjs";
+import { t, showSuspension } from "./i18n.mjs";
 import { browserLanguage } from "./languages.mjs";
 
 const prefix = "vibe.help.";
@@ -74,6 +74,7 @@ async function openHelp(tab) {
     const response = await fetch("/api/help/docs?lang=" + language);
     const data = await response.json();
     if (generation !== current) return;
+    if (showSuspension(status, data, language)) return;
     const scope = response.headers.get("X-Vibe-Help-User");
     if (!response.ok || !scope) {
       if (response.status === 401) purge();
@@ -193,33 +194,3 @@ function render({ articles, categories, app_version }, scope, tab, close, curren
     const turns = [...messages, { role: "user", content }].slice(-24);
     status.textContent = label("waiting");
     try {
-      const response = await guardedFetch("/api/help/ask", {
-        method: "POST", headers: { "Content-Type": "application/json", "X-Vibe-Help-User": scope },
-        body: JSON.stringify({ language, page: location.pathname,
-          platform: navigator.userAgent.includes("Electron") ? "desktop" : "web",
-          messages: turns.map(({ role, content }) => ({ role, content: content.slice(0, 4000) })) }),
-      });
-      const data = await response.json();
-      if (current !== generation) return;
-      if ([401, 403].includes(response.status)) {
-        purge();
-        dialog.replaceChildren(close, element("p", label("signin")));
-        return;
-      }
-      if (!response.ok) throw Error();
-      messages = [...turns, { role: "assistant", content: data.answer,
-        sources: data.citations.map(c => c.id) }].slice(-24);
-      question.value = status.textContent = "";
-      draw();
-    } catch (error) {
-      status.textContent = error.trust ? error.message : label("error");
-    } finally {
-      send.disabled = clear.disabled = question.disabled = false;
-      if (current === generation && !chat.hidden) question.focus();
-    }
-  };
-  show(tab);
-}
-
-entry.hidden = !!document.getElementById("access");
-route();

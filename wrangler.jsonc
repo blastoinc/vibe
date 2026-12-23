@@ -1,6 +1,8 @@
 {
-  // Optional fragment for a Worker importing ai/email.mjs. The Node server runs separately.
-  // First run npx wrangler email sending enable blasto.dev and finish domain verification.
-  // Then uncomment this binding in the calling Worker's configuration.
-  // "send_email": [{ "name": "EMAIL" }]
+  "name": "blasto-vibe",
+  "main": "ai/worker.mjs",
+  "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "upload_source_maps": false,
+  "services": [{ "binding": "VIBE_ORIGIN", "service": "blasto-vibe-origin" }]
 }

@@ -1,3 +1,4 @@
+import { protect } from "./licensing.mjs";
 // The sample reviewer remains offline. Only --serve opens a local listener.
 import { createServer } from "node:http";
 import { homedir } from "node:os";
@@ -262,7 +263,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   if (args.length === 1 && args[0] === "--serve") {
     const server = createRecoveryServer();
     for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => server.close());
-    server.listen(Number(process.env.PORT || 3000), "127.0.0.1", () => {
+    protect(server).listen(Number(process.env.PORT || 3000), "127.0.0.1", () => {
       console.log("Blasto Vibe http://127.0.0.1:" + server.address().port + "/settings");
     });
   } else {

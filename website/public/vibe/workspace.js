@@ -1,3 +1,5 @@
+import { showSuspension } from "./i18n.mjs";
+
 import { guardedFetch } from "./trust.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { formatDateTime } from "./datetime.mjs";
@@ -18,13 +20,16 @@ async function api(path = "", method = "GET", body) {
       "X-Blasto-Workspace-Id": workspace },
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
+  if (!response.ok) throw Object.assign(new Error(data.error), { data });
   return data;
 }
 
 function run(task) {
   byId("error").textContent = "";
-  task().catch(error => byId("error").textContent = error.message);
+  task().catch(error => {
+    const node = byId("error");
+    if (!showSuspension(node, error.data, locale)) node.textContent = error.message;
+  });
 }
 
 function element(tag, text, className = "") {

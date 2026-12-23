@@ -1,3 +1,5 @@
+import { protect } from "./licensing.mjs";
+
 import { discoveryWithTrust, serveTrust } from "./trust.mjs";
 import { signupCapabilities, signupService, handleWaitlist, waitlistPath, inviteCode, address, input, check } from "./signup.mjs";
 import { helpAssets, helpCapabilities, helpScope, serveHelp } from "./help.mjs";
@@ -304,12 +306,12 @@ async function newPassword(password) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv.includes("--viewer")) {
-    createServer(handleRequest).listen(3000, "127.0.0.1");
+    protect(createServer(handleRequest)).listen(3000, "127.0.0.1");
   } else {
     const env = { VIBE_OWNER_KEY: secret(), ...process.env };
     const file = env.VIBE_DB || ".vibe.json";
     const { server, hasOwner } = createVibe({ env, file });
-    server.listen(Number(env.PORT || 8787), "127.0.0.1", () => {
+    protect(server).listen(Number(env.PORT || 8787), "127.0.0.1", () => {
       console.log("Blasto Vibe", env.VIBE_URL || "http://localhost:8787");
       if (!process.env.VIBE_OWNER_KEY && !hasOwner()) console.log("Initial owner key:", env.VIBE_OWNER_KEY);
     });

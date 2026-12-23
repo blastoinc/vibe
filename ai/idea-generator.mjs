@@ -1,3 +1,4 @@
+import { protect } from "./licensing.mjs";
 import { handleWorksheets } from "./worksheets.mjs";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -115,5 +116,5 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const port = Number(process.env.PORT || 3000);
   const contextStore = new SystemContextStore({ filePath: process.env.VIBE_CONTEXT_FILE });
-  createVibeServer({ contextStore }).listen(port, "127.0.0.1", () => console.log("Blasto Vibe http://127.0.0.1:" + port));
+  protect(createVibeServer({ contextStore })).listen(port, "127.0.0.1", () => console.log("Blasto Vibe http://127.0.0.1:" + port));
 }

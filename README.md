@@ -2,6 +2,8 @@
 
 Blasto Vibe is the commercial AI coding workspace. This repository is private.
 
+See [self-hosting](docs/self-hosting.md) and the [commercial license](LICENSE) before starting any HTTP server. Workers, Docker and local Node require an Ed25519 license and live check-in. Offline sample review remains separate.
+
 Marketing pages and site assets for Blasto Vibe (`blasto.dev/vibe/`) now live in the unified private website repository [`blastoinc/website`](https://github.com/blastoinc/website).
 
 See the [end-to-end setup and architecture guide](docs/SETUP.md) for the web workspace, account recovery, Cloudflare email, and mobile pairing.
@@ -114,47 +116,6 @@ Sync sends the full context, including forgotten entries, so peers can apply del
 
 Run `node --test ai/test-idea-context.mjs` for the context, interview and HTTP tests.
 
-## Optional License & Trial settings
-
-Serve `website/public` at the site root and open [/vibe/settings.html](website/public/vibe/settings.html).
-The static page leaves credential forms disabled until it receives a license status.
-The offline reviewer remains independent of these hooks.
-
-In a Node 22+ host, call the handler after administrator authentication and
-CSRF checks, before consuming the request body. It returns false for unrelated routes.
-
-```js
-import { handleLicenseRequest } from "./ai/licensing.mjs";
-
-// Inside the authenticated async request handler
-if (await handleLicenseRequest(req, res, { dataDir: "/var/lib/vibe" })) return;
-```
-
-Without configuration or an activated key, `getLicenseStatus()` returns the
-active self-hosted plan. With a verifier configured and no key, it reports
-`missing_key`. The hooks report status and entitlements without enforcing limits.
-
-- `BLASTO_ADMIN_URL` selects online verification. Use an HTTPS base URL.
-  Admin receives JSON `{ "license_key": "…" }` at `POST /api/licenses/verify`
-  and should return a flat status object with boolean `valid`, plan, trial
-  fields, ISO `expires_at` and entitlements. `POST /api/licenses/redeem`
-  accepts `{ "code": "…" }` and returns `license_key` for verification.
-- `BLASTO_LICENSE_SIGNING_SECRET` enables offline verification when no Admin URL
-  is set. For `BLASTO-<payload>.<sig>`, payload is base64url JSON and sig is
-  HMAC-SHA256 over the encoded payload, in base64url or hex. Keep the secret server-side.
-- `BLASTO_LICENSE_KEY` takes precedence over saved keys and disables replacements.
-- `BLASTO_LICENSE_GRACE_HOURS` defaults to 168. Set 0 to disable grace.
-  Network failures and Admin 5xx responses can reuse a successful verification
-  until grace or license expiry, whichever comes first. Explicit denials invalidate it.
-
-Local routes are `GET /api/license/status`, `POST /api/license/activate`
-(JSON field `license_key`) and `POST /api/license/redeem` (JSON field `code`).
-Keep the data directory (default `.blasto` in the working directory) private,
-writable and outside the web root. It stores the activated key in plaintext
-and the last online verification in separate owner-only files.
-
-Run all tests with `node --test ai/test-*.mjs` on Node 22+.
-
 ## Run the Blasto Vibe workspace
 
 Use Node 22+ from the repository root.
@@ -185,7 +146,7 @@ From the repository root, start a private local workspace with Node 22 and open
 [the project view](http://127.0.0.1:8787/vibe/).
 
 ```sh
-node --input-type=module -e 'import { createVibeServer } from "./ai/vibe.mjs"; createVibeServer({ file: "vibe.local.json" }).listen(8787, "127.0.0.1")'
+node --input-type=module -e 'import { createVibeServer } from "./ai/vibe.mjs"; import { protect } from "./ai/licensing.mjs"; protect(createVibeServer({ file: "vibe.local.json" })).listen(8787, "127.0.0.1")'
 ```
 
 Keep the snapshot outside version control. Omit `file` for in-memory use.

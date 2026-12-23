@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 5,
+  "revision": 6,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -82,6 +82,11 @@
     }
   },
   "invariants": [
+    {
+      "id": "commercial-licensing",
+      "rule": "Workers and Node including Docker and loopback POST license_key and optional tenant_id to Admin /api/v1/licenses/checkin. Verify signed with Ed25519 SPKI, configured tenant and vibe or * entitlement. Only during outages reuse a cached signed manifest within expiry and signed offlineGraceHours (default 72) after nextCheckInAt. Missing, invalid, expired and suspended licenses return flat HTTP 402 with ok=false, error and code LICENSE_SUSPENDED. Include renewUrl for signed suspensions. Preserve data.",
+      "severity": "must"
+    },
     {
       "id": "trust-guardrails",
       "rule": "Discover Core trust_guardrails v1 per feature. Use only the verified caller's personal Core bearer. Core owns risk floors, decisions, reservations, redaction, audit, undo, stops and breaker windows. Commit downstream actions once before dispatch. Never double-charge Core operations. Bind bot attribution server-side, issue a short-lived single-scope task lease and send one vibe signal per bot invariant violation or execution error. Never expose or persist lease tokens.",

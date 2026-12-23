@@ -1,4 +1,7 @@
 {
+  "license.unpaid": "Your license is suspended for non-payment. Your data is preserved.",
+  "license.denied": "License verification failed.",
+  "license.renew": "Renew license",
   "idea.title": "Idea Generator · Blasto Vibe",
   "idea.context": "System Context",
   "idea.offline": "Offline preview · Changes last until you reload.",

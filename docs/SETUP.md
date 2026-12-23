@@ -1,5 +1,7 @@
 # Set up Blasto Vibe
 
+Before starting a server, configure [licensing and deployment](self-hosting.md). The Node listener checks the signed license with Admin before dispatching each request.
+
 Start with the local workspace, try a reset, then connect Cloudflare and your other services. You need Node.js 22 or later. The application has no package install step.
 
 ## How the pieces fit together

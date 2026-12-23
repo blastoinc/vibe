@@ -1,3 +1,5 @@
+import { protect } from "./licensing.mjs";
+
 import { discoveryWithTrust, serveTrust } from "./trust.mjs";
 import { helpAssets } from "./help.mjs";
 import { createServer } from "node:http";
@@ -8,7 +10,7 @@ const vcs = createVcs();
 const host = "127.0.0.1:8787";
 const base = "http://" + host;
 
-createServer(async (req, res) => {
+protect(createServer(async (req, res) => {
   try {
     if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== base) ||
         (req.method === "POST" && req.headers["content-type"] !== "application/json"))
@@ -42,4 +44,4 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(400).end();
   }
-}).listen(8787, "127.0.0.1", () => console.log("Vibe source control " + base));
+})).listen(8787, "127.0.0.1", () => console.log("Vibe source control " + base));

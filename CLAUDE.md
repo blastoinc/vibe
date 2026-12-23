@@ -23,6 +23,15 @@ desktop shortcuts and authenticated routes. Use only the signed-in account's
 Core token and server-selected Vibe guides. Keep chat history scoped to the
 account in sessionStorage. CI runs the help coverage through `ai/test-vibe.mjs`.
 
+## Commercial deployments
+
+Follow [self-hosting](docs/self-hosting.md). Keep source maps disabled and
+runtime images free of server sources, tests and secrets. Gate every HTTP
+launcher with Ed25519 verification and live check-in, including loopback
+with BLASTO_LOCAL_MODE=true. Preserve data and propagate suspended_unpaid
+as HTTP 402 with LICENSE_SUSPENDED and renewUrl. Never grant offline grace.
+Use formal usted in Spanish and avoid em dashes in both languages.
+
 ## Trust & Guardrails
 
 Follow Blasto Core's `spec/trust-guardrails.blasto.json` v1. Discover each flag
