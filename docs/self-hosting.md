@@ -116,7 +116,8 @@ The image serves the project workspace. Setup, recovery and Core run separately.
 The container listens on its private interface and the published port stays on
 host loopback. Do not set local mode inside a bridged container because its
 loopback is separate. Only the bundled server and allowlisted browser assets
-ship with the runtime. Browser code remains visible.
+ship with the runtime, minified and without source maps. Browsers can still
+download the minified browser code.
 
 **Do not expose the workspace directly.** It trusts identity headers. Require
 an authenticated TLS gateway that overwrites X-Blasto-User-Id and

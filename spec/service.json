@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 8,
+  "revision": 9,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -155,6 +155,11 @@
     {
       "id": "email-preferences",
       "rule": "Email goes through Core using Cloudflare Email Sending; optional notifications honor user preferences, while verification and security/2FA email is always sent. Links in account email use the deployment's own address: VIBE_URL when set, otherwise the request origin on the Worker.",
+      "severity": "must"
+    },
+    {
+      "id": "compiled-only-distribution",
+      "rule": "Customer packages, meaning the Docker image and Cloudflare Worker bundles, contain only minified production output, with no raw server or browser source, source maps, tests or specs. This covers Vibe's own shipped code and never restricts code customers write in Vibe.",
       "severity": "must"
     },
     {
