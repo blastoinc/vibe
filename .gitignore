@@ -3,6 +3,8 @@
 /.blasto/
 /vibe-state.json
 /vibe-state.json.tmp
+/vibe-state-coding*.json
+/vibe-state-coding*.json.tmp
 vibe.local.json
 vibe.local.json.tmp
 

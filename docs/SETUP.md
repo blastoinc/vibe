@@ -115,7 +115,7 @@ For an optional Worker caller, copy the commented fragment in [wrangler.jsonc](.
 
 Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.
 
-Set `CORE_URL` to the trusted Blasto Core HTTPS origin for Help and Trust. Vibe falls back to `VIBE_CORE_URL` if `CORE_URL` is unset or empty. Supply personal credentials through [`VIBE_CORE_USER_TOKENS`](../README.md#help--docs).
+Set `CORE_URL` to the trusted Blasto Core HTTPS origin for Coding, Help and Trust. Vibe falls back to `VIBE_CORE_URL` if `CORE_URL` is unset or empty. Supply personal credentials through [`VIBE_CORE_USER_TOKENS`](../README.md#help--docs).
 
 On the project workspace server, enable [scheduled tasks](../spec/schedules.blasto.json)
 with the same private `VIBE_DB`, trusted Core URL and personal tokens used by Trust.

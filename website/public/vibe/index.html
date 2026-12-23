@@ -10,6 +10,7 @@
   <strong>Blasto Vibe</strong>
   <span data-view="workspace" id="identity"></span>
   <button data-view="bridge" id="refresh">Refresh</button>
+  <a id="coding" href="/vibe/coding.html" hidden></a>
 </header>
 <p id="error" role="alert"></p>
 <h1 data-view="bridge">Workspace</h1>
@@ -64,12 +65,19 @@
   await import("/vibe/help.mjs");
   // Each server serves /vibe/ with its own project API and client assets.
   try {
-    const response = await fetch("/api/capabilities");
+    const response = await fetch("/api/capabilities?view=workspace");
     if (!response.ok) throw new Error("Could not load workspace capabilities.");
     const info = await response.json();
     const { capabilities } = info;
     const { mountTrust } = await import("/vibe/trust.mjs");
     mountTrust(info);
+    if (capabilities?.coding) {
+      const { t } = await import("/vibe/i18n.mjs");
+      const { browserLanguage } = await import("/vibe/languages.mjs");
+      const link = document.getElementById("coding");
+      link.textContent = t("coding.title", browserLanguage());
+      link.hidden = false;
+    }
     const view = capabilities?.multi_tenant_workspaces ? "workspace"
       : capabilities?.shared_projects ? "bridge" : null;
     if (!view) throw new Error("No supported workspace available.");
