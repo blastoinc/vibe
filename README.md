@@ -336,6 +336,26 @@ user's provider and model in Blasto Core. Leave the mapping unset for local exce
 Vibe uses `VIBE_CORE_URL` and `VIBE_CORE_TOKEN` as fallbacks when `CORE_URL`
 and `CORE_API_TOKEN`, respectively, are unset or empty.
 
+## Coding
+
+Open Coding from the workspace for projects, new work, jobs, review, AI usage,
+machines and schedules. Blasto Core runs the jobs. Vibe forwards a fixed list of
+Core routes under `/api/coding/` and keeps its own copy of the records. It needs
+the `CORE_URL` and `VIBE_CORE_USER_TOKENS` settings described above and a
+verified account. `CORE_API_TOKEN` cannot open Coding.
+
+The first coding request after a start copies each account's projects, jobs,
+review records, schedules and shares from Core. Loading the screens keeps the
+copy fresh, and it stays readable while Core is unreachable. The owner can copy
+again with **Copy from Blasto Core now** or `POST /api/coding/migrate`. Repeated
+runs are safe. Vibe marks records that Core no longer lists and never deletes them.
+
+The copy lives in the documents `coding` and `coding-details` of the selected
+database. With local files on a server they are `vibe-state-coding.json` and
+`vibe-state-coding-details.json`, next to `VIBE_STATE`. Include both in backups.
+Activity, patches and reports of finished jobs are saved up to 1 MB per job and
+8 MB in total. Larger ones stay in Core only.
+
 ## Trust & Guardrails
 
 Use the same private `VIBE_DB`, `CORE_URL` and `VIBE_CORE_USER_TOKENS`

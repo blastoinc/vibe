@@ -35,3 +35,5 @@ export function formatRelativeTime(value, lang, now = Date.now()) {
     ['hour', 3600], ['minute', 60], ['second', 1]].find(([, n]) => Math.abs(seconds) >= n) ?? ['second', 1];
   return new Intl.RelativeTimeFormat(localeFor(lang), { numeric: 'auto' }).format(Math.round(seconds / size), unit);
 }
+
+export const localTimeZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';

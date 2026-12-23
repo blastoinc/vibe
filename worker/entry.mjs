@@ -1,7 +1,7 @@
 import { httpServerHandler } from "cloudflare:node";
 import { DurableObject } from "cloudflare:workers";
 import { Buffer } from "node:buffer";
-import { createVibeServer } from "./vibe-bundle.mjs";
+import { accounts, createVibeServer } from "./vibe-bundle.mjs";
 import { createVibe } from "./account-bundle.mjs";
 import { bindSql, loadFiles, seed, existsSync, readFileSync, writeFileSync } from "./fs-shim.mjs";
 import { assets } from "./assets.mjs";
@@ -25,20 +25,48 @@ function seedAssets() {
 // With VIBE_DATABASE or BLASTO_DATABASE set, both servers save to D1 or MySQL and this object only orders the writes.
 // Existing Durable Object data is copied in the first time and stays as it was.
 let documents;
-async function openDocuments(env) {
+async function openDocuments(env, storage) {
   const database = await openDatabase(env);
-  if (!database) return {};
+  if (!database) return { coding: sqlDocument(storage, "coding"), details: sqlDocument(storage, "coding-details") };
   const stored = path => existsSync(path) ? readFileSync(path, "utf8") : undefined;
   return {
     accounts: await database.document("accounts", stored(ACCOUNTS)),
     workspace: await database.document("workspace", stored(STATE)),
+    coding: await database.document("coding"),
+    details: await database.document("coding-details"),
+  };
+}
+
+// A Durable Object row holds at most 2 MB, so the coding copy spans several.
+function sqlDocument(storage, name) {
+  const { sql } = storage;
+  sql.exec("CREATE TABLE IF NOT EXISTS vibe_coding_parts (name TEXT, part INTEGER, data TEXT, PRIMARY KEY (name, part))");
+  const rows = sql.exec("SELECT data FROM vibe_coding_parts WHERE name = ? ORDER BY part", name).toArray();
+  return {
+    text: rows.map(row => row.data).join("") || undefined,
+    onRestore() {}, async ready() {}, async flush() {},
+    write(text) {
+      storage.transactionSync(() => {
+        sql.exec("DELETE FROM vibe_coding_parts WHERE name = ?", name);
+        for (const [part, data] of text.match(/[\s\S]{1,400000}/gu).entries()) {
+          sql.exec("INSERT INTO vibe_coding_parts (name, part, data) VALUES (?, ?, ?)", name, part, data);
+        }
+      });
+    },
   };
 }
 
 let workspaceHandler;
-function workspace() {
+function workspace(env) {
   if (!workspaceHandler) {
-    const server = createVibeServer(STATE, { document: documents.workspace });
+    const { accounts: document, workspace, coding, details } = documents;
+    const server = createVibeServer(STATE, {
+      document: workspace,
+      coding: { document: coding, details },
+      // Same accounts as the sign-in server. VIBE_URL is for email links only, and fetch() below checks the origin.
+      env: { ...env, VIBE_DB: ACCOUNTS, VIBE_URL: undefined },
+      database: document && (() => accounts({ text: document.text }, Date.now, true)),
+    });
     server.listen(3000);
     workspaceHandler = httpServerHandler(server);
   }
@@ -145,7 +173,7 @@ export class VibeDO extends DurableObject {
     seedAssets();
     if (!documents) {
       try {
-        documents = await (this.opening ??= openDocuments(this.env));
+        documents = await (this.opening ??= openDocuments(this.env, this.ctx.storage));
       } catch (error) {
         console.error("Blasto Vibe database:", error.message);
         const locale = resolveLanguage({ acceptLanguage: request.headers.get("accept-language") });
@@ -157,7 +185,9 @@ export class VibeDO extends DurableObject {
     }
     const url = new URL(request.url);
     const p = url.pathname;
-    if (isAccountPath(p)) return accountsApp(this.env).fetch(accountRequest(request, this.env));
+    // The workspace page asks for its own capabilities. Other clients keep the account server's answer.
+    const workspaceInfo = p === "/api/capabilities" && url.searchParams.get("view") === "workspace";
+    if (isAccountPath(p) && !workspaceInfo) return accountsApp(this.env).fetch(accountRequest(request, this.env));
 
     const user = await sessionUser(request, this.env);
     if (!user) {
@@ -174,7 +204,7 @@ export class VibeDO extends DurableObject {
     }
     if (!workspaceHandler) adoptLegacyProjects(user);
     // Shared discovery endpoints stay on the workspace server; everything else runs as the signed-in user.
-    return workspace().fetch(asUser(request, user));
+    return workspace(this.env).fetch(asUser(request, user));
   }
 }
 

@@ -11,7 +11,7 @@ const pick = (data, names) => Object.fromEntries(names.filter(k => Object.hasOwn
 const object = value => value && typeof value === "object" && !Array.isArray(value);
 const text = value => typeof value === "string" && value.trim();
 const surface = "vibe";
-const requestSurface = (headers, body) =>
+export const requestSurface = (headers, body) =>
   headers.get("x-blasto-surface") === "carplay" || body?.surface === "carplay" ? "carplay" : surface;
 const noStore = { "Cache-Control": "no-store" };
 
@@ -43,7 +43,8 @@ function checkWrite(headers, env) {
 
 export const coreUrl = env => env.CORE_URL || env.VIBE_CORE_URL;
 
-async function core({ env = process.env, send = fetch }, path, token, body, origin = surface) {
+export async function core({ env = process.env, send = fetch }, path, token, body, origin = surface,
+  { method = body ? "POST" : "GET", timeout = 10000 } = {}) {
   try {
     const url = new URL(coreUrl(env).replace(/\/+$/, "") + path);
     if (url.username || url.password || (url.protocol !== "https:" && !(url.protocol === "http:" &&
@@ -51,8 +52,8 @@ async function core({ env = process.env, send = fetch }, path, token, body, orig
     const headers = { "X-Blasto-Surface": origin };
     if (token) headers.Authorization = "Bearer " + token;
     if (body) headers["Content-Type"] = "application/json";
-    return await send(url, { method: body ? "POST" : "GET", headers, body: JSON.stringify(body),
-      redirect: "error", signal: AbortSignal.timeout(10000) });
+    return await send(url, { method, headers, body: JSON.stringify(body),
+      redirect: "error", signal: AbortSignal.timeout(timeout) });
   } catch { throw new TrustError(); }
 }
 

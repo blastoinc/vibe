@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 9,
+  "revision": 10,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -24,6 +24,7 @@
   "architecture": {
     "boundaries": [
       "Vibe owns the workspace UI and its /api surface.",
+      "Vibe owns projects and coding for users: the Coding screens, the /api/coding surface and Vibe's own copy of coding projects, jobs, review records, schedules and shares. Core stays the job engine and the place for overall system configuration.",
       "Core owns job routing and execution, voice presets, access control, tenancy, email delivery and preferences, onboarding state and canonical learned context; Vibe reaches them only through the declared core.* interfaces.",
       "The Flutter client lives in blastoinc/vibe-mobile and talks only to the public /api surface."
     ],
@@ -90,6 +91,11 @@
     {
       "id": "commercial-licensing",
       "rule": "Workers and Node including Docker and loopback POST license_key and optional tenant_id to Admin /api/v1/licenses/checkin. Verify signed with Ed25519 SPKI, configured tenant and vibe or * entitlement. Only during outages reuse a cached signed manifest within expiry and signed offlineGraceHours (default 72) after nextCheckInAt. Missing, invalid, expired and suspended licenses return flat HTTP 402 with ok=false, error and code LICENSE_SUSPENDED. Include renewUrl for signed suspensions. Preserve data.",
+      "severity": "must"
+    },
+    {
+      "id": "coding-records",
+      "rule": "Forward only the /api/coding routes listed in vibe.coding.v1 to Core, with the verified account's own Core token kept on the server. Never use CORE_API_TOKEN or arbitrary paths. Keep the coding copy in the separate documents coding and coding-details, scoped to one account. Copy by stable Core ID with a ledger of source, source version and import time. Skip records unchanged in Core so Vibe edits stay, mark records missing from Core and never delete them, and save each run atomically. Migration version 1.",
       "severity": "must"
     },
     {
@@ -1388,6 +1394,68 @@
       ]
     },
     {
+      "id": "vibe.coding.v1",
+      "api_version": "v1",
+      "discovery_endpoint": "/api/capabilities?view=workspace",
+      "capabilities": [
+        "coding"
+      ],
+      "envelope": {
+        "error_fields": ["ok", "code", "error"],
+        "content_type": "application/json"
+      },
+      "compatibility": {
+        "additive_only": true,
+        "defaults_for_missing_fields": true
+      },
+      "endpoints": [
+        {"method": "GET", "path": "/api/coding/status", "auth": "bearer_or_session", "response_fields": {"connected": {"type": "boolean"}, "can_write": {"type": "boolean"}, "owner": {"type": "boolean"}, "code": {"type": "string"}, "migration": {"type": "object"}}, "notes": "Tells whether this account can reach Core and when its copy finished."},
+        {"method": "POST", "path": "/api/coding/migrate", "auth": "bearer_or_session", "response_fields": {"version": {"type": "integer"}, "accounts": {"type": "integer"}, "imported": {"type": "integer"}, "updated": {"type": "integer"}, "skipped": {"type": "integer"}, "missing": {"type": "integer"}, "errors": {"type": "array"}}, "notes": "Owner only. Copies again for every verified account that has a Core token. Safe to repeat."},
+        {"method": "GET", "path": "/api/coding/copy", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "job": {"type": "string"}}, "response_fields": {"online": {"type": "boolean"}, "synced_at": {"type": "string"}, "projects": {"type": "array"}, "jobs": {"type": "array"}, "schedules": {"type": "array"}, "job": {"type": "object"}, "detail_saved": {"type": "boolean"}}, "notes": "Vibe's saved copy. Served only after Core confirms the account, or while Core is unreachable."},
+        {"method": "GET", "path": "/api/coding/projects", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"projects": {"type": "array"}, "active_project": {"type": "string"}, "providers": {"type": "object"}}},
+        {"method": "POST", "path": "/api/coding/projects", "auth": "bearer_or_session", "request_fields": {"id": {"type": "string"}, "name": {"type": "string"}, "repos": {"type": "array"}, "primary_repo": {"type": "string"}, "tasks_url": {"type": "string"}, "max_active_tasks": {"type": "integer"}, "provider": {"type": "string"}, "model": {"type": "string"}}, "response_fields": {"id": {"type": "string"}}},
+        {"method": "PUT", "path": "/api/coding/projects/{id}", "auth": "bearer_or_session", "request_fields": {"name": {"type": "string"}, "repos": {"type": "array"}, "primary_repo": {"type": "string"}, "tasks_url": {"type": "string"}, "max_active_tasks": {"type": "integer"}, "provider": {"type": "string"}, "model": {"type": "string"}}, "response_fields": {"id": {"type": "string"}}},
+        {"method": "GET", "path": "/api/coding/state", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"jobs": {"type": "array"}, "counts": {"type": "object"}, "nodes": {"type": "array"}, "paused": {"type": "boolean"}, "provider_metrics": {"type": "object"}}},
+        {"method": "POST", "path": "/api/coding/control", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "action": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Action is pause or resume."},
+        {"method": "POST", "path": "/api/coding/tasks/submit", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "spec": {"type": "string"}, "spec_url": {"type": "string"}, "prompt": {"type": "string"}, "tasks": {"type": "array"}, "id": {"type": "string"}, "serial": {"type": "boolean"}, "title": {"type": "string"}, "kind": {"type": "string"}, "difficulty": {"type": "string"}, "work_type": {"type": "string"}, "repo": {"type": "string"}, "provider": {"type": "string"}, "model": {"type": "string"}, "depends_on": {"type": "array"}, "labels": {"type": "array"}}, "response_fields": {"task_ids": {"type": "array"}, "routes": {"type": "array"}}, "notes": "Also accepts the Core worker requirement, risk and usage fields."},
+        {"method": "GET", "path": "/api/coding/jobs/{id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"task_id": {"type": "string"}, "status": {"type": "string"}, "events": {"type": "array"}, "patch": {"type": "string"}, "report": {"type": "string"}, "tasks": {"type": "string"}}},
+        {"method": "POST", "path": "/api/coding/jobs/{id}/pause", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/jobs/{id}/resume", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/jobs/{id}/stop", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/jobs/{id}/delete", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/jobs/{id}/answer", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "answer": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/jobs/{id}/append", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "text": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/review", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "action": {"type": "string"}, "items": {"type": "array"}, "value": {"type": "string"}}, "response_fields": {"items": {"type": "array"}}},
+        {"method": "GET", "path": "/api/coding/connections", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"accounts": {"type": "array"}}, "notes": "GitHub account IDs, labels and default only."},
+        {"method": "GET", "path": "/api/coding/github/repos", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "account_id": {"type": "string"}}, "notes": "Returns a JSON array."},
+        {"method": "GET", "path": "/api/coding/github/pulls", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "repo": {"type": "string"}, "account_id": {"type": "string"}}, "notes": "Returns a JSON array."},
+        {"method": "POST", "path": "/api/coding/github/pulls/link", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "task_id": {"type": "string"}, "repo": {"type": "string"}, "number": {"type": "integer"}, "account_id": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "A null number removes the link."},
+        {"method": "POST", "path": "/api/coding/github/pulls/merge", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "repo": {"type": "string"}, "number": {"type": "integer"}, "sha": {"type": "string"}, "account_id": {"type": "string"}}, "response_fields": {"merged": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/nodes/tokens", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "role": {"type": "string"}}, "response_fields": {"token": {"type": "string"}, "control_plane": {"type": "string"}, "join_command": {"type": "string"}}, "notes": "One-time machine token. Never stored in Vibe."},
+        {"method": "POST", "path": "/api/coding/nodes/model-server", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "node_id": {"type": "string"}, "backend": {"type": "string"}, "endpoint_url": {"type": "string"}, "max_concurrency": {"type": "integer"}, "labels": {"type": "array"}, "models": {"type": "array"}}, "response_fields": {"ok": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/nodes/container", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "name": {"type": "string"}, "labels": {"type": "array"}, "max_concurrency": {"type": "integer"}, "providers": {"type": "array"}}, "response_fields": {"node": {"type": "object"}, "status": {"type": "string"}, "hint": {"type": "string"}}},
+        {"method": "POST", "path": "/api/coding/nodes/{id}/revoke", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/workers/{id}/recover", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
+        {"method": "GET", "path": "/api/coding/browser/sessions", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "status": {"type": "string"}}, "response_fields": {"sessions": {"type": "array"}}},
+        {"method": "GET", "path": "/api/coding/browser/sessions/{id}/stream", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"session_id": {"type": "string"}, "frame": {"type": "string"}, "url": {"type": "string"}, "title": {"type": "string"}, "viewport": {"type": "object"}, "controller": {"type": "string"}, "status": {"type": "string"}}, "notes": "One JSON frame. The Core view token is removed."},
+        {"method": "POST", "path": "/api/coding/browser/sessions/{id}/control", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "controller": {"type": "string"}, "actor": {"type": "string"}}},
+        {"method": "POST", "path": "/api/coding/browser/sessions/{id}/action", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "action": {"type": "string"}, "x": {"type": "integer"}, "y": {"type": "integer"}, "text": {"type": "string"}, "key": {"type": "string"}, "actor": {"type": "string"}}},
+        {"method": "GET", "path": "/api/coding/workspaces", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "project_id": {"type": "string"}}, "response_fields": {"workspaces": {"type": "array"}}},
+        {"method": "DELETE", "path": "/api/coding/workspaces/{id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}},
+        {"method": "GET", "path": "/api/coding/v1/schedules", "auth": "bearer_or_session", "response_fields": {"schedules": {"type": "array"}}},
+        {"method": "POST", "path": "/api/coding/v1/schedules", "auth": "bearer_or_session", "request_fields": {"name": {"type": "string"}, "task": {"type": "object"}, "trigger": {"type": "object"}, "project": {"type": "string"}}},
+        {"method": "PATCH", "path": "/api/coding/v1/schedules/{id}", "auth": "bearer_or_session", "request_fields": {"name": {"type": "string"}, "task": {"type": "object"}, "trigger": {"type": "object"}, "project": {"type": "string"}}},
+        {"method": "DELETE", "path": "/api/coding/v1/schedules/{id}", "auth": "bearer_or_session"},
+        {"method": "POST", "path": "/api/coding/v1/schedules/{id}/pause", "auth": "bearer_or_session"},
+        {"method": "POST", "path": "/api/coding/v1/schedules/{id}/resume", "auth": "bearer_or_session"},
+        {"method": "POST", "path": "/api/coding/v1/schedules/{id}/run", "auth": "bearer_or_session"},
+        {"method": "GET", "path": "/api/coding/v1/schedules/{id}/runs", "auth": "bearer_or_session", "response_fields": {"runs": {"type": "array"}}},
+        {"method": "GET", "path": "/api/coding/trust/kill-switch", "auth": "bearer_or_session", "response_fields": {"stops": {"type": "array"}, "paused": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/trust/kill-switch/pause", "auth": "bearer_or_session", "request_fields": {"scope": {"type": "string"}, "reason": {"type": "string"}}, "notes": "Scope is tenant or user."},
+        {"method": "POST", "path": "/api/coding/trust/kill-switch/resume", "auth": "bearer_or_session", "request_fields": {"scope": {"type": "string"}, "reason": {"type": "string"}}, "notes": "Scope is tenant or user."}
+      ]
+    },
+    {
       "id": "vibe.trust.v1",
       "api_version": "v1",
       "discovery_endpoint": "/api/capabilities",
@@ -1533,6 +1601,8 @@
         "resolved_model_metadata",
         "job_submission",
         "job_status",
+        "state_snapshot",
+        "review_inbox",
         "help_assistant"
       ],
       "required_endpoints": [
@@ -1563,9 +1633,43 @@
             "task_id",
             "status"
           ]
-        }
+        },
+        { "method": "GET", "path": "/api/state" },
+        { "method": "POST", "path": "/api/control" },
+        { "method": "POST", "path": "/api/review" },
+        { "method": "POST", "path": "/api/github/pulls/link" },
+        { "method": "POST", "path": "/api/github/pulls/merge" }
       ],
-      "fallback_behavior": "For help, return localized Vibe excerpts with ai_configured false. Report that code jobs are unavailable and keep the user's draft; never report an unsubmitted job as accepted."
+      "fallback_behavior": "For help, return localized Vibe excerpts with ai_configured false. Report that code jobs are unavailable and keep the user's draft; never report an unsubmitted job as accepted. Show the saved coding copy while Core is unreachable."
+    },
+    {
+      "service": "core",
+      "interface": "core.workers.v1",
+      "api_version": "v1",
+      "required_capabilities": ["isolated_workspaces", "worker_telemetry", "live_browser"],
+      "required_endpoints": [
+        { "method": "POST", "path": "/api/nodes/tokens" },
+        { "method": "POST", "path": "/api/nodes/model-server" },
+        { "method": "GET", "path": "/api/workspaces" }
+      ],
+      "fallback_behavior": "Report that machines are unavailable. Keep projects, jobs and review usable."
+    },
+    {
+      "service": "core",
+      "interface": "core.schedules.v1",
+      "api_version": "v1",
+      "required_capabilities": ["schedules"],
+      "required_endpoints": [
+        { "method": "GET", "path": "/api/v1/schedules" },
+        { "method": "POST", "path": "/api/v1/schedules" },
+        { "method": "PATCH", "path": "/api/v1/schedules/{id}" },
+        { "method": "DELETE", "path": "/api/v1/schedules/{id}" },
+        { "method": "POST", "path": "/api/v1/schedules/{id}/pause" },
+        { "method": "POST", "path": "/api/v1/schedules/{id}/resume" },
+        { "method": "POST", "path": "/api/v1/schedules/{id}/run" },
+        { "method": "GET", "path": "/api/v1/schedules/{id}/runs" }
+      ],
+      "fallback_behavior": "Report that schedules are unavailable and show the saved coding copy while Core is unreachable."
     },
     {
       "service": "core",

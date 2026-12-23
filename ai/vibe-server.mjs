@@ -4,6 +4,7 @@ import { discoveryWithTrust, guarded, serveTrust, TrustError, trustFailure, work
 import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from "./signup.mjs";
 import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
 import { accounts } from "./accounts.mjs";
+import { createCoding, fileDocument, serveCoding } from "./coding.mjs";
 import { openDatabase } from "./database.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
@@ -12,6 +13,8 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 
+// The Worker uses the same bundled copy.
+export { accounts };
 const api_version = "2026-12-22";
 const roles = ["viewer", "collaborator", "editor", "admin"];
 const kinds = ["update", "milestone", "review", "alert", "decision"];
@@ -19,6 +22,9 @@ const files = new Map([
   ["/vibe/index.html", "text/html"],
   ["/vibe/workspace.css", "text/css"],
   ["/vibe/workspace.js", "text/javascript"],
+  ["/vibe/coding.html", "text/html"],
+  ["/vibe/coding.css", "text/css"],
+  ["/vibe/coding.js", "text/javascript"],
   ...Array.from(helpAssets, ([name, type]) => ["/vibe/" + name, type]),
 ]);
 
@@ -203,6 +209,7 @@ async function readBody(request) {
 export function createVibeHandler(file, options = {}) {
   const { waitlist } = signupService(process.env, fetch);
   const { document } = options;
+  const coding = options.coding && createCoding(options);
   let state;
   function load(text) {
     state = text === undefined ? {} : JSON.parse(text);
@@ -243,6 +250,7 @@ export function createVibeHandler(file, options = {}) {
       if (write) check(request.headers["sec-fetch-site"] !== "cross-site", "Cross-site write denied", 403);
       if (url.pathname.startsWith("/api/help/")) return await serveHelp(request, response, url, options);
       if (url.pathname.startsWith("/api/trust/")) return await serveTrust(request, response, url, options);
+      if (coding && url.pathname.startsWith("/api/coding/")) return await serveCoding(request, response, url, coding);
       const body = write ? await readBody(request) : {};
       if (document) await document.ready();
       function apply(input, user, validate = false) {
@@ -273,7 +281,10 @@ export function createVibeHandler(file, options = {}) {
         }, commit);
       } else {
         result = await commit(body, projects ? await workspaceUser(request, options) : undefined);
-        if (url.pathname === "/api/capabilities") result = await discoveryWithTrust(result, options);
+        if (url.pathname === "/api/capabilities") {
+          if (coding) result.capabilities.coding = true;
+          result = await discoveryWithTrust(result, options);
+        }
       }
       response.setHeader("Content-Type", "application/json");
       response.end(JSON.stringify({ api_version, ...result }));
@@ -305,7 +316,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const server = createVibeServer(file, database ? {
     document: await database.document("workspace", existsSync(file) ? readFileSync(file, "utf8") : undefined),
     database: async () => accounts({ text: await database.read("accounts") }, Date.now, true),
-  } : {});
+    coding: { document: await database.document("coding"), details: await database.document("coding-details") },
+  } : {
+    coding: { document: fileDocument(file.replace(/(\.json)?$/, "-coding.json")),
+      details: fileDocument(file.replace(/(\.json)?$/, "-coding-details.json")) },
+  });
   protect(server).listen(
     Number(process.env.PORT || 3000), process.env.BLASTO_LOCAL_MODE === "true" ? "127.0.0.1" : process.env.VIBE_HOST || "127.0.0.1");
 }

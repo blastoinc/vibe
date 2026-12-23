@@ -7,6 +7,9 @@
 !website/public/vibe/index.html
 !website/public/vibe/workspace.js
 !website/public/vibe/workspace.css
+!website/public/vibe/coding.html
+!website/public/vibe/coding.js
+!website/public/vibe/coding.css
 !website/public/vibe/help.mjs
 !website/public/vibe/help.css
 !website/public/vibe/i18n.mjs
@@ -18,5 +21,6 @@
 !ai/trust.mjs
 !ai/signup.mjs
 !ai/database.mjs
+!ai/coding.mjs
 !package.json
 !package-lock.json
