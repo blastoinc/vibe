@@ -2,6 +2,7 @@
 // explicit list of Core routes and keeps Vibe's own copy of the records in a separate document.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { accounts, digest, sessionUser } from "./accounts.mjs";
+import { readOnly } from "./core-sso.mjs";
 import { denial, suspension } from "./check-in.mjs";
 import { coreRequest, coreUrl, requestSurface, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
@@ -396,14 +397,16 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const url = new URL(request.url);
     const path = url.pathname.slice(base.length);
     const { method, headers } = request;
-    const user = await sessionUser(headers, database, env);
+    const user = await sessionUser(headers, database, env, send);
     if (!user) throw new CodingError(401, "sign_in");
     if (!user.verified) throw new CodingError(403, "unverified");
+    const viewer = readOnly(user, env);
+    if (viewer && method !== "GET") throw new CodingError(403, "read_only");
     const ok = data => ({ ok: true, api_version, ...data });
 
     if (method === "GET" && path === "status") {
       let connection = { connected: true, can_write: true };
-      try { connection.can_write = !credentials(user).bot; }
+      try { connection.can_write = !credentials(user).bot && !viewer; }
       catch (error) { connection = { connected: false, can_write: false, code: error.code }; }
       return ok({ ...connection, owner: user.role === "owner", migration: migrationStatus(user.email) });
     }
@@ -462,6 +465,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       let details;
       if (error.license) ({ status, body: details } = denial(error.license, accept));
       else if (code === "DATABASE_UNAVAILABLE") details = { error: t("database.unavailable", language) };
+      else if (error.ssoError) details = { error: t("sso." + code, language) };
       else if (!(error instanceof CodingError)) {
         report(error);
         [status, code] = [500, "unavailable"];

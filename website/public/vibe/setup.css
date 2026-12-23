@@ -8,6 +8,7 @@ label { display:block; margin:1rem 0 }
 input:not([type=checkbox]) { display:block; width:100%; box-sizing:border-box; margin-top:.3rem; border:1px solid #96aba6; border-radius:8px; padding:.7rem; font:inherit }
 input { accent-color:#006756 }
 button { cursor:pointer; font:inherit; font-weight:600; border:none; border-radius:9px; padding:.6rem .9rem; margin:.2rem; background:#006756; color:white }
+#sso a { display:block; padding:.8rem 1rem; border-radius:9px; background:#006756; color:white; font-weight:600; text-align:center }
 nav button,header button,#dismiss { background:#e6efed; color:#174c46 }
 button:hover { text-decoration:underline }
 ol,ul { padding-left:1.4rem }

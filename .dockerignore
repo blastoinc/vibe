@@ -8,6 +8,7 @@
 !ai/check-in.mjs
 !ai/help.mjs
 !ai/accounts.mjs
+!ai/core-sso.mjs
 !website/public/vibe/index.html
 !website/public/vibe/workspace.js
 !website/public/vibe/workspace.css
