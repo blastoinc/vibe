@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 7,
+  "revision": 8,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -161,6 +161,11 @@
     {
       "id": "blasto-branding",
       "rule": "User-facing surfaces and docs use only Blasto branding: Blasto, Blasto Core, Blasto Vibe, Blasto Bots, Blasto Inc, blastoinc, blasto.dev.",
+      "severity": "must"
+    },
+    {
+      "id": "scheduled-tasks",
+      "rule": "Follow spec/schedules.blasto.json. Core owns scheduling. Use verified account delegation, project RBAC and matching owner and Vibe source for every schedule. Verify job, run and project provenance before displaying findings.",
       "severity": "must"
     }
   ],
@@ -347,7 +352,7 @@
               "type": "object"
             }
           },
-          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Workspace discovery preserves the outer version and capabilities object, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring supported Core v1 flags."
+          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Workspace discovery preserves the outer version and capabilities object, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring supported Core v1 flags. Configured workspaces mirror Core schedules and schedules_api_version v1."
         },
         {
           "method": "POST",
@@ -551,7 +556,7 @@
               "type": "array"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. The app keeps its project tree on the device today."
+          "notes": "Owned and explicitly shared workspace projects may include repo."
         },
         {
           "method": "POST",
@@ -564,6 +569,10 @@
             },
             "parentId": {
               "type": "string"
+            },
+            "repo": {
+              "type": "string",
+              "required": false
             }
           },
           "response_fields": {
@@ -575,9 +584,19 @@
             },
             "parentId": {
               "type": "string"
+            },
+            "project": {
+              "type": "object",
+              "description": "Workspace project including optional repo."
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. parentId creates a sub-project."
+          "notes": "Workspace returns project. Planned mobile fields include parentId for a sub-project."
+        },
+        {
+          "method": "PATCH", "path": "/api/projects/{projectId}", "auth": "bearer_or_session",
+          "request_fields": {"name": {"type": "string"}, "repo": {"type": "string"}},
+          "response_fields": {"project": {"type": "object"}},
+          "notes": "Editors and admins can set a default repository for project schedules."
         },
         {
           "method": "POST",
@@ -1460,9 +1479,90 @@
           "response_fields": {"action": {"type": "string"}, "risk_tier": {"type": "string"}, "decision": {"type": "string"}, "code": {"type": "string"}, "headroom": {"type": "array"}, "preview": {"type": "json"}, "side_effects": {"type": "array"}}
         }
       ]
+    },
+    {
+      "id": "vibe.schedules.v1",
+      "api_version": "v1",
+      "discovery_endpoint": "/api/capabilities",
+      "capabilities": ["schedules", "schedules_api_version"],
+      "envelope": {"success_fields": ["ok", "api_version"], "error_fields": ["ok", "error", "code"], "content_type": "application/json"},
+      "compatibility": {"additive_only": true, "defaults_for_missing_fields": true, "min_supported_version": "v1"},
+      "endpoints": [
+        {
+          "method": "GET", "path": "/api/schedules", "auth": "bearer_or_session",
+          "request_fields": {"project_id": {"type": "string", "required": false}, "status": {"type": "string", "required": false}},
+          "response_fields": {"schedules": {"type": "array"}},
+          "notes": "Return schedules across accessible projects. Optional project_id and status (active or paused)."
+        },
+        {
+          "method": "GET", "path": "/api/projects/{projectId}/schedules", "auth": "bearer_or_session",
+          "response_fields": {"schedules": {"type": "array"}, "runs": {"type": "array"}},
+          "notes": "Return schedules and runs with findings for the ten most recent last runs, newest first."
+        },
+        {
+          "method": "POST", "path": "/api/projects/{projectId}/schedules", "auth": "bearer_or_session",
+          "request_fields": {"approval_id": {"type": "string", "required": false}, "name": {"type": "string", "required": false}, "prompt": {"type": "string", "required": false}, "task": {"type": "json", "required": false}, "trigger": {"type": "object", "required": false}, "repo": {"type": "string", "required": false}, "preset": {"type": "string", "required": false}, "timezone": {"type": "string", "required": false}},
+          "response_fields": {"schedule": {"type": "object"}},
+          "notes": "Input with task and trigger or preset. Return 201 and schedule."
+        },
+        {
+          "method": "PATCH", "path": "/api/projects/{projectId}/schedules/{scheduleId}", "auth": "bearer_or_session",
+          "request_fields": {"approval_id": {"type": "string", "required": false}, "name": {"type": "string", "required": false}, "prompt": {"type": "string", "required": false}, "task": {"type": "json", "required": false}, "trigger": {"type": "object", "required": false}, "repo": {"type": "string", "required": false}},
+          "response_fields": {"schedule": {"type": "object"}},
+          "notes": "Update name, task, prompt, repo or trigger. Return schedule."
+        },
+        {
+          "method": "POST", "path": "/api/projects/{projectId}/schedules/{scheduleId}/pause", "auth": "bearer_or_session",
+          "request_fields": {"approval_id": {"type": "string", "required": false}},
+          "response_fields": {"schedule": {"type": "object"}},
+          "notes": "Return paused schedule."
+        },
+        {
+          "method": "POST", "path": "/api/projects/{projectId}/schedules/{scheduleId}/resume", "auth": "bearer_or_session",
+          "request_fields": {"approval_id": {"type": "string", "required": false}},
+          "response_fields": {"schedule": {"type": "object"}},
+          "notes": "Return active schedule."
+        },
+        {
+          "method": "POST", "path": "/api/projects/{projectId}/schedules/{scheduleId}/run", "auth": "bearer_or_session",
+          "request_fields": {"approval_id": {"type": "string", "required": false}},
+          "response_fields": {"schedule": {"type": "object"}, "run": {"type": "object"}},
+          "notes": "Return schedule and run. A manual run preserves the scheduled deadline."
+        },
+        {
+          "method": "DELETE", "path": "/api/projects/{projectId}/schedules/{scheduleId}", "auth": "bearer_or_session",
+          "request_fields": {"approval_id": {"type": "string", "required": false}},
+          "response_fields": {"deleted": {"type": "boolean"}, "id": {"type": "string"}},
+          "notes": "Return deleted true and id. Existing jobs continue."
+        },
+        {
+          "method": "GET", "path": "/api/projects/{projectId}/schedules/{scheduleId}/runs", "auth": "bearer_or_session",
+          "request_fields": {"offset": {"type": "integer", "required": false}},
+          "response_fields": {"runs": {"type": "array"}, "next_offset": {"type": "integer"}},
+          "notes": "Return runs with findings, newest first, ten per page. Pass offset from next_offset until null."
+        }
+      ]
     }
   ],
   "consumes": [
+    {
+      "service": "core",
+      "interface": "core.schedules.v1",
+      "api_version": "v1",
+      "required_capabilities": ["schedules", "schedules_api_version"],
+      "required_endpoints": [
+        {"method": "GET", "path": "/api/v1/schedules"},
+        {"method": "POST", "path": "/api/v1/schedules"},
+        {"method": "GET", "path": "/api/v1/schedules/{id}"},
+        {"method": "PATCH", "path": "/api/v1/schedules/{id}"},
+        {"method": "DELETE", "path": "/api/v1/schedules/{id}"},
+        {"method": "POST", "path": "/api/v1/schedules/{id}/pause"},
+        {"method": "POST", "path": "/api/v1/schedules/{id}/resume"},
+        {"method": "POST", "path": "/api/v1/schedules/{id}/run"},
+        {"method": "GET", "path": "/api/v1/schedules/{id}/runs"}
+      ],
+      "fallback_behavior": "Require schedules v1 discovery before use. Return unavailable without a supported Core or a configured service token. Never schedule locally."
+    },
     {
       "service": "admin",
       "interface": "admin.signup.v1",
@@ -1481,7 +1581,8 @@
           "required_request_fields": ["name", "email", "company", "use_case", "language", "source"],
           "required_response_fields": ["ok", "api_version", "data"]
         }
-      ]
+      ],
+      "fallback_behavior": "Fail closed on unavailable invite redemption and report waitlist errors without creating an account."
     },
     {
       "service": "core",

@@ -48,6 +48,10 @@ Use only: Blasto, Blasto Core, Blasto Vibe, Blasto Bots, Blasto Inc, blastoinc, 
 - Never run Playwright or browser smoke tests locally; GitHub Actions CI runs them.
 - Work on a separate branch and open a ready-for-review PR. Never push directly to `main`.
 
+## Scheduled tasks
+
+Follow [spec/schedules.blasto.json](spec/schedules.blasto.json) for project schedules and findings. Blasto Core owns timing and submission.
+
 ## Localization
 
 Every PR must follow spec/i18n.json. Localize all user-facing copy through

@@ -1,4 +1,5 @@
-import { showSuspension } from "./i18n.mjs";
+import { mountSchedules } from "./schedules.mjs";
+import { showSuspension, t } from "./i18n.mjs";
 
 import { guardedFetch } from "./trust.mjs";
 import { browserLanguage } from "./languages.mjs";
@@ -10,6 +11,11 @@ const params = new URLSearchParams(location.search);
 const user = params.get("user_id") || "default";
 const workspace = params.get("workspace_id") || "default";
 byId("identity").textContent = user + " / " + workspace;
+const repo = element("input", "");
+repo.name = "repo";
+repo.placeholder = t("schedules.optionalRepo", locale);
+repo.setAttribute("aria-label", repo.placeholder);
+byId("create").querySelector("button").before(repo);
 let current;
 let revision = 0;
 
@@ -67,6 +73,7 @@ async function load(preferred) {
 
 async function select(project) {
   if (current?.id !== project.id) {
+    mountSchedules(byId("schedules"), project, api, locale);
     byId("invite").reset();
     byId("post").reset();
   }
