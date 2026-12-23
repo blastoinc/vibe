@@ -32,6 +32,15 @@ with BLASTO_LOCAL_MODE=true. Preserve data and propagate suspended_unpaid
 as HTTP 402 with LICENSE_SUSPENDED and renewUrl. Never grant offline grace.
 Use formal usted in Spanish and avoid em dashes in both languages.
 
+## Compiled-only distribution
+
+Customer packages (the Docker image and Cloudflare Worker bundles) contain only
+minified production output. Never ship Vibe's raw server or browser source,
+source maps, tests or specs. Build the Worker with `worker/build.mjs` and the
+image with the multi-stage `Dockerfile`. CI checks both with
+`scripts/verify-compiled.mjs`. This applies only to Vibe's own shipped code,
+never to code customers write in Vibe.
+
 ## Trust & Guardrails
 
 Follow Blasto Core's `spec/trust-guardrails.blasto.json` v1. Discover each flag

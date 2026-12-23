@@ -15,6 +15,10 @@ jobs:
       - run: node ai/test-i18n.mjs
       - run: node --test ai/test-licensing.mjs
       - run: docker build -t blasto-vibe:ci .
+      - name: The image ships only compiled output
+        run: |
+          docker cp "$(docker create blasto-vibe:ci)":/app "$RUNNER_TEMP/image"
+          node scripts/verify-compiled.mjs "$RUNNER_TEMP/image"
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -38,6 +42,11 @@ jobs:
       - run: npm ci
       - run: node ai/test-database.mjs
       - run: node worker/build.mjs
+      - name: The Workers ship only compiled output
+        run: |
+          npx wrangler deploy --dry-run --minify --config worker/wrangler.jsonc --outdir "$RUNNER_TEMP/worker"
+          npx wrangler deploy --dry-run --minify --config wrangler.jsonc --outdir "$RUNNER_TEMP/gateway"
+          node scripts/verify-compiled.mjs --bundles "$RUNNER_TEMP/worker" "$RUNNER_TEMP/gateway"
       - run: node worker/test-worker.mjs local
       - run: node worker/test-worker.mjs d1
       - run: node worker/test-worker.mjs hyperdrive
