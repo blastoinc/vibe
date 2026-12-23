@@ -10,9 +10,9 @@ See the [end-to-end setup and architecture guide](docs/SETUP.md) for the web wor
 
 These files were copied from [`blastoinc/blasto`](https://github.com/blastoinc/blasto) `main` (commit `706ec8e`). `ai/vibe.mjs` and `ai/test-vibe.mjs` have since added model selection:
 
-- `ai/vibe.mjs` — offline Vibe reviewer for the develop, build and deploy samples
-- `ai/test-vibe.mjs` — checks for the Vibe reviewer
-- `ai/context.mjs` — helper module imported by `vibe.mjs` and `test-vibe.mjs`
+- `ai/vibe.mjs` - offline Vibe reviewer for the develop, build and deploy samples
+- `ai/test-vibe.mjs` - checks for the Vibe reviewer
+- `ai/context.mjs` - helper module imported by `vibe.mjs` and `test-vibe.mjs`
 - `ai/vibe-shop.json`, `ai/vibe-shop-replies.json`
 - `ai/vibe-steakhouse.json`, `ai/vibe-steakhouse-replies.json`
 - `ai/vibe-steakhouse-2.json`, `ai/vibe-steakhouse-2-replies.json`
@@ -225,8 +225,8 @@ for validation without saving. Omit the test body to check saved settings.
 
 | Section | Provider | Required fields | Optional fields |
 | --- | --- | --- | --- |
-| Either | local (default) | — | path |
-| database | d1 | binding, database_id | — |
+| Either | local (default) | - | path |
+| database | d1 | binding, database_id | - |
 | database | hyperdrive | binding, hyperdrive_id | connection_env |
 | object_storage | r2 | binding, bucket | endpoint, prefix |
 | object_storage | s3 | bucket, region, access_key_env, secret_key_env | endpoint, prefix |
@@ -330,3 +330,26 @@ object mapping lowercase Vibe account emails to individual Core bearer tokens.
 Verify the account email in Blasto Vibe before using AI. Provision each mapping only after confirming account ownership. Remove it when
 access ends. The service heartbeat token cannot enable AI. Configure each
 user's provider and model in Blasto Core. Leave the mapping unset for local excerpts.
+
+## Invite-only signup
+
+New owners and members need a Blasto invite code in addition to the owner
+key or member invitation. Send `invite_code` or `inviteCode` to
+`POST /api/auth/signup`. Existing accounts sign in without a code.
+Request access at [the waitlist](https://blasto.dev/#waitlist) or send
+`name` and `email` to `POST /api/v1/waitlist` (alias `/api/waitlist`).
+
+The account server uses `ADMIN_API_URL`, then `BLASTO_ADMIN_URL`, then
+`https://admin.blasto.dev`. It sends the code, email, username (defaulting
+to the local part of the email) and product `vibe` to
+`POST /api/v1/invites/redeem`. Each successful call consumes one use.
+
+Set `BLASTO_INVITE_SERVICE_SECRET` in the Worker or server secret manager
+to the same value as in Blasto Admin. Only the backend sends it in
+`X-Blasto-Service-Secret` during redemption. Never expose it to browsers
+or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
+or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
+Existing accounts can still sign in.
+
+For offline development or CI only, `BLASTO_INVITE_CODES` replaces redemption
+with a comma-separated list of reusable codes. This logs one warning per isolate. Leave it unset in production.

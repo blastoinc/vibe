@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 2,
+  "revision": 4,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -83,6 +83,11 @@
   },
   "invariants": [
     {
+      "id": "invite-only-signup",
+      "rule": "New accounts require both local authorization and successful Blasto Admin invite redemption before persistence. Never redeem on login or reset. Send BLASTO_INVITE_SERVICE_SECRET as X-Blasto-Service-Secret only on backend redemption with manual redirects and no browser Origin or Sec-Fetch-Mode. Fail closed without the secret unless BLASTO_INVITE_CODES overrides redemption for offline fixtures or CI, with one warning per isolate. Waitlist submissions grant no access.",
+      "severity": "must"
+    },
+    {
       "id": "local-recovery",
       "rule": "The loopback-only Node --serve mode provides versioned_migrations and crash_recovery_rollback independently of workspace storage. GET /api/health and GET /api/migrations/status report local state. POST /api/migrations/run supports dry_run. GET and POST /api/recovery/snapshots list and create snapshots. POST /api/recovery/rollback restores a verified snapshot and POST /api/recovery/crash-report records a crash. Preserve existing fields during migration and keep state, journal and snapshots in the private local data directory.",
       "severity": "must"
@@ -156,6 +161,11 @@
       "capabilities": [
         "health",
         "auth",
+        "invite_only_signup",
+        "waitlist_enabled",
+        "invite_codes",
+        "waitlist",
+
         "chat",
         "code",
         "voice_ws",
@@ -185,6 +195,65 @@
         "min_supported_version": "v1"
       },
       "endpoints": [
+        {
+          "method": "POST",
+          "path": "/api/auth/signup",
+          "auth": "none",
+          "request_fields": {
+            "email": { "type": "string", "required": true },
+            "password": { "type": "string", "required": true },
+            "token": { "type": "string", "required": true },
+            "invite_code": { "type": "string", "required": false },
+            "inviteCode": { "type": "string", "required": false },
+            "username": { "type": "string", "required": false },
+            "mobile": { "type": "boolean", "required": false },
+            "preferred_language": { "type": "string", "required": false },
+            "locale": { "type": "string", "required": false }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" },
+            "token": { "type": "string" }
+          },
+          "notes": "Require invite_code or inviteCode in addition to the owner key or member token. Flat success with token only for mobile. Errors include INVITE_REQUIRED (400), INVITE_INVALID (404), INVITE_REVOKED, INVITE_EXPIRED or INVITE_EXHAUSTED (410), ADMIN_UNAVAILABLE (503), INVITE_SERVICE_UNAVAILABLE (503 for missing credentials or Admin 401 or 503) and RATE_LIMITED (429 with Retry-After when supplied)."
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/waitlist",
+          "auth": "none",
+          "request_fields": {
+            "name": { "type": "string", "required": true },
+            "email": { "type": "string", "required": true },
+            "company": { "type": "string", "required": false },
+            "use_case": { "type": "string", "required": false },
+            "language": { "type": "string", "required": false },
+            "source": { "type": "string", "required": false }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" },
+            "api_version": { "type": "string" },
+            "data": { "type": "object" }
+          },
+          "notes": "Public JSON proxy. OPTIONS returns 204. Success returns data.request with id and pending status."
+        },
+        {
+          "method": "POST",
+          "path": "/api/waitlist",
+          "auth": "none",
+          "request_fields": {
+            "name": { "type": "string", "required": true },
+            "email": { "type": "string", "required": true },
+            "company": { "type": "string", "required": false },
+            "use_case": { "type": "string", "required": false },
+            "language": { "type": "string", "required": false },
+            "source": { "type": "string", "required": false }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" },
+            "api_version": { "type": "string" },
+            "data": { "type": "object" }
+          },
+          "notes": "Public JSON proxy. OPTIONS returns 204. Success returns data.request with id and pending status."
+        },
         {
           "method": "GET",
           "path": "/api/auth/me",
@@ -216,7 +285,7 @@
           "path": "/api/help/ask",
           "auth": "bearer_or_session",
           "request_fields": {
-            "messages": { "type": "array", "required": true, "description": "1–24 user or assistant messages of 1–4000 trimmed characters ending with a user turn." },
+            "messages": { "type": "array", "required": true, "description": "1-24 user or assistant messages of 1-4000 trimmed characters ending with a user turn." },
             "language": { "type": "string", "required": false },
             "platform": { "type": "string", "required": false },
             "page": { "type": "string", "required": false }
@@ -251,6 +320,10 @@
           "path": "/api/capabilities",
           "auth": "bearer_or_session",
           "response_fields": {
+            "invite_only_signup": { "type": "boolean", "description": "True on the account server." },
+            "waitlist_enabled": { "type": "boolean", "description": "True on the account server." },
+            "invite_codes": { "type": "boolean", "description": "True on the account server." },
+            "waitlist": { "type": "boolean", "description": "True on the account server." },
             "ok": {
               "type": "boolean"
             },
@@ -261,7 +334,7 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+          "notes": "Setup discovery is public and also lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Workspace discovery keeps the capabilities object."
         },
         {
           "method": "POST",
@@ -1280,6 +1353,26 @@
     }
   ],
   "consumes": [
+    {
+      "service": "admin",
+      "interface": "admin.signup.v1",
+      "api_version": "v1",
+      "required_capabilities": ["invite_codes", "waitlist", "invite_only_signup"],
+      "required_endpoints": [
+        {
+          "method": "POST",
+          "path": "/api/v1/invites/redeem",
+          "required_request_fields": ["code", "email", "username", "product"],
+          "required_response_fields": ["ok", "api_version", "data"]
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/waitlist",
+          "required_request_fields": ["name", "email", "company", "use_case", "language", "source"],
+          "required_response_fields": ["ok", "api_version", "data"]
+        }
+      ]
+    },
     {
       "service": "core",
       "interface": "core.jobs.v1",

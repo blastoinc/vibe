@@ -13,6 +13,12 @@ const catalog = lang => JSON.parse(readFileSync(join(web, "locales", lang + ".js
 const en = catalog("en");
 const es = catalog("es");
 
+const preview = readFileSync(join(web, "idea-preview.js"), "utf8");
+const bundled = JSON.parse(preview.match(/const catalogs = (\{[\s\S]*?\n\});/)[1]);
+for (const [language, strings] of Object.entries({ en, es })) {
+  assert.deepEqual(bundled[language], Object.fromEntries(Object.entries(strings).filter(([key]) => key.startsWith("idea."))));
+}
+
 const informal = new RegExp(
   String.raw`(?<![\p{L}\p{N}_])(?:tú|tu|tus|ti|contigo|tuy[oa]s?|te|puedes|quieres|tienes|decides|necesitas|debes|` +
   String.raw`sabes|haces|eliges|cambias|cambiáis|digas|puedas|quieras|tengas|hagas|necesites|pegues|inténtalo|pruébalo|conviértela)(?![\p{L}\p{N}_])`, "iu");
@@ -32,7 +38,7 @@ function checkSpanish(key, value) {
   const copy = value.replace(/{{\w+}}|{\w+}/g, " ").trim();
   assert.doesNotMatch(copy, informal, key + " must use usted");
   assert.doesNotMatch(copy, informalCommand, key + " must use formal commands");
-  if (!/^(?:[^—]*·\s*)?—$/u.test(value.trim())) assert.doesNotMatch(value, /—/u, key + " contains an em dash");
+
 }
 
 // The catalog includes all frozen guides and Help Assistant fallbacks.
@@ -43,6 +49,7 @@ assert.deepEqual(Object.keys(en).sort(), Object.keys(es).sort());
 for (const key of Object.keys(en)) {
   for (const value of [en[key], es[key]]) assert.ok(typeof value === "string" && value.trim(), key);
   assert.deepEqual(placeholders(en[key]), placeholders(es[key]), key);
+  for (const value of [en[key], es[key]]) assert.doesNotMatch(value, /[\u2013\u2014]/u, key);
   checkSpanish(key, es[key]);
 }
 assert.equal(t("account", "es-MX", { service: "ABC" }), es.account.replace("{{service}}", "ABC"));
@@ -51,6 +58,9 @@ for (const root of [web, import.meta.dirname]) {
   for (const file of readdirSync(root, { recursive: true })) {
     if (!/\.(?:[cm]?js|html|tsx?|jsx)$/.test(file) || /^test-/.test(file)) continue;
     const source = readFileSync(join(root, file), "utf8");
+    for (const [, key] of source.matchAll(/(?:data-(?:copy|placeholder|aria-label)="|\bcopy\(")([\w.]+)"(?!\s*\+)/g)) {
+      assert.ok(Object.hasOwn(en, key), file + " " + key);
+    }
     for (const [, , key] of source.matchAll(/\bt\s*\(\s*(["'`])([^"'`]+)\1\s*[,)]/g)) {
       for (const [lang, strings] of Object.entries({ en, es })) {
         assert.ok(Object.hasOwn(strings, key), file + " " + key);
