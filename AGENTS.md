@@ -29,13 +29,13 @@ base=$(mktemp) && git show origin/main:spec/service.json > "$base" &&
 ## Collaboration
 
 - **Tenancy:** each user's tenant is isolated by default. Share projects only explicitly, with RBAC checked on the server.
-- **Bots:** activity updates and item or milestone marks stay within the bot's granted scopes, are attributed server-side, and show in web, `vibe-app` and `bots-app`.
+- **Bots:** activity updates and item or milestone marks stay within the bot's granted scopes, are attributed server-side, and show in web, `vibe-mobile` and `bots-mobile`.
 - **Setup:** keep the guided setup wizard and architecture walkthrough current with the architecture.
 - **Email:** send through Core (Cloudflare Email Sending). Optional notifications honor preferences; verification and security/2FA email is always sent.
 
 ## App parity
 
-When a feature or API changes, keep the Flutter app in step with its web counterpart: `blastoinc/vibe-app` with `blastoinc/vibe`, and `blastoinc/bots-app` with `blastoinc/bots`.
+When a feature or API changes, keep the Flutter app in step with its web counterpart: `blastoinc/vibe-mobile` with `blastoinc/vibe`, and `blastoinc/bots-mobile` with `blastoinc/bots`.
 
 ## Branding
 

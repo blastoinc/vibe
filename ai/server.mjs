@@ -92,9 +92,12 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
     return { mode: mail.mode, configured: mail.mode !== "outbox",
       tested: mail.mode !== "outbox" && state.test === config };
   }
+  function heartbeatToken(service) {
+    if (service === "core") return env.CORE_API_TOKEN || env.VIBE_CORE_TOKEN;
+    return env["VIBE_" + service.toUpperCase() + "_TOKEN"];
+  }
   function walkthrough(user) {
-    const active = service => !!env["VIBE_" + service.toUpperCase() + "_TOKEN"] &&
-      state[service] > now() - 5 * minute;
+    const active = service => !!heartbeatToken(service) && state[service] > now() - 5 * minute;
     const paired = state.sessions.some(s => s.mobile && s.email === user.email && s.expires > now());
     const step = (id, label, ready, fallback = "pending") =>
       ({ id, label, status: ready ? "complete" : fallback });
@@ -143,7 +146,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       user: user ? { email: user.email, role: user.role, verified: user.verified } : null };
     if (path === "POST /api/setup/heartbeat") {
       check(["worker", "core", "bots"].includes(body.service));
-      check(bearer && bearer === env["VIBE_" + body.service.toUpperCase() + "_TOKEN"], 403);
+      check(bearer && bearer === heartbeatToken(body.service), 403);
       state[body.service] = now();
       save();
       return ok;
