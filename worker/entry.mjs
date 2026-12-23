@@ -13,14 +13,16 @@ import settingsHtml from "../ai/settings.html";
 
 const STATE = "/data/vibe-state.json";
 const ACCOUNTS = "/data/vibe-accounts.json";
+// Fixed internal origin for the account server's same-origin checks. Never shown to users.
 const CANONICAL = "https://vibe.blastolabs.com";
+const PUBLIC_ORIGIN = "x-blasto-public-origin";
 
 function seedAssets() {
   for (const [path, b64] of Object.entries(assets)) seed("/blasto-assets" + path, Buffer.from(b64, "base64"));
   seed("/blasto-assets/ai/settings.html", Buffer.from(settingsHtml));
 }
 
-// With VIBE_DATABASE set, both servers save to D1 or MySQL and this object only orders the writes.
+// With VIBE_DATABASE or BLASTO_DATABASE set, both servers save to D1 or MySQL and this object only orders the writes.
 // Existing Durable Object data is copied in the first time and stays as it was.
 let documents;
 async function openDocuments(env) {
@@ -47,7 +49,8 @@ let accountHandler;
 function accountsApp(env) {
   if (!accountHandler) {
     const appEnv = { ...env, VIBE_URL: CANONICAL, VIBE_DB: ACCOUNTS };
-    const { server } = createVibe({ env: appEnv, document: documents.accounts });
+    const { server } = createVibe({ env: appEnv, document: documents.accounts,
+      publicOrigin: req => req.headers[PUBLIC_ORIGIN] });
     server.listen(3001);
     accountHandler = httpServerHandler(server);
   }
@@ -101,18 +104,23 @@ async function sessionUser(request, env) {
   return data && data.user ? data.user : null;
 }
 
-function withCanonicalOrigin(request) {
-  const origin = request.headers.get("origin");
-  if (!origin) return request;
+// The address for links in account emails: VIBE_URL, or the address this request came to.
+function publicOrigin(request, env) {
+  const configured = URL.parse(env.VIBE_URL || "");
+  if (configured && /^https?:$/.test(configured.protocol)) return configured.origin;
   const url = new URL(request.url);
-  try {
-    if (new URL(origin).host === url.host) {
-      const headers = new Headers(request.headers);
-      headers.set("origin", CANONICAL);
-      return new Request(request, { headers });
-    }
-  } catch {}
-  return request;
+  // Links carry one-time tokens, so only local development may use HTTP.
+  if (!["localhost", "127.0.0.1"].includes(url.hostname)) url.protocol = "https:";
+  return url.origin;
+}
+
+function accountRequest(request, env) {
+  const headers = new Headers(request.headers);
+  // Always overwritten, so a visitor cannot choose where email links point.
+  headers.set(PUBLIC_ORIGIN, publicOrigin(request, env));
+  const origin = headers.get("origin");
+  if (origin && URL.parse(origin)?.host === new URL(request.url).host) headers.set("origin", CANONICAL);
+  return new Request(request, { headers });
 }
 
 function asUser(request, user) {
@@ -149,7 +157,7 @@ export class VibeDO extends DurableObject {
     }
     const url = new URL(request.url);
     const p = url.pathname;
-    if (isAccountPath(p)) return accountsApp(this.env).fetch(withCanonicalOrigin(request));
+    if (isAccountPath(p)) return accountsApp(this.env).fetch(accountRequest(request, this.env));
 
     const user = await sessionUser(request, this.env);
     if (!user) {

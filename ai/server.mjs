@@ -77,10 +77,12 @@ const events = {
 };
 
 export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fetch, file = env.VIBE_DB, document, now = Date.now,
-  mail = createMailer(env, fetch, item => {
+  publicOrigin, mail = createMailer(env, fetch, item => {
     if (env.VIBE_DEV_OUTBOX === "1") console.log(item.text);
   }) } = {}) {
   const origin = new URL(env.VIBE_URL || "http://localhost:8787").origin;
+  // The Worker supplies the address for email links per request. Origin checks always use origin.
+  const emailOrigin = req => publicOrigin?.(req) ?? origin;
   const { redeem, waitlist } = signupService(env, sendAdmin);
   const pending = new Set();
   const database = accounts(document ?? file, now);
@@ -124,16 +126,16 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
   function background(promise) {
     promise.catch(() => console.warn("Blasto Vibe email delivery failed"));
   }
-  async function link(email, type) {
+  async function link(email, type, base) {
     const token = issue(email, type);
-    return send(email, type, { url: origin + "/#" + type + "=" + token });
+    return send(email, type, { url: base + "/#" + type + "=" + token });
   }
-  async function notify(email, event, detail) {
+  async function notify(email, event, detail, base) {
     check(Object.hasOwn(events, event) && typeof detail === "string" && detail.length <= 1000);
     const target = find(email);
     check(target, 404);
     if (target.verified && target.preferences[event]) {
-      await send(email, "notification", { message: [events[event], detail].filter(Boolean).join("\n"), url: origin });
+      await send(email, "notification", { message: [events[event], detail].filter(Boolean).join("\n"), url: base });
     }
   }
   async function route(req, res) {
@@ -144,6 +146,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
     const session = lookup(state.sessions, bearer || cookie);
     const user = session && find(session.email);
     const ok = { ok: true };
+    const base = emailOrigin(req);
     if (path === "GET /api/capabilities") return discoveryWithTrust(discovery, options);
     if (path === "GET /api/auth/me") return { ...discovery, help_scope: user ? helpScope(user) : null,
       ownerNeeded: !state.users.length,
@@ -159,7 +162,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       const email = typeof body.email === "string" ? body.email.toLowerCase() : "";
       if (!limited(email, "reset")) {
         setImmediate(() => {
-          if (find(email)) background(link(email, "password_reset"));
+          if (find(email)) background(link(email, "password_reset", base));
         });
       }
       return ok;
@@ -214,8 +217,8 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       state.sessions.push({ hash: digest(token), email, mobile, expires: now() + 7 * day });
       save();
       if (signup) {
-        background(send(email, "welcome_signup", { url: origin }));
-        if (!account.verified) background(link(email, "email_verification"));
+        background(send(email, "welcome_signup", { url: base }));
+        if (!account.verified) background(link(email, "email_verification", base));
       }
       if (mobile) return { ...ok, token };
       res.setHeader("Set-Cookie", "vibe=" + token + "; Path=/; HttpOnly; SameSite=Strict" +
@@ -223,7 +226,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       return ok;
     }
     if (path === "POST /api/notifications/email" && bearer && bearer === env.VIBE_WORKER_TOKEN) {
-      await notify(address(body.email), body.event, body.message ?? "");
+      await notify(address(body.email), body.event, body.message ?? "", base);
       return ok;
     }
     check(user, 401, "Sign in first");
@@ -234,7 +237,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
         return ok;
       case "POST /api/auth/verify-email/request":
         check(!limited(user.email, "verify"), 429, "Try again in 15 minutes");
-        await link(user.email, "email_verification");
+        await link(user.email, "email_verification", base);
         return ok;
       case "POST /api/setup/walkthrough/progress":
         check(typeof body.dismissed === "boolean");
@@ -264,11 +267,11 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       case "POST /api/invites": {
         const email = address(body.email);
         check(!find(email));
-        await link(email, "invite");
+        await link(email, "invite", base);
         return ok;
       }
       case "POST /api/notifications/email":
-        await notify(address(body.email), body.event, body.message ?? "");
+        await notify(address(body.email), body.event, body.message ?? "", base);
         return ok;
       default: check(false, 404);
     }

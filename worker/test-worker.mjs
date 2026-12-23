@@ -44,15 +44,22 @@ if (provider !== "local") {
   const id = provider === "d1" ? "00000000-0000-4000-8000-000000000000" : "0".repeat(32);
   execFileSync(process.execPath, ["worker/setup.mjs", "--database", provider, "--id", id], { cwd: root, stdio: "inherit" });
 }
-writeFileSync(join(dir, "env"), Object.entries({ BLASTO_LICENSE_KEY: "test", BLASTO_LOCAL_MODE: "true",
+const configure = extra => writeFileSync(join(dir, "env"), Object.entries({ BLASTO_LICENSE_KEY: "test", BLASTO_LOCAL_MODE: "true",
   BLASTO_ADMIN_URL: "http://127.0.0.1:" + admin.address().port, VIBE_OWNER_KEY: "bootstrap", BLASTO_INVITE_CODES: "CI-CODE",
   LICENSE_ED25519_PUBLIC_KEY: publicKey.export({ type: "spki", format: "der" }).toString("base64url"),
+  VIBE_DEV_OUTBOX: "1", ...extra,
 }).map(([key, value]) => key + "=" + value + "\n").join(""));
 
 let child;
+let output = "";
 async function start() {
   child = spawn("npx", ["wrangler", "dev", "--config", config, "--ip", "127.0.0.1", "--port", "8799",
-    "--persist-to", join(dir, "state"), "--env-file", join(dir, "env")], { cwd: root, env, stdio: "inherit", detached: true });
+    "--persist-to", join(dir, "state"), "--env-file", join(dir, "env")],
+    { cwd: root, env, stdio: ["inherit", "pipe", "inherit"], detached: true });
+  child.stdout.on("data", chunk => {
+    output += chunk;
+    process.stdout.write(chunk);
+  });
   for (let attempt = 0; attempt < 90; attempt++) {
     assert.equal(child.exitCode, null, "wrangler dev exited");
     if (await fetch(base + "/").then(response => response.ok, () => false)) return;
@@ -66,15 +73,24 @@ async function stop() {
   process.kill(-child.pid, "SIGTERM");
   await exited;
 }
-async function call(path, { token, body, status = 200 } = {}) {
+// Without email settings the Worker prints each message, so the links can be read from its output.
+async function verificationLink(token, origin) {
+  output = "";
+  await call("auth/verify-email/request", { token, body: {}, origin: base });
+  const link = origin + "/#email_verification=";
+  for (let attempt = 0; attempt < 20 && !output.includes(link); attempt++) await sleep(250);
+  assert.ok(output.includes(link), "The email must link to " + origin);
+}
+async function call(path, { token, body, origin, status = 200 } = {}) {
   const response = await fetch(base + "/api/" + path, { method: body ? "POST" : "GET", body: body && JSON.stringify(body),
-    headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) } });
+    headers: { "Content-Type": "application/json", ...(origin && { Origin: origin }), ...(token && { Authorization: "Bearer " + token }) } });
   const text = await response.text();
   assert.equal(response.status, status, path + " " + text);
   return JSON.parse(text);
 }
 
 try {
+  configure();
   await start();
   const account = { email: "owner@example.org", password: "correct horse battery", mobile: true };
   await call("projects", { status: 401 });
@@ -83,6 +99,7 @@ try {
   assert.equal(database.provider, provider);
   assert.equal(database.recommended, "hyperdrive");
   await call("projects", { token, body: { name: "Kept in " + provider } });
+  await verificationLink(token, base);
   await stop();
 
   // Without the Durable Object's own data, only the selected database can bring the state back.
@@ -91,8 +108,12 @@ try {
     assert.ok(existsSync(objects));
     rmSync(objects, { recursive: true });
   }
+  configure({ VIBE_URL: "https://vibe.example.org/" });
   await start();
-  const login = await call("auth/login", { body: account });
+  // VIBE_URL changes email links only. Sign-in still accepts the address in use and no other site.
+  await call("auth/login", { body: account, origin: "https://other.example.org", status: 403 });
+  const login = await call("auth/login", { body: account, origin: base });
+  await verificationLink(login.token, "https://vibe.example.org");
   const { projects } = await call("projects", { token: login.token });
   assert.deepEqual(projects.map(project => project.name), ["Kept in " + provider]);
   console.log("Blasto Vibe Worker checks passed with " + provider);

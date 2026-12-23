@@ -200,7 +200,11 @@ and installer developers.
 
 To set it by hand on Cloudflare run `node worker/setup.mjs` and follow [the Worker guide](worker/README.md).
 On your own server follow [self-hosting](docs/self-hosting.md). Existing installs
-keep their storage until `VIBE_DATABASE` is set.
+keep their storage until `VIBE_DATABASE` or `BLASTO_DATABASE` is set.
+
+Vibe also accepts Core's shared names. `BLASTO_DATABASE=hyperdrive_mysql` means
+Hyperdrive on Cloudflare and direct MySQL through `MYSQL_URL` on your own server.
+`BLASTO_DATABASE=d1` means D1. `VIBE_DATABASE` and `VIBE_DATABASE_URL` win when set.
 
 ## Independent Vibe storage
 

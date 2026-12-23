@@ -45,6 +45,7 @@
         "The cloudflare-worker runtime has no durable local filesystem.",
         "Durable and blob backends are chosen independently.",
         "VIBE_DATABASE selects hyperdrive (binding HYPERDRIVE, MySQL only, caching disabled), d1 (binding DB), mysql (VIBE_DATABASE_URL, for self-hosted Node) or local. Unset means local: a private file on Node, Durable Object storage on Workers.",
+        "When VIBE_DATABASE is unset, BLASTO_DATABASE from Core's shared install applies: hyperdrive_mysql means the HYPERDRIVE binding on Workers and direct MySQL on Node, d1 means the DB binding. MYSQL_URL is used when VIBE_DATABASE_URL is unset. VIBE_* names take precedence.",
         "Acknowledge a write only after the selected database commits it. Refuse a save based on a stale version."
       ]
     },
@@ -153,7 +154,7 @@
     },
     {
       "id": "email-preferences",
-      "rule": "Email goes through Core using Cloudflare Email Sending; optional notifications honor user preferences, while verification and security/2FA email is always sent.",
+      "rule": "Email goes through Core using Cloudflare Email Sending; optional notifications honor user preferences, while verification and security/2FA email is always sent. Links in account email use the deployment's own address: VIBE_URL when set, otherwise the request origin on the Worker.",
       "severity": "must"
     },
     {

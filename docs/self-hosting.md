@@ -53,7 +53,7 @@ generates everything else, stores it in the host's secret manager and never show
 
 | Setting | Where it comes from |
 | --- | --- |
-| Domain | The user. Set `VIBE_URL` to its HTTPS origin on the Node setup server. The Worker has [a fixed address](../worker/README.md#domain) for now. |
+| Domain | The user. Set `VIBE_URL` to its HTTPS origin on the Node setup server. The Worker uses the address it is served on, or [`VIBE_URL`](../worker/README.md#domain) when set. |
 | Database | The user's choice. Hyperdrive with MySQL is preselected. On Cloudflare run `node worker/setup.mjs --database hyperdrive` or `d1` with `--id`. On other hosts set `VIBE_DATABASE=mysql` and `VIBE_DATABASE_URL`. |
 | License values above | Blasto Admin |
 | `VIBE_OWNER_KEY` | Generated. Open `<Vibe address>/#invite=<owner key>` for the user, which fills the key into the signup form. Treat that link as a secret. |
@@ -92,6 +92,13 @@ INSERT, UPDATE and DELETE on it. Keep the URL in the secret manager.
 Set both for `ai/vibe-server.mjs` and `ai/server.mjs`. Run `npm ci --omit=dev`
 once in a source checkout. The image already contains the driver. Pass
 `-e VIBE_DATABASE -e VIBE_DATABASE_URL` to `docker run`.
+
+Vibe also accepts the names Core uses, `BLASTO_DATABASE=hyperdrive_mysql` and
+`MYSQL_URL`. On a server `hyperdrive_mysql` means a direct MySQL connection. A
+`VIBE_` name wins over the matching shared name when both are set. Give Vibe its
+own database and write TLS options as shown above, not in Core's `ssl_ca` form.
+`BLASTO_DATABASE=d1` needs a Cloudflare binding, so Vibe does not start with it
+on a server unless `VIBE_DATABASE` selects another database.
 
 The first start copies the existing `VIBE_STATE` and `VIBE_DB` files into the
 database. The files stay as they were and receive no more changes. Keep one
