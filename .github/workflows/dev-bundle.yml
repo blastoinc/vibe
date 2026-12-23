@@ -1,0 +1,23 @@
+name: Dev stack bundle
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node worker/build.mjs
+      - name: Build the compiled Worker bundle
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: npx wrangler deploy --dry-run --minify --config worker/wrangler.jsonc --outdir "$RUNNER_TEMP/dev-bundle"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dev-bundle
+          path: ${{ runner.temp }}/dev-bundle
+          if-no-files-found: error
