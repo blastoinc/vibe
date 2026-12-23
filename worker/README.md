@@ -31,6 +31,9 @@ node worker/setup.mjs --database d1 --id <d1-database-id>
 | D1 | `d1` | `DB` | `npx wrangler d1 create blasto-vibe` |
 | Durable Object storage (when unset) | `local` | none | nothing to create |
 
+When `VIBE_DATABASE` is unset, the Worker also accepts Core's `BLASTO_DATABASE`:
+`hyperdrive_mysql` uses the `HYPERDRIVE` binding and `d1` uses the `DB` binding.
+
 Keep Hyperdrive caching disabled. A cached read could load old state. The MySQL user needs
 CREATE, SELECT, INSERT, UPDATE and DELETE on its database. Vibe creates its two tables,
 `vibe_documents` and `vibe_document_parts`, on first use.
@@ -60,9 +63,20 @@ redeemed through Admin, which needs `BLASTO_INVITE_SERVICE_SECRET`.
 
 ## Domain
 
-`entry.mjs` sets the public address to `https://vibe.blastolabs.com`. Links in account emails
-use that address even when the Worker runs on another domain, and `VIBE_URL` does not change
-it. This must become configurable before the Worker is installed on a customer's domain.
+Links in account emails point to the customer's own Vibe address:
+
+1. `VIBE_URL`, when it is set to an HTTP or HTTPS address such as `https://vibe.example.com`.
+   Only its origin is used.
+2. Otherwise the address of the request that caused the email. It always uses HTTPS, except on
+   `localhost` and `127.0.0.1`.
+
+`VIBE_URL` is optional. Set it when the Worker answers on more than one domain and emails should
+always use the same one. Add it under `vars` in the configuration you deploy. It changes email
+links only. Sign-in works on every domain that serves the Worker.
+
+`CANONICAL` in `entry.mjs` is a fixed internal origin. The Worker replaces a same-origin `Origin`
+header with it so that the account server's origin check passes on any domain. Requests from
+other sites are still rejected.
 
 ## Deploy
 

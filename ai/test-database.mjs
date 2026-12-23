@@ -18,6 +18,33 @@ await assert.rejects(openDatabase({ VIBE_DATABASE: "hyperdrive",
   HYPERDRIVE: { host: "db", connectionString: "postgres://db" } }), /MySQL/);
 await assert.rejects(openDatabase({ VIBE_DATABASE: "mysql", VIBE_DATABASE_URL: "mysql://root@127.0.0.1:1/vibe" }));
 
+// Core's shared names apply when the VIBE_* names are unset or empty.
+const shared = { BLASTO_DATABASE: "hyperdrive_mysql", MYSQL_URL: url };
+const unreachable = "mysql://root@127.0.0.1:1/vibe";
+assert.equal((await openDatabase(shared)).provider, "mysql");
+assert.equal((await openDatabase({ ...shared, VIBE_DATABASE: "", VIBE_DATABASE_URL: "" })).provider, "mysql");
+assert.equal((await openDatabase({ VIBE_DATABASE: "mysql", MYSQL_URL: url })).provider, "mysql");
+assert.equal((await openDatabase({ VIBE_DATABASE: "mysql", VIBE_DATABASE_URL: url,
+  BLASTO_DATABASE: "d1", MYSQL_URL: unreachable })).provider, "mysql");
+assert.equal(await openDatabase({ ...shared, VIBE_DATABASE: "local" }), null);
+assert.equal(await openDatabase({ BLASTO_DATABASE: "", MYSQL_URL: "" }), null);
+assert.equal(await openDatabase({ MYSQL_URL: url }), null);
+await assert.rejects(openDatabase({ BLASTO_DATABASE: "hyperdrive_mysql" }), /MYSQL_URL/);
+// Core's older Compose file passes d1 to Vibe on a server, which keeps its files. A Worker needs the binding.
+assert.equal(await openDatabase({ BLASTO_DATABASE: "d1", MYSQL_URL: "" }), null);
+const runtime = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+Object.defineProperty(globalThis, "navigator", { value: { userAgent: "Cloudflare-Workers" }, configurable: true });
+try {
+  await assert.rejects(openDatabase({ BLASTO_DATABASE: "d1" }), /named DB/);
+} finally {
+  Object.defineProperty(globalThis, "navigator", runtime);
+}
+await assert.rejects(openDatabase({ BLASTO_DATABASE: "other" }), /BLASTO_DATABASE must be hyperdrive_mysql or d1/);
+await assert.rejects(openDatabase({ ...shared,
+  HYPERDRIVE: { host: "db", connectionString: "postgres://db" } }), /HYPERDRIVE binding must point to a MySQL/);
+const DB = { prepare: () => ({ bind: () => ({}) }), batch: async list => list.map(() => ({ results: [], meta: { changes: 0 } })) };
+assert.equal((await openDatabase({ BLASTO_DATABASE: "d1", DB })).provider, "d1");
+
 const env = { VIBE_DATABASE: "mysql", VIBE_DATABASE_URL: url, VIBE_OWNER_KEY: "bootstrap", BLASTO_INVITE_CODES: "CI-CODE" };
 const servers = [];
 async function serve(server) {

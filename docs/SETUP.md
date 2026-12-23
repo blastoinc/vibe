@@ -58,7 +58,7 @@ Without sending credentials, messages go to the last 100 entries in `createVibe(
 
 ## 2. Plan storage and tenant boundaries
 
-Setup offers Hyperdrive with MySQL (recommended) or D1. The stack installer applies the choice. To do it by hand on Cloudflare, use Hyperdrive with MySQL or D1 as described in [the Worker guide](../worker/README.md). On your own server set `VIBE_DATABASE=mysql` and `VIBE_DATABASE_URL`, as described in [self-hosting](self-hosting.md). Without `VIBE_DATABASE`, Vibe uses the local files below. The owner sees the active database and the choices under **Database** in Workspace settings.
+Setup offers Hyperdrive with MySQL (recommended) or D1. The stack installer applies the choice. To do it by hand on Cloudflare, use Hyperdrive with MySQL or D1 as described in [the Worker guide](../worker/README.md). On your own server set `VIBE_DATABASE=mysql` and `VIBE_DATABASE_URL`, as described in [self-hosting](self-hosting.md). Without `VIBE_DATABASE` or `BLASTO_DATABASE`, or with only `BLASTO_DATABASE=d1` on your own server, Vibe uses the local files below. The owner sees the active database and the choices under **Database** in Workspace settings.
 
 Run **one Node process per workspace**. The default `.vibe.json` stores scrypt password hashes, SHA-256 token and session digests, preferences, and setup progress. Vibe replaces the file on updates. Choose a private persistent directory with write access and back it up securely. Use separate files, hosts, owner keys and integration credentials for different tenants. There is no tenant selector or cross-workspace access. Stop the process before restoring a backup. Multiple replicas sharing the file are unsupported.
 
