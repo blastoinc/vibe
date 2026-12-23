@@ -2,6 +2,19 @@
 
 Blasto Vibe is the commercial AI coding workspace. This repository is private.
 
+## Install
+
+People who install Vibe need to know their domain at most and should never have to
+paste a key. Start with [Install Blasto Vibe](docs/SETUP.md#install-blasto-vibe).
+
+- The [stack installer](https://github.com/blastoinc/stack-installer) handles the
+  technical setup, with windows or on the command line. It is still in development.
+- [Blasto Node](https://github.com/blastoinc/node-desktop) installs compute and the
+  AI worker.
+- Setup offers **Hyperdrive with MySQL (recommended)** or **D1**.
+
+The rest of this README is for developers and administrators.
+
 See [self-hosting](docs/self-hosting.md) and the [commercial license](LICENSE) before starting any HTTP server. Workers, Docker and local Node require an Ed25519 license and live check-in. Offline sample review remains separate.
 
 Marketing pages and site assets for Blasto Vibe (`blasto.dev/vibe/`) now live in the unified private website repository [`blastoinc/website`](https://github.com/blastoinc/website).
@@ -173,7 +186,9 @@ For embedding, pass a Fetch `Request` and a reusable `createVibeStore()` to
 ## Database
 
 Setup offers two standard choices. Hyperdrive with MySQL is recommended because it
-is more reliable. D1 is supported and works well for many workspaces.
+is more reliable. D1 is supported and works well for many workspaces. The stack
+installer applies the choice for the user. The settings below are for administrators
+and installer developers.
 
 | Choice | Runs on | `VIBE_DATABASE` | Also needs |
 | --- | --- | --- | --- |
@@ -182,7 +197,7 @@ is more reliable. D1 is supported and works well for many workspaces.
 | MySQL, connected directly | Your own server | `mysql` | `VIBE_DATABASE_URL` |
 | Built-in storage (when unset) | Either | `local` | `VIBE_DB` and `VIBE_STATE` files on Node |
 
-On Cloudflare run `node worker/setup.mjs` and follow [the Worker guide](worker/README.md).
+To set it by hand on Cloudflare run `node worker/setup.mjs` and follow [the Worker guide](worker/README.md).
 On your own server follow [self-hosting](docs/self-hosting.md). Existing installs
 keep their storage until `VIBE_DATABASE` is set.
 

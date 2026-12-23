@@ -10,10 +10,13 @@ https://vibe.blasto.dev and https://vibe.blastolabs.com serve.
 - `vibe-bundle.mjs`, `account-bundle.mjs` and `assets.mjs` are generated and not committed.
   Run `npm ci && node worker/build.mjs` before every deploy.
 
+This guide is for administrators and installer developers. To install Vibe without technical
+steps, start with [Install Blasto Vibe](../docs/SETUP.md#install-blasto-vibe).
+
 ## Database
 
-Choose the database before deploying. The command asks for the choice and recommends
-Hyperdrive with MySQL. It writes the private file `worker/wrangler.local.jsonc`.
+Choose the database before deploying. An installer passes `--database` and `--id`. Without
+them the command asks for the choice and recommends Hyperdrive with MySQL. It writes the private file `worker/wrangler.local.jsonc`.
 
 ```sh
 node worker/setup.mjs
@@ -54,6 +57,14 @@ Durable Object does not trust them from visitors:
 The first account is the owner. Creating it needs the `VIBE_OWNER_KEY` secret and an invite
 code. With `BLASTO_INVITE_CODES` set, the code is checked against that list. Otherwise it is
 redeemed through Admin, which needs `BLASTO_INVITE_SERVICE_SECRET`.
+
+## Domain
+
+`entry.mjs` sets the public address to `https://vibe.blastolabs.com`. Links in account emails
+use that address even when the Worker runs on another domain, and `VIBE_URL` does not change
+it. This must become configurable before the Worker is installed on a customer's domain.
+
+## Deploy
 
 Deploy with `npx wrangler deploy --config worker/wrangler.local.jsonc` after choosing a database.
 An install that keeps Durable Object storage uses `--config worker/wrangler.jsonc`.

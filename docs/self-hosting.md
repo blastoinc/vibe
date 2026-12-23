@@ -1,5 +1,8 @@
 # Deploy Blasto Vibe
 
+This guide is for administrators and installer developers. To install Vibe without
+technical steps, start with [Install Blasto Vibe](SETUP.md#install-blasto-vibe).
+
 The [commercial license](../LICENSE) applies to every deployment. By default the
 workspace uses a single writable JSON state file. Keep one process per file, back up
 the volume before upgrades and restore only while the process is stopped.
@@ -43,6 +46,24 @@ administrator authentication, mount `handleLicenseRequest` before the gate for
 `website/public/vibe/settings.html` there. Keep dataDir private. An environment
 key overrides saved activation and prevents replacement.
 
+## What an installer supplies
+
+The user chooses a database and gives a domain at most. An installer obtains or
+generates everything else, stores it in the host's secret manager and never shows it.
+
+| Setting | Where it comes from |
+| --- | --- |
+| Domain | The user. Set `VIBE_URL` to its HTTPS origin on the Node setup server. The Worker has [a fixed address](../worker/README.md#domain) for now. |
+| Database | The user's choice. Hyperdrive with MySQL is preselected. On Cloudflare run `node worker/setup.mjs --database hyperdrive` or `d1` with `--id`. On other hosts set `VIBE_DATABASE=mysql` and `VIBE_DATABASE_URL`. |
+| License values above | Blasto Admin |
+| `VIBE_OWNER_KEY` | Generated. Open `<Vibe address>/#invite=<owner key>` for the user, which fills the key into the signup form. Treat that link as a secret. |
+| `BLASTO_INVITE_SERVICE_SECRET` | The same value as in Blasto Admin |
+| `VIBE_CORE_TOKEN`, `VIBE_BOTS_TOKEN`, `VIBE_WORKER_TOKEN` | Generated, one for each connected service |
+| Email settings | The Cloudflare account, as described in [email setup](SETUP.md#3-enable-cloudflare-email-sending) |
+
+The user still types an email, a password and a Blasto invite code to create the
+owner account. Blasto Node sets up compute and the AI worker separately.
+
 ## Node, Docker and VPS
 
 With Node 22 and the variables above, run `node ai/vibe-server.mjs` and open
@@ -58,7 +79,8 @@ docker run --name vibe -p 127.0.0.1:3000:3000 -v vibe-data:/data \
 
 ### MySQL
 
-Hyperdrive and D1 are Cloudflare bindings. On your own server connect to MySQL
+Hyperdrive and D1 are Cloudflare bindings, so the recommended MySQL choice uses a
+direct connection outside Cloudflare. On your own server connect to MySQL
 8 or later directly. Create an empty database and a user with CREATE, SELECT,
 INSERT, UPDATE and DELETE on it. Keep the URL in the secret manager.
 
@@ -113,10 +135,12 @@ configuration and route the public hostname only to that Worker. Source map
 uploads are disabled. The gateway checks every request before forwarding.
 Keep the database or file storage on the origin. The Worker has no durable filesystem.
 
-## One-Click Local Machine Install
+## Local machine install
 
-The full Blasto installer supplies Core, Vibe and a default auto-registered
-local Blasto worker. The standalone Vibe image does not include the installer.
+The stack installer sets up the Blasto services. Blasto Node installs compute and
+the AI worker on the same machine or another one. The standalone Vibe image
+includes neither. The settings below are what a local installation needs.
+
 Choose plain `http://localhost` or bundled Caddy with `tls internal` for
 `https://*.localhost` (for example `https://vibe.localhost`). Trust the local
 Caddy root only on the intended machine. Keep proxy listeners on loopback
