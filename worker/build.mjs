@@ -1,5 +1,5 @@
 // Builds the Cloudflare Worker bundle for the Vibe origin (Durable Object) from ai/ sources.
-// Usage: npm install --no-save esbuild && node worker/build.mjs
+// Usage: npm ci && node worker/build.mjs
 import { build } from "esbuild";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -16,7 +16,7 @@ const fsAlias = {
 
 await build({
   entryPoints: [join(root, "ai/vibe-server.mjs")], bundle: true, platform: "node", format: "esm",
-  outfile: join(W, "vibe-bundle.mjs"), plugins: [fsAlias],
+  outfile: join(W, "vibe-bundle.mjs"), plugins: [fsAlias], external: ["mysql2/promise"],
 });
 let vibe = readFileSync(join(W, "vibe-bundle.mjs"), "utf8");
 vibe = vibe.replace(/readFileSync\(new URL\("\.\.\/website\/public" \+ url\.pathname, import\.meta\.url\)\)/g,
@@ -25,7 +25,7 @@ writeFileSync(join(W, "vibe-bundle.mjs"), vibe);
 
 await build({
   entryPoints: [join(root, "ai/server.mjs")], bundle: true, platform: "node", format: "esm",
-  outfile: join(W, "account-bundle.mjs"), plugins: [fsAlias],
+  outfile: join(W, "account-bundle.mjs"), plugins: [fsAlias], external: ["mysql2/promise"],
 });
 let acct = readFileSync(join(W, "account-bundle.mjs"), "utf8");
 acct = acct.replace(/new URL\("\.\.\/website\/public([^"]*)"(?:, import\.meta\.url)?\)/g, '"/blasto-assets$1"');
