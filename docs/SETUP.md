@@ -113,6 +113,8 @@ For an optional Worker caller, copy the commented fragment in [wrangler.jsonc](.
 
 ## 5. Connect services and notifications
 
+In protected deployments, open-source [core-safety](https://github.com/blastoinc/core-safety) screens coding prompts and agent outputs at the Blasto Core front door. Dual-use coding and defensive security work remain allowed.
+
 Set `CORE_URL` to the trusted Blasto Core HTTPS origin for Help and Trust. Vibe falls back to `VIBE_CORE_URL` if `CORE_URL` is unset or empty. Supply personal credentials through [`VIBE_CORE_USER_TOKENS`](../README.md#help--docs).
 
 Generate distinct heartbeat secrets for `CORE_API_TOKEN`, `VIBE_BOTS_TOKEN`, and `VIBE_WORKER_TOKEN` on the Vibe host. Vibe falls back to `VIBE_CORE_TOKEN` if `CORE_API_TOKEN` is unset or empty. Give each caller only its own secret. Restart Vibe. Configure each service to send a heartbeat every minute while healthy. For example, from the worker environment run

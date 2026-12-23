@@ -338,6 +338,8 @@ and `CORE_API_TOKEN`, respectively, are unset or empty.
 
 ## Trust & Guardrails
 
+In protected deployments, open-source [core-safety](https://github.com/blastoinc/core-safety) screens coding prompts and agent outputs at the Blasto Core front door. Dual-use coding and defensive security work remain allowed.
+
 Use the same private `VIBE_DB`, `CORE_URL` and `VIBE_CORE_USER_TOKENS`
 configuration described above on the account, workspace, bridge and source
 control servers. Use a verified account and a personal Blasto Core bearer

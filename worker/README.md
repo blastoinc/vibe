@@ -80,5 +80,7 @@ other sites are still rejected.
 
 ## Deploy
 
+In protected deployments, open-source [core-safety](https://github.com/blastoinc/core-safety) screens coding prompts and agent outputs at the Blasto Core front door. Dual-use coding and defensive security work remain allowed.
+
 Deploy with `npx wrangler deploy --config worker/wrangler.local.jsonc` after choosing a database.
 An install that keeps Durable Object storage uses `--config worker/wrangler.jsonc`.
