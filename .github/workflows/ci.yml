@@ -15,3 +15,41 @@ jobs:
       - run: node ai/test-i18n.mjs
       - run: node --test ai/test-licensing.mjs
       - run: docker build -t blasto-vibe:ci .
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: vibe
+          MYSQL_DATABASE: vibe
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h127.0.0.1 -uroot -pvibe"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      VIBE_TEST_MYSQL_URL: mysql://root:vibe@127.0.0.1:3306/vibe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node ai/test-database.mjs
+      - run: node worker/build.mjs
+      - run: node worker/test-worker.mjs local
+      - run: node worker/test-worker.mjs d1
+      - run: node worker/test-worker.mjs hyperdrive
+      - run: docker build -t blasto-vibe:ci .
+      - name: The image connects to MySQL and stays behind the license check
+        run: |
+          docker run -d --name vibe --network host -e VIBE_HOST=127.0.0.1 \
+            -e VIBE_DATABASE=mysql -e VIBE_DATABASE_URL="$VIBE_TEST_MYSQL_URL" blasto-vibe:ci
+          for attempt in $(seq 30); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/vibe/ || true)
+            [ "$status" = 402 ] && exit 0
+            sleep 1
+          done
+          docker logs vibe
+          exit 1

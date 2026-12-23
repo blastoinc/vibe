@@ -7,8 +7,37 @@ https://vibe.blasto.dev and https://vibe.blastolabs.com serve.
 - Inside the Durable Object, the Node workspace server (`ai/vibe-server.mjs`) and the Node
   account server (`ai/server.mjs`) run through `cloudflare:node`. Their files are kept in the
   Durable Object's SQLite storage by `fs-shim.mjs`.
-- `vibe-bundle.mjs`, `account-bundle.mjs` and `assets.mjs` are generated. Rebuild them with
-  `node worker/build.mjs` after changing `ai/` or `website/public/vibe`.
+- `vibe-bundle.mjs`, `account-bundle.mjs` and `assets.mjs` are generated and not committed.
+  Run `npm ci && node worker/build.mjs` before every deploy.
+
+This guide is for administrators and installer developers. To install Vibe without technical
+steps, start with [Install Blasto Vibe](../docs/SETUP.md#install-blasto-vibe).
+
+## Database
+
+Choose the database before deploying. An installer passes `--database` and `--id`. Without
+them the command asks for the choice and recommends Hyperdrive with MySQL. It writes the private file `worker/wrangler.local.jsonc`.
+
+```sh
+node worker/setup.mjs
+# Or without questions
+node worker/setup.mjs --database hyperdrive --id <hyperdrive-configuration-id>
+node worker/setup.mjs --database d1 --id <d1-database-id>
+```
+
+| Choice | `VIBE_DATABASE` | Binding | Create it with |
+| --- | --- | --- | --- |
+| Hyperdrive with MySQL (recommended) | `hyperdrive` | `HYPERDRIVE` | `npx wrangler hyperdrive create blasto-vibe --connection-string="mysql://user:password@host:3306/vibe" --caching-disabled` |
+| D1 | `d1` | `DB` | `npx wrangler d1 create blasto-vibe` |
+| Durable Object storage (when unset) | `local` | none | nothing to create |
+
+Keep Hyperdrive caching disabled. A cached read could load old state. The MySQL user needs
+CREATE, SELECT, INSERT, UPDATE and DELETE on its database. Vibe creates its two tables,
+`vibe_documents` and `vibe_document_parts`, on first use.
+
+The first start with a new database copies the state from Durable Object storage. The old copy
+stays there but receives no more changes, so switching back shows the state from before the
+switch. Back up the database before changing the setting.
 
 ## Sign-in
 
@@ -29,4 +58,13 @@ The first account is the owner. Creating it needs the `VIBE_OWNER_KEY` secret an
 code. With `BLASTO_INVITE_CODES` set, the code is checked against that list. Otherwise it is
 redeemed through Admin, which needs `BLASTO_INVITE_SERVICE_SECRET`.
 
-Deploy with `npx wrangler deploy --config worker/wrangler.jsonc`.
+## Domain
+
+`entry.mjs` sets the public address to `https://vibe.blastolabs.com`. Links in account emails
+use that address even when the Worker runs on another domain, and `VIBE_URL` does not change
+it. This must become configurable before the Worker is installed on a customer's domain.
+
+## Deploy
+
+Deploy with `npx wrangler deploy --config worker/wrangler.local.jsonc` after choosing a database.
+An install that keeps Durable Object storage uses `--config worker/wrangler.jsonc`.
