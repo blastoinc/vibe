@@ -9,6 +9,9 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 import { accounts, day, digest, minute, passwordHash, preferences, secret } from "./accounts.mjs";
+import { handleBackchannelLogout, handleCallback, logoutUrl, passwordLogin, readOnly, revokeAndLogout, sessionCookie,
+  ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath, ssoUser, startLogin, stateCookie,
+  tokenSession } from "./core-sso.mjs";
 import { databaseSetup, openDatabase } from "./database.mjs";
 import { createMailer } from "./email.mjs";
 
@@ -70,6 +73,8 @@ const setupAssets = new Map([
 const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities,
   capabilities: [...Object.keys(helpCapabilities), "setup_walkthrough", "database_setup_choice", "email_preferences",
   "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions", ...Object.keys(signupCapabilities)] };
+// Core creates accounts and changes passwords while it handles sign-in.
+const managedByCore = ["signup", "forgot-password", "reset-password"].map(name => "POST /api/auth/" + name);
 const events = {
   human_needed: "Planning Worksheet awaiting your input",
   bot_activity: "Bot activity or milestone in Blasto Vibe",
@@ -89,7 +94,11 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
   const options = { database, env, send: sendCore };
   const { state, save, issue, lookup, consume, limited } = database;
   const find = email => state.users.find(user => user.email === email);
-  const admin = user => user?.role === "owner";
+  const sso = ssoEnabled(env);
+  // Only Core assigns the admin role.
+  const admin = user => user?.role === "owner" || (sso && user?.role === "admin");
+  const publicUser = user => ({ email: user.email, role: user.role, verified: user.verified,
+    ...(sso && { app_role: user.app_role, permissions: user.permissions, read_only: readOnly(user, env) }) });
   const config = digest([mail.mode, env.EMAIL_FROM, env.EMAIL_REPLY_TO, env.CLOUDFLARE_ACCOUNT_ID].join("|"));
   function status() {
     return { mode: mail.mode, configured: mail.mode !== "outbox",
@@ -138,19 +147,42 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       await send(email, "notification", { message: [events[event], detail].filter(Boolean).join("\n"), url: base });
     }
   }
+  // Browser redirects and the signed notice from Core. Returns nothing once it has answered.
+  async function ssoRoute(req, res, pathname) {
+    const base = emailOrigin(req);
+    let target;
+    switch (req.method + " " + pathname.slice(ssoPath.length)) {
+      case "GET login":
+        target = await startLogin(req, env, base);
+        break;
+      case "GET callback":
+        // The state works once, also when sign-in fails.
+        res.setHeader("Set-Cookie", stateCookie(base));
+        target = await handleCallback(req, database, env, base, sendCore);
+        break;
+      case "POST backchannel-logout": return handleBackchannelLogout(req, database, env, sendCore);
+      default: check(false, 404);
+    }
+    if (document) await document.flush();
+    res.writeHead(302, { Location: target.location, "Set-Cookie": target.cookies });
+    res.end();
+  }
   async function route(req, res) {
     const path = req.method + " " + req.url;
     const body = await input(req);
     const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     const cookie = req.headers.cookie?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
     const session = lookup(state.sessions, bearer || cookie);
-    const user = session && find(session.email);
+    const signedIn = async () => sso ? ssoUser(database, { bearer, cookie }, env, sendCore) : session && find(session.email);
     const ok = { ok: true };
     const base = emailOrigin(req);
-    if (path === "GET /api/capabilities") return discoveryWithTrust(discovery, options);
-    if (path === "GET /api/auth/me") return { ...discovery, help_scope: user ? helpScope(user) : null,
-      ownerNeeded: !state.users.length,
-      user: user ? { email: user.email, role: user.role, verified: user.verified } : null };
+    if (path === "GET /api/capabilities") return discoveryWithTrust({ ...discovery, ...ssoDiscovery(env) }, options);
+    if (path === "GET /api/auth/me" || path === "GET /api/auth/session") {
+      const user = await signedIn();
+      return { ...discovery, ...ssoDiscovery(env), help_scope: user ? helpScope(user) : null,
+        ownerNeeded: !sso && !state.users.length, user: user ? publicUser(user) : null };
+    }
+    if (sso && managedByCore.includes(path)) throw ssoError("MANAGED_BY_CORE");
     if (path === "POST /api/setup/heartbeat") {
       check(["worker", "core", "bots"].includes(body.service));
       check(bearer && bearer === heartbeatToken(body.service), 403);
@@ -184,6 +216,22 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       save();
       background(send(row.email, "security_alert"));
       return ok;
+    }
+    if (sso && path === "POST /api/auth/login") {
+      check(!limited(String(body.email ?? body.username).toLowerCase(), "login", 10), 429, "Try again in 15 minutes");
+      const { user, token } = await passwordLogin(body, database, env, sendCore);
+      const language = normalizeLanguage(body.preferred_language) ?? normalizeLanguage(body.locale);
+      if (language && language !== user.preferred_language) {
+        user.preferred_language = language;
+        save();
+      }
+      res.setHeader("Set-Cookie", sessionCookie(base, token));
+      return { ...ok, user: publicUser(user), token };
+    }
+    // Works without asking Core, so that people can always sign out.
+    if (sso && path === "POST /api/auth/logout") {
+      res.setHeader("Set-Cookie", sessionCookie(base));
+      return revokeAndLogout(database, session ?? tokenSession(bearer, env), env, base, sendCore);
     }
     if (path === "POST /api/auth/signup" || path === "POST /api/auth/login") {
       const email = address(body.email);
@@ -229,10 +277,11 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       await notify(address(body.email), body.event, body.message ?? "", base);
       return ok;
     }
+    const user = await signedIn();
     check(user, 401, "Sign in first");
     switch (path) {
       case "POST /api/auth/logout":
-        state.sessions.splice(state.sessions.indexOf(session), 1);
+        state.sessions = state.sessions.filter(row => row !== session);
         save();
         return ok;
       case "POST /api/auth/verify-email/request":
@@ -265,6 +314,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
         save();
         return status();
       case "POST /api/invites": {
+        if (sso) throw ssoError("MANAGED_BY_CORE");
         const email = address(body.email);
         check(!find(email));
         await link(email, "invite", base);
@@ -293,7 +343,8 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       if (document) await document.ready();
       if (url.pathname.startsWith("/api/trust/")) return await serveTrust(req, res, url, options);
       if (url.pathname.startsWith("/api/help/")) return await serveHelp(req, res, url, options);
-      const result = await route(req, res);
+      const result = sso && url.pathname.startsWith(ssoPath) ? await ssoRoute(req, res, url.pathname) : await route(req, res);
+      if (res.headersSent) return;
       if (document) await document.flush();
       res.end(JSON.stringify(result));
     } catch (error) {
@@ -301,6 +352,20 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       if (error.code === "DATABASE_UNAVAILABLE") {
         const locale = resolveLanguage({ acceptLanguage: req.headers["accept-language"] });
         return res.end(JSON.stringify({ error: t("database.unavailable", locale), code: error.code }));
+      }
+      if (error.ssoError) {
+        const failure = ssoFailure(error, req.headers);
+        if (!req.url.startsWith(ssoPath) || req.method !== "GET" || !req.headers.accept?.includes("text/html")) {
+          return res.end(JSON.stringify(failure));
+        }
+        // Core would sign the same person in again, so offer to leave that account.
+        const denied = error.code === "ACCESS_DENIED";
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        return res.end(`<!doctype html><html lang="${failure.locale}"><meta charset="utf-8">` +
+          `<meta name="viewport" content="width=device-width,initial-scale=1"><title>Blasto Vibe</title>` +
+          `<link rel="stylesheet" href="/settings.css"><main><section><h1>Blasto Vibe</h1><p>${failure.error}</p>` +
+          `<p><a href="${denied ? logoutUrl(env, emailOrigin(req)) : "/"}">` +
+          `${t(denied ? "sso.other_account" : "sso.back", failure.locale)}</a></p></section></main></html>`);
       }
       if (error.signupError) {
         if (error.retryAfter) res.setHeader("Retry-After", error.retryAfter);
@@ -332,7 +397,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const { server, hasOwner } = createVibe({ env, file, document });
     protect(server).listen(Number(env.PORT || 8787), "127.0.0.1", () => {
       console.log("Blasto Vibe", env.VIBE_URL || "http://localhost:8787");
-      if (!process.env.VIBE_OWNER_KEY && !hasOwner()) console.log("Initial owner key:", env.VIBE_OWNER_KEY);
+      if (!process.env.VIBE_OWNER_KEY && !hasOwner() && !ssoEnabled(env)) console.log("Initial owner key:", env.VIBE_OWNER_KEY);
     });
   }
 }

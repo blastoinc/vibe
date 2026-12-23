@@ -119,3 +119,14 @@ Existing accounts can still sign in.
 ## Core safety
 
 Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.
+
+## Core sign-in
+
+`ai/core-sso.mjs` replaces local passwords only when `CORE_SSO_URL` is set.
+Leave local accounts unchanged without it. Match the contract in Blasto Core's
+`cloudflare/src/idp.ts`. Confirm access with Core introspection at sign-in and
+at most every 15 seconds. Refuse requests with 503 while Core is unavailable
+and never fall back to local passwords. Check `readOnly` on the server before
+any change to a workspace, Coding or Trust. Keep heartbeat and worker tokens
+independent of Core sign-in. Never log passwords, tokens or
+`CORE_SSO_CLIENT_SECRET`. CI runs `node --test ai/test-core-sso.mjs`.

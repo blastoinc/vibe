@@ -79,6 +79,7 @@ function workspace(env) {
 let accountHandler;
 function accountsApp(env) {
   if (!accountHandler) {
+    // Keeps the bindings, including the optional CORE service binding for Core sign-in.
     const appEnv = { ...env, VIBE_URL: CANONICAL, VIBE_DB: ACCOUNTS };
     const { server } = createVibe({ env: appEnv, document: documents.accounts,
       publicOrigin: req => req.headers[PUBLIC_ORIGIN] });
@@ -123,13 +124,15 @@ function adoptLegacyProjects(user) {
   void changed;
 }
 
+// The signed-in user, null, or the response to pass on while Blasto Core cannot confirm the session.
 async function sessionUser(request, env) {
   const headers = new Headers();
-  const cookie = request.headers.get("cookie");
-  const auth = request.headers.get("authorization");
-  if (cookie) headers.set("cookie", cookie);
-  if (auth) headers.set("authorization", auth);
+  for (const name of ["cookie", "authorization", "accept-language"]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
   const res = await accountsApp(env).fetch(new Request(CANONICAL + "/api/auth/me", { headers }));
+  if (env.CORE_SSO_URL && res.status === 503) return res;
   if (!res.ok) return null;
   const data = await res.json().catch(() => null);
   return data && data.user ? data.user : null;
@@ -190,9 +193,17 @@ export class VibeDO extends DurableObject {
     const p = url.pathname;
     // The workspace page asks for its own capabilities. Other clients keep the account server's answer.
     const workspaceInfo = p === "/api/capabilities" && url.searchParams.get("view") === "workspace";
+    // Core sends people back to one registered address, and the state cookie must be waiting there.
+    if (this.env.CORE_SSO_URL && request.method === "GET" && p === "/api/auth/sso/login") {
+      const target = publicOrigin(request, this.env);
+      if (new URL(target).host !== url.host) {
+        return new Response(null, { status: 302, headers: { Location: target + p, "Cache-Control": "no-store" } });
+      }
+    }
     if (isAccountPath(p) && !workspaceInfo) return accountsApp(this.env).fetch(accountRequest(request, this.env));
 
     const user = await sessionUser(request, this.env);
+    if (user instanceof Response) return user;
     if (!user) {
       const wantsHtml = request.method === "GET" && (request.headers.get("accept") || "").includes("text/html") && !p.startsWith("/api/");
       if (wantsHtml) return new Response(null, { status: 302, headers: { Location: "/", "Cache-Control": "no-store" } });

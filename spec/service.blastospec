@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 12,
+  "revision": 13,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "screens": ["website/public/vibe/index.html", "website/public/vibe/coding.html", "website/public/vibe/idea-generator.html", "website/public/vibe/settings.html", "website/public/vibe/setup.html", "website/public/vibe/vcs.html", "website/public/vibe/viewer.html"],
   "runtime": [
@@ -56,7 +56,8 @@
         "bearer",
         "session",
         "github_oauth",
-        "cloudflare_access"
+        "cloudflare_access",
+        "core_sso"
       ],
       "rbac_scopes": [
         "vibe",
@@ -110,8 +111,13 @@
       "severity": "must"
     },
     {
+      "id": "core-sso",
+      "rule": "Core sign-in is active only when CORE_SSO_URL is set. Otherwise local accounts are unchanged. CORE_SSO_CLIENT_ID defaults to vibe, CORE_SSO_CLIENT_SECRET is a secret and CORE is an optional service binding for server calls. Accept only RS256 tokens from this issuer for this client. Confirm the session and Vibe access by introspection at sign-in and at most every 15 seconds. Refuse with 503 and keep sessions while Core is unavailable. Never fall back to local passwords. Core owners map to owner, vibe:admin to admin, vibe:chat or vibe:code to member and anything else to viewer. Viewers cannot change workspaces, Coding or Trust settings. The session decides the workspace identity, not X-Blasto-User-Id. Link an account by Core subject, then by email, and never relink one that belongs to another subject. Heartbeat and worker tokens never depend on Core sign-in. Never log passwords, tokens or the client secret.",
+      "severity": "must"
+    },
+    {
       "id": "invite-only-signup",
-      "rule": "New accounts require both local authorization and successful Blasto Admin invite redemption before persistence. Never redeem on login or reset. Send BLASTO_INVITE_SERVICE_SECRET as X-Blasto-Service-Secret only on backend redemption with manual redirects and no browser Origin or Sec-Fetch-Mode. Fail closed without the secret unless BLASTO_INVITE_CODES overrides redemption for offline fixtures or CI, with one warning per isolate. Waitlist submissions grant no access.",
+      "rule": "New accounts require both local authorization and successful Blasto Admin invite redemption before persistence. Never redeem on login or reset. Send BLASTO_INVITE_SERVICE_SECRET as X-Blasto-Service-Secret only on backend redemption with manual redirects and no browser Origin or Sec-Fetch-Mode. Fail closed without the secret unless BLASTO_INVITE_CODES overrides redemption for offline fixtures or CI, with one warning per isolate. Waitlist submissions grant no access. With CORE_SSO_URL set, Core admits accounts instead, and local signup, invitations and password reset return 403 MANAGED_BY_CORE.",
       "severity": "must"
     },
     {
@@ -297,8 +303,62 @@
           "path": "/api/auth/me",
           "auth": "none",
           "response_fields": {
-            "help_scope": { "type": "string", "description": "Opaque account scope for purging old Help sessions. Null when signed out." }
-          }
+            "help_scope": { "type": "string", "description": "Opaque account scope for purging old Help sessions. Null when signed out." },
+            "user": { "type": "object" },
+            "sso_enabled": { "type": "boolean" },
+            "sso_login_url": { "type": "string" }
+          },
+          "notes": "sso_login_url is present only when sso_enabled is true. With Core sign-in, user also holds app_role, permissions and read_only."
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/session",
+          "auth": "none",
+          "response_fields": {
+            "user": { "type": "object" },
+            "sso_enabled": { "type": "boolean" },
+            "sso_login_url": { "type": "string" }
+          },
+          "notes": "Same response as /api/auth/me."
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/sso/login",
+          "auth": "none",
+          "notes": "Requires CORE_SSO_URL. Returns 302 to Core /authorize with state, nonce and S256 PKCE and sets a five-minute state cookie."
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/sso/callback",
+          "auth": "none",
+          "request_fields": {
+            "code": { "type": "string", "required": false },
+            "state": { "type": "string", "required": true },
+            "error": { "type": "string", "required": false }
+          },
+          "notes": "Requires CORE_SSO_URL. Query parameters from Core. Returns 302 to / with the vibe cookie, or 400 SIGN_IN_FAILED, 403 ACCESS_DENIED, 409 ACCOUNT_CONFLICT or 503 CORE_UNAVAILABLE as a page or JSON."
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/sso/backchannel-logout",
+          "auth": "none",
+          "request_fields": {
+            "logout_token": { "type": "string", "required": true }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" }
+          },
+          "notes": "Requires CORE_SSO_URL. Form post from Core. The signed logout+jwt authorizes the call and ends every Vibe session of its sid."
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/logout",
+          "auth": "bearer_or_session",
+          "response_fields": {
+            "ok": { "type": "boolean" },
+            "logout_url": { "type": "string" }
+          },
+          "notes": "Ends the Vibe session. With CORE_SSO_URL also revokes the Core session, clears the vibe cookie and returns logout_url. Browsers open logout_url to finish global sign-out."
         },
         {
           "method": "GET",
@@ -416,9 +476,11 @@
             },
             "methods": {
               "type": "array"
-            }
+            },
+            "ok": { "type": "boolean" },
+            "user": { "type": "object" }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Returns token or sessionToken, or challengeId with methods (totp, webauthn, passkey). Response is flat JSON; never wrap it in the envelope."
+          "notes": "With mobile true returns token, otherwise sets the vibe cookie. With CORE_SSO_URL set, Core checks the password, email may be a Core username and optional mfa_code is accepted. The response then holds ok, user and token and also sets the cookie. Errors are 401 INVALID_LOGIN, 403 ACCESS_DENIED or MFA_REQUIRED and 503 CORE_UNAVAILABLE. Planned: sessionToken, or challengeId with methods (totp, webauthn, passkey). Response is flat JSON; never wrap it in the envelope."
         },
         {
           "method": "POST",
@@ -700,7 +762,6 @@
         {"method": "POST", "path": "/api/auth/reset-password", "auth": "bearer_or_session", "notes": "Implemented. Sets a new password from a reset token."},
         {"method": "POST", "path": "/api/auth/verify-email/request", "auth": "bearer_or_session", "notes": "Implemented. Sends an email verification message."},
         {"method": "POST", "path": "/api/auth/verify-email/confirm", "auth": "bearer_or_session", "notes": "Implemented. Confirms an email verification token."},
-        {"method": "POST", "path": "/api/auth/logout", "auth": "bearer_or_session", "notes": "Implemented. Ends the session."},
         {"method": "POST", "path": "/api/invites", "auth": "bearer_or_session", "notes": "Implemented. Creates an invite."},
         {"method": "GET", "path": "/api/vibe/capabilities", "auth": "bearer_or_session", "notes": "Implemented. Same discovery as GET /api/capabilities."},
         {"method": "GET", "path": "/api/vibe/projects", "auth": "bearer_or_session", "notes": "Implemented. Lists projects shared with the caller."},
@@ -1698,6 +1759,21 @@
         }
       ],
       "fallback_behavior": "Fail closed on unavailable invite redemption and report waitlist errors without creating an account."
+    },
+    {
+      "service": "core",
+      "interface": "core.sso.v1",
+      "api_version": "v1",
+      "required_capabilities": [],
+      "required_endpoints": [
+        { "method": "GET", "path": "/authorize" },
+        { "method": "GET", "path": "/logout" },
+        { "method": "GET", "path": "/.well-known/jwks.json" },
+        { "method": "POST", "path": "/token" },
+        { "method": "POST", "path": "/introspect" },
+        { "method": "POST", "path": "/revoke" }
+      ],
+      "fallback_behavior": "Used only when CORE_SSO_URL is set. Refuse access with 503 while Core is unavailable, keep sessions for when it returns and never fall back to local passwords. Without CORE_SSO_URL use local accounts."
     },
     {
       "service": "core",

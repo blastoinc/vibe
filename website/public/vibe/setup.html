@@ -12,6 +12,7 @@
 <p id="notice" role="status"></p>
 <section id="auth" hidden>
 <h1 id="heading"></h1>
+<p id="sso" hidden><a href="/api/auth/sso/login" data-copy="sso.button"></a></p>
 <form id="access">
 <label><span data-copy="signup.email"></span><input required name="email" type="email" autocomplete="email"></label>
 <label><span data-copy="signup.password"></span><input required name="password" type="password" minlength="12" data-placeholder="signup.minimum"></label>
@@ -19,7 +20,7 @@
 <label><span data-copy="signup.code"></span><input required name="invite_code" autocomplete="off"></label>
 <button id="submit"></button>
 </form>
-<nav><button id="login" data-copy="signup.login"></button><button id="signup" data-copy="signup.signup"></button><button id="forgot" data-copy="signup.forgot"></button></nav>
+<nav id="choices"><button id="login" data-copy="signup.login"></button><button id="signup" data-copy="signup.signup"></button><button id="forgot" data-copy="signup.forgot"></button></nav>
 <details id="requestInvite" hidden>
 <summary data-copy="signup.need"></summary>
 <form id="waitlist">

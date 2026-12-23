@@ -390,6 +390,41 @@ Approval alone does not dispatch. Resubmit the same operation with its
 `approval_id` or choose Approve and run in the original dialog. Check the
 audit log after an interrupted request before taking further action.
 
+## Sign in with Blasto Core
+
+One Blasto Core account can open Vibe and every other Blasto app. Register a
+client for the app `vibe` in Core with these exact addresses.
+
+| Client field | Value |
+| --- | --- |
+| `redirect_uris` | `https://VIBE_HOST/api/auth/sso/callback` |
+| `post_logout_redirect_uris` | `https://VIBE_HOST/` |
+| `backchannel_logout_uri` | `https://VIBE_HOST/api/auth/sso/backchannel-logout` |
+
+Then configure the Vibe account server and workspace server.
+
+| Setting | Value |
+| --- | --- |
+| `CORE_SSO_URL` | HTTPS address of Core, on the same origin as its token issuer. Setting it turns Core sign-in on. |
+| `CORE_SSO_CLIENT_ID` | Client ID in Core. Default `vibe`. |
+| `CORE_SSO_CLIENT_SECRET` | Client secret. Required, because Core confirms sessions only for clients with a secret. |
+| `CORE` | Optional Worker service binding to Core for server calls. |
+
+Core owners become Vibe owners. `vibe:admin` gives the admin role, `vibe:chat`
+or `vibe:code` the member role, and `vibe:read` alone a viewer who can read but
+not change workspaces or Coding. A changed role or ended session applies within
+15 seconds. While Core is unavailable, requests return 503 and sessions resume
+when it is back.
+
+The first sign-in links an existing Vibe account with the same email, so its
+projects stay. Give the Core owner the email of the Vibe owner before turning
+this on. Everyone signs in again once. Accounts, invitations and passwords are
+then managed in Core. Older apps can still post an email and password to
+`/api/auth/login`, which Core checks. Vibe apps can also send a Core access
+token as a bearer. Heartbeat and worker tokens do not change.
+
+Without `CORE_SSO_URL` Vibe keeps its local accounts.
+
 ## Invite-only signup
 
 New owners and members need a Blasto invite code in addition to the owner
