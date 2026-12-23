@@ -1,0 +1,150 @@
+import { httpServerHandler } from "cloudflare:node";
+import { DurableObject } from "cloudflare:workers";
+import { Buffer } from "node:buffer";
+import { createVibeServer } from "./vibe-bundle.mjs";
+import { createVibe } from "./account-bundle.mjs";
+import { bindSql, loadFiles, seed, existsSync, readFileSync, writeFileSync } from "./fs-shim.mjs";
+import { assets } from "./assets.mjs";
+import { checkIn, denial } from "../ai/check-in.mjs";
+import settingsHtml from "../ai/settings.html";
+
+const STATE = "/data/vibe-state.json";
+const ACCOUNTS = "/data/vibe-accounts.json";
+const CANONICAL = "https://vibe.blastolabs.com";
+
+function seedAssets() {
+  for (const [path, b64] of Object.entries(assets)) seed("/blasto-assets" + path, Buffer.from(b64, "base64"));
+  seed("/blasto-assets/ai/settings.html", Buffer.from(settingsHtml));
+}
+
+let workspaceHandler;
+function workspace(env) {
+  if (!workspaceHandler) {
+    const server = createVibeServer(STATE);
+    server.listen(3000);
+    workspaceHandler = httpServerHandler(server);
+  }
+  return workspaceHandler;
+}
+
+let accountHandler;
+function accountsApp(env) {
+  if (!accountHandler) {
+    const appEnv = { ...env, VIBE_URL: CANONICAL, VIBE_DB: ACCOUNTS };
+    const { server } = createVibe({ env: appEnv });
+    server.listen(3001);
+    accountHandler = httpServerHandler(server);
+  }
+  return accountHandler;
+}
+
+const ACCOUNT_API = ["/api/capabilities", "/api/help/", "/api/trust","/api/auth/", "/api/setup/", "/api/email/", "/api/notifications/", "/api/invites", "/api/v1/waitlist"];
+const ACCOUNT_PAGES = new Set(["/", "/settings.js", "/settings.css", "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css",
+  "/vibe/help.css", "/vibe/help.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs", "/vibe/languages.mjs", "/vibe/datetime.mjs",
+  "/vibe/locales/en.json", "/vibe/locales/es.json"]);
+
+function isAccountPath(pathname) {
+  return ACCOUNT_PAGES.has(pathname) || ACCOUNT_API.some(p => pathname === p || pathname.startsWith(p));
+}
+
+
+// Earlier builds let anyone pick an identity, and the owner's projects were saved under the
+// name "chris". Give those legacy projects to the signed-in owner account, once.
+const LEGACY_OWNERS = new Set(["chris"]);
+function adoptLegacyProjects(user) {
+  if (user.role !== "owner" || !existsSync(STATE)) return;
+  let state;
+  try { state = JSON.parse(readFileSync(STATE, "utf8")); } catch { return; }
+  if (state.legacy_owner_adopted) return;
+  const email = user.email;
+  let changed = false;
+  const rename = id => { if (LEGACY_OWNERS.has(id)) { changed = true; return email; } return id; };
+  for (const row of [...(state.projects || []), ...(state.workspaces || [])]) {
+    row.owner_user_id = rename(row.owner_user_id);
+    for (const share of row.shares || []) share.user_id = rename(share.user_id);
+    for (const item of row.activity || []) if (item.author && typeof item.author === "object") item.author.id = rename(item.author.id);
+  }
+  state.legacy_owner_adopted = email;
+  writeFileSync(STATE, JSON.stringify(state));
+  void changed;
+}
+
+async function sessionUser(request, env) {
+  const headers = new Headers();
+  const cookie = request.headers.get("cookie");
+  const auth = request.headers.get("authorization");
+  if (cookie) headers.set("cookie", cookie);
+  if (auth) headers.set("authorization", auth);
+  const res = await accountsApp(env).fetch(new Request(CANONICAL + "/api/auth/me", { headers }));
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => null);
+  return data && data.user ? data.user : null;
+}
+
+function withCanonicalOrigin(request) {
+  const origin = request.headers.get("origin");
+  if (!origin) return request;
+  const url = new URL(request.url);
+  try {
+    if (new URL(origin).host === url.host) {
+      const headers = new Headers(request.headers);
+      headers.set("origin", CANONICAL);
+      return new Request(request, { headers });
+    }
+  } catch {}
+  return request;
+}
+
+function asUser(request, user) {
+  const url = new URL(request.url);
+  url.searchParams.delete("user_id");
+  url.searchParams.delete("workspace_id");
+  const headers = new Headers(request.headers);
+  headers.delete("x-blasto-workspace-id");
+  headers.set("x-blasto-user-id", user.email);
+  headers.set("x-blasto-workspace-id", "default");
+  return new Request(url, { method: request.method, headers, body: request.body, redirect: "manual" });
+}
+
+export class VibeDO extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS vibe_files (path TEXT PRIMARY KEY, data BLOB)");
+  }
+  async fetch(request) {
+    bindSql(this.ctx.storage.sql);
+    loadFiles();
+    seedAssets();
+    const url = new URL(request.url);
+    const p = url.pathname;
+    if (isAccountPath(p)) return accountsApp(this.env).fetch(withCanonicalOrigin(request));
+
+    const user = await sessionUser(request, this.env);
+    if (!user) {
+      const wantsHtml = request.method === "GET" && (request.headers.get("accept") || "").includes("text/html") && !p.startsWith("/api/");
+      if (wantsHtml) return new Response(null, { status: 302, headers: { Location: "/", "Cache-Control": "no-store" } });
+      return Response.json({ ok: false, error: "Sign in required" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      const site = request.headers.get("sec-fetch-site");
+      const origin = request.headers.get("origin");
+      if (site === "cross-site" || (origin && new URL(origin).host !== url.host)) {
+        return Response.json({ ok: false, error: "Cross-site write denied" }, { status: 403 });
+      }
+    }
+    if (!workspaceHandler) adoptLegacyProjects(user);
+    // Shared discovery endpoints stay on the workspace server; everything else runs as the signed-in user.
+    return workspace(this.env).fetch(asUser(request, user));
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const result = await checkIn({ env });
+    if (!result.valid) {
+      const { body, status } = denial(result, request.headers.get("accept-language"));
+      return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+    }
+    return env.VIBE.getByName("default").fetch(request);
+  },
+};

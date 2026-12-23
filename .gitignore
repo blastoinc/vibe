@@ -5,3 +5,6 @@
 /vibe-state.json.tmp
 vibe.local.json
 vibe.local.json.tmp
+
+node_modules/
+worker/.wrangler/
