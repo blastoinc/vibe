@@ -2,13 +2,13 @@
 
 @AGENTS.md
 
-Read `spec/service.json` before making any change.
+Read `spec/service.blastospec` before making any change.
 
 For tenancy, project sharing, bot activity and marking, guided setup or email work, follow the Collaboration rules in `AGENTS.md`.
 
 ## Localization
 
-Every PR must follow spec/i18n.json. Localize all user-facing copy through
+Every PR must follow spec/i18n.blastospec. Localize all user-facing copy through
 website/public/vibe/i18n.mjs and both en/es catalogs with identical keys and
 placeholders and no empty values. Use datetime.mjs for English and Spanish
 dates and times. Never hardcode English formats or show raw timestamps.
@@ -43,7 +43,7 @@ never to code customers write in Vibe.
 
 ## Trust & Guardrails
 
-Follow Blasto Core's `spec/trust-guardrails.blasto.json` v1. Discover each flag
+Follow Blasto Core's `spec/trust-guardrails.blasto.blastospec` v1. Discover each flag
 before use. Keep personal credentials and task leases server-side. Use the
 verified account, never a project grant or caller-supplied identity. Gate
 downstream effects with one allowed commit. Use existing Core routes directly.
@@ -58,7 +58,7 @@ key or member invitation. Send `invite_code` or `inviteCode` to
 Request access at [the waitlist](https://blasto.dev/#waitlist) or send
 `name` and `email` to `POST /api/v1/waitlist` (alias `/api/waitlist`).
 
-Keep BlastoSpec v5 in `spec/service.json` aligned with Blasto Admin.
+Keep BlastoSpec v5 in `spec/service.blastospec` aligned with Blasto Admin.
 Redeem once on the server before creating the account. Reserve
 `BLASTO_INVITE_CODES` for offline fixtures and CI. Keep English and formal
 Spanish copy aligned and avoid long dashes in both languages.

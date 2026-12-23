@@ -3,8 +3,9 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 9,
+  "revision": 10,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
+  "screens": ["website/public/vibe/index.html", "website/public/vibe/idea-generator.html", "website/public/vibe/settings.html", "website/public/vibe/setup.html", "website/public/vibe/vcs.html", "website/public/vibe/viewer.html"],
   "runtime": [
     "node",
     "cloudflare-worker"
@@ -668,7 +669,19 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Same shape as register."
-        }
+        },
+        {"method": "POST", "path": "/api/setup/heartbeat", "auth": "bearer_or_session", "notes": "Implemented. Records setup progress."},
+        {"method": "POST", "path": "/api/auth/forgot-password", "auth": "bearer_or_session", "notes": "Implemented. Sends a password reset email."},
+        {"method": "POST", "path": "/api/auth/reset-password", "auth": "bearer_or_session", "notes": "Implemented. Sets a new password from a reset token."},
+        {"method": "POST", "path": "/api/auth/verify-email/request", "auth": "bearer_or_session", "notes": "Implemented. Sends an email verification message."},
+        {"method": "POST", "path": "/api/auth/verify-email/confirm", "auth": "bearer_or_session", "notes": "Implemented. Confirms an email verification token."},
+        {"method": "POST", "path": "/api/auth/logout", "auth": "bearer_or_session", "notes": "Implemented. Ends the session."},
+        {"method": "POST", "path": "/api/invites", "auth": "bearer_or_session", "notes": "Implemented. Creates an invite."},
+        {"method": "GET", "path": "/api/vibe/capabilities", "auth": "bearer_or_session", "notes": "Implemented. Same discovery as GET /api/capabilities."},
+        {"method": "GET", "path": "/api/vibe/projects", "auth": "bearer_or_session", "notes": "Implemented. Lists projects shared with the caller."},
+        {"method": "GET", "path": "/api/vibe/projects/{id}/context", "auth": "bearer_or_session", "notes": "Implemented. Reads shared project context."},
+        {"method": "POST", "path": "/api/vibe/projects/{id}/context", "auth": "bearer_or_session", "notes": "Implemented. Adds shared project context."},
+        {"method": "GET", "path": "/api/projects/shared", "auth": "bearer_or_session", "notes": "Implemented. Lists projects shared with the caller."}
       ]
     },
     {
@@ -757,7 +770,9 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. method is merge, squash or rebase. The server rechecks permission, open state, passing checks, mergeability and conflicts, and refuses otherwise."
-        }
+        },
+        {"method": "GET", "path": "/api/vcs/providers", "auth": "bearer_or_session", "notes": "Implemented. Lists source control providers: GitHub, Bitbucket and Origin."},
+        {"method": "GET", "path": "/api/vcs/cross-links", "auth": "bearer_or_session", "notes": "Implemented. Lists cross links between providers."}
       ]
     },
     {
@@ -876,7 +891,11 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Promotes an idea to a project or Planning Worksheet."
-        }
+        },
+        {"method": "POST", "path": "/api/idea-generator/sessions/{id}/answer", "auth": "bearer_or_session", "notes": "Implemented. Answers a clarifying question."},
+        {"method": "POST", "path": "/api/idea-generator/sessions/{id}/generate", "auth": "bearer_or_session", "notes": "Implemented. Generates ideas for a session."},
+        {"method": "POST", "path": "/api/idea-generator/sessions/{id}/refine", "auth": "bearer_or_session", "notes": "Implemented. Refines generated ideas."},
+        {"method": "POST", "path": "/api/idea-generator/sessions/{id}/create-project", "auth": "bearer_or_session", "notes": "Implemented. Creates a project from an idea."}
       ]
     },
     {
@@ -1038,7 +1057,8 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. One-click apply; unanswered decisions use their defaults."
-        }
+        },
+        {"method": "POST", "path": "/api/worksheets/{id}/submit", "auth": "bearer_or_session", "notes": "Implemented. Submits worksheet answers."}
       ]
     },
     {
@@ -1173,7 +1193,8 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Forgets the item; sync must not restore it."
-        }
+        },
+        {"method": "PUT", "path": "/api/context/system/settings", "auth": "bearer_or_session", "notes": "Implemented. Saves learned context settings."}
       ]
     },
     {
@@ -1220,7 +1241,9 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Reports the durable and blob backends selected independently. Never returns credentials. The bridge store returns the saved names flat as config, providers, fields and recommended. Saving names does not switch the running database; VIBE_DATABASE does."
-        }
+        },
+        {"method": "PUT", "path": "/api/storage/config", "auth": "bearer_or_session", "notes": "Implemented. Saves the storage configuration."},
+        {"method": "POST", "path": "/api/storage/test", "auth": "bearer_or_session", "notes": "Implemented. Tests a storage configuration without saving it."}
       ]
     },
     {
@@ -1389,7 +1412,16 @@
             }
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Updates the caller's own preferences. Optional notifications honor them; verification and security/2FA email is always sent."
-        }
+        },
+        {"method": "POST", "path": "/api/setup/walkthrough/progress", "auth": "bearer_or_session", "notes": "Implemented. Saves guided setup walkthrough progress."},
+        {"method": "GET", "path": "/api/setup/walkthrough", "auth": "bearer_or_session", "notes": "Implemented. Returns the guided setup walkthrough."},
+        {"method": "GET", "path": "/api/notifications/email/preferences", "auth": "bearer_or_session", "notes": "Implemented. Returns email notification preferences."},
+        {"method": "PUT", "path": "/api/notifications/email/preferences", "auth": "bearer_or_session", "notes": "Implemented. Saves email notification preferences."},
+        {"method": "POST", "path": "/api/notifications/email", "auth": "bearer_or_session", "notes": "Implemented. Service bearer only. Sends a notification email."},
+        {"method": "GET", "path": "/api/email/status", "auth": "bearer_or_session", "notes": "Implemented. Returns whether email is configured."},
+        {"method": "POST", "path": "/api/email/test", "auth": "bearer_or_session", "notes": "Implemented. Sends a test email."},
+        {"method": "DELETE", "path": "/api/projects/{id}/shares/{userId}", "auth": "bearer_or_session", "notes": "Implemented. Removes a project share."},
+        {"method": "PATCH", "path": "/api/projects/{id}/activity/{activityId}/mark", "auth": "bearer_or_session", "notes": "Implemented. Marks or unmarks an activity entry."}
       ]
     },
     {
