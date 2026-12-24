@@ -242,7 +242,7 @@ export function createVibeHandler(file, options = {}) {
   return async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
     try {
-      if (waitlistPath(request.url)) return handleWaitlist(request, response, waitlist);
+      if (waitlistPath(request.url)) return handleWaitlist(request, response, waitlist, { env: process.env });
       const url = new URL(request.url, "http://localhost");
       if (request.method === "GET" && ["/", "/vibe", "/vibe/"].includes(url.pathname)) {
         url.pathname = "/vibe/index.html";

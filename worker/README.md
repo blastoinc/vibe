@@ -61,6 +61,10 @@ The first account is the owner. Creating it needs the `VIBE_OWNER_KEY` secret an
 code. With `BLASTO_INVITE_CODES` set, the code is checked against that list. Otherwise it is
 redeemed through Admin, which needs `BLASTO_INVITE_SERVICE_SECRET`.
 
+Turnstile is optional. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` together to protect
+browser login, signup, password reset and waitlist. Leave both unset to disable the widget.
+A partial configuration fails closed.
+
 ## Domain
 
 Links in account emails point to the customer's own Vibe address:

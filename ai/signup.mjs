@@ -1,5 +1,6 @@
 import { t } from "../website/public/vibe/i18n.mjs";
 import { normalizeLanguage, resolveLanguage } from "../website/public/vibe/languages.mjs";
+import { guardTurnstile } from "./turnstile.mjs";
 
 export const signupCapabilities = { invite_codes: true, invite_only_signup: true, waitlist: true, waitlist_enabled: true };
 const errors = { INVITE_REQUIRED: 400, INVITE_INVALID: 404, INVITE_REVOKED: 410, INVITE_EXPIRED: 410, INVITE_EXHAUSTED: 410 };
@@ -102,7 +103,7 @@ export async function input(req) {
 
 export const waitlistPath = path => path === "/api/waitlist" || path === "/api/v1/waitlist";
 
-export async function handleWaitlist(req, res, waitlist) {
+export async function handleWaitlist(req, res, waitlist, options = {}) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
@@ -114,12 +115,13 @@ export async function handleWaitlist(req, res, waitlist) {
   try {
     check(req.method === "POST", 405);
     const body = await input(req);
+    await guardTurnstile(req, body, options.env || {}, "waitlist", options);
     res.end(JSON.stringify(await waitlist(body, address(body.email))));
   } catch (error) {
     if (error.retryAfter) res.setHeader("Retry-After", error.retryAfter);
     res.statusCode = error.status || 500;
     const locale = resolveLanguage({ acceptLanguage: req.headers["accept-language"] });
-    const code = error.signupError || "Invalid input";
+    const code = error.signupError || error.turnstileError || "Invalid input";
     res.end(JSON.stringify({ ok: false, api_version: "1", error: code, locale, message: t("signup." + code, locale) }));
   }
 }

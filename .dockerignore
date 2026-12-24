@@ -20,6 +20,7 @@
 !LICENSE
 !ai/trust.mjs
 !ai/signup.mjs
+!ai/turnstile.mjs
 !ai/schedules.mjs
 !website/public/vibe/schedules.mjs
 !website/public/vibe/trust.mjs

@@ -2,6 +2,7 @@ import { protect } from "./licensing.mjs";
 
 import { discoveryWithTrust, serveTrust } from "./trust.mjs";
 import { signupCapabilities, signupService, handleWaitlist, waitlistPath, inviteCode, address, input, check } from "./signup.mjs";
+import { guardTurnstile, turnstileConfig, turnstileCsp } from "./turnstile.mjs";
 import { helpAssets, helpCapabilities, helpScope, serveHelp } from "./help.mjs";
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
@@ -76,7 +77,7 @@ const events = {
   worker_health: "Worker health alert",
 };
 
-export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fetch, file = env.VIBE_DB, document, now = Date.now,
+export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fetch, sendTurnstile = fetch, file = env.VIBE_DB, document, now = Date.now,
   publicOrigin, mail = createMailer(env, fetch, item => {
     if (env.VIBE_DEV_OUTBOX === "1") console.log(item.text);
   }) } = {}) {
@@ -150,6 +151,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
     if (path === "GET /api/capabilities") return discoveryWithTrust(discovery, options);
     if (path === "GET /api/auth/me") return { ...discovery, help_scope: user ? helpScope(user) : null,
       ownerNeeded: !state.users.length,
+      turnstile_site_key: turnstileConfig(env).siteKey || null,
       user: user ? { email: user.email, role: user.role, verified: user.verified } : null };
     if (path === "POST /api/setup/heartbeat") {
       check(["worker", "core", "bots"].includes(body.service));
@@ -159,6 +161,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       return ok;
     }
     if (path === "POST /api/auth/forgot-password") {
+      await guardTurnstile(req, body, env, "forgot-password", { send: sendTurnstile });
       const email = typeof body.email === "string" ? body.email.toLowerCase() : "";
       if (!limited(email, "reset")) {
         setImmediate(() => {
@@ -175,6 +178,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       return ok;
     }
     if (path === "POST /api/auth/reset-password") {
+      await guardTurnstile(req, body, env, "reset-password", { send: sendTurnstile });
       check(lookup(state.tokens, body.token, "password_reset"));
       const credentials = await newPassword(body.password);
       const row = consume(body.token, "password_reset");
@@ -188,6 +192,10 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
     if (path === "POST /api/auth/signup" || path === "POST /api/auth/login") {
       const email = address(body.email);
       const signup = path.endsWith("signup");
+      // Native apps keep password login with mobile: true. Browser forms send a Turnstile token.
+      if (signup || body.mobile !== true) {
+        await guardTurnstile(req, body, env, signup ? "signup" : "login", { send: sendTurnstile });
+      }
       let account = find(email);
       if (signup) {
         const code = inviteCode(body);
@@ -278,8 +286,8 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
   }
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'");
-    if (waitlistPath(req.url)) return handleWaitlist(req, res, waitlist);
+    res.setHeader("Content-Security-Policy", turnstileCsp(env));
+    if (waitlistPath(req.url)) return handleWaitlist(req, res, waitlist, { env, send: sendTurnstile });
     try {
       const url = new URL(req.url, origin);
       const file = setupAssets.get(url.pathname);
@@ -309,7 +317,8 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
         return res.end(JSON.stringify({ ok: false, api_version: "1", error: code, locale,
           message: t("signup." + code, locale) }));
       }
-      res.end(JSON.stringify({ error: error.status ? error.message : "Server error" }));
+      res.end(JSON.stringify({ error: error.status ? error.message : "Server error",
+        ...(error.turnstileError ? { code: error.turnstileError } : {}) }));
     }
   });
   return { server, mail, hasOwner: () => state.users.some(admin) };
