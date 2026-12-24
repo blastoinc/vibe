@@ -81,7 +81,8 @@ Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on
 ## Core sign-in
 
 `ai/core-sso.mjs` replaces local passwords only when `CORE_SSO_URL` is set.
-Leave local accounts unchanged without it. Match the contract in Blasto Core's
+Leave local accounts unchanged without it. Unauthenticated browser visits
+redirect to Core sign-in. Match the contract in Blasto Core's
 `cloudflare/src/idp.ts`. Confirm access with Core introspection at sign-in and
 at most every 15 seconds. Refuse requests with 503 while Core is unavailable
 and never fall back to local passwords. Check `readOnly` on the server before

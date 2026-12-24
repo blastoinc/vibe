@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 import { accounts, day, digest, minute, passwordHash, preferences, secret } from "./accounts.mjs";
 import { handleBackchannelLogout, handleCallback, logoutUrl, passwordLogin, readOnly, revokeAndLogout, sessionCookie,
-  ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath, ssoUser, startLogin, stateCookie,
+  ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath, ssoSetupError, ssoUser, startLogin, stateCookie,
   tokenSession } from "./core-sso.mjs";
 import { databaseSetup, openDatabase } from "./database.mjs";
 import { createMailer } from "./email.mjs";
@@ -188,6 +188,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
       return { ...discovery, ...ssoDiscovery(env), help_scope: user ? helpScope(user) : null,
         ownerNeeded: !sso && !state.users.length,
         turnstile_site_key: turnstileConfig(env).siteKey || null,
+        ...(sso && { sso_logout_url: logoutUrl(env, base) }),
         user: user ? publicUser(user) : null };
     }
     if (sso && managedByCore.includes(path)) throw ssoError("MANAGED_BY_CORE");
@@ -347,6 +348,20 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
     if (waitlistPath(req.url)) return handleWaitlist(req, res, waitlist, { env, send: sendTurnstile });
     try {
       const url = new URL(req.url, origin);
+      // Signed-out browsers go straight to Core. A failed callback stays on setup so the banner can show.
+      if (sso && req.method === "GET" && url.pathname === "/" && !url.searchParams.has("sso_error")) {
+        if (document) await document.ready();
+        const bearer = req.headers?.authorization?.match(/^Bearer (.+)$/)?.[1];
+        const cookie = req.headers?.cookie?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
+        try {
+          if (!await ssoUser(database, { bearer, cookie }, env, sendCore)) {
+            res.writeHead(302, { Location: ssoPath + "login", "Cache-Control": "no-store" });
+            return res.end();
+          }
+        } catch (error) {
+          if (!error.ssoError) throw error;
+        }
+      }
       const file = setupAssets.get(url.pathname);
       if (req.method === "GET" && file) {
         res.setHeader("Content-Type", file.endsWith(".svg") ? "image/svg+xml" : file.endsWith(".json") ? "application/json" : file.endsWith("js") ? "text/javascript" :
@@ -374,14 +389,8 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
         if (!req.url.startsWith(ssoPath) || req.method !== "GET" || !req.headers.accept?.includes("text/html")) {
           return res.end(JSON.stringify(failure));
         }
-        // Core would sign the same person in again, so offer to leave that account.
-        const denied = error.code === "ACCESS_DENIED";
-        res.setHeader("Content-Type", "text/html; charset=utf-8");
-        return res.end(`<!doctype html><html lang="${failure.locale}"><meta charset="utf-8">` +
-          `<meta name="viewport" content="width=device-width,initial-scale=1"><title>Blasto Vibe</title>` +
-          `<link rel="stylesheet" href="/settings.css"><main><section><h1>Blasto Vibe</h1><p>${failure.error}</p>` +
-          `<p><a href="${denied ? logoutUrl(env, emailOrigin(req)) : "/"}">` +
-          `${t(denied ? "sso.other_account" : "sso.back", failure.locale)}</a></p></section></main></html>`);
+        res.writeHead(302, { Location: ssoSetupError(error.code), "Cache-Control": "no-store" });
+        return res.end();
       }
       if (error.signupError) {
         if (error.retryAfter) res.setHeader("Retry-After", error.retryAfter);

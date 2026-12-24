@@ -96,6 +96,7 @@ function on(id, fn, event = "click") {
   });
 }
 const links = new URLSearchParams(location.hash.slice(1));
+const ssoError = new URLSearchParams(location.search).get("sso_error");
 if (!location.hash.startsWith("#help/")) history.replaceState(null, "", "/" + location.search);
 const fields = el("access").elements;
 const actions = { login: copy("signup.login"), signup: copy("signup.signup"), "forgot-password": "Request password reset",
@@ -121,6 +122,7 @@ function show(next) {
   if (next === "signup") fields.token.value = links.get("invite") || "";
   for (const id of ["signup", "login"]) el(id).hidden = next === id;
   el("sso").hidden = !sso;
+  el("ssoOther").hidden = !(sso && ssoError === "ACCESS_DENIED");
   el("access").hidden = el("choices").hidden = sso;
 }
 on("login", () => show("login"));
@@ -209,12 +211,20 @@ async function refresh(dismissed) {
   }
 }
 async function load() {
-  const { user, ownerNeeded, help_scope, turnstile_site_key, sso_enabled } = await api("auth/me");
+  const { user, ownerNeeded, help_scope, turnstile_site_key, sso_enabled, sso_login_url, sso_logout_url } = await api("auth/me");
   sso = sso_enabled === true;
-  try { await mountTurnstile(turnstile_site_key); } catch { turnstileKey = ""; }
+  try { await mountTurnstile(sso ? "" : turnstile_site_key); } catch { turnstileKey = ""; }
   helpSession(help_scope);
   window.dispatchEvent?.(new Event("vibe-auth"));
-  if (!user) return show(ownerNeeded ? "signup" : "login");
+  if (!user) {
+    show(ownerNeeded ? "signup" : "login");
+    if (sso && ssoError) {
+      if (sso_logout_url) el("ssoOtherLink").href = sso_logout_url;
+      try { showAuthFailure(copy("sso." + ssoError)); }
+      catch { showAuthFailure(copy("signup.sso")); }
+    } else if (sso) location.assign(sso_login_url || "/api/auth/sso/login");
+    return;
+  }
   el("auth").hidden = true;
   if (user.verified) mountTrust();
   el("workspace").hidden = el("logout").hidden = false;

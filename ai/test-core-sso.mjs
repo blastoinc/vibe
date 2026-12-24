@@ -173,9 +173,11 @@ test("a tampered token or a missing role is refused", async () => {
   }
   delete idp.claims;
   assert.equal((await attempt("stranger", 403)).data.code, "ACCESS_DENIED");
-  const page = await attempt("stranger", 403, { accept: "text/html", "accept-language": "es" });
-  assert.match(page.text, /no tiene acceso a Blasto Vibe/);
-  assert.ok(page.text.includes(core + "/logout?"));
+  const page = await attempt("stranger", 302, { accept: "text/html", "accept-language": "es" });
+  assert.equal(page.headers.get("location"), "/?sso_error=ACCESS_DENIED");
+  const setup = await app("/?sso_error=ACCESS_DENIED", { status: 200, accept: "text/html" });
+  assert.match(setup.text, /id="authAlert"/);
+  assert.match(setup.text, /id="ssoOther"/);
   // A single Vibe permission is enough without a role.
   idp.users.stranger.permissions = ["vibe:chat"];
   assert.equal((await me({ cookie: (await signIn("stranger")).cookie })).role, "member");
@@ -365,4 +367,17 @@ test("discovery tells clients about Core sign-in", async () => {
     assert.equal(data.sso_enabled, true);
     assert.equal(data.sso_login_url, "/api/auth/sso/login");
   }
+  assert.equal((await app("/api/auth/me")).data.sso_logout_url,
+    core + "/logout?post_logout_redirect_uri=" + encodeURIComponent("https://vibe.example.org/"));
+});
+
+test("unauthenticated visits redirect to Core sign-in", async () => {
+  const { app, signIn } = await setup();
+  const start = await app("/", { status: 302, accept: "text/html" });
+  assert.equal(start.headers.get("location"), "/api/auth/sso/login");
+  const login = await app("/api/auth/sso/login", { status: 302 });
+  assert.ok(login.headers.get("location").startsWith(core + "/authorize?"));
+  const { cookie } = await signIn("dev");
+  const home = await app("/", { status: 200, cookie, accept: "text/html" });
+  assert.match(home.text, /id="authAlert"/);
 });

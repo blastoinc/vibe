@@ -209,7 +209,8 @@ export class VibeDO extends DurableObject {
     if (user instanceof Response) return user;
     if (!user) {
       const wantsHtml = request.method === "GET" && (request.headers.get("accept") || "").includes("text/html") && !p.startsWith("/api/");
-      if (wantsHtml) return new Response(null, { status: 302, headers: { Location: "/", "Cache-Control": "no-store" } });
+      if (wantsHtml) return new Response(null, { status: 302, headers: {
+        Location: this.env.CORE_SSO_URL ? "/api/auth/sso/login" : "/", "Cache-Control": "no-store" } });
       return Response.json({ ok: false, error: "Sign in required" }, { status: 401, headers: { "Cache-Control": "no-store" } });
     }
     if (request.method !== "GET" && request.method !== "HEAD") {

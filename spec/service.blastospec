@@ -127,7 +127,7 @@
     },
     {
       "id": "core-sso",
-      "rule": "Core sign-in is active only when CORE_SSO_URL is set. Otherwise local accounts are unchanged. CORE_SSO_CLIENT_ID defaults to vibe, CORE_SSO_CLIENT_SECRET is a secret and CORE is an optional service binding for server calls. Accept only RS256 tokens from this issuer for this client. Confirm the session and Vibe access by introspection at sign-in and at most every 15 seconds. Refuse with 503 and keep sessions while Core is unavailable. Never fall back to local passwords. Core owners map to owner, vibe:admin to admin, vibe:chat or vibe:code to member and anything else to viewer. Viewers cannot change workspaces, Coding or Trust settings. The session decides the workspace identity, not X-Blasto-User-Id. Link an account by Core subject, then by email, and never relink one that belongs to another subject. Heartbeat and worker tokens never depend on Core sign-in. Never log passwords, tokens or the client secret.",
+      "rule": "Core sign-in is active only when CORE_SSO_URL is set. Otherwise local accounts are unchanged. Unauthenticated browser visits redirect to Core sign-in. CORE_SSO_CLIENT_ID defaults to vibe, CORE_SSO_CLIENT_SECRET is a secret and CORE is an optional service binding for server calls. Accept only RS256 tokens from this issuer for this client. Confirm the session and Vibe access by introspection at sign-in and at most every 15 seconds. Refuse with 503 and keep sessions while Core is unavailable. Never fall back to local passwords. Core owners map to owner, vibe:admin to admin, vibe:chat or vibe:code to member and anything else to viewer. Viewers cannot change workspaces, Coding or Trust settings. The session decides the workspace identity, not X-Blasto-User-Id. Link an account by Core subject, then by email, and never relink one that belongs to another subject. Failed browser callbacks return to setup with sso_error so the login banner can show. Heartbeat and worker tokens never depend on Core sign-in. Never log passwords, tokens or the client secret.",
       "severity": "must"
     },
     {
@@ -336,9 +336,10 @@
             "turnstile_site_key": { "type": "string", "description": "Public Turnstile site key when configured. Null when Turnstile is disabled." },
             "user": { "type": "object" },
             "sso_enabled": { "type": "boolean" },
-            "sso_login_url": { "type": "string" }
+            "sso_login_url": { "type": "string" },
+            "sso_logout_url": { "type": "string" }
           },
-          "notes": "sso_login_url is present only when sso_enabled is true. With Core sign-in, user also holds app_role, permissions and read_only."
+          "notes": "sso_login_url and sso_logout_url are present only when sso_enabled is true. With Core sign-in, user also holds app_role, permissions and read_only. Unauthenticated GET / redirects to sso_login_url."
         },
         {
           "method": "GET",
@@ -347,7 +348,8 @@
           "response_fields": {
             "user": { "type": "object" },
             "sso_enabled": { "type": "boolean" },
-            "sso_login_url": { "type": "string" }
+            "sso_login_url": { "type": "string" },
+            "sso_logout_url": { "type": "string" }
           },
           "notes": "Same response as /api/auth/me."
         },
@@ -366,7 +368,7 @@
             "state": { "type": "string", "required": true },
             "error": { "type": "string", "required": false }
           },
-          "notes": "Requires CORE_SSO_URL. Query parameters from Core. Returns 302 to / with the vibe cookie, or 400 SIGN_IN_FAILED, 403 ACCESS_DENIED, 409 ACCOUNT_CONFLICT or 503 CORE_UNAVAILABLE as a page or JSON."
+          "notes": "Requires CORE_SSO_URL. Query parameters from Core. Returns 302 to / with the vibe cookie. Browser failures redirect to /?sso_error=CODE. JSON clients get 400 SIGN_IN_FAILED, 403 ACCESS_DENIED, 409 ACCOUNT_CONFLICT or 503 CORE_UNAVAILABLE."
         },
         {
           "method": "POST",
