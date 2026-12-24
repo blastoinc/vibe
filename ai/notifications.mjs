@@ -20,8 +20,29 @@ function isEndpoint(value) {
   return href === value && !username && !password && !hash;
 }
 
+// Device tokens and the web-push auth secret stay here. Blasto gets only their shape.
+const shape = value => typeof value === "string" ? {
+  length: value.length,
+  hex: /^[0-9a-f]+$/i.test(value),
+  fcm: /^[\w:-]+$/.test(value),
+} : { length: 0 };
+
 function checkRegistration(registration) {
-  accept("registrationProblem", { row: registration, canonical: isEndpoint(registration?.endpoint) });
+  const record = value => !!value && typeof value === "object" && !Array.isArray(value);
+  const plain = record(registration) ? { ...registration } : registration;
+  const evidence = { row: plain, canonical: isEndpoint(registration?.endpoint) };
+  if (record(plain) && plain.token !== undefined) {
+    evidence.token = shape(plain.token);
+    plain.token = null;
+  }
+  if (record(plain) && record(plain.keys)) {
+    plain.keys = { ...plain.keys };
+    if (plain.keys.auth !== undefined) {
+      evidence.auth = typeof plain.keys.auth === "string" && /^[\w-]{22}$/.test(plain.keys.auth);
+      plain.keys.auth = null;
+    }
+  }
+  accept("registrationProblem", evidence);
 }
 
 // Hex case does not change an APNs token.
