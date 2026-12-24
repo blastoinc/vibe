@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 14,
+  "revision": 15,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "screens": ["website/public/vibe/index.html", "website/public/vibe/coding.html", "website/public/vibe/idea-generator.html", "website/public/vibe/settings.html", "website/public/vibe/setup.html", "website/public/vibe/vcs.html", "website/public/vibe/viewer.html"],
   "runtime": [
@@ -116,7 +116,7 @@
     },
     {
       "id": "optional-turnstile",
-      "rule": "Cloudflare Turnstile is optional for deployers. When neither TURNSTILE_SITE_KEY nor TURNSTILE_SECRET_KEY is set and TURNSTILE_REQUIRED is not true, browser login, signup, password reset and waitlist work without a token. When both keys are set, or TURNSTILE_REQUIRED is true, or only one key is set, those browser endpoints verify cf-turnstile-response with Siteverify, require success, hostname and action, and fail closed with 400 or 403 before auth, email or waitlist work. Native mobile login with mobile true, bearer APIs and Core PKCE callbacks stay unchanged.",
+      "rule": "Cloudflare Turnstile is optional for deployers. When neither TURNSTILE_SITE_KEY nor TURNSTILE_SECRET_KEY is set and TURNSTILE_REQUIRED is not true, browser login, signup, password reset and waitlist work without a token. When both keys are set, or TURNSTILE_REQUIRED is true, or only one key is set, those browser endpoints verify cf-turnstile-response with Siteverify, require success, hostname and action, and fail closed with 400 or 403 before auth, email or waitlist work. The browser loads Turnstile with explicit render and draws widgets after the script loads. A Turnstile script or widget failure never hides sign-in or workspace forms, and a later retry can load the widget again. Native mobile login with mobile true, bearer APIs and Core PKCE callbacks stay unchanged.",
       "severity": "must"
     },
     {
