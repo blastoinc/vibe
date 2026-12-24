@@ -91,9 +91,9 @@ test("Blasto UI caches a choice on Blasto hosts, with a host-only cookie elsewhe
 
 test("coding machines can pause and resume, and Bots chat jobs stay filtered", () => {
   const js = read("coding.js");
-  const jobs = read("coding-jobs.mjs");
-  assert.match(js, /from "\.\/coding-jobs\.mjs"/);
-  assert.match(js, /codingView\(/);
+  assert.doesNotMatch(js, /coding-jobs\.mjs|botsChatJob|codingView\(/);
+  assert.match(js, /api\("state"\)/);
+  assert.match(js, /api\("copy"\)/);
   assert.match(js, /item\.paused === true/);
   assert.match(js, /c\(paused \? "resume" : "pause"\)/);
   assert.match(js, /c\("status\.paused"\)/);
@@ -103,7 +103,6 @@ test("coding machines can pause and resume, and Bots chat jobs stay filtered", (
   assert.match(js, /c\("confirm_delete_machine"/);
   assert.match(js, /"bad", c\("confirm_delete_machine"/);
   assert.match(js, /await refresh\(\)/);
-  assert.match(jobs, /Chief of Staff|·\\s\*Chat|botsChatJob/);
   assert.equal(t("coding.pause", "en"), "Pause");
   assert.equal(t("coding.resume", "en"), "Resume");
   assert.equal(t("coding.status.paused", "en"), "Paused");

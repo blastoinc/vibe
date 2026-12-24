@@ -3,7 +3,8 @@ import test from "node:test";
 import { setImmediate as tick } from "node:timers/promises";
 import { accounts, digest } from "./accounts.mjs";
 import { createCoding } from "./coding.mjs";
-import { botsChatJob, codingJobs, codingView, jobCounts } from "../website/public/vibe/coding-jobs.mjs";
+import { botsChatJob, codingJobs, codingView, jobCounts } from "../blasto/coding-jobs.mjs";
+import { readFileSync } from "node:fs";
 
 const memory = text => ({ text, onRestore() {}, async ready() {}, async flush() {}, write(value) { this.text = value; } });
 
@@ -117,25 +118,38 @@ test("Bots chat jobs stay out of coding lists and counters", async () => {
   const research = { id: "memo", task_id: "memo", status: "waiting", kind: "research", title: "Market memo",
     prompt: "Write a research memo.", work_type: "chat" };
   const coding = { id: "code", task_id: "code", status: "running", kind: "code", title: "Fix login", work_type: "chat" };
+  const named = { id: "named", task_id: "named", status: "needs_human", kind: "code", title: "Chat" };
+  const attributed = { id: "botchat", task_id: "botchat", status: "waiting", kind: "code", title: "Chat", bot_id: "chief" };
   const review = { id: "a", task_id: "a", status: "review", prompt: "A", review: { version: 1, folder: "", labels: [] } };
+  const policy = readFileSync(new URL("../blasto/main.blasto", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./coding.mjs", import.meta.url), "utf8");
+  assert.match(policy, /function botsChatJob/);
+  assert.match(policy, /function codingView/);
+  assert.match(server, /from "\.\.\/blasto\/coding-jobs\.mjs"/);
+  assert.doesNotMatch(server, /coding-jobs\.mjs".*website|botsChatJob|title === "Chat"/);
   assert.equal(botsChatJob(chat), true);
   assert.equal(botsChatJob(queued), true);
   assert.equal(botsChatJob(tagged), true);
   assert.equal(botsChatJob(research), false);
   assert.equal(botsChatJob(coding), false);
-  assert.deepEqual(codingJobs([chat, queued, tagged, research, coding, review]).map(job => job.id), ["memo", "code", "a"]);
-  assert.deepEqual(jobCounts([chat, queued, tagged, research, coding, review]), { waiting: 1, running: 1, review: 1 });
-  assert.deepEqual(codingView({ jobs: [chat, research, coding], counts: { waiting: 9, running: 9 } }).counts, { waiting: 1, running: 1 });
+  assert.equal(botsChatJob(named), false);
+  assert.equal(botsChatJob(attributed), true);
+  assert.deepEqual(codingJobs([chat, queued, tagged, research, coding, named, attributed, review]).map(job => job.id),
+    ["memo", "code", "named", "a"]);
+  assert.deepEqual(jobCounts([chat, queued, tagged, research, coding, named, attributed, review]),
+    { waiting: 1, running: 1, needs_human: 1, review: 1 });
+  assert.deepEqual(codingView({ jobs: [chat, research, coding, named], counts: { waiting: 9, running: 9 } }).counts,
+    { waiting: 1, running: 1, needs_human: 1 });
 
   const { api, core, documents } = setup();
-  core.jobs = [chat, queued, tagged, research, coding, review];
+  core.jobs = [chat, queued, tagged, research, coding, named, attributed, review];
   const state = await (await api("state")).json();
-  assert.deepEqual(state.jobs.map(job => job.id), ["memo", "code", "a"]);
-  assert.deepEqual(state.counts, { waiting: 1, running: 1, review: 1 });
+  assert.deepEqual(state.jobs.map(job => job.id), ["memo", "code", "named", "a"]);
+  assert.deepEqual(state.counts, { waiting: 1, running: 1, needs_human: 1, review: 1 });
   await migrate(api);
   for (let attempt = 0; attempt < 50 && !documents.details.text?.includes("+line"); attempt++) await tick();
   const copy = await (await api("copy")).json();
-  assert.deepEqual(copy.jobs.map(job => job.id).sort(), ["a", "code", "memo"]);
+  assert.deepEqual(copy.jobs.map(job => job.id).sort(), ["a", "code", "memo", "named"]);
   assert.equal((await (await api("jobs/chat")).json()).title, "Chief of Staff · Chat");
 });
 

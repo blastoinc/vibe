@@ -3,7 +3,6 @@ import { localizePage, showSuspension, translatedValue } from "./i18n.mjs";
 import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
-import { codingView } from "./coding-jobs.mjs";
 
 const { copy, lang } = localizePage();
 const c = (key, values) => copy("coding." + key, values);
@@ -887,7 +886,7 @@ async function savedState() {
   const saved = await api("copy");
   if (!current) await loadProjects(saved);
   $("notice").textContent = saved.synced_at ? c("offline_since", { time: formatDateTime(saved.synced_at, lang) }) : c("offline_copy");
-  return codingView({ ...saved, nodes: [], provider_metrics: {} });
+  return { ...saved, nodes: [], provider_metrics: {} };
 }
 async function refresh() {
   const request = ++sequence;
@@ -899,7 +898,7 @@ async function refresh() {
     lost = true;
   }
   if (request !== sequence || saving) return;
-  state = { nodes: [], provider_metrics: {}, ...codingView(next) };
+  state = { nodes: [], provider_metrics: {}, ...next };
   offline = lost;
   $("notice").hidden = !lost;
   paused = state.paused;

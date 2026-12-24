@@ -7,7 +7,7 @@ import { denial, suspension } from "./check-in.mjs";
 import { coreRequest, coreUrl, requestSurface, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
-import { codingJobs, codingView } from "../website/public/vibe/coding-jobs.mjs";
+import { codingJobs, codingView } from "../blasto/coding-jobs.mjs";
 
 const api_version = "2026-12-23";
 export const migrationVersion = 1;
