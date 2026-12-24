@@ -1,5 +1,5 @@
 // Storage and database choices. Only setting names are reported, because values may hold credentials.
-import { parsed, given, yes, text, is, isRecord, bodyOf, trimmed, madeOf, alnum, digits, hasAny, spaces, wordy, wordsJson, quoted } from "./facts.blasto";
+import { parsed, given, yes, text, amount, is, isRecord, bodyOf, trimmed, madeOf, alnum, digits, hasAny, spaces, wordy, wordsJson, quoted } from "./facts.blasto";
 
 export function storageGroups(): string { return "database object_storage"; }
 
@@ -53,29 +53,40 @@ export function storageValue(key: string, value: string, parses: boolean): boole
 
 export function storageRow(field: string, ok: boolean): string { return `{"field":"${field}","ok":${ok}}`; }
 
-/// Every check of a storage configuration, in a fixed order.
+/// Checks one setting from its shape. Addresses must also parse, which the host reports.
+export function storageShape(m: Map<string,string>, at: string, key: string, parses: boolean): boolean {
+    if (!yes(m, at + "/text") || !yes(m, at + "/filled")) { return false; }
+    if (key === "binding" || key.endsWith("_env")) { return yes(m, at + "/ident"); }
+    if (key === "endpoint") { return yes(m, at + "/endpoint") && parses; }
+    if (key === "path" || key === "prefix") { return yes(m, at + "/path"); }
+    return yes(m, at + "/wordy");
+}
+
+/// Every check of a storage configuration, in a fixed order. The host sends the shape of the
+/// configuration, never its values: whether it is a record, how many keys it has, known provider
+/// names and the shape of known settings.
 export function storageChecks(input: string): string {
     const m = parsed(input);
     let rows: string[] = [];
     let groups = 0;
     for (const group of storageGroups().split(" ")) { if (given(m, "/config/" + group)) { groups += 1; } }
-    rows.push(storageRow("config", isRecord(m, "/config") && bodyOf(m, "/config") === groups.toString()));
+    rows.push(storageRow("config", yes(m, "/config/record") && i64(amount(m, "/config/count", -1.0)) === groups));
     for (const group of storageGroups().split(" ")) {
         const section = "/config/" + group;
         const provider = text(m, section + "/provider");
         const specs = storageFields(group, provider);
-        const supported = isRecord(m, section) && specs !== "";
+        const supported = yes(m, section + "/record") && specs !== "";
         rows.push(storageRow(group + ".provider", supported));
         if (!supported) { continue; }
         let known = 1;
         for (const spec of specs.split(" ")) {
             const key = spec.stripSuffix("?");
-            const present = given(m, section + "/" + key);
+            const present = given(m, section + "/fields/" + key);
             if (present) { known += 1; }
             if (spec.endsWith("?") && !present) { continue; }
-            rows.push(storageRow(group + "." + key, storageValue(key, text(m, section + "/" + key), yes(m, "/parses/" + group))));
+            rows.push(storageRow(group + "." + key, storageShape(m, section + "/fields/" + key, key, yes(m, "/parses/" + group))));
         }
-        rows.push(storageRow(group + ".fields", bodyOf(m, section) === known.toString()));
+        rows.push(storageRow(group + ".fields", i64(amount(m, section + "/count", -1.0)) === known));
     }
     return "[" + rows.join(",") + "]";
 }

@@ -656,7 +656,7 @@ test(journalValid(sample("safe_mode=false|recovery_status=ready|crashes=true|las
 test(storageValue("connection_env", "DB_URL", false) === true);
 test(storageValue("connection_env", "mysql://user:secret@host", false) === false);
 test(storageValue("endpoint", "https://user@host", true) === false);
-test(storageChecks(`{"/config":"o1","/config/database":"o1","/config/database/provider":"s5:local"}`) === `[{"field":"config","ok":true},{"field":"database.provider","ok":true},{"field":"database.fields","ok":true},{"field":"object_storage.provider","ok":false}]`);
+test(storageChecks(`{"/config/record":"t","/config/count":"i1","/config/database":"o3","/config/database/record":"t","/config/database/count":"i1","/config/database/provider":"s5:local"}`) === `[{"field":"config","ok":true},{"field":"database.provider","ok":true},{"field":"database.fields","ok":true},{"field":"object_storage.provider","ok":false}]`);
 test(databaseChoice(sample("vibe=|shared=d1|worker=false")) === "ignored");
 test(databaseChoice(sample("vibe=mysql|shared=d1")) === "mysql");
 test(databaseChoice(sample("vibe=|shared=postgres")) === "refused");
