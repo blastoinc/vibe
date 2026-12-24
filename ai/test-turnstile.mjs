@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, unlinkSync, rmdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { createVibe } from "./server.mjs";
 import { turnstileConfig, turnstileCsp, verifyTurnstile } from "./turnstile.mjs";
@@ -26,10 +28,19 @@ await assert.rejects(verifyTurnstile("token", { TURNSTILE_SECRET_KEY: "secret-ke
 await assert.rejects(verifyTurnstile("token", { TURNSTILE_REQUIRED: "true" }, "", "login"), { status: 403 });
 
 const setup = readFileSync(new URL("../website/public/vibe/setup.js", import.meta.url), "utf8");
-assert.match(setup, /https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/);
+assert.match(setup, /https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js\?render=explicit/);
+assert.doesNotMatch(setup, /turnstile\.ready/);
+assert.doesNotMatch(setup, /script\.async/);
+assert.doesNotMatch(setup, /script\.defer/);
 assert.match(setup, /cf-turnstile/);
 assert.match(setup, /dataset\.sitekey/);
 assert.match(setup, /turnstile\.reset/);
+assert.match(setup, /window\.turnstile\.render/);
+assert.match(setup, /try \{ await mountTurnstile\(turnstile_site_key\); \} catch \{ turnstileKey = ""; \}/);
+const ui = spawnSync(process.execPath, [fileURLToPath(new URL("./test-turnstile-ui.mjs", import.meta.url))], {
+  encoding: "utf8",
+});
+assert.equal(ui.status, 0, ui.stderr + ui.stdout);
 
 async function withApp(env, sendTurnstile, run) {
   const dir = mkdtempSync(tmpdir() + "/vibe-turnstile-");

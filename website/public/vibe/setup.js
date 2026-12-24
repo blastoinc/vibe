@@ -30,41 +30,48 @@ function resetTurnstile(form) {
 function renderTurnstile(form, actionName) {
   const box = form.querySelector(".cf-turnstile");
   if (!box || !window.turnstile || !turnstileKey) return;
-  const previousAction = box.dataset.action;
-  box.dataset.sitekey = turnstileKey;
-  box.dataset.action = actionName;
-  const previous = turnstileWidgets.get(form.id);
-  if (previous) turnstile.remove(previous);
-  else if (box.querySelector("iframe") && previousAction === actionName) return;
-  else box.replaceChildren();
-  turnstileWidgets.set(form.id, turnstile.render(box, { sitekey: turnstileKey, action: actionName }));
+  try {
+    const previousAction = box.dataset.action;
+    box.dataset.sitekey = turnstileKey;
+    box.dataset.action = actionName;
+    const previous = turnstileWidgets.get(form.id);
+    if (previous) window.turnstile.remove(previous);
+    else if (box.querySelector("iframe") && previousAction === actionName) return;
+    else box.replaceChildren();
+    turnstileWidgets.set(form.id, window.turnstile.render(box, { sitekey: turnstileKey, action: actionName }));
+  } catch {
+    turnstileKey = "";
+    turnstileWidgets.delete(form.id);
+  }
 }
 async function mountTurnstile(siteKey) {
   if (!siteKey || turnstileKey) return;
   turnstileKey = siteKey;
-  for (const [form, actionName] of [[el("access"), turnstileAction(action)], [el("waitlist"), "waitlist"]]) {
-    if (form.querySelector(".cf-turnstile")) continue;
-    const box = document.createElement("div");
-    box.className = "cf-turnstile";
-    box.dataset.sitekey = siteKey;
-    box.dataset.action = actionName;
-    form.insertBefore(box, form.querySelector("button"));
-  }
-  await new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
-    script.async = true;
-    script.defer = true;
-    script.onload = resolve;
-    script.onerror = reject;
-    document.head.append(script);
-  });
-  const ready = () => {
+  try {
+    for (const [form, actionName] of [[el("access"), turnstileAction(action)], [el("waitlist"), "waitlist"]]) {
+      if (form.querySelector(".cf-turnstile")) continue;
+      const box = document.createElement("div");
+      box.className = "cf-turnstile";
+      box.dataset.sitekey = siteKey;
+      box.dataset.action = actionName;
+      form.insertBefore(box, form.querySelector("button"));
+    }
+    if (!window.turnstile) {
+      await new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.append(script);
+      });
+    }
+    if (!window.turnstile) throw Error("Turnstile unavailable");
     renderTurnstile(el("access"), turnstileAction(action));
     renderTurnstile(el("waitlist"), "waitlist");
-  };
-  if (window.turnstile?.ready) turnstile.ready(ready);
-  else ready();
+    if (!turnstileKey) throw Error("Turnstile render failed");
+  } catch {
+    turnstileKey = "";
+  }
 }
 function on(id, fn, event = "click") {
   el(id).addEventListener(event, async e => {
@@ -187,7 +194,7 @@ async function refresh(dismissed) {
 }
 async function load() {
   const { user, ownerNeeded, help_scope, turnstile_site_key } = await api("auth/me");
-  await mountTurnstile(turnstile_site_key);
+  try { await mountTurnstile(turnstile_site_key); } catch { turnstileKey = ""; }
   helpSession(help_scope);
   if (!user) return show(ownerNeeded ? "signup" : "login");
   el("auth").hidden = true;

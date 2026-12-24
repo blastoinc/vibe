@@ -1,0 +1,344 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { register } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const cases = ["load", "script-error", "missing-api", "render-error"];
+const selected = process.argv[2];
+
+if (!selected) {
+  for (const name of cases) {
+    const result = spawnSync(process.execPath, [fileURLToPath(import.meta.url), name], { encoding: "utf8" });
+    assert.equal(result.status, 0, name + "\n" + result.stderr + result.stdout);
+  }
+  console.log("Blasto Vibe Turnstile UI checks passed");
+  process.exit(0);
+}
+
+const root = new URL("../website/public/vibe/", import.meta.url).href;
+register("data:text/javascript," + encodeURIComponent(`
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier.startsWith("/vibe/")) {
+    return { shortCircuit: true, url: ${JSON.stringify(root)} + specifier.slice(6) };
+  }
+  return nextResolve(specifier, context);
+}
+`), import.meta.url);
+
+function memoryStorage() {
+  const data = new Map();
+  return {
+    getItem: key => data.has(key) ? data.get(key) : null,
+    setItem: (key, value) => data.set(key, String(value)),
+    removeItem: key => data.delete(key),
+  };
+}
+
+function createNode(tag, id = "") {
+  const children = [];
+  const listeners = new Map();
+  const node = {
+    tagName: String(tag).toUpperCase(),
+    id,
+    hidden: false,
+    disabled: false,
+    inert: false,
+    open: false,
+    className: "",
+    textContent: "",
+    value: "",
+    autocomplete: "",
+    dataset: {},
+    children,
+    parentElement: null,
+    attributes: {},
+    classList: { add() {}, remove() {}, toggle() { return false; } },
+    append(...items) {
+      for (const item of items) {
+        children.push(item);
+        if (item && typeof item === "object") item.parentElement = node;
+      }
+    },
+    prepend(item) {
+      children.unshift(item);
+      if (item && typeof item === "object") item.parentElement = node;
+    },
+    replaceChildren(...items) {
+      children.length = 0;
+      node.append(...items);
+    },
+    insertBefore(item, ref) {
+      const index = children.indexOf(ref);
+      if (index < 0) children.push(item);
+      else children.splice(index, 0, item);
+      if (item && typeof item === "object") item.parentElement = node;
+    },
+    querySelector(selector) {
+      return node.querySelectorAll(selector)[0] || null;
+    },
+    querySelectorAll(selector) {
+      const found = [];
+      const visit = current => {
+        if (matches(current, selector)) found.push(current);
+        for (const child of current.children || []) visit(child);
+      };
+      for (const child of children) visit(child);
+      return found;
+    },
+    addEventListener(type, fn) {
+      const list = listeners.get(type) || [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+    async dispatch(type, event = {}) {
+      event.preventDefault ||= () => {};
+      event.target ||= node;
+      for (const fn of listeners.get(type) || []) await fn(event);
+    },
+    setAttribute(key, value) { node.attributes[key] = String(value); },
+    getAttribute(key) { return node.attributes[key] ?? null; },
+    reset() {},
+    close() { node.open = false; },
+    showModal() { node.open = true; },
+    focus() {},
+  };
+  return node;
+}
+
+function matches(node, selector) {
+  if (!node || !node.tagName) return false;
+  if (selector.startsWith(".")) return (" " + node.className + " ").includes(" " + selector.slice(1) + " ");
+  if (selector.startsWith("[data-") && selector.endsWith("]")) {
+    const attr = selector.slice(6, -1);
+    if (attr === "copy") return node.dataset.copy != null;
+    return node.getAttribute("data-" + attr) != null;
+  }
+  return node.tagName === selector.toUpperCase();
+}
+
+function installDom() {
+  const ids = [
+    "notice", "auth", "heading", "access", "submit", "login", "signup", "forgot", "requestInvite",
+    "waitlist", "workspace", "identity", "verify", "open", "guide", "steps", "refresh", "dismiss",
+    "database", "databaseCurrent", "databaseChoices", "admin", "delivery", "test", "invite",
+    "preferences", "logout",
+  ];
+  const byId = new Map();
+  const documentElement = createNode("html");
+  const head = createNode("head");
+  const body = createNode("body");
+  const header = createNode("header");
+  body.append(header);
+  const document = {
+    documentElement,
+    head,
+    body,
+    createElement: tag => createNode(tag),
+    getElementById: id => byId.get(id) || null,
+    querySelector(selector) {
+      if (selector === "header") return header;
+      return document.querySelectorAll(selector)[0] || null;
+    },
+    querySelectorAll(selector) {
+      const found = [];
+      const visit = current => {
+        if (matches(current, selector)) found.push(current);
+        for (const child of current.children || []) visit(child);
+      };
+      visit(body);
+      visit(head);
+      return found;
+    },
+  };
+  for (const id of ids) {
+    const tag = ["access", "waitlist", "invite", "preferences"].includes(id) ? "form"
+      : ["login", "signup", "forgot", "submit", "verify", "open", "refresh", "dismiss", "test", "logout"].includes(id) ? "button"
+      : ["auth", "workspace", "guide", "database", "admin"].includes(id) ? "section"
+      : "div";
+    const node = createNode(tag, id);
+    node.hidden = ["auth", "workspace", "logout", "requestInvite", "database", "admin"].includes(id);
+    byId.set(id, node);
+  }
+  const access = byId.get("access");
+  access.elements = {};
+  for (const name of ["email", "password", "token", "invite_code"]) {
+    const label = createNode("label");
+    const input = createNode("input");
+    input.name = name;
+    input.parentElement = label;
+    label.append(input);
+    access.append(label);
+    access.elements[name] = input;
+  }
+  access.append(byId.get("submit"));
+  byId.get("waitlist").append(createNode("button"));
+  byId.get("invite").append(createNode("button"));
+  const preferences = byId.get("preferences");
+  for (const name of ["human_needed", "bot_activity", "worker_health"]) {
+    const input = createNode("input");
+    input.name = name;
+    input.type = "checkbox";
+    preferences.append(input);
+  }
+  preferences.append(createNode("button"));
+  byId.get("auth").append(byId.get("heading"), access, byId.get("login"), byId.get("signup"), byId.get("forgot"), byId.get("requestInvite"));
+  byId.get("requestInvite").append(byId.get("waitlist"));
+  byId.get("workspace").append(
+    byId.get("identity"), byId.get("verify"), byId.get("open"), byId.get("guide"),
+    byId.get("database"), byId.get("admin"), preferences,
+  );
+  byId.get("guide").append(byId.get("steps"), byId.get("refresh"), byId.get("dismiss"));
+  byId.get("database").append(byId.get("databaseCurrent"), byId.get("databaseChoices"));
+  byId.get("admin").append(byId.get("delivery"), byId.get("test"), byId.get("invite"));
+  body.append(byId.get("notice"), byId.get("auth"), byId.get("workspace"), byId.get("logout"));
+
+  const scripts = [];
+  const originalAppend = head.append.bind(head);
+  head.append = (...items) => {
+    originalAppend(...items);
+    for (const item of items) if (item?.tagName === "SCRIPT") scripts.push(item);
+  };
+
+  globalThis.document = document;
+  globalThis.window = globalThis;
+  globalThis.location = { hash: "", search: "", pathname: "/", href: "http://localhost/" };
+  globalThis.history = { replaceState() {} };
+  globalThis.localStorage = memoryStorage();
+  globalThis.sessionStorage = memoryStorage();
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { language: "en", languages: ["en"], userAgent: "vibe-test" },
+  });
+  globalThis.addEventListener = () => {};
+  globalThis.FormData = class {
+    constructor(form) { this.form = form; }
+    *[Symbol.iterator]() {
+      for (const [name, field] of Object.entries(this.form.elements || {})) yield [name, field.value];
+    }
+  };
+  return { byId, scripts, access, preferences };
+}
+
+function json(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    headers: { get: () => null },
+  };
+}
+
+async function waitFor(check, label) {
+  for (let i = 0; i < 80; i++) {
+    if (check()) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw Error("Timed out waiting for " + label);
+}
+
+function installTurnstile({ renderError = false } = {}) {
+  const renders = [];
+  globalThis.turnstile = {
+    ready() {
+      throw Error("Remove async/defer from the Turnstile api.js script tag before using turnstile.ready()");
+    },
+    render(box, options) {
+      if (renderError) throw Error("render failed");
+      renders.push({ box, options });
+      box.append(document.createElement("iframe"));
+      return "widget-" + renders.length;
+    },
+    reset() {},
+    remove() {},
+  };
+  return renders;
+}
+
+function signedOutFetch() {
+  return async url => {
+    const path = String(url);
+    if (path.includes("auth/me")) {
+      return json({ user: null, ownerNeeded: false, help_scope: null, turnstile_site_key: "site-key" });
+    }
+    if (path.includes("auth/login")) return json({ ok: true });
+    return json({ error: "unexpected " + url }, 500);
+  };
+}
+
+const page = installDom();
+
+if (selected === "load") {
+  globalThis.fetch = signedOutFetch();
+  await import(new URL("../website/public/vibe/setup.js", import.meta.url).href);
+  await waitFor(() => page.scripts.length === 1, "Turnstile script");
+  assert.equal(page.scripts[0].src, "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit");
+  assert.equal(page.scripts[0].async, undefined);
+  assert.equal(page.scripts[0].defer, undefined);
+  const renders = installTurnstile();
+  page.scripts[0].onload();
+  await waitFor(() => page.byId.get("auth").hidden === false, "sign-in after Turnstile load");
+  assert.equal(page.access.hidden, false);
+  assert.equal(page.byId.get("workspace").hidden, true);
+  assert.ok(renders.length >= 2);
+  assert.equal(renders[0].options.sitekey, "site-key");
+}
+
+if (selected === "script-error") {
+  globalThis.fetch = signedOutFetch();
+  await import(new URL("../website/public/vibe/setup.js", import.meta.url).href);
+  await waitFor(() => page.scripts.length === 1, "Turnstile script before failure");
+  page.scripts[0].onerror(Error("blocked"));
+  await waitFor(() => page.byId.get("auth").hidden === false, "sign-in after Turnstile load error");
+  assert.equal(page.access.hidden, false);
+  assert.equal(page.byId.get("workspace").hidden, true);
+  const submitted = page.access.dispatch("submit");
+  await waitFor(() => page.scripts.length === 2, "Turnstile retry after key reset");
+  assert.equal(page.scripts[1].src, "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit");
+  const renders = installTurnstile();
+  page.scripts[1].onload();
+  await submitted;
+  await waitFor(() => renders.length >= 2, "Turnstile render after retry");
+  assert.equal(page.byId.get("auth").hidden, false);
+}
+
+if (selected === "missing-api") {
+  globalThis.fetch = async url => {
+    const path = String(url);
+    if (path.includes("auth/me")) {
+      return json({
+        user: { email: "owner@example.org", role: "owner", verified: false },
+        ownerNeeded: false,
+        help_scope: "scope",
+        turnstile_site_key: "site-key",
+      });
+    }
+    if (path.includes("notifications/email/preferences")) {
+      return json({ human_needed: true, bot_activity: false, worker_health: false });
+    }
+    if (path.includes("setup/walkthrough")) return json({ dismissed: true, steps: [], database: null });
+    if (path.includes("email/status")) return json({ configured: false });
+    return json({ error: "unexpected " + url }, 500);
+  };
+  await import(new URL("../website/public/vibe/setup.js", import.meta.url).href);
+  await waitFor(() => page.scripts.length === 1, "Turnstile script on settings");
+  page.scripts[0].onload();
+  await waitFor(() => page.byId.get("workspace").hidden === false, "settings after missing Turnstile API");
+  assert.equal(page.byId.get("auth").hidden, true);
+  assert.equal(page.preferences.hidden, false);
+  assert.equal(page.byId.get("identity").textContent.includes("owner@example.org"), true);
+}
+
+if (selected === "render-error") {
+  globalThis.fetch = signedOutFetch();
+  await import(new URL("../website/public/vibe/setup.js", import.meta.url).href);
+  await waitFor(() => page.scripts.length === 1, "Turnstile script before render error");
+  installTurnstile({ renderError: true });
+  page.scripts[0].onload();
+  await waitFor(() => page.byId.get("auth").hidden === false, "sign-in after Turnstile render error");
+  assert.equal(page.access.hidden, false);
+  const renders = installTurnstile();
+  await page.access.dispatch("submit");
+  await waitFor(() => renders.length >= 2, "Turnstile retry after render failure");
+  assert.equal(page.byId.get("auth").hidden, false);
+  assert.equal(page.scripts.length, 1);
+}
