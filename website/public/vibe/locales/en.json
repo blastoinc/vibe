@@ -922,6 +922,7 @@
   "coding.model_server": "Model server",
   "coding.revoked": "Revoked",
   "coding.confirm_revoke": "Release the jobs of {{id}} and revoke this machine?",
+  "coding.confirm_delete_machine": "Delete revoked machine {{id}}?",
   "coding.confirm_recover": "Release the active tasks of {{id}} so other machines can take them?",
   "coding.confirm_workspace": "Delete workspace {{id}} and its snapshot?",
   "coding.disk_free": "Disk free: {{percent}}%",

@@ -48,6 +48,10 @@
 !ai/database.mjs
 !ai/coding.mjs
 !ai/walkthrough.mjs
+!blasto/blasto-runtime.mjs
+!blasto/blasto-node.mjs
+!blasto/coding-jobs.mjs
+!generated/blasto/program.wasm
 !package.json
 !package-lock.json
 !website/public/vibe/blasto-ui.js

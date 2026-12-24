@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 20,
+  "revision": 23,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -117,7 +117,7 @@
     },
     {
       "id": "coding-records",
-      "rule": "Forward only the /api/coding routes listed in vibe.coding.v1 to Core, with the verified account's own Core token kept on the server. Never use CORE_API_TOKEN or arbitrary paths. Keep the coding copy in the separate documents coding and coding-details, scoped to one account. Copy by stable Core ID with a ledger of source, source version and import time. Skip records unchanged in Core so Vibe edits stay, mark records missing from Core and never delete them, and save each run atomically. Migration version 1.",
+      "rule": "Forward only the /api/coding routes listed in vibe.coding.v1 to Core, with the verified account's own Core token kept on the server. Never use CORE_API_TOKEN or arbitrary paths. Keep the coding copy in the separate documents coding and coding-details, scoped to one account. Copy by stable Core ID with a ledger of source, source version and import time. Skip records unchanged in Core so Vibe edits stay, mark records missing from Core and never delete them, and save each run atomically. Migration version 1. Coding state, copy lists and counters omit Blasto Bots chat jobs. Blasto classifies those jobs. A generic Chat title is omitted only with Bots attribution. Machine pause, resume and delete forward to Core.",
       "severity": "must"
     },
     {
@@ -1590,11 +1590,11 @@
       "endpoints": [
         {"method": "GET", "path": "/api/coding/status", "auth": "bearer_or_session", "response_fields": {"connected": {"type": "boolean"}, "can_write": {"type": "boolean"}, "owner": {"type": "boolean"}, "code": {"type": "string"}, "migration": {"type": "object"}}, "notes": "Tells whether this account can reach Core and when its copy finished."},
         {"method": "POST", "path": "/api/coding/migrate", "auth": "bearer_or_session", "response_fields": {"version": {"type": "integer"}, "accounts": {"type": "integer"}, "imported": {"type": "integer"}, "updated": {"type": "integer"}, "skipped": {"type": "integer"}, "missing": {"type": "integer"}, "errors": {"type": "array"}}, "notes": "Owner only. Copies again for every verified account that has a Core token. Safe to repeat."},
-        {"method": "GET", "path": "/api/coding/copy", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "job": {"type": "string"}}, "response_fields": {"online": {"type": "boolean"}, "synced_at": {"type": "string"}, "projects": {"type": "array"}, "jobs": {"type": "array"}, "schedules": {"type": "array"}, "job": {"type": "object"}, "detail_saved": {"type": "boolean"}}, "notes": "Vibe's saved copy. Served only after Core confirms the account, or while Core is unreachable."},
+        {"method": "GET", "path": "/api/coding/copy", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "job": {"type": "string"}}, "response_fields": {"online": {"type": "boolean"}, "synced_at": {"type": "string"}, "projects": {"type": "array"}, "jobs": {"type": "array"}, "schedules": {"type": "array"}, "job": {"type": "object"}, "detail_saved": {"type": "boolean"}}, "notes": "Vibe's saved copy. Served only after Core confirms the account, or while Core is unreachable. The jobs list omits Blasto Bots chat jobs. A generic Chat title is omitted only with Bots attribution."},
         {"method": "GET", "path": "/api/coding/projects", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"projects": {"type": "array"}, "active_project": {"type": "string"}, "providers": {"type": "object"}}},
         {"method": "POST", "path": "/api/coding/projects", "auth": "bearer_or_session", "request_fields": {"id": {"type": "string"}, "name": {"type": "string"}, "repos": {"type": "array"}, "primary_repo": {"type": "string"}, "tasks_url": {"type": "string"}, "max_active_tasks": {"type": "integer"}, "provider": {"type": "string"}, "model": {"type": "string"}}, "response_fields": {"id": {"type": "string"}}},
         {"method": "PUT", "path": "/api/coding/projects/{id}", "auth": "bearer_or_session", "request_fields": {"name": {"type": "string"}, "repos": {"type": "array"}, "primary_repo": {"type": "string"}, "tasks_url": {"type": "string"}, "max_active_tasks": {"type": "integer"}, "provider": {"type": "string"}, "model": {"type": "string"}}, "response_fields": {"id": {"type": "string"}}},
-        {"method": "GET", "path": "/api/coding/state", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"jobs": {"type": "array"}, "counts": {"type": "object"}, "nodes": {"type": "array"}, "paused": {"type": "boolean"}, "provider_metrics": {"type": "object"}}},
+        {"method": "GET", "path": "/api/coding/state", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"jobs": {"type": "array"}, "counts": {"type": "object"}, "nodes": {"type": "array"}, "paused": {"type": "boolean"}, "provider_metrics": {"type": "object"}}, "notes": "Omits Blasto Bots chat jobs from jobs and recomputes counts from the remaining coding tasks. A generic Chat title is omitted only with Bots attribution."},
         {"method": "POST", "path": "/api/coding/control", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "action": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Action is pause or resume."},
         {"method": "POST", "path": "/api/coding/tasks/submit", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "spec": {"type": "string"}, "spec_url": {"type": "string"}, "prompt": {"type": "string"}, "tasks": {"type": "array"}, "id": {"type": "string"}, "serial": {"type": "boolean"}, "title": {"type": "string"}, "kind": {"type": "string"}, "difficulty": {"type": "string"}, "work_type": {"type": "string"}, "repo": {"type": "string"}, "provider": {"type": "string"}, "model": {"type": "string"}, "depends_on": {"type": "array"}, "labels": {"type": "array"}}, "response_fields": {"task_ids": {"type": "array"}, "routes": {"type": "array"}}, "notes": "Also accepts the Core worker requirement, risk and usage fields."},
         {"method": "GET", "path": "/api/coding/jobs/{id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"task_id": {"type": "string"}, "status": {"type": "string"}, "events": {"type": "array"}, "patch": {"type": "string"}, "report": {"type": "string"}, "tasks": {"type": "string"}}},
@@ -1614,6 +1614,10 @@
         {"method": "POST", "path": "/api/coding/nodes/model-server", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "node_id": {"type": "string"}, "backend": {"type": "string"}, "endpoint_url": {"type": "string"}, "max_concurrency": {"type": "integer"}, "labels": {"type": "array"}, "models": {"type": "array"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "POST", "path": "/api/coding/nodes/container", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "name": {"type": "string"}, "labels": {"type": "array"}, "max_concurrency": {"type": "integer"}, "providers": {"type": "array"}}, "response_fields": {"node": {"type": "object"}, "status": {"type": "string"}, "hint": {"type": "string"}}},
         {"method": "POST", "path": "/api/coding/nodes/{id}/revoke", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/nodes/{id}/pause", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Pauses one machine. Forwards to Core POST /api/nodes/{id}/pause."},
+        {"method": "POST", "path": "/api/coding/nodes/{id}/resume", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Resumes one paused machine. Forwards to Core POST /api/nodes/{id}/resume."},
+        {"method": "POST", "path": "/api/coding/nodes/{id}/delete", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Permanently removes a revoked machine. Forwards to Core POST /api/nodes/{id}/delete."},
+        {"method": "DELETE", "path": "/api/coding/nodes/{id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Permanently removes a revoked machine. Forwards to Core DELETE /api/nodes/{id}."},
         {"method": "POST", "path": "/api/coding/workers/{id}/recover", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "GET", "path": "/api/coding/browser/sessions", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "status": {"type": "string"}}, "response_fields": {"sessions": {"type": "array"}}},
         {"method": "GET", "path": "/api/coding/browser/sessions/{id}/stream", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"session_id": {"type": "string"}, "frame": {"type": "string"}, "url": {"type": "string"}, "title": {"type": "string"}, "viewport": {"type": "object"}, "controller": {"type": "string"}, "status": {"type": "string"}}, "notes": "One JSON frame. The Core view token is removed."},
@@ -1928,6 +1932,10 @@
       "required_endpoints": [
         { "method": "POST", "path": "/api/nodes/tokens" },
         { "method": "POST", "path": "/api/nodes/model-server" },
+        { "method": "POST", "path": "/api/nodes/{id}/pause" },
+        { "method": "POST", "path": "/api/nodes/{id}/resume" },
+        { "method": "POST", "path": "/api/nodes/{id}/delete" },
+        { "method": "DELETE", "path": "/api/nodes/{id}" },
         { "method": "GET", "path": "/api/workspaces" }
       ],
       "fallback_behavior": "Report that machines are unavailable. Keep projects, jobs and review usable."
