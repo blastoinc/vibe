@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { setupComplete, shouldOpenWorkspace } from "../website/public/vibe/onboarding.mjs";
 import { profileTheme } from "../website/public/vibe/ui.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
+import { activityStep, activitySteps } from "../website/public/vibe/activity.mjs";
 
 const web = new URL("../website/public/vibe/", import.meta.url);
 const read = file => readFileSync(new URL(file, web), "utf8");
@@ -194,6 +195,72 @@ test("coding machines can pause and resume, and Bots chat jobs stay filtered", (
   assert.equal(t("coding.delete", "es"), "Eliminar");
   assert.equal(t("coding.confirm_delete_machine", "en"), "Delete revoked machine {{id}}?");
   assert.equal(t("coding.confirm_delete_machine", "es"), "¿Desea eliminar la máquina revocada {{id}}?");
+});
+
+test("coding events map to plain-language steps", () => {
+  const command = (command, type = "command") => activityStep({ type, data: { name: "Bash", input: { command } } });
+  const tool = (name, input) => activityStep({ type: "tool_call", data: { name, input } });
+  for (const [step, commands] of Object.entries({
+    reading: ["cat test/build.js", "sed -n 1,20p a.js", "cat a.js 2>/dev/null", "ls -la"],
+    searching: ["rg 'a|b' src", "cd /repo && grep -rn test .", "find . -name '*.js'", ["bash", "-lc", "rg foo"]],
+    editing: ["apply_patch <<EOF", "sed -i s/a/b/ a.js", "cat > a.js <<EOF\nnpm test", "mkdir -p src"],
+    checks: ["npm test", "CI=1 npm run lint", "cargo test", "npx tsc --noEmit", "bash -lc 'cd app && npm run build'", "node ai/test-ui.mjs"],
+    changes: ["git diff", "gh pr view 12"],
+    web: ["curl https://example.org"],
+    command: ["npm ci", "docker ps", "", undefined],
+  })) for (const value of commands) {
+    assert.equal(command(value), step, String(value));
+    assert.equal(command(value, "tool_call"), step, String(value));
+  }
+  for (const [name, step] of Object.entries({ Read: "reading", Grep: "searching", Glob: "searching", Edit: "editing", MultiEdit: "editing",
+    Write: "editing", apply_patch: "editing", WebSearch: "web", WebFetch: "web", TodoWrite: "planning", run_tests: "checks",
+    mcp__github__get_file: "changes", Mystery: "tool" })) assert.equal(tool(name), step, name);
+  assert.equal(activityStep({ type: "command", summary: "npm test" }), "checks");
+  assert.equal(activityStep({ type: "tool_call", summary: "Read src/a.js" }), "reading");
+  assert.equal(activityStep({ type: "tool_call", data: { input: { file_path: "/a.js" } } }), "reading");
+  assert.equal(activityStep({ type: "thinking" }), "thinking");
+  assert.equal(activityStep({ type: "file_edit" }), "editing");
+  assert.equal(activityStep({ type: "message" }), "writing");
+  assert.equal(activityStep({ type: "tool_result" }), "working");
+
+  const events = ["thinking", "thinking", "file_edit", "tool_result", "file_edit"].map(type => ({ type }));
+  assert.deepEqual(activitySteps({ status: "running", events }), [{ step: "thinking", current: false }, { step: "editing", current: true }]);
+  assert.deepEqual(activitySteps({ status: "review", events }), [{ step: "thinking", current: false }, { step: "editing", current: false }]);
+  assert.deepEqual(activitySteps({ status: "running" }), [{ step: "working", current: true }]);
+  assert.deepEqual(activitySteps({ status: "waiting" }), []);
+});
+
+test("Live activity keeps raw commands, payloads and errors in one closed toggle", () => {
+  const source = read("coding.js").match(/function showActivity\(job\) \{[\s\S]*?\n\}/)[0];
+  const node = (tag, props, ...children) => ({ tag, ...props, children });
+  const text = item => typeof item === "string" ? item : item.children.map(text).join("\n");
+  for (const lang of ["en", "es"]) {
+    let shown = [];
+    const activity = { querySelector: tag => shown.find(item => item.tag === tag), replaceChildren(...items) { shown = items; } };
+    const show = runInNewContext("(" + source + ")", { activitySteps, node, $: () => activity, c: key => t("coding." + key, lang) });
+    const job = { status: "running", error: "SECRET stack", events: [
+      { type: "thinking", summary: "SECRET thought" },
+      { type: "tool_call", summary: "SECRET", data: { name: "Read", input: { file_path: "/SECRET.js" } } },
+      { type: "command", summary: "npm test SECRET", data: { input: { command: "npm test SECRET" } } },
+      { type: "other", summary: "SECRET log" },
+      { type: "message", summary: "SECRET reply" },
+    ] };
+    show(job);
+    assert.equal(shown.filter(item => item.tag === "details").length, 1);
+    const details = shown.at(-1);
+    assert.equal(details.tag, "details");
+    assert.equal(details.open, false);
+    assert.equal(details.children.length, 7);
+    const visible = [...shown.slice(0, -1), details.children[0]].map(text);
+    assert.deepEqual(visible, ["live_activity", "activity.thinking_done", "activity.reading_done", "activity.checks_done",
+      "activity.writing", "task_failed", "technical_details"].map(key => t("coding." + key, lang)));
+    assert.equal(visible.filter(line => line.endsWith("…")).length, 1);
+    details.open = true;
+    show(job);
+    assert.equal(shown.at(-1).open, true, "a refresh keeps the user's choice");
+    show({ status: "waiting" });
+    assert.equal(shown.length, 0);
+  }
 });
 
 test("profile reads never echo a write or overwrite a newer choice, failures offer retry", async () => {

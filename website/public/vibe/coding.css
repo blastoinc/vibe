@@ -209,7 +209,7 @@ pre:empty { display: none; }
 .minus { color: var(--studio-danger); background: #fef2f2; }
 html[data-theme="dark"] .minus { background: #1d1317; }
 .hunk { color: var(--studio-acc); }
-#activity p { white-space: pre-wrap; }
+#activity .step, #activity summary { color: var(--studio-muted); }
 #pull .prcard, #output .prcard {
   margin-top: 14px; border: 1px solid var(--studio-line); border-radius: 14px; overflow: hidden; padding: 12px 14px;
 }
