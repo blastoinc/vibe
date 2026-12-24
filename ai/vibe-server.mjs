@@ -1,3 +1,4 @@
+import { projectLifecycle, projectListed } from "../blasto/projects.mjs";
 import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
 import { accounts, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
@@ -82,6 +83,7 @@ function projectRole(project, user, workspace) {
 
 function route(state, { headers, method }, url, body) {
   const query = url.searchParams;
+  const locale = resolveLanguage({ acceptLanguage: headers["accept-language"] });
   const [, , resource, id, section, item, action, ...extra] = url.pathname.split("/").map(decodeURIComponent);
   const get = method === "GET";
   const post = method === "POST";
@@ -121,7 +123,7 @@ function route(state, { headers, method }, url, body) {
   if (get && (!id || id === "shared") && !section) {
     const includeArchived = ["1", "true"].includes(query.get("include_archived") ?? "");
     const visible = state.projects.filter(p => roleFor(p) && (id !== "shared" || !owned(p)) &&
-      (includeArchived || !p.archived_at));
+      projectListed(Boolean(p.archived_at), includeArchived));
     return { user_id, workspace_id, projects: visible.map(summary) };
   }
   if (post && !id && !section) {
@@ -139,14 +141,17 @@ function route(state, { headers, method }, url, body) {
     check(roles.indexOf(role) >= roles.indexOf(minimum), "Insufficient project permissions", 403);
   }
   const { shares, activity } = project;
+  const lifecycle = projectLifecycle({
+    role, method, section, archived: Boolean(project.archived_at),
+  });
   if (post && (section === "archive" || section === "unarchive") && item === undefined) {
-    requireRole("admin");
-    if (section === "archive") project.archived_at ??= new Date().toISOString();
-    else project.archived_at = null;
+    check(lifecycle.allow, "Insufficient project permissions", lifecycle.status);
+    if (lifecycle.archive === "set") project.archived_at = new Date().toISOString();
+    if (lifecycle.archive === "clear") project.archived_at = null;
     return { project: summary(project) };
   }
-  if (project.archived_at && !get && !(remove && !section && item === undefined)) {
-    check(false, "Project is archived", 409);
+  if (!lifecycle.allow && lifecycle.reason === "archived") {
+    check(false, t("workspace.archivedBlocked", locale), lifecycle.status);
   }
   if (!section && item === undefined) {
     if (patch) {
@@ -154,7 +159,7 @@ function route(state, { headers, method }, url, body) {
       if (body.name !== undefined || body.repo === undefined) project.name = string(body.name);
       if (body.repo !== undefined) project.repo = repository(body.repo);
     } else if (remove) {
-      requireRole("admin");
+      check(lifecycle.allow, "Insufficient project permissions", lifecycle.status);
       state.projects.splice(state.projects.indexOf(project), 1);
       return { ok: true, project_id: id };
     } else check(get, "Method not allowed", 405);
@@ -321,7 +326,7 @@ export function createVibeHandler(file, options = {}) {
         const workspace = request.headers["x-blasto-workspace-id"] ?? url.searchParams.get("workspace_id");
         const visible = () => state.projects.map(p => ({
           id: p.id, repo: p.repo, role: projectRole(p, account.email, workspace), archived_at: p.archived_at,
-        })).filter(p => p.role && !p.archived_at);
+        })).filter(p => p.role && projectListed(Boolean(p.archived_at)));
         result = await handleSchedules(request, url, body, options, account, visible);
         if (request.method === "POST" && url.pathname.endsWith("/schedules")) response.writeHead(201);
       } else if (write && projects) {

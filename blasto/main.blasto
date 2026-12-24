@@ -185,6 +185,53 @@ function codingView(jobs: JobFact[]): CodingView {
     return { keep: keep, counts: counts };
 }
 
+// Archive, restore, delete and list visibility for workspace projects.
+interface ProjectFacts {
+    role: string;
+    method: string;
+    section: string;
+    archived: boolean;
+    includeArchived: boolean;
+}
+
+interface ProjectDecision {
+    allow: boolean;
+    status: u32;
+    reason: string;
+    archive: string;
+    listed: boolean;
+}
+
+function projectAdmin(role: string): boolean {
+    return role === "admin";
+}
+
+function projectListed(archived: boolean, includeArchived: boolean): boolean {
+    return includeArchived || !archived;
+}
+
+function projectLifecycle(facts: ProjectFacts): ProjectDecision {
+    const listed = projectListed(facts.archived, facts.includeArchived);
+    if (facts.method === "POST" && (facts.section === "archive" || facts.section === "unarchive")) {
+        if (!projectAdmin(facts.role)) {
+            return { allow: false, status: 403, reason: "forbidden", archive: "keep", listed: listed };
+        }
+        if (facts.section === "archive") {
+            return { allow: true, status: 200, reason: "ok", archive: facts.archived ? "keep" : "set", listed: listed };
+        }
+        return { allow: true, status: 200, reason: "ok", archive: "clear", listed: listed };
+    }
+    if (facts.archived && facts.method !== "GET" && !(facts.method === "DELETE" && facts.section === "")) {
+        return { allow: false, status: 409, reason: "archived", archive: "keep", listed: listed };
+    }
+    if (facts.method === "DELETE" && facts.section === "") {
+        if (!projectAdmin(facts.role)) {
+            return { allow: false, status: 403, reason: "forbidden", archive: "keep", listed: listed };
+        }
+    }
+    return { allow: true, status: 200, reason: "ok", archive: "keep", listed: listed };
+}
+
 function main(op: string, input: string): void {
     if (op === "legacyOwner") console.log(legacyOwner(input));
     if (op === "denial") console.log(JSON.stringify(denial(input)));
@@ -227,6 +274,14 @@ function main(op: string, input: string): void {
     if (op === "codingView") {
         const jobs: JobFact[] = JSON.parse(input);
         console.log(JSON.stringify(codingView(jobs)));
+    }
+    if (op === "projectLifecycle") {
+        const facts: ProjectFacts = JSON.parse(input);
+        console.log(JSON.stringify(projectLifecycle(facts)));
+    }
+    if (op === "projectListed") {
+        const facts: ProjectFacts = JSON.parse(input);
+        console.log(projectListed(facts.archived, facts.includeArchived) ? "true" : "false");
     }
 }
 
@@ -305,3 +360,14 @@ test(botsChatJob({title: "Market memo", prompt: "Write a research memo.", kind: 
 test(botsChatJob({title: "Fix login", prompt: "", kind: "code", work_type: "chat", mode: "", bot_id: "", source: "", labels: [], status: "running"}) === false);
 test(codingView([{title: "Chat", prompt: "", kind: "code", work_type: "", mode: "", bot_id: "", source: "", labels: [], status: "needs_human"}, {title: "Chief of Staff · Chat", prompt: "", kind: "research", work_type: "", mode: "", bot_id: "", source: "", labels: [], status: "waiting"}]).keep[0] === true);
 test(codingView([{title: "Fix login", prompt: "", kind: "code", work_type: "", mode: "", bot_id: "", source: "", labels: [], status: "running"}]).counts[0].count === 1);
+test(projectListed(true, false) === false);
+test(projectListed(true, true) === true);
+test(projectListed(false, false) === true);
+test(projectLifecycle({role: "editor", method: "POST", section: "archive", archived: false, includeArchived: false}).status === 403);
+test(projectLifecycle({role: "admin", method: "POST", section: "archive", archived: false, includeArchived: false}).archive === "set");
+test(projectLifecycle({role: "admin", method: "POST", section: "archive", archived: true, includeArchived: false}).archive === "keep");
+test(projectLifecycle({role: "admin", method: "POST", section: "unarchive", archived: true, includeArchived: false}).archive === "clear");
+test(projectLifecycle({role: "admin", method: "PATCH", section: "", archived: true, includeArchived: false}).reason === "archived");
+test(projectLifecycle({role: "admin", method: "DELETE", section: "", archived: true, includeArchived: false}).allow === true);
+test(projectLifecycle({role: "editor", method: "DELETE", section: "", archived: false, includeArchived: false}).status === 403);
+test(projectLifecycle({role: "viewer", method: "GET", section: "", archived: true, includeArchived: false}).allow === true);

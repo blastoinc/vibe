@@ -130,6 +130,7 @@
   "workspace.deleteTitle": "Eliminar proyecto",
   "workspace.confirmDelete": "¿Desea eliminar {{name}} de forma permanente? Esta acción no se puede deshacer.",
   "workspace.archivedAt": "Archivado el {{time}}",
+  "workspace.archivedBlocked": "Este proyecto está archivado.",
   "worker.signIn": "Inicie sesión",
   "worker.crossSite": "No se permite escribir desde otro sitio",
   "switcher_aria_label": "Cambiar de aplicación de Blasto",

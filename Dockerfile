@@ -3,7 +3,7 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY ai/app-switcher.mjs ai/vibe-server.mjs ai/server.mjs ai/docker-entry.mjs ai/licensing.mjs ai/check-in.mjs ai/help.mjs ai/accounts.mjs ai/core-sso.mjs ai/trust.mjs ai/schedules.mjs ai/signup.mjs ai/turnstile.mjs ai/database.mjs ai/coding.mjs ai/walkthrough.mjs ai/email.mjs ai/vibe.mjs ai/bridge.mjs ai/context.mjs ai/recovery.mjs ai/migrations.mjs ai/storage.mjs ai/vcs.mjs ai/
-COPY blasto/blasto-runtime.mjs blasto/blasto-node.mjs blasto/coding-jobs.mjs blasto/
+COPY blasto/blasto-runtime.mjs blasto/blasto-node.mjs blasto/coding-jobs.mjs blasto/projects.mjs blasto/
 COPY generated/blasto/program.wasm generated/blasto/program.wasm
 COPY website/ website/
 RUN npx --yes esbuild@0.25.12 ai/vibe-server.mjs --bundle --platform=node --target=node22 --format=esm --minify --legal-comments=none --banner:js="import { createRequire as vibeRequire } from 'node:module'; const require = vibeRequire(import.meta.url);" --outfile=/out/ai/vibe-server.mjs

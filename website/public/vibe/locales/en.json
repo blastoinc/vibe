@@ -130,6 +130,7 @@
   "workspace.deleteTitle": "Delete project",
   "workspace.confirmDelete": "Delete {{name}} permanently? This cannot be undone.",
   "workspace.archivedAt": "Archived {{time}}",
+  "workspace.archivedBlocked": "This project is archived.",
   "worker.signIn": "Sign in required",
   "worker.crossSite": "Cross-site write denied",
   "switcher_aria_label": "Switch Blasto app",

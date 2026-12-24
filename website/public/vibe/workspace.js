@@ -124,8 +124,12 @@ function confirmDelete(project) {
 }
 
 async function select(project) {
-  if (current?.id !== project.id) {
-    mountSchedules(byId("schedules"), project, api, locale);
+  const archiveChanged = Boolean(current?.archived_at) !== Boolean(project.archived_at);
+  if (current?.id !== project.id || archiveChanged) {
+    if (project.archived_at) {
+      byId("schedules").hidden = true;
+      byId("schedules").replaceChildren();
+    } else mountSchedules(byId("schedules"), project, api, locale);
     byId("invite").reset();
     byId("post").reset();
   }
@@ -201,10 +205,14 @@ form("post", "posted", data => api("/" + encodeURIComponent(current.id) + "/acti
 byId("marked").onchange = () => run(() => select(current));
 byId("showArchived").onchange = () => run(() => load(current?.id));
 byId("cancelDelete").onclick = () => byId("deleteDialog").close();
-byId("confirmDelete").onclick = () => run(async () => {
+byId("confirmDelete").onclick = () => {
   const project = current;
-  byId("deleteDialog").close();
-  await api("/" + encodeURIComponent(project.id), "DELETE");
-  await load();
-}, byId("confirmDelete"), word("deleted"));
+  if (!project) return;
+  run(async () => {
+    byId("deleteDialog").close();
+    await api("/" + encodeURIComponent(project.id), "DELETE");
+    // A failed refresh must not offer to repeat a committed deletion.
+    await run(() => load());
+  }, byId("confirmDelete"), word("deleted"));
+};
 run(() => load());

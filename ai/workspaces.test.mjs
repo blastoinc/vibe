@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createVibeHandler } from "./vibe-server.mjs";
+import { t as translate } from "../website/public/vibe/i18n.mjs";
 
-function client(handler, user, workspace) {
-  const headers = { "x-blasto-user-id": user, "x-blasto-workspace-id": workspace };
+function client(handler, user, workspace, extra = {}) {
+  const headers = { "x-blasto-user-id": user, "x-blasto-workspace-id": workspace, ...extra };
   return async (path, method = "GET", body, expected = 200) => {
     let status = 200;
     let result;
@@ -126,6 +127,9 @@ test("archive, unarchive, list filtering and delete keep authorization and store
   await owner(path + "/activity", "POST", { message: "Nope" }, 409);
   await owner(path + "/shares", "POST", { user_id: "guest", role: "editor" }, 409);
   await guest(path + "/unarchive", "POST", {}, 403);
+  assert.equal((await owner(path, "PATCH", { name: "Nope" }, 409)).error, translate("workspace.archivedBlocked", "en"));
+  const spanish = client(handler, "owner", "work", { "accept-language": "es" });
+  assert.equal((await spanish(path, "PATCH", { name: "Nope" }, 409)).error, translate("workspace.archivedBlocked", "es"));
 
   const restored = await owner(path + "/unarchive", "POST", {});
   assert.equal(restored.project.archived_at, null);

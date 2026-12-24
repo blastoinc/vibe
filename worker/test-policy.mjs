@@ -6,6 +6,7 @@ import { turnstileCsp } from "../ai/turnstile.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { invoke } from "../blasto/blasto-runtime.mjs";
 import { decide, locale } from "../blasto/policy.mjs";
+import { projectLifecycle, projectListed } from "../blasto/projects.mjs";
 
 test("WASI denial and locale selection match the Node server", async () => {
   for (const acceptLanguage of ["", "fr", "es-MX", "es;q=0", "en;q=.4,es;q=.9", "ES;q=.5,en;q=.5", "es;q=bogus"]) {
@@ -35,6 +36,17 @@ test("session decisions are independent across WASI invocations", () => {
   assert.equal(decide("session", { status: 503, sso: true }), "unavailable");
   assert.throws(() => invoke("cache", "\0"), /Invalid WASI argument/);
   assert.throws(() => invoke("unknown"), /Missing output/);
+});
+
+test("project archive policy stays in the compiled Blasto module", () => {
+  assert.equal(projectListed(true, false), false);
+  assert.equal(projectListed(true, true), true);
+  assert.equal(projectLifecycle({ role: "editor", method: "POST", section: "archive", archived: false }).status, 403);
+  assert.equal(projectLifecycle({ role: "admin", method: "POST", section: "archive", archived: false }).archive, "set");
+  assert.equal(projectLifecycle({ role: "admin", method: "POST", section: "archive", archived: true }).archive, "keep");
+  assert.equal(projectLifecycle({ role: "admin", method: "POST", section: "unarchive", archived: true }).archive, "clear");
+  assert.equal(projectLifecycle({ role: "admin", method: "PATCH", section: "", archived: true }).reason, "archived");
+  assert.equal(projectLifecycle({ role: "admin", method: "DELETE", section: "", archived: true }).allow, true);
 });
 
 test("oversized Accept-Language headers fall back cleanly instead of trapping", async () => {
