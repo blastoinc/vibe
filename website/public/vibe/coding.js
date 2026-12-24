@@ -3,6 +3,7 @@ import { localizePage, showSuspension, translatedValue } from "./i18n.mjs";
 import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
+import { codingView } from "./coding-jobs.mjs";
 
 const { copy, lang } = localizePage();
 const c = (key, values) => copy("coding." + key, values);
@@ -629,14 +630,20 @@ function renderUsage() {
 const health = status => pick(status, ["online", "offline", "stale"], status);
 const gib = bytes => number(bytes / 2 ** 30);
 function machine(item) {
-  const name = node("strong", {}, join(item.node_id, health(item.status), item.health !== item.status && health(item.health), item.revoked && c("revoked")));
+  const paused = item.paused === true;
+  const name = node("strong", {}, join(item.node_id, health(item.status), item.health !== item.status && health(item.health),
+    paused && c("status.paused"), item.revoked && c("revoked")));
+  const pause = item.revoked ? null : button(c(paused ? "resume" : "pause"), async () => {
+    await api("nodes/" + item.node_id + "/" + (paused ? "resume" : "pause"), {});
+    await refresh();
+  });
   const revoke = item.revoked ? null : button(c("revoke"), async () => {
     await api("nodes/" + item.node_id + "/revoke", {});
     await refresh();
   }, "bad", c("confirm_revoke", { id: item.node_id }));
   if (item.role === "model_server") {
     return node("article", {}, name, node("p", {}, join(c("model_server"), item.backend, item.endpoint_url, item.labels, item.models)),
-      node("p", {}, c("active_of", { active: number(item.active_requests ?? 0), max: number(item.max_concurrency) })), row(revoke));
+      node("p", {}, c("active_of", { active: number(item.active_requests ?? 0), max: number(item.max_concurrency) })), row(pause, revoke));
   }
   const { capabilities: able = {}, telemetry = {}, active_leases: leases = [] } = item;
   const tools = Object.entries(able.toolchains ?? {}).map(([tool, version]) => (tool + " " + version).trim());
@@ -655,7 +662,7 @@ function machine(item) {
     row(item.revoked ? null : button(c("recover"), async () => {
       await api("workers/" + item.node_id + "/recover", {});
       await refresh();
-    }, "", c("confirm_recover", { id: item.node_id })), revoke));
+    }, "", c("confirm_recover", { id: item.node_id })), pause, revoke));
 }
 async function renderMachines(request) {
   $("nodes").replaceChildren(...(state.nodes.length ? state.nodes.map(machine) : [node("p", {}, c("no_machines"))]));
@@ -874,11 +881,9 @@ $("resumeAll").onclick = event => {
 // The saved copy keeps finished work readable while Blasto Core is unreachable.
 async function savedState() {
   const saved = await api("copy");
-  const counts = {};
-  for (const job of saved.jobs) counts[job.status] = (counts[job.status] ?? 0) + 1;
   if (!current) await loadProjects(saved);
   $("notice").textContent = saved.synced_at ? c("offline_since", { time: formatDateTime(saved.synced_at, lang) }) : c("offline_copy");
-  return { ...saved, counts, nodes: [], provider_metrics: {} };
+  return codingView({ ...saved, nodes: [], provider_metrics: {} });
 }
 async function refresh() {
   const request = ++sequence;
@@ -890,7 +895,7 @@ async function refresh() {
     lost = true;
   }
   if (request !== sequence || saving) return;
-  state = { nodes: [], provider_metrics: {}, ...next };
+  state = { nodes: [], provider_metrics: {}, ...codingView(next) };
   offline = lost;
   $("notice").hidden = !lost;
   paused = state.paused;

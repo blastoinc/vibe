@@ -3,6 +3,7 @@ import test from "node:test";
 import { setImmediate as tick } from "node:timers/promises";
 import { accounts, digest } from "./accounts.mjs";
 import { createCoding } from "./coding.mjs";
+import { botsChatJob, codingJobs, codingView, jobCounts } from "../website/public/vibe/coding-jobs.mjs";
 
 const memory = text => ({ text, onRestore() {}, async ready() {}, async flush() {}, write(value) { this.text = value; } });
 
@@ -18,6 +19,7 @@ function setup() {
   const core = {
     down: false, calls: [], projects: [{ id: "default", name: "Default", repos: [] }],
     jobs: [{ id: "a", task_id: "a", status: "review", prompt: "A", review: { version: 1, folder: "", labels: [] } }],
+    nodes: [],
   };
   async function send(url, init) {
     if (core.down) throw new Error("offline");
@@ -25,7 +27,7 @@ function setup() {
     const path = url.pathname.slice("/api/".length);
     core.calls.push({ path, method: init.method, body: init.body && JSON.parse(init.body), token: init.headers.Authorization });
     if (path === "projects") return Response.json({ projects: core.projects, active_project: "default", providers: {} });
-    if (path === "state") return Response.json({ jobs: core.jobs, counts: {}, nodes: [], paused: false });
+    if (path === "state") return Response.json({ jobs: core.jobs, counts: { running: 9, waiting: 9, needs_human: 9, review: 9 }, nodes: core.nodes, paused: false });
     if (path === "v1/schedules") return Response.json({ schedules: [{ id: "s", name: "Nightly" }] });
     if (path.startsWith("jobs/") && init.method === "GET") return Response.json({ ...core.jobs[0], patch: "+line" });
     if (init.method === "POST") return Response.json({ ok: true });
@@ -105,6 +107,48 @@ test("the saved copy stays readable while Core is down", async () => {
   assert.deepEqual([copy.online, copy.jobs.length, copy.schedules.length], [false, 1, 1]);
   assert.equal((await (await api("copy?job=a")).json()).job.patch, "+line");
   assert.equal(await code("copy?project=other&job=a"), "not_found");
+});
+
+test("Bots chat jobs stay out of coding lists and counters", async () => {
+  const chat = { id: "chat", task_id: "chat", status: "waiting", kind: "research", title: "Chief of Staff · Chat",
+    prompt: "You are Chief of Staff. Role: lead.", bot_id: "chief" };
+  const queued = { id: "queued", task_id: "queued", status: "running", kind: "research", title: "Researcher · Chat" };
+  const tagged = { id: "tagged", task_id: "tagged", status: "needs_human", title: "Inbox", labels: ["bot-chat"] };
+  const research = { id: "memo", task_id: "memo", status: "waiting", kind: "research", title: "Market memo",
+    prompt: "Write a research memo.", work_type: "chat" };
+  const coding = { id: "code", task_id: "code", status: "running", kind: "code", title: "Fix login", work_type: "chat" };
+  const review = { id: "a", task_id: "a", status: "review", prompt: "A", review: { version: 1, folder: "", labels: [] } };
+  assert.equal(botsChatJob(chat), true);
+  assert.equal(botsChatJob(queued), true);
+  assert.equal(botsChatJob(tagged), true);
+  assert.equal(botsChatJob(research), false);
+  assert.equal(botsChatJob(coding), false);
+  assert.deepEqual(codingJobs([chat, queued, tagged, research, coding, review]).map(job => job.id), ["memo", "code", "a"]);
+  assert.deepEqual(jobCounts([chat, queued, tagged, research, coding, review]), { waiting: 1, running: 1, review: 1 });
+  assert.deepEqual(codingView({ jobs: [chat, research, coding], counts: { waiting: 9, running: 9 } }).counts, { waiting: 1, running: 1 });
+
+  const { api, core, documents } = setup();
+  core.jobs = [chat, queued, tagged, research, coding, review];
+  const state = await (await api("state")).json();
+  assert.deepEqual(state.jobs.map(job => job.id), ["memo", "code", "a"]);
+  assert.deepEqual(state.counts, { waiting: 1, running: 1, review: 1 });
+  await migrate(api);
+  for (let attempt = 0; attempt < 50 && !documents.details.text?.includes("+line"); attempt++) await tick();
+  const copy = await (await api("copy")).json();
+  assert.deepEqual(copy.jobs.map(job => job.id).sort(), ["a", "code", "memo"]);
+  assert.equal((await (await api("jobs/chat")).json()).title, "Chief of Staff · Chat");
+});
+
+test("machine pause and resume forward to Core", async () => {
+  const { api, code, core } = setup();
+  core.nodes = [{ node_id: "box", paused: false, status: "online" }];
+  assert.equal((await api("nodes/box/pause", { method: "POST", body: {} })).status, 200);
+  assert.equal((await api("nodes/box/resume", { method: "POST", body: {} })).status, 200);
+  assert.ok(core.calls.some(call => call.path === "nodes/box/pause" && call.method === "POST" && call.token === "Bearer personal"));
+  assert.ok(core.calls.some(call => call.path === "nodes/box/resume" && call.method === "POST"));
+  assert.equal(await code("nodes/box/pause", { method: "POST", body: { reason: "no" } }), "invalid_request");
+  core.down = true;
+  assert.equal(await code("nodes/box/pause", { method: "POST", body: {} }), "unconfirmed");
 });
 
 test("a suspended Core license is reported as 402 with its renewal link", async () => {

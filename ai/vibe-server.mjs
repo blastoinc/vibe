@@ -29,6 +29,7 @@ const files = new Map([
   ["/vibe/coding.html", "text/html"],
   ["/vibe/coding.css", "text/css"],
   ["/vibe/coding.js", "text/javascript"],
+  ["/vibe/coding-jobs.mjs", "text/javascript"],
   ["/vibe/schedules.mjs", "text/javascript"],
   ...Array.from([...helpAssets, ...switcherAssets], ([name, type]) => ["/vibe/" + name, type]),
 ]);

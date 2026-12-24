@@ -89,6 +89,25 @@ test("Blasto UI caches a choice on Blasto hosts, with a host-only cookie elsewhe
   }
 });
 
+test("coding machines can pause and resume, and Bots chat jobs stay filtered", () => {
+  const js = read("coding.js");
+  const jobs = read("coding-jobs.mjs");
+  assert.match(js, /from "\.\/coding-jobs\.mjs"/);
+  assert.match(js, /codingView\(/);
+  assert.match(js, /item\.paused === true/);
+  assert.match(js, /c\(paused \? "resume" : "pause"\)/);
+  assert.match(js, /c\("status\.paused"\)/);
+  assert.match(js, /nodes\/" \+ item\.node_id \+ "\/" \+ \(paused \? "resume" : "pause"\)/);
+  assert.match(js, /await refresh\(\)/);
+  assert.match(jobs, /Chief of Staff|·\\s\*Chat|botsChatJob/);
+  assert.equal(t("coding.pause", "en"), "Pause");
+  assert.equal(t("coding.resume", "en"), "Resume");
+  assert.equal(t("coding.status.paused", "en"), "Paused");
+  assert.equal(t("coding.pause", "es"), "Pausar");
+  assert.equal(t("coding.resume", "es"), "Reanudar");
+  assert.equal(t("coding.status.paused", "es"), "En pausa");
+});
+
 test("profile reads never echo a write or overwrite a newer choice, failures offer retry", async () => {
   const applied = [], notices = [], writes = [];
   let choose, fail = false;

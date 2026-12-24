@@ -7,6 +7,7 @@ import { denial, suspension } from "./check-in.mjs";
 import { coreRequest, coreUrl, requestSurface, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
+import { codingJobs, codingView } from "../website/public/vibe/coding-jobs.mjs";
 
 const api_version = "2026-12-23";
 export const migrationVersion = 1;
@@ -49,6 +50,7 @@ const routes = [
   ["POST", "nodes/model-server", ["project"], ["node_id", "backend", "endpoint_url", "max_concurrency", "labels", "models"]],
   ["POST", "nodes/container", ["project"], ["name", "labels", "max_concurrency", "providers"]],
   ["POST", `nodes/${id}/revoke`, ["project"], [], "jobs"],
+  ["POST", `nodes/${id}/(?:pause|resume)`, ["project"], [], "jobs"],
   ["POST", `workers/${id}/recover`, ["project"], [], "jobs"],
   ["GET", "browser/sessions", ["project", "status"]],
   ["GET", `browser/sessions/${id}/stream`, ["project"]],
@@ -375,7 +377,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const last = synced.get(user.email);
     const result = { online, synced_at: last ? new Date(last).toISOString() : runs.at(-1)?.finished_at ?? null };
     const name = query.get("job");
-    if (name === null) return { ...result, projects, jobs: visible ? rows("jobs/" + scope + "/") : [], schedules: rows("schedules/") };
+    if (name === null) return { ...result, projects, jobs: visible ? codingJobs(rows("jobs/" + scope + "/")) : [], schedules: rows("schedules/") };
     const key = "jobs/" + scope + "/" + name;
     if (!visible || !Object.hasOwn(records, key) || ledger[key].missing_since) throw new CodingError(404, "not_found");
     const detail = saved.accounts[user.email]?.[key];
@@ -442,6 +444,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (method === "GET") {
       await keep(user, path, scope, data, order).catch(report);
       if (path === "connections") return { accounts: githubAccounts(data, scope) };
+      if (path === "state") return codingView(data);
     } else if (route.sync) refresh(user, token, route.sync, scope).catch(report);
     return data;
   }
