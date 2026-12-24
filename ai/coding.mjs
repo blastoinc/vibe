@@ -227,7 +227,6 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
     // A Core 401 is about the server's token, not the Vibe session.
     if (response.status === 401) throw new CodingError(403, "core_token_rejected");
-    if (data?.mfa) throw new CodingError(403, "mfa_required");
     if (data?.api_version === "v1" && data.ok === false && data.code) throw new TrustError(response.status, data.code, data);
     const code = { 400: "invalid_request", 403: "forbidden", 404: "not_found", 409: "conflict", 429: "rate_limited" }[response.status];
     throw code ? new CodingError(response.status, code) : lost();

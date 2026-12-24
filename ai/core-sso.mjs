@@ -24,8 +24,12 @@ export function ssoFailure({ code }, headers) {
 }
 
 export const ssoEnabled = env => !!env.CORE_SSO_URL?.trim();
-export const ssoDiscovery = env => ssoEnabled(env) ?
-  { sso_enabled: true, sso_login_url: ssoPath + "login" } : { sso_enabled: false };
+export const ssoDiscovery = env => {
+  if (!ssoEnabled(env)) return { sso_enabled: false };
+  const data = { sso_enabled: true, sso_login_url: ssoPath + "login" };
+  try { data.password_reset_url = new URL(coreUrl(env)).origin + "/"; } catch {}
+  return data;
+};
 export const ssoSetupError = code => "/?sso_error=" + encodeURIComponent(code);
 
 const clientId = env => env.CORE_SSO_CLIENT_ID || "vibe";

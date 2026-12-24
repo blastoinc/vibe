@@ -366,15 +366,17 @@ test("discovery tells clients about Core sign-in", async () => {
     const { data } = await server("/api/" + path);
     assert.equal(data.sso_enabled, true);
     assert.equal(data.sso_login_url, "/api/auth/sso/login");
+    assert.equal(data.password_reset_url, core + "/");
   }
   assert.equal((await app("/api/auth/me")).data.sso_logout_url,
     core + "/logout?post_logout_redirect_uri=" + encodeURIComponent("https://vibe.example.org/"));
 });
 
-test("unauthenticated visits redirect to Core sign-in", async () => {
+test("unauthenticated visits show Vibe sign-in and password recovery", async () => {
   const { app, signIn } = await setup();
-  const start = await app("/", { status: 302, accept: "text/html" });
-  assert.equal(start.headers.get("location"), "/api/auth/sso/login");
+  const start = await app("/", { status: 200, accept: "text/html" });
+  assert.match(start.text, /id="forgot"/);
+  assert.match(start.text, /data-copy="signup.forgot"/);
   const login = await app("/api/auth/sso/login", { status: 302 });
   assert.ok(login.headers.get("location").startsWith(core + "/authorize?"));
   const { cookie } = await signIn("dev");

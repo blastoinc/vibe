@@ -157,4 +157,28 @@ export async function checkTrust() {
     failing, options);
   assert.equal(error.status, 502);
   assert.deepEqual(calls.filter(c => c.path === "breakers/signals").map(c => c.body.signal), ["error"]);
+
+  const ownerDb = accounts(null, Date.now);
+  ownerDb.state.users.push({ email, verified: true, role: "owner" });
+  ownerDb.state.sessions.push({ email, hash: digest("session"), expires: Date.now() + 60000 });
+  const memberDb = accounts(null, Date.now);
+  memberDb.state.users.push({ email: "member@example.org", verified: true, role: "member" });
+  memberDb.state.sessions.push({ email: "member@example.org", hash: digest("member"), expires: Date.now() + 60000 });
+  const delegated = [];
+  const fallbackEnv = { CORE_URL: "https://core.example.org", CORE_API_TOKEN: "service" };
+  const fallback = { env: fallbackEnv, database: ownerDb, async send(url, init) {
+    if (url.pathname === "/api/capabilities") {
+      return Response.json({ api_version: "2026-12-22", capabilities: { trust_guardrails: features } });
+    }
+    assert.equal(init.headers.Authorization, "Bearer service");
+    assert.equal(init.headers["X-Blasto-User-Id"], email);
+    delegated.push(url.pathname);
+    return ok({});
+  } };
+  const ownerApi = (path, headers) => handleVibeRequest(request(path, null, headers), store, fallback);
+  assert.equal((await ownerApi("trust/approvals")).status, 200);
+  assert.deepEqual(delegated, ["/api/trust/approvals"]);
+  fallback.database = memberDb;
+  assert.equal((await handleVibeRequest(request("trust/approvals", null, { authorization: "Bearer member" }),
+    store, fallback)).status, 403);
 }

@@ -131,8 +131,8 @@ Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on
 
 `ai/core-sso.mjs` replaces local passwords only when `CORE_SSO_URL` is set.
 Leave local accounts unchanged without it. Unauthenticated browser visits
-redirect to Core sign-in. The Docker image serves that sign-in with the
-workspace while `CORE_SSO_URL` is set. Match the contract in Blasto Core's
+open Vibe sign-in with Core sign-in and Forgot password. The Docker image
+serves that sign-in with the workspace while `CORE_SSO_URL` is set. Match the contract in Blasto Core's
 `cloudflare/src/idp.ts`. Confirm access with Core introspection at sign-in and
 at most every 15 seconds. Refuse requests with 503 while Core is unavailable
 and never fall back to local passwords. Check `readOnly` on the server before

@@ -348,20 +348,6 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
     if (waitlistPath(req.url)) return handleWaitlist(req, res, waitlist, { env, send: sendTurnstile });
     try {
       const url = new URL(req.url, origin);
-      // Signed-out browsers go straight to Core. A failed callback stays on setup so the banner can show.
-      if (sso && req.method === "GET" && url.pathname === "/" && !url.searchParams.has("sso_error")) {
-        if (document) await document.ready();
-        const bearer = req.headers?.authorization?.match(/^Bearer (.+)$/)?.[1];
-        const cookie = req.headers?.cookie?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
-        try {
-          if (!await ssoUser(database, { bearer, cookie }, env, sendCore)) {
-            res.writeHead(302, { Location: ssoPath + "login", "Cache-Control": "no-store" });
-            return res.end();
-          }
-        } catch (error) {
-          if (!error.ssoError) throw error;
-        }
-      }
       const file = setupAssets.get(url.pathname);
       if (req.method === "GET" && file) {
         res.setHeader("Content-Type", file.endsWith(".svg") ? "image/svg+xml" : file.endsWith(".json") ? "application/json" : file.endsWith("js") ? "text/javascript" :

@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 17,
+  "revision": 18,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "screens": ["website/public/vibe/index.html", "website/public/vibe/coding.html", "website/public/vibe/idea-generator.html", "website/public/vibe/settings.html", "website/public/vibe/setup.html", "website/public/vibe/vcs.html", "website/public/vibe/viewer.html"],
   "runtime": [
@@ -72,7 +72,7 @@
       "invariants": [
         "Every endpoint declared with auth other than none authorizes the caller on the server.",
         "RBAC is checked at vibe and project scope; client-side hiding is not authorization.",
-        "No session is issued until a required MFA challenge succeeds.",
+        "Vibe does not require multi-factor authentication. Core may still challenge during Core sign-in, and Vibe forwards optional mfa_code.",
         "Secrets and provider credentials are never returned to clients, logged or committed."
       ]
     },
@@ -113,7 +113,7 @@
     },
     {
       "id": "trust-guardrails",
-      "rule": "Discover Core trust_guardrails v1 per feature. Use only the verified caller's personal Core bearer. Core owns risk floors, decisions, reservations, redaction, audit, undo, stops and breaker windows. Commit downstream actions once before dispatch. Never double-charge Core operations. Bind bot attribution server-side, issue a short-lived single-scope task lease and send one vibe signal per bot invariant violation or execution error. Never expose or persist lease tokens.",
+      "rule": "Discover Core trust_guardrails v1 per feature. Prefer the verified caller's personal Core bearer. When that mapping is missing, a verified owner or admin may use CORE_API_TOKEN or VIBE_CORE_TOKEN with X-Blasto-User-Id set to the verified email, if CORE_URL is configured. Members and viewers still need a personal token. Core owns risk floors, decisions, reservations, redaction, audit, undo, stops and breaker windows. Commit downstream actions once before dispatch. Never double-charge Core operations. Bind bot attribution server-side, issue a short-lived single-scope task lease and send one vibe signal per bot invariant violation or execution error. Never expose or persist lease tokens.",
       "severity": "must"
     },
     {
@@ -128,7 +128,7 @@
     },
     {
       "id": "core-sso",
-      "rule": "Core sign-in is active only when CORE_SSO_URL is set. Otherwise local accounts are unchanged. Unauthenticated browser visits redirect to Core sign-in. CORE_SSO_CLIENT_ID defaults to vibe, CORE_SSO_CLIENT_SECRET is a secret and CORE is an optional service binding for server calls. Accept only RS256 tokens from this issuer for this client. Confirm the session and Vibe access by introspection at sign-in and at most every 15 seconds. Refuse with 503 and keep sessions while Core is unavailable. Never fall back to local passwords. Core owners map to owner, vibe:admin to admin, vibe:chat or vibe:code to member and anything else to viewer. Viewers cannot change workspaces, Coding or Trust settings. The session decides the workspace identity, not X-Blasto-User-Id. Link an account by Core subject, then by email, and never relink one that belongs to another subject. Failed browser callbacks return to setup with sso_error so the login banner can show. The Docker image serves the account server with the workspace while CORE_SSO_URL is set. Heartbeat and worker tokens never depend on Core sign-in. Never log passwords, tokens or the client secret.",
+      "rule": "Core sign-in is active only when CORE_SSO_URL is set. Otherwise local accounts are unchanged. Unauthenticated browser visits open Vibe sign-in with Sign in with Blasto Core and Forgot password. Forgot password opens Core recovery at password_reset_url. CORE_SSO_CLIENT_ID defaults to vibe, CORE_SSO_CLIENT_SECRET is a secret and CORE is an optional service binding for server calls. Accept only RS256 tokens from this issuer for this client. Confirm the session and Vibe access by introspection at sign-in and at most every 15 seconds. Refuse with 503 and keep sessions while Core is unavailable. Never fall back to local passwords. Core owners map to owner, vibe:admin to admin, vibe:chat or vibe:code to member and anything else to viewer. Viewers cannot change workspaces, Coding or Trust settings. The session decides the workspace identity, not X-Blasto-User-Id. Link an account by Core subject, then by email, and never relink one that belongs to another subject. Failed browser callbacks return to setup with sso_error so the login banner can show. The Docker image serves the account server with the workspace while CORE_SSO_URL is set. Heartbeat and worker tokens never depend on Core sign-in. Never log passwords, tokens or the client secret.",
       "severity": "must"
     },
     {
@@ -338,9 +338,10 @@
             "user": { "type": "object" },
             "sso_enabled": { "type": "boolean" },
             "sso_login_url": { "type": "string" },
-            "sso_logout_url": { "type": "string" }
+            "sso_logout_url": { "type": "string" },
+            "password_reset_url": { "type": "string", "description": "Core recovery page when Core sign-in manages passwords." }
           },
-          "notes": "sso_login_url and sso_logout_url are present only when sso_enabled is true. With Core sign-in, user also holds app_role, permissions and read_only. Unauthenticated GET / redirects to sso_login_url."
+          "notes": "sso_login_url, sso_logout_url and password_reset_url are present only when sso_enabled is true. With Core sign-in, user also holds app_role, permissions and read_only. Unauthenticated GET / serves Vibe sign-in."
         },
         {
           "method": "GET",
@@ -350,7 +351,8 @@
             "user": { "type": "object" },
             "sso_enabled": { "type": "boolean" },
             "sso_login_url": { "type": "string" },
-            "sso_logout_url": { "type": "string" }
+            "sso_logout_url": { "type": "string" },
+            "password_reset_url": { "type": "string" }
           },
           "notes": "Same response as /api/auth/me."
         },
@@ -793,7 +795,7 @@
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Same shape as register."
         },
         {"method": "POST", "path": "/api/setup/heartbeat", "auth": "bearer_or_session", "notes": "Implemented. Records setup progress."},
-        {"method": "POST", "path": "/api/auth/forgot-password", "auth": "bearer_or_session", "request_fields": {"email": {"type": "string", "required": true}, "cf-turnstile-response": {"type": "string", "required": false}}, "notes": "Implemented. Sends a password reset email. When Turnstile is enabled, cf-turnstile-response is required and verified first."},
+        {"method": "POST", "path": "/api/auth/forgot-password", "auth": "bearer_or_session", "request_fields": {"email": {"type": "string", "required": true}, "cf-turnstile-response": {"type": "string", "required": false}}, "notes": "Implemented. Sends a password reset email. When Turnstile is enabled, cf-turnstile-response is required and verified first. With CORE_SSO_URL set this returns 403 MANAGED_BY_CORE and sign-in opens password_reset_url on Core."},
         {"method": "POST", "path": "/api/auth/reset-password", "auth": "bearer_or_session", "request_fields": {"password": {"type": "string", "required": true}, "token": {"type": "string", "required": true}, "cf-turnstile-response": {"type": "string", "required": false}}, "notes": "Implemented. Sets a new password from a reset token. When Turnstile is enabled, cf-turnstile-response is required and verified first."},
         {"method": "POST", "path": "/api/auth/verify-email/request", "auth": "bearer_or_session", "notes": "Implemented. Sends an email verification message."},
         {"method": "POST", "path": "/api/auth/verify-email/confirm", "auth": "bearer_or_session", "notes": "Implemented. Confirms an email verification token."},

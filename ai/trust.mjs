@@ -97,16 +97,24 @@ async function client(headers, options) {
   const user = await sessionUser(headers, options.database, env, options.send);
   if (!user) throw new TrustError(401, "unauthorized");
   if (!user.verified) throw new TrustError(403, "forbidden");
-  let token, bot;
+  let token, bot, userId;
   try {
     token = JSON.parse(env.VIBE_CORE_USER_TOKENS || "{}")[user.email];
     bot = JSON.parse(env.VIBE_CORE_BOTS || "{}")[user.email];
   } catch { throw new TrustError(); }
-  if (!text(token) || (bot !== undefined && !text(bot))) throw new TrustError(403, "forbidden");
+  if (bot !== undefined && !text(bot)) throw new TrustError(403, "forbidden");
+  if (!text(token)) {
+    const service = env.CORE_API_TOKEN || env.VIBE_CORE_TOKEN;
+    if (!["owner", "admin"].includes(user.role) || !coreUrl(env) || !text(service)) {
+      throw new TrustError(403, "forbidden");
+    }
+    token = service;
+    userId = user.email;
+  }
 
   async function call(path, body) {
     const origin = requestSurface(headers, body);
-    const response = await coreRequest(options, base + "/" + path, { token, body, origin });
+    const response = await coreRequest(options, base + "/" + path, { token, body, origin, userId });
     if (response.status === 200 && path.startsWith("audit/export?") &&
         response.headers.get("content-type")?.startsWith("text/csv")) {
       return new Response(response.body, { headers: { ...noStore, "Content-Type": "text/csv",

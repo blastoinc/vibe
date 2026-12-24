@@ -47,7 +47,7 @@ function workspace(signedIn: boolean, method: string, path: string, accept: stri
                    site: string, origin: string, host: string): string {
     if (!signedIn) {
         if (method === "GET" && accept.includes("text/html") && !path.startsWith("/api/")) {
-            return sso ? "/api/auth/sso/login" : "/";
+            return "/";
         }
         return "unauthorized";
     }
@@ -173,7 +173,7 @@ test(session(true, 503) === "unavailable");
 test(session(false, 503) === "anonymous");
 test(session(true, 401) === "anonymous");
 test(session(false, 200) === "read");
-test(workspace(false, "GET", "/vibe/", "text/html", true, "", "", "a") === "/api/auth/sso/login");
+test(workspace(false, "GET", "/vibe/", "text/html", true, "", "", "a") === "/");
 test(workspace(false, "GET", "/vibe/", "text/html", false, "", "", "a") === "/");
 test(workspace(false, "GET", "/api/projects", "text/html", true, "", "", "a") === "unauthorized");
 test(workspace(false, "POST", "/", "text/html", false, "cross-site", "", "a") === "unauthorized");
