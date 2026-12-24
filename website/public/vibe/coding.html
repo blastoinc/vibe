@@ -15,146 +15,172 @@
 <link rel="stylesheet" href="/vibe/app-switcher.css">
 <script type="module" src="/vibe/app-switcher.mjs"></script>
 </head>
-<body>
+<body class="coding-app">
 <header class="app-bar blasto-topbar">
   <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span><i aria-hidden="true">▾</i></div></div>
   <nav class="blasto-topbar-nav" data-aria-label="ui.nav">
+    <div class="top-tabs">
+      <a class="top-tab" href="/vibe/" aria-current="page" data-copy="coding.title"></a>
+      <a class="top-tab" href="/vibe/settings.html" data-copy="ui.settings"></a>
+    </div>
     <div class="app-actions">
-      <a href="/vibe/" data-copy="vcs.workspace"></a>
-      <a href="/?settings=1" data-copy="ui.settings"></a>
+      <button id="pauseAll" data-copy="coding.pause_all"></button>
+      <button id="resumeAll" data-copy="coding.resume_all" hidden></button>
+      <a class="icon-link" href="/vibe/settings.html" data-aria-label="ui.settings">⚙</a>
     </div>
   </nav>
 </header>
-<div class="project-tools row">
-    <select id="projects" data-aria-label="coding.project"></select>
-    <button id="editProject" data-copy="coding.edit_project"></button>
-    <button id="newProject" data-copy="coding.new_project"></button>
-    <span id="github" class="row"></span>
-    <button id="toggle" class="primary" hidden></button>
-    <button id="pauseAll" data-copy="coding.pause_all"></button>
-    <button id="resumeAll" data-copy="coding.resume_all" hidden></button>
-</div>
-<div id="counts" class="status-strip"></div>
-<p id="notice" role="status" hidden></p>
-<p id="error" class="bad" role="alert"></p>
-<nav id="tabs" data-aria-label="coding.title">
-  <button data-page="work" aria-current="true" data-copy="coding.work"></button>
-  <button data-page="input"><span data-copy="coding.needs_your_input"></span> <b id="inputCount"></b></button>
-  <button data-page="review"><span data-copy="coding.ready_for_review"></span> <b id="reviewCount"></b></button>
-  <button data-page="usage" data-copy="coding.ai_usage_load"></button>
-  <button data-page="machines" data-copy="coding.machines"></button>
-  <button data-page="schedules" data-copy="coding.schedules"></button>
-</nav>
-<main>
-  <form id="submit" class="card" data-on="work">
-    <h2 data-copy="coding.new_work"></h2>
-    <textarea id="spec" rows="3" required data-placeholder="coding.spec" data-aria-label="coding.spec"></textarea>
-    <div class="row">
-      <select id="kind" data-aria-label="coding.type_of_work">
-        <option value="code" data-copy="coding.code_change"></option>
-        <option value="research" data-copy="coding.research_memo"></option>
-        <option value="plan" data-copy="coding.plan"></option>
-      </select>
-      <select id="workType" data-aria-label="coding.work_type_for_routing">
-        <option value="auto" data-copy="coding.detect_work_type"></option>
-        <option value="ui_ux" data-copy="coding.ui_ux"></option>
-        <option value="backend_code" data-copy="coding.backend_code"></option>
-        <option value="quick_edit" data-copy="coding.quick_edit"></option>
-        <option value="review_analysis" data-copy="coding.review_analysis"></option>
-        <option value="chat" data-copy="coding.chat"></option>
-        <option value="voice" data-copy="coding.voice"></option>
-      </select>
-      <span class="row" id="workPick"></span>
-      <select id="repo" data-aria-label="coding.target_repository"></select>
-      <select id="githubAccount" data-aria-label="coding.github_account" hidden></select>
+<div class="coding-shell">
+  <aside class="rail">
+    <div class="project-tools">
+      <select id="projects" data-aria-label="coding.project"></select>
+      <button id="editProject" data-copy="coding.edit_project"></button>
+      <button id="newProject" data-copy="coding.new_project"></button>
+      <span id="github" class="row"></span>
+      <button id="toggle" class="primary" hidden></button>
     </div>
-    <div class="row">
-      <input id="dependsOn" list="taskIds" data-placeholder="coding.depends_on_ids" data-aria-label="coding.depends_on_ids">
-      <datalist id="taskIds"></datalist>
-      <label><input type="checkbox" id="serial"> <span data-copy="coding.run_json_tasks_in_order"></span></label>
-      <button class="primary" data-copy="coding.queue_work"></button>
-      <span id="queueStatus" role="status"></span>
+    <div class="tools">
+      <input id="search" type="search" data-placeholder="coding.search_tasks" data-aria-label="coding.search_tasks">
+      <button type="button" id="newTask" class="newbtn" data-aria-label="coding.new_task">+</button>
     </div>
-  </form>
-
-  <section data-on="review" class="card" hidden>
-    <div class="row">
-      <div class="row" id="views" role="group" data-aria-label="coding.review_status">
-        <button data-view="ready"><span data-copy="coding.ready"></span> <b></b></button>
-        <button data-view="cleared"><span data-copy="coding.cleared"></span> <b></b></button>
-        <button data-view="trash"><span data-copy="coding.trash"></span> <b></b></button>
-      </div>
-      <select id="folder" data-aria-label="coding.filter_by_folder"></select>
-      <select id="label" data-aria-label="coding.filter_by_label"></select>
-      <button id="resetFilters" data-copy="coding.reset_filters" hidden></button>
-      <button id="approveAll" class="primary" hidden></button>
-      <button id="pulls" data-copy="coding.inspect_pull_requests"></button>
+    <div class="filters" id="filters" role="group" data-aria-label="coding.title">
+      <button type="button" class="f" data-filter="all" aria-pressed="true"><span data-copy="coding.filter_all"></span> <b id="allCount"></b></button>
+      <button type="button" class="f" data-filter="active"><span data-copy="ui.active"></span> <b id="activeCount"></b></button>
+      <button type="button" class="f" data-filter="input"><span data-copy="coding.needs_your_input"></span> <b id="inputFilterCount"></b></button>
+      <button type="button" class="f" data-filter="review"><span data-copy="coding.filter_review"></span> <b id="reviewFilterCount"></b></button>
+      <button type="button" class="f" data-filter="done"><span data-copy="coding.done"></span> <b id="doneCount"></b></button>
     </div>
-    <p id="reviewNotice" role="status" hidden><span></span> <button id="undo" data-copy="coding.undo"></button></p>
-    <div id="pullList"></div>
-  </section>
-
-  <section id="panes" data-on="work input review">
-    <aside class="card">
-      <input id="search" type="search" data-placeholder="coding.search_work" data-aria-label="coding.search_work">
+    <div id="counts" class="status-strip"></div>
+    <p id="notice" role="status" hidden></p>
+    <p id="error" class="bad" role="alert"></p>
+    <nav id="tabs" data-aria-label="coding.title">
+      <button data-page="work" aria-current="true" data-copy="coding.work"></button>
+      <button data-page="input"><span data-copy="coding.needs_your_input"></span> <b id="inputCount"></b></button>
+      <button data-page="review"><span data-copy="coding.ready_for_review"></span> <b id="reviewCount"></b></button>
+      <button data-page="usage" data-copy="coding.ai_usage_load"></button>
+      <button data-page="machines" data-copy="coding.machines"></button>
+      <button data-page="schedules" data-copy="coding.schedules"></button>
+    </nav>
+    <div class="list" id="panes" data-on="work input review">
       <div class="row" id="selection" hidden>
         <label><input type="checkbox" id="selectAll"> <span data-copy="coding.select_all"></span></label>
         <small id="selected"></small>
       </div>
       <div id="jobs"></div>
       <small id="shortcuts" data-copy="coding.shortcuts" hidden></small>
-    </aside>
-    <article class="card">
-      <h2 id="title" data-copy="coding.select_a_job"></h2>
-      <small id="meta"></small>
-      <div class="row" id="reviewActions" hidden>
-        <button data-action="approve" class="primary" data-copy="coding.approve"></button>
-        <button data-action="reopen" data-copy="coding.reopen"></button>
-        <button data-action="restore" data-copy="coding.restore"></button>
-        <button data-action="move" data-copy="coding.move"></button>
-        <button data-action="labels" data-copy="coding.labels"></button>
-        <button data-action="trash" class="bad" data-copy="coding.trash_action"></button>
-      </div>
-      <div class="row" id="actions"></div>
-      <div id="pull"></div>
-      <form id="answer" hidden>
-        <p id="question"></p>
-        <div class="row" id="options"></div>
-        <div class="row"><input required data-placeholder="coding.your_answer" data-aria-label="coding.your_answer">
-          <button class="primary" data-copy="coding.answer"></button></div>
-      </form>
-      <pre id="prompt"></pre>
-      <form id="append" class="row" hidden>
-        <textarea rows="2" required data-placeholder="coding.add_instructions" data-aria-label="coding.add_instructions"></textarea>
-        <button data-copy="coding.append_to_task"></button>
-      </form>
-      <div id="activity"></div>
-      <div id="output"></div>
-    </article>
-  </section>
-
-  <section id="usage" data-on="usage" class="grid" hidden></section>
-
-  <section data-on="machines" hidden>
-    <div class="row">
-      <button id="addMachine" class="primary" data-copy="coding.add_machine"></button>
-      <button id="addServer" data-copy="coding.server_add"></button>
-      <button id="addContainer" data-copy="coding.add_container"></button>
-      <span id="machineStatus" role="status"></span>
     </div>
-    <div id="nodes" class="grid"></div>
-    <h2 data-copy="coding.browser_sessions"></h2>
-    <div id="browsers" class="grid"></div>
-    <h2 data-copy="coding.workspaces"></h2>
-    <div id="workspaces" class="grid"></div>
-  </section>
+    <a class="railfoot" href="/vibe/settings.html"><span data-copy="ui.settings"></span></a>
+  </aside>
+  <main>
+    <section class="chat" data-on="work input review">
+      <div class="chead">
+        <div>
+          <h1 id="title" data-copy="coding.select_a_job"></h1>
+          <small id="meta" class="cmeta"></small>
+        </div>
+        <div class="cact">
+          <div class="row" id="reviewActions" hidden>
+            <button data-action="approve" class="primary" data-copy="coding.approve"></button>
+            <button data-action="reopen" data-copy="coding.reopen"></button>
+            <button data-action="restore" data-copy="coding.restore"></button>
+            <button data-action="move" data-copy="coding.move"></button>
+            <button data-action="labels" data-copy="coding.labels"></button>
+            <button data-action="trash" class="bad" data-copy="coding.trash_action"></button>
+          </div>
+          <div class="row" id="actions"></div>
+        </div>
+      </div>
+      <div class="thread">
+        <div class="col">
+          <div id="pull"></div>
+          <form id="answer" hidden>
+            <p id="question"></p>
+            <div class="row" id="options"></div>
+            <div class="row"><input required data-placeholder="coding.your_answer" data-aria-label="coding.your_answer">
+              <button class="primary" data-copy="coding.answer"></button></div>
+          </form>
+          <pre id="prompt"></pre>
+          <form id="append" class="row" hidden>
+            <textarea rows="2" required data-placeholder="coding.add_instructions" data-aria-label="coding.add_instructions"></textarea>
+            <button data-copy="coding.append_to_task"></button>
+          </form>
+          <div id="activity"></div>
+          <div id="output"></div>
+        </div>
+      </div>
+      <div class="compwrap">
+        <form id="submit" class="comp">
+          <h2 class="sr" data-copy="coding.new_work"></h2>
+          <textarea id="spec" rows="3" required data-placeholder="coding.composer_placeholder" data-aria-label="coding.spec"></textarea>
+          <div class="crow">
+            <select id="kind" data-aria-label="coding.type_of_work">
+              <option value="code" data-copy="coding.code_change"></option>
+              <option value="research" data-copy="coding.research_memo"></option>
+              <option value="plan" data-copy="coding.plan"></option>
+            </select>
+            <select id="workType" data-aria-label="coding.work_type_for_routing">
+              <option value="auto" data-copy="coding.detect_work_type"></option>
+              <option value="ui_ux" data-copy="coding.ui_ux"></option>
+              <option value="backend_code" data-copy="coding.backend_code"></option>
+              <option value="quick_edit" data-copy="coding.quick_edit"></option>
+              <option value="review_analysis" data-copy="coding.review_analysis"></option>
+              <option value="chat" data-copy="coding.chat"></option>
+              <option value="voice" data-copy="coding.voice"></option>
+            </select>
+            <span class="row" id="workPick"></span>
+            <select id="repo" data-aria-label="coding.target_repository"></select>
+            <select id="githubAccount" data-aria-label="coding.github_account" hidden></select>
+            <input id="dependsOn" list="taskIds" data-placeholder="coding.depends_on_ids" data-aria-label="coding.depends_on_ids">
+            <datalist id="taskIds"></datalist>
+            <label><input type="checkbox" id="serial"> <span data-copy="coding.run_json_tasks_in_order"></span></label>
+            <button class="primary send" data-copy="coding.queue_work"></button>
+            <span id="queueStatus" role="status"></span>
+          </div>
+        </form>
+        <p class="hint" data-copy="coding.composer_hint"></p>
+      </div>
+    </section>
 
-  <section data-on="schedules" hidden>
-    <div class="row"><button id="addSchedule" class="primary" data-copy="coding.schedule_new"></button></div>
-    <div id="schedules" class="grid"></div>
-  </section>
-</main>
-<footer class="row"><small id="copyStatus"></small><button id="migrate" data-copy="coding.copy_now" hidden></button></footer>
+    <section data-on="review" class="card review-tools" hidden>
+      <div class="row">
+        <div class="row" id="views" role="group" data-aria-label="coding.review_status">
+          <button data-view="ready"><span data-copy="coding.ready"></span> <b></b></button>
+          <button data-view="cleared"><span data-copy="coding.cleared"></span> <b></b></button>
+          <button data-view="trash"><span data-copy="coding.trash"></span> <b></b></button>
+        </div>
+        <select id="folder" data-aria-label="coding.filter_by_folder"></select>
+        <select id="label" data-aria-label="coding.filter_by_label"></select>
+        <button id="resetFilters" data-copy="coding.reset_filters" hidden></button>
+        <button id="approveAll" class="primary" hidden></button>
+        <button id="pulls" data-copy="coding.inspect_pull_requests"></button>
+      </div>
+      <p id="reviewNotice" role="status" hidden><span></span> <button id="undo" data-copy="coding.undo"></button></p>
+      <div id="pullList"></div>
+    </section>
+
+    <section id="usage" data-on="usage" class="grid" hidden></section>
+
+    <section data-on="machines" hidden>
+      <div class="row">
+        <button id="addMachine" class="primary" data-copy="coding.add_machine"></button>
+        <button id="addServer" data-copy="coding.server_add"></button>
+        <button id="addContainer" data-copy="coding.add_container"></button>
+        <span id="machineStatus" role="status"></span>
+      </div>
+      <div id="nodes" class="grid"></div>
+      <h2 data-copy="coding.browser_sessions"></h2>
+      <div id="browsers" class="grid"></div>
+      <h2 data-copy="coding.workspaces"></h2>
+      <div id="workspaces" class="grid"></div>
+    </section>
+
+    <section data-on="schedules" hidden>
+      <div class="row"><button id="addSchedule" class="primary" data-copy="coding.schedule_new"></button></div>
+      <div id="schedules" class="grid"></div>
+    </section>
+    <footer class="row"><small id="copyStatus"></small><button id="migrate" data-copy="coding.copy_now" hidden></button></footer>
+  </main>
+</div>
 
 <dialog id="projectDialog"><form>
   <h2></h2>

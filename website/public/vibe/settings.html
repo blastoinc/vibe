@@ -2,53 +2,204 @@
 <html data-module="vibe" lang="en">
 <head>
 <meta charset="utf-8">
-<script src="./theme-head.js"></script>
-<link rel="stylesheet" href="./blasto-ui.css">
-<link rel="stylesheet" href="./ui.css">
-<script src="./blasto-ui.js"></script>
-<script type="module" src="./ui.mjs"></script>
+<script src="/vibe/theme-head.js"></script>
+<link rel="stylesheet" href="/vibe/blasto-ui.css">
+<link rel="stylesheet" href="/vibe/ui.css">
+<script src="/vibe/blasto-ui.js"></script>
+<script type="module" src="/vibe/ui.mjs"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-copy="ui.settings"></title>
-<link rel="stylesheet" href="settings.css">
-<link rel="stylesheet" href="./app-switcher.css">
-<script type="module" src="./app-switcher.mjs"></script>
-<script type="module" src="settings.js"></script>
+<link rel="stylesheet" href="/vibe/trust.css">
+<link rel="stylesheet" href="/vibe/help.css">
+<link rel="stylesheet" href="/vibe/settings.css">
+<link rel="stylesheet" href="/vibe/app-switcher.css">
+<script type="module" src="/vibe/app-switcher.mjs"></script>
+<script type="module" src="/vibe/settings.js"></script>
 </head>
-<body>
+<body class="settings-app">
 <header class="app-bar blasto-topbar">
   <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span><i aria-hidden="true">▾</i></div></div>
   <nav class="blasto-topbar-nav" data-aria-label="ui.nav">
-    <div class="app-actions"></div>
+    <div class="top-tabs">
+      <a class="top-tab" href="/vibe/" data-copy="coding.title"></a>
+      <a class="top-tab" href="/vibe/settings.html" aria-current="page" data-copy="ui.settings"></a>
+    </div>
+    <div class="app-actions">
+      <a href="/?settings=1" data-copy="setup.title"></a>
+    </div>
   </nav>
 </header>
-<main>
-  <h1 data-copy="ui.settings"></h1>
-  <section aria-labelledby="license">
-    <div class="heading">
-      <h2 id="license" data-copy="license.title"></h2>
-      <span id="status" role="status" data-copy="ui.offline"></span>
-    </div>
-    <p id="detail" data-copy="license.connect"></p>
-    <form>
-      <fieldset disabled>
-        <label for="key" data-copy="license.key"></label>
-        <input id="key" type="password" autocomplete="off" maxlength="8192" required placeholder="BLASTO-…">
-        <button class="primary" data-copy="license.activate"></button>
-      </fieldset>
-    </form>
-    <form>
-      <fieldset disabled>
-        <label for="code" data-copy="license.code"></label>
-        <input id="code" type="password" autocomplete="off" maxlength="8192" required data-placeholder="license.placeholder">
-        <button class="primary" data-copy="license.redeem"></button>
-      </fieldset>
-    </form>
-    <p id="message" role="status"></p>
-  </section>
-<section class="appearance">
-  <h2 data-copy="ui.appearance"></h2>
-  <div class="form-actions"><span data-copy="ui.theme"></span><div data-blasto-theme-control></div></div>
-</section>
+<main class="settings-shell">
+  <aside class="snav">
+    <a class="back" href="/vibe/" data-copy="settings.back"></a>
+    <h2 data-copy="ui.settings"></h2>
+    <button type="button" class="sitem" data-section="projects" aria-current="true" data-copy="settings.projects"></button>
+    <button type="button" class="sitem" data-section="machines" data-copy="settings.machines"></button>
+    <button type="button" class="sitem" data-section="schedules" data-copy="coding.schedules"></button>
+    <button type="button" class="sitem" data-section="trust" data-copy="settings.trust"></button>
+    <p class="slabel" data-copy="settings.ai"></p>
+    <button type="button" class="sitem" data-section="usage" data-copy="coding.ai_usage_load"></button>
+    <button type="button" class="sitem" data-section="keys" data-copy="settings.keys"></button>
+    <p class="slabel" data-copy="settings.workspace"></p>
+    <button type="button" class="sitem" data-section="members" data-copy="settings.members"></button>
+    <button type="button" class="sitem" data-section="appearance" data-copy="ui.appearance"></button>
+    <button type="button" class="sitem" data-section="license" data-copy="license.title"></button>
+  </aside>
+  <div class="scontent">
+    <p id="error" class="bad" role="alert"></p>
+    <section data-panel="projects">
+      <div class="shead">
+        <div>
+          <h1 data-copy="settings.projects"></h1>
+          <p data-copy="settings.projects_help"></p>
+        </div>
+        <div class="shead-actions">
+          <button type="button" id="pauseAll" data-copy="coding.pause_all"></button>
+          <button type="button" id="resumeAll" data-copy="coding.resume_all" hidden></button>
+          <a class="btn" href="/vibe/#machines" data-copy="coding.machines"></a>
+          <button type="button" class="primary" id="newProject" data-copy="coding.new_project"></button>
+        </div>
+      </div>
+      <div id="projectCards" class="pcards"></div>
+      <div class="sect">
+        <h3 data-copy="coding.repositories"></h3>
+        <div id="repoTable"></div>
+      </div>
+      <div class="sect">
+        <h3 data-copy="settings.workspace_projects"></h3>
+        <form id="createWorkspace" class="row">
+          <input name="name" data-placeholder="workspace.placeholder" data-aria-label="workspace.name" required>
+          <input name="repo" data-placeholder="schedules.optionalRepo" data-aria-label="schedules.optionalRepo">
+          <button class="primary" data-copy="workspace.create"></button>
+        </form>
+        <div id="workspaceProjects"></div>
+      </div>
+      <div class="danger">
+        <h3 data-copy="settings.danger"></h3>
+        <div class="dz">
+          <div class="drow">
+            <div>
+              <b data-copy="settings.archive"></b>
+              <span data-copy="settings.archive_help"></span>
+            </div>
+            <button type="button" id="archiveProject" data-copy="settings.archive_action"></button>
+          </div>
+          <div class="drow">
+            <div>
+              <b data-copy="settings.delete"></b>
+              <span data-copy="settings.delete_help"></span>
+            </div>
+            <button type="button" class="del" id="deleteProject" data-copy="settings.delete_action"></button>
+          </div>
+        </div>
+        <div id="archivedList"></div>
+      </div>
+    </section>
+
+    <section data-panel="machines" hidden>
+      <div class="shead">
+        <div>
+          <h1 data-copy="settings.machines"></h1>
+          <p data-copy="settings.machines_help"></p>
+        </div>
+        <a class="btn primary" href="/vibe/#machines" data-copy="coding.add_machine"></a>
+      </div>
+      <div id="machineCards" class="grid"></div>
+    </section>
+
+    <section data-panel="schedules" hidden>
+      <div class="shead">
+        <div>
+          <h1 data-copy="coding.schedules"></h1>
+          <p data-copy="settings.schedules_help"></p>
+        </div>
+        <a class="btn primary" href="/vibe/#schedules" data-copy="coding.schedule_new"></a>
+      </div>
+      <div id="scheduleCards" class="grid"></div>
+    </section>
+
+    <section data-panel="trust" hidden>
+      <div class="shead">
+        <div>
+          <h1 data-copy="settings.trust"></h1>
+          <p data-copy="settings.trust_help"></p>
+        </div>
+      </div>
+      <p data-copy="settings.trust_open"></p>
+    </section>
+
+    <section data-panel="usage" hidden>
+      <div class="shead">
+        <div>
+          <h1 data-copy="coding.ai_usage_load"></h1>
+          <p data-copy="settings.usage_help"></p>
+        </div>
+      </div>
+      <div id="usageCards" class="grid"></div>
+    </section>
+
+    <section data-panel="keys" hidden>
+      <div class="shead">
+        <div>
+          <h1 data-copy="settings.keys"></h1>
+          <p data-copy="settings.keys_help"></p>
+        </div>
+      </div>
+      <div id="providerCards" class="grid"></div>
+    </section>
+
+    <section data-panel="members" hidden>
+      <div class="shead">
+        <div>
+          <h1 data-copy="settings.members"></h1>
+          <p data-copy="settings.members_help"></p>
+        </div>
+      </div>
+      <div id="memberList"></div>
+    </section>
+
+    <section data-panel="appearance" class="appearance" hidden>
+      <div class="shead">
+        <div>
+          <h1 data-copy="ui.appearance"></h1>
+        </div>
+      </div>
+      <div class="form-actions"><span data-copy="ui.theme"></span><div data-blasto-theme-control></div></div>
+    </section>
+
+    <section data-panel="license" hidden aria-labelledby="license">
+      <div class="heading">
+        <h2 id="license" data-copy="license.title"></h2>
+        <span id="status" role="status" data-copy="ui.offline"></span>
+      </div>
+      <p id="detail" data-copy="license.connect"></p>
+      <form>
+        <fieldset disabled>
+          <label for="key" data-copy="license.key"></label>
+          <input id="key" type="password" autocomplete="off" maxlength="8192" required placeholder="BLASTO-…">
+          <button class="primary" data-copy="license.activate"></button>
+        </fieldset>
+      </form>
+      <form>
+        <fieldset disabled>
+          <label for="code" data-copy="license.code"></label>
+          <input id="code" type="password" autocomplete="off" maxlength="8192" required data-placeholder="license.placeholder">
+          <button class="primary" data-copy="license.redeem"></button>
+        </fieldset>
+      </form>
+      <p id="message" role="status"></p>
+    </section>
+  </div>
 </main>
+<dialog id="projectDialog"><form>
+  <h2></h2>
+  <label><span data-copy="coding.name"></span><input name="name" required></label>
+  <label><span data-copy="coding.project_id"></span><input name="id" required pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*"></label>
+  <label><span data-copy="coding.repositories"></span><input name="repos" placeholder="owner/api, owner/web"></label>
+  <label><span data-copy="coding.tasks_url"></span><input name="tasks_url" type="url"></label>
+  <label><span data-copy="coding.max_active_tasks"></span><input name="max_active_tasks" type="number" min="1" step="1" data-placeholder="coding.no_limit"></label>
+  <p class="bad" role="alert"></p>
+  <div class="row"><button class="primary" data-copy="coding.save"></button><button type="button" value="close" data-copy="coding.cancel"></button></div>
+</form></dialog>
 </body>
 </html>

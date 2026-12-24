@@ -126,16 +126,22 @@ function picked(id) {
 }
 function openProject(id) {
   remember("project", id);
-  location.assign("/vibe/coding.html?project=" + encode(id));
+  const home = location.pathname.endsWith("/coding.html") ? "/vibe/coding.html" : "/vibe/";
+  location.assign(home + "?project=" + encode(id));
 }
+const archivedProjects = () => {
+  try { return JSON.parse(localStorage.getItem("vibe.coding.archived") || "[]"); } catch { return []; }
+};
 $("projects").onchange = event => openProject(event.target.value);
 
 async function loadProjects(data) {
   data ??= await api("projects");
   providers = data.providers ?? providers;
-  current = data.projects.find(item => item.id === project);
-  if (!current && data.projects.length) return openProject(data.projects[0].id);
-  $("projects").replaceChildren(...data.projects.map(item => option(item.name, item.id)));
+  const hidden = new Set(archivedProjects());
+  const visible = data.projects.filter(item => !hidden.has(item.id) || item.id === project);
+  current = visible.find(item => item.id === project);
+  if (!current && visible.length) return openProject(visible[0].id);
+  $("projects").replaceChildren(...visible.map(item => option(item.name, item.id)));
   $("projects").value = project;
   $("editProject").disabled = !current;
   const own = [current?.provider, current?.model].filter(Boolean).join(" / ");
@@ -250,14 +256,20 @@ const taskActions = { waiting: ["pause", "stop"], running: ["pause", "stop"], pa
 const matches = (job, query) => !query || [job.task_id, job.title, job.prompt, job.repo, job.provider, job.result_provider, job.stream,
   job.review?.folder, ...job.review?.labels ?? []].some(value => value?.toLowerCase().includes(query));
 
-let view = "ready", shown = [], listed = "", noticeTimer, inspected;
+let view = "ready", shown = [], listed = "", noticeTimer, inspected, filter = "all";
 const checked = new Map();
+const activeStatus = status => ["running", "waiting", "paused", "blocked"].includes(status);
+const doneStatus = status => ["completed", "validated", "merged", "closed", "pushed"].includes(status);
+const groupOf = job => job.status === "needs_human" ? "input" : job.review && reviewView(job) === "ready" ? "review"
+  : doneStatus(job.status) ? "done" : "active";
 
 function renderJobs() {
   const query = $("search").value.trim().toLowerCase(), previous = shown.findIndex(job => job.task_id === selected);
   const reviewing = page === "review";
   if (reviewing) shown = reviewList(query);
-  else shown = state.jobs.filter(job => !job.review?.trashed && (page === "work" || job.status === "needs_human") && matches(job, query));
+  else shown = state.jobs.filter(job => !job.review?.trashed && (page === "work" || job.status === "needs_human") && matches(job, query)
+    && (filter === "all" || filter === "input" || filter === "review" || (filter === "active" && activeStatus(job.status))
+      || (filter === "done" && doneStatus(job.status))));
   const fleet = new Map(state.jobs.filter(job => job.id).map(job => [job.id, job]));
   $("taskIds").replaceChildren(...Array.from(fleet, ([id, job]) => option((job.title || job.prompt).slice(0, 60), id)));
   const rows = shown.map(job => {
@@ -267,11 +279,19 @@ function renderJobs() {
         !reviewing && routeText(job.resolved), waiting.length && c("waiting_for", { ids: waiting.join(", ") })),
       snippet: reviewing ? job.prompt : "", tags: reviewing ? [job.review.folder, ...job.review.labels].filter(Boolean) : [] };
   });
-  const key = JSON.stringify([page, view, rows]);
+  const key = JSON.stringify([page, view, filter, rows]);
   if (key !== listed) {
     listed = key;
-    $("jobs").replaceChildren(...rows.map(jobRow));
     if (!rows.length) $("jobs").textContent = reviewing ? c(query || $("folder").value || $("label").value ? "no_matching_work" : "empty." + view) : c("no_jobs_here_yet");
+    else if (page === "work" && filter === "all") {
+      const groups = [["active", "coding.group_active"], ["input", "coding.group_input"], ["review", "coding.group_review"], ["done", "coding.group_done"]];
+      $("jobs").replaceChildren(...groups.flatMap(([name, label]) => {
+        const items = shown.filter(job => groupOf(job) === name);
+        if (!items.length) return [];
+        const heading = node("div", { className: "grp" }, copy(label), node("b", {}, number(items.length)));
+        return [heading, ...items.map(job => jobRow(rows.find(row => row.id === job.task_id)))];
+      }));
+    } else $("jobs").replaceChildren(...rows.map(jobRow));
   }
   if (!shown.some(job => job.task_id === selected)) {
     selected = shown[Math.min(Math.max(0, previous), shown.length - 1)]?.task_id ?? "";
@@ -364,8 +384,8 @@ function showOutput(job) {
   const parts = [];
   if (job.pr_error) parts.push(node("p", { className: "bad" }, c("pr_error")));
   if (job.patch) {
-    parts.push(node("h3", {}, c("patch")), node("pre", {}, ...job.patch.split("\n").map(line =>
-      node("span", { className: { "+": "plus", "-": "minus", "@": "hunk" }[line[0]] ?? "" }, line + "\n"))));
+    parts.push(node("div", { className: "prcard" }, node("h3", {}, c("patch")), node("pre", {}, ...job.patch.split("\n").map(line =>
+      node("span", { className: { "+": "plus", "-": "minus", "@": "hunk" }[line[0]] ?? "" }, line + "\n")))));
   }
   for (const line of job.report?.split("\n") ?? []) {
     parts.push(node(/^#/.test(line) ? "h3" : /^[-*] /.test(line) ? "li" : "p", {}, line.replace(/^(#+|[-*]) /, "")));
@@ -435,11 +455,14 @@ function showPull(job) {
   const match = parsePull(url), status = pullState(job);
   const refs = join(job.pr_title, job.branch, job.pr_head && c(editable ? "pr_head" : "pr_tested_head", { sha: job.pr_head.slice(0, 8) }),
     job.merge_commit && c("pr_commit", { sha: job.merge_commit.slice(0, 8) }));
-  box.replaceChildren(row(badge(["open", "merged", "closed"].includes(status) ? c("pr_" + status) : c("pr_unknown")),
-    match ? node("a", { href: match[0], target: "_blank", rel: "noopener noreferrer" }, match[1] + "#" + match[2] + " ↗") : url), node("small", {}, refs));
+  const card = node("div", { className: "prcard" },
+    row(badge(["open", "merged", "closed"].includes(status) ? c("pr_" + status) : c("pr_unknown")),
+      match ? node("a", { href: match[0], target: "_blank", rel: "noopener noreferrer" }, match[1] + "#" + match[2] + " ↗") : url),
+    node("small", {}, refs));
+  box.replaceChildren(card);
   if (!editable || !match) return;
   const [, repo] = match, pull = Number(match[2]);
-  box.append(row(
+  card.append(row(
     status === "open" && job.pr_head ? mergeButton(repo, pull, job.pr_head) : null,
     status !== "merged" ? button(c("pr_refresh"), () => link(repo, pull)) : null,
     button(c("pr_unlink"), () => link(repo, null), "", c("pr_confirm_unlink", { repo, number: pull, task: task_id }))));
@@ -912,6 +935,13 @@ async function refresh() {
   });
   $("inputCount").textContent = number(state.counts.needs_human ?? 0);
   $("reviewCount").textContent = number(state.jobs.filter(job => job.review && reviewView(job) === "ready").length);
+  const live = state.jobs.filter(job => !job.review?.trashed);
+  if ($("allCount")) $("allCount").textContent = number(live.length);
+  if ($("activeCount")) $("activeCount").textContent = number(live.filter(job => activeStatus(job.status)).length);
+  if ($("inputFilterCount")) $("inputFilterCount").textContent = number(state.counts.needs_human ?? 0);
+  if ($("reviewFilterCount")) $("reviewFilterCount").textContent = $("reviewCount").textContent;
+  if ($("doneCount")) $("doneCount").textContent = number(live.filter(job => doneStatus(job.status)).length);
+  for (const chip of $("filters")?.children ?? []) chip.setAttribute("aria-pressed", chip.dataset.filter === filter);
   if (["work", "input", "review"].includes(page)) return renderJobs();
   if (page === "usage") return renderUsage();
   if (page === "machines") return lost ? undefined : renderMachines(request);
@@ -920,6 +950,9 @@ async function refresh() {
 
 function open(name) {
   page = name;
+  if (name === "input") filter = "input";
+  else if (name === "review") filter = "review";
+  else if (name === "work" && !["all", "active", "done"].includes(filter)) filter = "all";
   selected = "";
   listed = "";
   checked.clear();
@@ -929,6 +962,14 @@ function open(name) {
   run(null, refresh);
 }
 for (const tab of $("tabs").children) tab.onclick = () => open(tab.dataset.page);
+for (const chip of $("filters").children) chip.onclick = () => {
+  filter = chip.dataset.filter;
+  open(filter === "input" ? "input" : filter === "review" ? "review" : "work");
+};
+$("newTask").onclick = () => {
+  $("spec").focus();
+  $("submit").scrollIntoView({ block: "nearest" });
+};
 
 let copying = false;
 async function loadStatus() {

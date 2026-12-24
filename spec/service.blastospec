@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 24,
+  "revision": 25,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -92,7 +92,7 @@
   "invariants": [
     {
       "id": "workspace-entry",
-      "rule": "At /, signed-out users see sign-in or signup. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. Optional checks do not block entry. Keep incomplete or unavailable setup, explicit /?settings=1, Help and account recovery flows accessible. Signed-in setup offers Open Workspace in the header and walkthrough. Workspace links back to /?settings=1.",
+      "rule": "At /, signed-out users see sign-in or signup. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, explicit /?settings=1, Help and account recovery flows accessible. Signed-in setup offers Open Workspace in the header and walkthrough. Workspace links back to /?settings=1. Settings at /vibe/settings.html holds projects and repos, machines, schedules, trust, AI usage, providers, members, appearance and license.",
       "severity": "must"
     },
     {
@@ -1567,6 +1567,7 @@
         {"method": "POST", "path": "/api/notifications/email", "auth": "bearer_or_session", "notes": "Implemented. Service bearer only. Sends a notification email."},
         {"method": "GET", "path": "/api/email/status", "auth": "bearer_or_session", "notes": "Implemented. Returns whether email is configured."},
         {"method": "POST", "path": "/api/email/test", "auth": "bearer_or_session", "notes": "Implemented. Sends a test email."},
+        {"method": "DELETE", "path": "/api/projects/{id}", "auth": "bearer_or_session", "response_fields": {"ok": {"type": "boolean"}, "project_id": {"type": "string"}}, "notes": "Implemented. Admin only. Permanently removes a workspace project."},
         {"method": "DELETE", "path": "/api/projects/{id}/shares/{userId}", "auth": "bearer_or_session", "notes": "Implemented. Removes a project share."},
         {"method": "PATCH", "path": "/api/projects/{id}/activity/{activityId}/mark", "auth": "bearer_or_session", "notes": "Implemented. Marks or unmarks an activity entry."}
       ]

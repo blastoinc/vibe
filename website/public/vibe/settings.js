@@ -2,15 +2,26 @@ import { action } from "./ui.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { formatDate, formatDateTime } from "./datetime.mjs";
 import { t, translatedValue, showSuspension } from "./i18n.mjs";
+import { mountTrust } from "./trust.mjs";
 
 const locale = browserLanguage();
 const label = (key, values) => t("license." + key, locale, values);
+const copy = (key, values) => t(key, locale, values);
 const badge = document.querySelector("#status");
 const detail = document.querySelector("#detail");
 const message = document.querySelector("#message");
+const errorBox = document.querySelector("#error");
+const archivedKey = "vibe.coding.archived";
+
+const archived = () => {
+  try { return JSON.parse(localStorage.getItem(archivedKey) || "[]"); } catch { return []; }
+};
+const saveArchived = ids => {
+  try { localStorage.setItem(archivedKey, JSON.stringify(ids)); } catch { /* Storage disabled */ }
+};
 
 function enableForms(enabled) {
-  for (const fields of document.querySelectorAll("fieldset")) fields.disabled = !enabled;
+  for (const fields of document.querySelectorAll("[data-panel=license] fieldset")) fields.disabled = !enabled;
 }
 
 function display(data) {
@@ -47,7 +58,7 @@ async function loadStatus() {
   } catch { /* Keep the static, disabled view. */ }
 }
 
-for (const form of document.forms) {
+for (const form of document.querySelectorAll("[data-panel=license] form")) {
   form.addEventListener("submit", event => {
     event.preventDefault();
     const input = form.querySelector("input");
@@ -85,4 +96,234 @@ for (const form of document.forms) {
     }, { toast: label(activate ? "activated" : "redeemed") });
   });
 }
-if (location.protocol !== "file:") loadStatus();
+
+function showSection(name) {
+  for (const item of document.querySelectorAll("[data-section]")) {
+    item.setAttribute("aria-current", item.dataset.section === name);
+  }
+  for (const panel of document.querySelectorAll("[data-panel]")) {
+    panel.hidden = panel.dataset.panel !== name;
+  }
+  history.replaceState(null, "", "#" + name);
+}
+for (const item of document.querySelectorAll("[data-section]")) {
+  item.onclick = () => showSection(item.dataset.section);
+}
+
+async function coding(path, body, method = body ? "POST" : "GET") {
+  const url = new URL("/api/coding/" + path, location.origin);
+  if (!/^(?:v1\/|trust\/|projects|status)/.test(path) || path === "projects" && method === "GET") {
+    url.searchParams.set("project", currentProject);
+  }
+  const response = await fetch(url, {
+    method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(Error(data.error || copy("coding.error.unavailable")), { data });
+  return data;
+}
+
+let currentProject = "default";
+let projects = [];
+let workspaceProjects = [];
+
+function card(title, sub, extra) {
+  const article = document.createElement("article");
+  article.className = "pcard";
+  const name = document.createElement("b");
+  name.textContent = title;
+  const meta = document.createElement("div");
+  meta.className = "sub";
+  meta.textContent = sub;
+  article.append(name, meta);
+  if (extra) article.append(extra);
+  return article;
+}
+
+function renderProjects() {
+  const hidden = new Set(archived());
+  const visible = projects.filter(item => !hidden.has(item.id));
+  document.querySelector("#projectCards").replaceChildren(...(visible.length ? visible.map(item => {
+    const extra = document.createElement("div");
+    extra.className = "row";
+    const open = document.createElement("a");
+    open.href = "/vibe/?project=" + encodeURIComponent(item.id);
+    open.textContent = copy("coding.title");
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.textContent = copy("coding.edit_project");
+    edit.onclick = () => openProjectForm(item);
+    extra.append(open, edit);
+    return card(item.name || item.id, (item.repos || []).join(" · ") || item.id, extra);
+  }) : [card(copy("settings.no_projects"), "")]));
+  const repos = visible.flatMap(item => (item.repos || []).map(repo => ({ repo, project: item.name || item.id, model: item.model || copy("coding.automatic") })));
+  document.querySelector("#repoTable").replaceChildren(...(repos.length ? repos.map(row => {
+    const line = document.createElement("p");
+    line.textContent = [row.repo, row.project, row.model].join(" · ");
+    return line;
+  }) : [Object.assign(document.createElement("p"), { textContent: copy("settings.no_projects") })]));
+  const archivedBox = document.querySelector("#archivedList");
+  const hiddenProjects = projects.filter(item => hidden.has(item.id));
+  archivedBox.replaceChildren(...hiddenProjects.map(item => {
+    const row = document.createElement("div");
+    row.className = "drow";
+    const text = document.createElement("div");
+    text.innerHTML = "";
+    const title = document.createElement("b");
+    title.textContent = item.name || item.id;
+    const note = document.createElement("span");
+    note.textContent = copy("settings.archived");
+    text.append(title, note);
+    const restore = document.createElement("button");
+    restore.type = "button";
+    restore.textContent = copy("settings.restore");
+    restore.onclick = () => {
+      saveArchived(archived().filter(id => id !== item.id));
+      renderProjects();
+    };
+    row.append(text, restore);
+    return row;
+  }));
+}
+
+function openProjectForm(record) {
+  const dialog = document.querySelector("#projectDialog");
+  const form = dialog.querySelector("form");
+  form.reset();
+  form.querySelector("[role=alert]").textContent = "";
+  form.querySelector("h2").textContent = copy(record ? "coding.edit_project" : "coding.new_project");
+  form.elements.id.disabled = !!record;
+  if (record) {
+    for (const key of ["id", "name", "tasks_url", "max_active_tasks"]) form.elements[key].value = record[key] ?? "";
+    form.elements.repos.value = (record.repos || []).join(", ");
+  }
+  dialog.showModal();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const repos = form.elements.repos.value.split(",").map(item => item.trim()).filter(Boolean);
+    const body = {
+      name: form.elements.name.value, repos, primary_repo: repos[0] ?? null,
+      tasks_url: form.elements.tasks_url.value || null,
+      max_active_tasks: Number(form.elements.max_active_tasks.value) || null,
+    };
+    try {
+      if (record) await coding("projects/" + record.id, body, "PUT");
+      else await coding("projects", { ...body, id: form.elements.id.value });
+      dialog.close();
+      await loadCoding();
+    } catch (error) {
+      form.querySelector("[role=alert]").textContent = error.message;
+    }
+  };
+}
+document.querySelector("#projectDialog button[value=close]").onclick = () => document.querySelector("#projectDialog").close();
+document.querySelector("#newProject").onclick = () => openProjectForm();
+
+document.querySelector("#archiveProject").onclick = () => {
+  const id = currentProject;
+  if (!id || archived().includes(id)) return;
+  if (!confirm(copy("settings.confirm_archive", { id }))) return;
+  saveArchived([...archived(), id]);
+  renderProjects();
+};
+document.querySelector("#deleteProject").onclick = async () => {
+  const workspace = workspaceProjects.find(item => item.name === projects.find(p => p.id === currentProject)?.name) || workspaceProjects[0];
+  if (!workspace) {
+    errorBox.textContent = copy("settings.no_workspace_project");
+    return;
+  }
+  if (!confirm(copy("settings.confirm_delete", { id: workspace.name }))) return;
+  try {
+    const response = await fetch("/api/projects/" + encodeURIComponent(workspace.id), { method: "DELETE" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(data.error || copy("coding.error.unavailable"));
+    await loadWorkspace();
+  } catch (error) {
+    errorBox.textContent = error.message;
+  }
+};
+
+document.querySelector("#pauseAll").onclick = async event => {
+  if (!confirm(copy("coding.confirm_pause_all"))) return;
+  try {
+    await coding("trust/kill-switch/pause", { scope: "tenant" });
+    document.querySelector("#resumeAll").hidden = false;
+  } catch (error) { errorBox.textContent = error.message; }
+};
+document.querySelector("#resumeAll").onclick = async () => {
+  const reason = prompt(copy("coding.resume_reason"))?.trim();
+  if (!reason) return;
+  try {
+    await coding("trust/kill-switch/resume", { scope: "tenant", reason });
+    document.querySelector("#resumeAll").hidden = true;
+  } catch (error) { errorBox.textContent = error.message; }
+};
+
+async function loadCoding() {
+  const data = await coding("projects");
+  projects = data.projects || [];
+  currentProject = data.active_project || projects[0]?.id || "default";
+  renderProjects();
+  const providers = data.providers || {};
+  document.querySelector("#providerCards").replaceChildren(...Object.entries(providers).map(([name, info]) =>
+    card(name, [info.model, info.type].filter(Boolean).join(" · "))));
+  try {
+    const state = await coding("state");
+    document.querySelector("#machineCards").replaceChildren(...((state.nodes || []).length ? state.nodes.map(item =>
+      card(item.node_id, [item.status, item.paused && copy("coding.status.paused")].filter(Boolean).join(" · "))) :
+      [card(copy("coding.no_machines"), "")]));
+    document.querySelector("#usageCards").replaceChildren(...Object.entries(state.provider_metrics || {}).map(([name, item]) =>
+      card(name, copy("coding.active_of", { active: item.active_jobs ?? 0, max: item.max_concurrency || 1 }))));
+  } catch { /* Core may be offline. */ }
+  try {
+    const { schedules } = await coding("v1/schedules");
+    document.querySelector("#scheduleCards").replaceChildren(...((schedules || []).length ? schedules.map(item =>
+      card(item.name, item.prompt || item.id)) : [card(copy("coding.schedule_none"), "")]));
+  } catch { /* Schedules stay empty when Core is unavailable. */ }
+  try {
+    const { stops } = await coding("trust/kill-switch");
+    document.querySelector("#resumeAll").hidden = !(stops || []).some(stop => stop.scope === "tenant");
+  } catch { /* Trust controls stay in their default state. */ }
+}
+
+async function loadWorkspace() {
+  const response = await fetch("/api/projects");
+  const data = await response.json().catch(() => ({}));
+  workspaceProjects = data.projects || [];
+  document.querySelector("#workspaceProjects").replaceChildren(...workspaceProjects.map(item =>
+    card(item.name, [item.repo, item.role].filter(Boolean).join(" · "))));
+  const members = [];
+  for (const project of workspaceProjects) {
+    if (project.role !== "admin") continue;
+    try {
+      const shares = await fetch("/api/projects/" + encodeURIComponent(project.id) + "/shares").then(r => r.json());
+      for (const share of shares.shares || []) members.push(card(share.display_name || share.user_id, project.name + " · " + share.role));
+    } catch { /* Skip projects the account cannot list. */ }
+  }
+  document.querySelector("#memberList").replaceChildren(...(members.length ? members : [card(copy("settings.no_members"), "")]));
+}
+
+document.querySelector("#createWorkspace").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  try {
+    const response = await fetch("/api/projects", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: form.name.value, repo: form.repo.value || undefined }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || copy("coding.error.unavailable"));
+    form.reset();
+    await loadWorkspace();
+  } catch (error) { errorBox.textContent = error.message; }
+};
+
+if (location.protocol !== "file:") {
+  loadStatus();
+  const hash = location.hash.slice(1);
+  if ([...document.querySelectorAll("[data-section]")].some(item => item.dataset.section === hash)) showSection(hash);
+  fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
+  loadCoding().catch(error => { errorBox.textContent = error.message; });
+  loadWorkspace().catch(() => {});
+  import("./help.mjs");
+}

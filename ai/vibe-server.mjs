@@ -29,6 +29,9 @@ const files = new Map([
   ["/vibe/coding.html", "text/html"],
   ["/vibe/coding.css", "text/css"],
   ["/vibe/coding.js", "text/javascript"],
+  ["/vibe/settings.html", "text/html"],
+  ["/vibe/settings.css", "text/css"],
+  ["/vibe/settings.js", "text/javascript"],
   ["/vibe/schedules.mjs", "text/javascript"],
   ...Array.from([...helpAssets, ...switcherAssets], ([name, type]) => ["/vibe/" + name, type]),
 ]);
@@ -253,7 +256,7 @@ export function createVibeHandler(file, options = {}) {
         url.pathname = "/vibe" + url.pathname;
       }
       if (request.method === "GET" && ["/", "/vibe", "/vibe/"].includes(url.pathname)) {
-        url.pathname = "/vibe/index.html";
+        url.pathname = "/vibe/coding.html";
       }
       if (request.method === "GET" && files.has(url.pathname)) {
         response.setHeader("Content-Security-Policy", options.workspaceCsp ?? "img-src 'self' data:");
