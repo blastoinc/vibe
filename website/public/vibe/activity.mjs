@@ -62,14 +62,34 @@ export function activityStep(event) {
   return /^(?:assistant|message|text|reply|response)|_(?:message|text|reply)$/.test(type) ? "writing" : "working";
 }
 
-// The latest steps, oldest first. Repeated steps share one line, and only a running task has a current step.
+const codeLine = /^(?:[{}[\]<]|\$ |\/\/|@@|diff --git|(?:---|\+\+\+) \S|at \S+ ?\(|(?:const|let|var) [\w${[, }\]]+=|(?:async )?function\b.*\(|import .*["']|def \w+\(|\[?\d{4}-\d\d-\d\d[T ]\d|(?:ERROR|WARN|INFO|DEBUG)\b|(?:\w+: )?\S+:\d+(?::\d+)?:)|[;{}]$|=>/;
+
+// The AI's own progress note, trimmed for the feed. Empty when it is JSON, code or a log.
+export function messageText(summary, limit = 300) {
+  const text = String(summary ?? "").trim();
+  if (/^[{[]/.test(text)) return "";
+  const prose = text.replace(/```[\s\S]*?(?:```|$)/g, "").split("\n")
+    .filter(line => !codeLine.test(line.trim().replace(/`[^`]*`/g, "code"))).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (prose.length * 2 < text.length) return "";
+  const letters = [...prose];
+  return letters.length > limit ? letters.slice(0, limit - 1).join("").trimEnd() + "…" : prose;
+}
+
+// The latest steps, oldest first. Readable messages keep their text, repeats share one line,
+// and only a running task has a current step. Status codes and output never replace that step.
 export function activitySteps(job, limit = 12) {
-  const steps = [];
-  const all = (job.events ?? []).map(activityStep);
-  const current = job.status === "running" ? all.at(-1) ?? "working" : "";
-  for (const step of all) if (step !== "working" && step !== steps.at(-1)) steps.push(step);
-  if (current && steps.at(-1) === current) steps.pop();
-  const lines = steps.map(step => ({ step, current: false }));
-  if (current) lines.push({ step: current, current: true });
+  const lines = [];
+  let last = "working";
+  for (const event of job.events ?? []) {
+    if (["status", "stdout"].includes(event.type)) continue;
+    const step = activityStep(event), text = step === "writing" ? messageText(event.summary) : "";
+    last = text ? "working" : step;
+    const line = text ? { text, current: false } : { step, current: false }, previous = lines.at(-1);
+    if (step !== "working" && (previous?.step !== line.step || previous?.text !== line.text)) lines.push(line);
+  }
+  if (job.status === "running") {
+    if (lines.at(-1)?.step === last) lines.pop();
+    lines.push({ step: last, current: true });
+  }
   return lines.slice(-limit);
 }

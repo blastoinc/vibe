@@ -368,8 +368,8 @@ async function inspect() {
 }
 function showActivity(job) {
   const open = $("activity").querySelector("details")?.open ?? false;
-  const steps = activitySteps(job).map(({ step, current }) =>
-    node("p", { className: current ? "good" : "step" }, c("activity." + step + (current ? "" : "_done"))));
+  const steps = activitySteps(job).map(({ step, text, current }) => text ? node("p", { className: "message" }, text) :
+    node("p", { className: current ? "good" : "step" }, c("activity." + step + (current || step === "writing" ? "" : "_done"))));
   const raw = (job.events ?? []).map(event => [event.summary, event.data && JSON.stringify(event.data, null, 2)].filter(Boolean).join("\n"))
     .filter(Boolean).map(text => node("pre", {}, text));
   if (job.error) raw.unshift(node("pre", { className: "minus" }, job.error));

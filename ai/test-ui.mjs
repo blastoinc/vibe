@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { setupComplete, shouldOpenWorkspace } from "../website/public/vibe/onboarding.mjs";
 import { profileTheme } from "../website/public/vibe/ui.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
-import { activityStep, activitySteps } from "../website/public/vibe/activity.mjs";
+import { activityStep, activitySteps, messageText } from "../website/public/vibe/activity.mjs";
 
 const web = new URL("../website/public/vibe/", import.meta.url);
 const read = file => readFileSync(new URL(file, web), "utf8");
@@ -228,6 +228,26 @@ test("coding events map to plain-language steps", () => {
   assert.deepEqual(activitySteps({ status: "review", events }), [{ step: "thinking", current: false }, { step: "editing", current: false }]);
   assert.deepEqual(activitySteps({ status: "running" }), [{ step: "working", current: true }]);
   assert.deepEqual(activitySteps({ status: "waiting" }), []);
+  const status = { type: "status", summary: "running" }, message = { type: "message", summary: "I'll run the tests." };
+  const note = { text: message.summary, current: false }, working = { step: "working", current: true };
+  assert.deepEqual(activitySteps({ status: "running", events: [status] }), [working]);
+  assert.deepEqual(activitySteps({ status: "review", events: [status] }), []);
+  assert.deepEqual(activitySteps({ status: "running", events: [{ type: "file_edit" }, status, { type: "stdout", summary: "log" }] }),
+    [{ step: "editing", current: true }]);
+  assert.deepEqual(activitySteps({ status: "running", events: [message, message, status] }), [note, working]);
+  assert.deepEqual(activitySteps({ status: "review", events: [message, { type: "result", summary: "raw" }] }), [note]);
+});
+
+test("coding messages show readable prose and hide JSON, code and logs", () => {
+  for (const text of ["I'll update the login form and rerun the tests.", "Done.", "$5 plans now show up.", "Voy a actualizar el formulario.",
+    "I'll call `save({ id });` next.", "Two fixes:\n- Import the helper\n- Let me check src/a.js", "Error handling is fixed; tests pass."])
+    assert.equal(messageText(text), text);
+  for (const text of ['{"ok":true}', " [1, 2]", "```js\nconst a = 1;\n```", "const a = 1;\nreturn a;", "", undefined,
+    "2026-12-24T10:00:00Z start\n2026-12-24T10:00:01Z stop", "src/a.js:12:3: error TS1005", "diff --git a/a.js b/a.js\n@@ -1 +1 @@"])
+    assert.equal(messageText(text), "", String(text));
+  assert.equal(messageText("I updated the login form and its tests:\n```js\nlet a;\n```"), "I updated the login form and its tests:");
+  assert.equal(messageText("a".repeat(300)), "a".repeat(300));
+  assert.equal(messageText("😀".repeat(400)), "😀".repeat(299) + "…");
 });
 
 test("Live activity keeps raw commands, payloads and errors in one closed toggle", () => {
@@ -243,21 +263,27 @@ test("Live activity keeps raw commands, payloads and errors in one closed toggle
       { type: "tool_call", summary: "SECRET", data: { name: "Read", input: { file_path: "/SECRET.js" } } },
       { type: "command", summary: "npm test SECRET", data: { input: { command: "npm test SECRET" } } },
       { type: "other", summary: "SECRET log" },
-      { type: "message", summary: "SECRET reply" },
+      { type: "message", summary: "I'll update the login form." },
+      ...["stdout", "result", "error", "diff", "status"].map(type => ({ type, summary: "SECRET " + type })),
+      { type: "message", summary: '{"SECRET":true}' },
+      { type: "status", summary: "running" },
     ] };
     show(job);
     assert.equal(shown.filter(item => item.tag === "details").length, 1);
     const details = shown.at(-1);
     assert.equal(details.tag, "details");
     assert.equal(details.open, false);
-    assert.equal(details.children.length, 7);
+    assert.equal(details.children.length, 14);
     const visible = [...shown.slice(0, -1), details.children[0]].map(text);
-    assert.deepEqual(visible, ["live_activity", "activity.thinking_done", "activity.reading_done", "activity.checks_done",
-      "activity.writing", "task_failed", "technical_details"].map(key => t("coding." + key, lang)));
+    const phrases = keys => keys.map(key => t("coding." + key, lang));
+    assert.deepEqual(visible, [...phrases(["live_activity", "activity.thinking_done", "activity.reading_done", "activity.checks_done"]),
+      "I'll update the login form.", ...phrases(["activity.writing", "task_failed", "technical_details"])]);
     assert.equal(visible.filter(line => line.endsWith("…")).length, 1);
     details.open = true;
     show(job);
     assert.equal(shown.at(-1).open, true, "a refresh keeps the user's choice");
+    show({ status: "review", events: [{ type: "message", summary: "[1]" }] });
+    assert.equal(text(shown[1]), t("coding.activity.writing", lang));
     show({ status: "waiting" });
     assert.equal(shown.length, 0);
   }
