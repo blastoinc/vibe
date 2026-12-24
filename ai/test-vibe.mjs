@@ -9,6 +9,7 @@ import { read } from "./context.mjs";
 import { checkVcs } from "./test-vcs.mjs";
 import { checkHelp } from "./test-help.mjs";
 import { checkTrust } from "./test-trust.mjs";
+import "./test-login-errors.mjs";
 import {
   badgeCount, badges, clear, createNotification, listRegistrations, markProjectRead, markRead, register, totalBadge, unregister,
 } from "./notifications.mjs";

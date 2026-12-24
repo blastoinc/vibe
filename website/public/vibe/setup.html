@@ -11,6 +11,10 @@
 <main>
 <p id="notice" role="status"></p>
 <section id="auth" hidden>
+<div id="authAlert" class="auth-alert" role="alert" aria-live="assertive" hidden tabindex="-1">
+<span class="auth-alert-icon" aria-hidden="true">!</span>
+<p data-auth-alert-text></p>
+</div>
 <h1 id="heading"></h1>
 <form id="access">
 <label><span data-copy="signup.email"></span><input required name="email" type="email" autocomplete="email"></label>
