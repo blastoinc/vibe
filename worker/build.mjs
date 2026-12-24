@@ -13,6 +13,13 @@ const fsAlias = {
     b.onResolve({ filter: /^node:fs\/promises$/ }, () => ({ path: join(W, "fs-promises-shim.mjs") }));
   },
 };
+const blastoProgram = {
+  name: "blasto-program",
+  setup(b) {
+    b.onResolve({ filter: /^#blasto-program$/ }, () => ({ path: join(root, "blasto/blasto-program.mjs") }));
+    b.onResolve({ filter: /\.wasm$/ }, args => ({ path: args.path, external: true }));
+  },
+};
 
 const compiled = { minify: true, sourcemap: false, legalComments: "none" };
 const minify = async (code, options) => (await transform(code, { ...compiled, ...options })).code;
@@ -20,7 +27,7 @@ const minify = async (code, options) => (await transform(code, { ...compiled, ..
 async function bundle(entry) {
   const { outputFiles } = await build({
     entryPoints: [join(root, entry)], bundle: true, platform: "node", format: "esm", write: false,
-    sourcemap: false, legalComments: "none", plugins: [fsAlias], external: ["mysql2/promise"],
+    sourcemap: false, legalComments: "none", plugins: [fsAlias, blastoProgram], external: ["mysql2/promise"],
   });
   return outputFiles[0].text;
 }

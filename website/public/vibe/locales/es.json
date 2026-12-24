@@ -921,6 +921,7 @@
   "coding.model_server": "Servidor de modelos",
   "coding.revoked": "Revocada",
   "coding.confirm_revoke": "¿Desea liberar las tareas de {{id}} y revocar esta máquina?",
+  "coding.confirm_delete_machine": "¿Desea eliminar la máquina revocada {{id}}?",
   "coding.confirm_recover": "¿Desea liberar las tareas activas de {{id}} para que las tomen otras máquinas?",
   "coding.confirm_workspace": "¿Desea eliminar el espacio de trabajo {{id}} y su instantánea?",
   "coding.disk_free": "Disco libre: {{percent}} %",

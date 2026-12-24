@@ -104,6 +104,87 @@ function legacyOwner(role: string): string {
     return role === "owner" ? "chris" : "";
 }
 
+// Compact job facts from the runtime bridge. Classification stays in Blasto.
+interface JobFact {
+    title: string;
+    prompt: string;
+    kind: string;
+    work_type: string;
+    mode: string;
+    bot_id: string;
+    source: string;
+    labels: string[];
+    status: string;
+}
+
+interface Count { status: string; count: u32; }
+interface CodingView { keep: boolean[]; counts: Count[]; }
+
+function botsChatTitle(title: string): boolean {
+    const value = title.trim();
+    return value.endsWith(" · Chat") || value.endsWith(" · chat");
+}
+
+function chatTag(tag: string): boolean {
+    const value = tag.trim().toLowerCase().replaceAll("_", "-").replaceAll(" ", "-");
+    return value === "bot-chat" || value === "bots-chat";
+}
+
+function looseTag(tag: string): boolean {
+    const value = tag.trim().toLowerCase();
+    return value === "bot" || value === "bots" || value === "chat";
+}
+
+function botsSource(source: string): boolean {
+    const value = source.trim().toLowerCase();
+    return value === "bot" || value === "bots" || value === "blasto-bots" || value === "blasto_bots";
+}
+
+function botsAttributed(job: JobFact): boolean {
+    if (job.bot_id.trim() !== "") return true;
+    if (botsSource(job.source)) return true;
+    return job.labels.some(chatTag);
+}
+
+function botPrompt(prompt: string): boolean {
+    return prompt.startsWith("You are ") && prompt.includes(". Role:");
+}
+
+function botsChatJob(job: JobFact): boolean {
+    const attributed = botsAttributed(job);
+    const chatWork = job.kind === "chat" || job.work_type === "chat" || job.work_type === "voice" || job.mode === "voice";
+    if (botsChatTitle(job.title)) return true;
+    if (job.labels.some(chatTag)) return true;
+    if (job.title.trim() === "Chat" && attributed) return true;
+    if (job.kind === "chat" && attributed) return true;
+    if (job.labels.some(looseTag) && attributed) return true;
+    if (attributed && (chatWork || botPrompt(job.prompt))) return true;
+    return false;
+}
+
+function codingView(jobs: JobFact[]): CodingView {
+    let keep: boolean[] = [];
+    let counts: Count[] = [];
+    for (const job of jobs) {
+        const visible = !botsChatJob(job);
+        keep.push(visible);
+        if (!visible || job.status === "") continue;
+        let found = false;
+        let next: Count[] = [];
+        for (const row of counts) {
+            if (row.status === job.status) {
+                next.push({ status: row.status, count: row.count + 1 });
+                found = true;
+            } else {
+                next.push(row);
+            }
+        }
+        if (!found) next.push({ status: job.status, count: 1 });
+        counts = next;
+    }
+    return { keep: keep, counts: counts };
+}
+
 function main(op: string, input: string): void {
     if (op === "legacyOwner") console.log(legacyOwner(input));
     if (op === "denial") console.log(JSON.stringify(denial(input)));
@@ -139,6 +220,14 @@ function main(op: string, input: string): void {
     if (op === "sessionHeaders") console.log("cookie,authorization,accept-language");
     if (op === "identity") console.log(`{"strip":["user_id","workspace_id"],"user":"x-blasto-user-id","workspace":"x-blasto-workspace-id","id":"default","redirect":"manual"}`);
     if (op === "cache") console.log("no-store");
+    if (op === "botsChatJob") {
+        const job: JobFact = JSON.parse(input);
+        console.log(botsChatJob(job) ? "true" : "false");
+    }
+    if (op === "codingView") {
+        const jobs: JobFact[] = JSON.parse(input);
+        console.log(JSON.stringify(codingView(jobs)));
+    }
 }
 
 test(legacyOwner("member") === "");
@@ -207,3 +296,12 @@ test(account("/vibe/setup.js/extra", "", false) === false);
 test(account("/api/capabilities/public", "workspace", false) === true);
 test(locale([{tag: "es", weight: 0.4}, {tag: "en", weight: 0.4}]) === "es");
 test(locale([{tag: "es", weight: 1.1}, {tag: "fr", weight: 1.0}]) === "en");
+test(botsChatJob({title: "Chief of Staff · Chat", prompt: "You are Chief of Staff. Role: lead.", kind: "research", work_type: "", mode: "", bot_id: "chief", source: "", labels: [], status: "waiting"}) === true);
+test(botsChatJob({title: "Researcher · Chat", prompt: "", kind: "research", work_type: "", mode: "", bot_id: "", source: "", labels: [], status: "running"}) === true);
+test(botsChatJob({title: "Inbox", prompt: "", kind: "code", work_type: "", mode: "", bot_id: "", source: "", labels: ["bot-chat"], status: "needs_human"}) === true);
+test(botsChatJob({title: "Chat", prompt: "", kind: "code", work_type: "", mode: "", bot_id: "", source: "", labels: [], status: "needs_human"}) === false);
+test(botsChatJob({title: "Chat", prompt: "", kind: "code", work_type: "", mode: "", bot_id: "chief", source: "", labels: [], status: "needs_human"}) === true);
+test(botsChatJob({title: "Market memo", prompt: "Write a research memo.", kind: "research", work_type: "chat", mode: "", bot_id: "", source: "", labels: [], status: "waiting"}) === false);
+test(botsChatJob({title: "Fix login", prompt: "", kind: "code", work_type: "chat", mode: "", bot_id: "", source: "", labels: [], status: "running"}) === false);
+test(codingView([{title: "Chat", prompt: "", kind: "code", work_type: "", mode: "", bot_id: "", source: "", labels: [], status: "needs_human"}, {title: "Chief of Staff · Chat", prompt: "", kind: "research", work_type: "", mode: "", bot_id: "", source: "", labels: [], status: "waiting"}]).keep[0] === true);
+test(codingView([{title: "Fix login", prompt: "", kind: "code", work_type: "", mode: "", bot_id: "", source: "", labels: [], status: "running"}]).counts[0].count === 1);
