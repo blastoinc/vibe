@@ -23,6 +23,7 @@ function setup() {
     nodes: [],
   };
   async function send(url, init) {
+    if (url.hostname === "api.github.com") return core.github(url, init);
     if (core.down) throw new Error("offline");
     if (core.suspended) return Response.json({ code: "LICENSE_SUSPENDED", renewUrl: "https://blasto.dev/renew" }, { status: 402 });
     const path = url.pathname.slice("/api/".length);
@@ -185,4 +186,36 @@ test("a suspended Core license is reported as 402 with its renewal link", async 
     const { code, renewUrl } = await response.json();
     assert.deepEqual([response.status, code, renewUrl], [402, "LICENSE_SUSPENDED", "https://blasto.dev/renew"], path);
   }
+});
+
+test("project starters stay local and repository contracts follow the selected repo", async () => {
+  const { api, core } = setup();
+  const post = (path, body) => api(path, { method: "POST", body });
+  const created = await (await post("projects", { id: "sample", starter_preset: "blasto" })).json();
+  assert.match(created.starter_brief, /blasto\/main.blasto/);
+  assert.deepEqual(core.calls.find(row => row.path === "projects" && row.method === "POST").body, { id: "sample" });
+  core.projects[0].repos = ["team/sample"];
+  const spec = { invariants: [{ rule: "Preserve orders" }], provides: [{ endpoints: [{ method: "GET", path: "/orders" }] }] };
+  let tree = [{ type: "blob", path: "src/main.blasto" }];
+  const reads = [];
+  core.github = (url, init) => {
+    reads.push(url.pathname);
+    assert.equal(init.headers.Authorization, undefined);
+    return Response.json(url.pathname.endsWith("/blobs/abc")
+      ? { content: Buffer.from(JSON.stringify(spec)).toString("base64") } : { tree, truncated: false });
+  };
+  const status = async repo => (await api("repository-status?repo=" + repo)).json();
+  assert.equal((await status("other/hidden")).spec_status, "unknown");
+  assert.equal(reads.length, 0);
+  const absent = await status("team/sample");
+  assert.equal(absent.spec_status, "missing");
+  assert.equal(absent.blasto_status, "present");
+  tree.push({ type: "blob", path: "spec/service.blastospec", sha: "abc" });
+  assert.equal((await status("team/sample")).spec_status, "present");
+  await post("tasks/submit", { repo: "team/sample", spec: "Add checkout" });
+  const body = core.calls.find(row => row.path === "tasks/submit").body;
+  assert.match(body.spec, /Add checkout.*Preserve orders/s);
+  assert.match(body.spec, /GET .*orders/);
+  core.github = () => Response.error();
+  assert.equal((await status("team/sample")).spec_status, "unknown");
 });

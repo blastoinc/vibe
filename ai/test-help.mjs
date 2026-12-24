@@ -63,6 +63,8 @@ export async function checkHelp() {
   await call("auth/verify-email/confirm", { token: verification.text.split("#email_verification=")[1] });
   const docs = await call("help/docs", null, 200, auth);
   assert.deepEqual(docs.articles, es);
+  assert.equal(docs.rule_example.article, "planning");
+  assert.match(docs.rule_example.test, /valid\(0\) === false/);
   assert.ok(docs.app_version && docs.categories.includes(es[0].category));
   await call("auth/login", { ...login, preferred_language: "en-US" });
   assert.equal((await call("help/docs", null, 200, auth)).language, "en");

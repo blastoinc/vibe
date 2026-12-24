@@ -137,3 +137,23 @@ if (ui) {
   // A sibling app can change the domain cookie without firing a storage event here.
   window.addEventListener("focus", () => ui.applyTheme());
 }
+
+export function starterChoices(form, presets = [], language) {
+  form.querySelector("[data-starters]")?.remove();
+  if (!presets.length) return;
+  const group = document.createElement("fieldset");
+  group.dataset.starters = "";
+  const title = document.createElement("legend");
+  title.textContent = t("idea.starters", language);
+  group.append(title);
+  for (const preset of presets) {
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "starter_preset";
+    radio.value = preset;
+    label.append(radio, t("idea.starter." + preset, language));
+    group.append(label);
+  }
+  form.querySelector("button").before(group);
+}

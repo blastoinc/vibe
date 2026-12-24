@@ -12,7 +12,7 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 import { accounts, digest, lifetimes, passwordHash, preferences, secret } from "./accounts.mjs";
-import { allows, ask, holds, plain, verdict } from "../blasto/facts.mjs";
+import { catalog, allows, ask, holds, plain, verdict } from "../blasto/facts.mjs";
 import { handleBackchannelLogout, handleCallback, localCookie, logoutUrl, passwordLogin, readOnly, revokeAndLogout, sessionCookie,
   ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath, ssoSetupError, ssoUser, startLogin, stateCookie,
   tokenSession } from "./core-sso.mjs";
@@ -117,7 +117,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
   function walkthrough(user) {
     const { worker, core, bots } = state;
     const linked = service => !!heartbeatToken(service);
-    return { ...discovery, dismissed: !!user.dismissed,
+    return { ...discovery, rule_example: catalog("ruleExample"), dismissed: !!user.dismissed,
       database: { provider: document?.provider ?? "local", ...databaseSetup }, steps: verdict("setupSteps", {
         now: now(), owner: state.users.some(admin), storage: !!(document ?? file), email: status(),
         tokens: { worker: linked("worker"), core: linked("core"), bots: linked("bots") }, seen: { worker, core, bots },

@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 26,
+  "revision": 27,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -92,6 +92,11 @@
     }
   },
   "invariants": [
+    {
+      "id": "blastospec-adoption",
+      "rule": "Blasto operations starters, starterBriefs and starter return optional briefs without changing Core project fields. worksheetOptions orders stack choices and worksheetSpec exports v5. scanRepo limits anonymous GitHub reads to Core-listed project repositories. repoStatus reports unknown for unavailable scans. specContext and withSpec add bounded contract guidance to text tasks, excluding credentials and structured inputs. ruleExample supplies setup and help with the same example without changing article IDs or completion requirements.",
+      "severity": "must"
+    },
     {
       "id": "workspace-entry",
       "rule": "At /, signed-out users see sign-in or signup. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, explicit /?settings=1, Help and account recovery flows accessible. Signed-in setup offers Open Workspace in the header and walkthrough. Workspace links back to /?settings=1. Settings at /vibe/settings.html holds projects and repos, machines, schedules, trust, AI usage, providers, members, appearance and license.",
@@ -243,6 +248,7 @@
         "sub_projects",
         "project_assets",
         "push_notifications",
+        "rule_example",
         "in_app_docs",
         "help_assistant",
         "trust_guardrails"
@@ -429,6 +435,7 @@
             "lang": { "type": "string", "required": false }
           },
           "response_fields": {
+            "rule_example": {"type": "object", "required": false},
             "ok": { "type": "boolean" },
             "api_version": { "type": "string" },
             "service": { "type": "string" },
@@ -705,17 +712,20 @@
             }
           },
           "response_fields": {
+            "starter_briefs": {"type": "object", "required": false},
+            "starter_presets": {"type": "array", "required": false},
             "projects": {
               "type": "array"
             }
           },
-          "notes": "Owned and explicitly shared workspace projects may include repo and archived_at. Archived projects are omitted unless include_archived is 1 or true. Missing archived_at is treated as active."
+          "notes": "Owned and explicitly shared workspace projects may include repo, archived_at, starter_preset and starter_brief. Archived projects are omitted unless include_archived is 1 or true. Missing archived_at is treated as active."
         },
         {
           "method": "POST",
           "path": "/api/projects",
           "auth": "bearer_or_session",
           "request_fields": {
+            "starter_preset": {"type": "string", "required": false},
             "name": {
               "type": "string",
               "required": true
@@ -956,6 +966,7 @@
       "api_version": "v1",
       "discovery_endpoint": "/api/capabilities",
       "capabilities": [
+        "starter_presets",
         "interactive_idea_generator",
         "idea_promotion"
       ],
@@ -991,6 +1002,7 @@
             }
           },
           "response_fields": {
+            "starter_presets": {"type": "array", "required": false},
             "ok": {
               "type": "boolean"
             },
@@ -1001,7 +1013,7 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+          "notes": "Starts an interview. Optional starter_presets lists blasto and guardrail."
         },
         {
           "method": "POST",
@@ -1071,7 +1083,7 @@
         {"method": "POST", "path": "/api/idea-generator/sessions/{id}/answer", "auth": "bearer_or_session", "notes": "Implemented. Answers a clarifying question."},
         {"method": "POST", "path": "/api/idea-generator/sessions/{id}/generate", "auth": "bearer_or_session", "notes": "Implemented. Generates ideas for a session."},
         {"method": "POST", "path": "/api/idea-generator/sessions/{id}/refine", "auth": "bearer_or_session", "notes": "Implemented. Refines generated ideas."},
-        {"method": "POST", "path": "/api/idea-generator/sessions/{id}/create-project", "auth": "bearer_or_session", "notes": "Implemented. Creates a project from an idea."}
+        {"method": "POST", "path": "/api/idea-generator/sessions/{id}/create-project", "auth": "bearer_or_session", "response_fields": {"starter_preset": {"type": "string", "required": false}, "starter_brief": {"type": "string", "required": false}, "project": {"type": "object", "required": false}}, "request_fields": {"starter_preset": {"type": "string", "required": false}}, "notes": "Creates an idea project. Optional blasto or guardrail extends the project brief. Missing or unknown values keep the original brief."}
       ]
     },
     {
@@ -1080,6 +1092,7 @@
       "discovery_endpoint": "/api/capabilities",
       "capabilities": [
         "structured_clarifying_prompts",
+        "worksheet_blastospec_export",
         "planning_worksheets",
         "worksheet_jump_nav",
         "worksheet_one_click_apply"
@@ -1151,6 +1164,7 @@
           "path": "/api/worksheets",
           "auth": "bearer_or_session",
           "request_fields": {
+            "topic": {"type": "string", "required": false}, "existing_repo": {"type": "boolean", "required": false},
             "title": {
               "type": "string",
               "required": true
@@ -1163,6 +1177,7 @@
             }
           },
           "response_fields": {
+            "worksheet": {"type": "object", "required": false},
             "ok": {
               "type": "boolean"
             },
@@ -1173,13 +1188,14 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Sections hold decisions with defaults, dropdowns or checkboxes and notes."
+          "notes": "Adds language, purpose, rules and routes questions. existing_repo defaults to false and selects the guardrail recommendation when true."
         },
         {
           "method": "GET",
           "path": "/api/worksheets/{id}",
-          "auth": "bearer_or_session",
+          "auth": "bearer_or_session", "request_fields": {"format": {"type": "string", "required": false}},
           "response_fields": {
+            "worksheet": {"type": "object", "required": false}, "markdown": {"type": "string", "required": false}, "blastospec": {"type": "object", "required": false},
             "ok": {
               "type": "boolean"
             },
@@ -1190,7 +1206,7 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. data carries sections for jump navigation, defaults, notes and progress."
+          "notes": "Default returns worksheet. format=markdown returns markdown. format=blastospec returns a v5 service object with owner placeholder and authenticated endpoint defaults."
         },
         {
           "method": "PATCH",
@@ -1234,6 +1250,7 @@
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. One-click apply; unanswered decisions use their defaults."
         },
+        {"method": "POST", "path": "/api/worksheets/{id}/export", "auth": "bearer_or_session", "request_fields": {"answers": {"type": "object", "required": false}}, "response_fields": {"blastospec": {"type": "object"}}, "notes": "Export a v5 service with optional unsaved answers without changing worksheet status or learning."},
         {"method": "POST", "path": "/api/worksheets/{id}/submit", "auth": "bearer_or_session", "notes": "Implemented. Submits worksheet answers."}
       ]
     },
@@ -1428,6 +1445,7 @@
       "discovery_endpoint": "/api/capabilities",
       "capabilities": [
         "per_user_tenant_isolation",
+        "project_starters",
         "project_sharing_rbac",
         "bot_activity_updates",
         "bot_item_marking",
@@ -1590,7 +1608,7 @@
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Updates the caller's own preferences. Optional notifications honor them; verification and security/2FA email is always sent."
         },
         {"method": "POST", "path": "/api/setup/walkthrough/progress", "auth": "bearer_or_session", "notes": "Implemented. Saves guided setup walkthrough progress."},
-        {"method": "GET", "path": "/api/setup/walkthrough", "auth": "bearer_or_session", "notes": "Implemented. Returns the guided setup walkthrough."},
+        {"method": "GET", "path": "/api/setup/walkthrough", "auth": "bearer_or_session", "response_fields": {"rule_example": {"type": "object", "required": false}}, "notes": "Implemented. Returns the guided setup walkthrough."},
         {"method": "GET", "path": "/api/notifications/email/preferences", "auth": "bearer_or_session", "notes": "Implemented. Returns email notification preferences."},
         {"method": "PUT", "path": "/api/notifications/email/preferences", "auth": "bearer_or_session", "notes": "Implemented. Saves email notification preferences."},
         {"method": "POST", "path": "/api/notifications/email", "auth": "bearer_or_session", "notes": "Implemented. Service bearer only. Sends a notification email."},
@@ -1606,6 +1624,9 @@
       "api_version": "v1",
       "discovery_endpoint": "/api/capabilities?view=workspace",
       "capabilities": [
+        "repository_status",
+        "blastospec_job_context",
+        "coding_starters",
         "coding"
       ],
       "envelope": {
@@ -1621,12 +1642,13 @@
         {"method": "GET", "path": "/api/coding/status", "auth": "bearer_or_session", "response_fields": {"connected": {"type": "boolean"}, "can_write": {"type": "boolean"}, "owner": {"type": "boolean"}, "code": {"type": "string"}, "migration": {"type": "object"}}, "notes": "Tells whether this account can reach Core and when its copy finished."},
         {"method": "POST", "path": "/api/coding/migrate", "auth": "bearer_or_session", "response_fields": {"version": {"type": "integer"}, "accounts": {"type": "integer"}, "imported": {"type": "integer"}, "updated": {"type": "integer"}, "skipped": {"type": "integer"}, "missing": {"type": "integer"}, "errors": {"type": "array"}}, "notes": "Owner only. Copies again for every verified account that has a Core token. Safe to repeat."},
         {"method": "GET", "path": "/api/coding/copy", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "job": {"type": "string"}}, "response_fields": {"online": {"type": "boolean"}, "synced_at": {"type": "string"}, "projects": {"type": "array"}, "jobs": {"type": "array"}, "schedules": {"type": "array"}, "job": {"type": "object"}, "detail_saved": {"type": "boolean"}}, "notes": "Vibe's saved copy. Served only after Core confirms the account, or while Core is unreachable. The jobs list omits Blasto Bots chat jobs. A generic Chat title is omitted only with Bots attribution."},
-        {"method": "GET", "path": "/api/coding/projects", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"projects": {"type": "array"}, "active_project": {"type": "string"}, "providers": {"type": "object"}}},
-        {"method": "POST", "path": "/api/coding/projects", "auth": "bearer_or_session", "request_fields": {"id": {"type": "string"}, "name": {"type": "string"}, "repos": {"type": "array"}, "primary_repo": {"type": "string"}, "tasks_url": {"type": "string"}, "max_active_tasks": {"type": "integer"}, "provider": {"type": "string"}, "model": {"type": "string"}}, "response_fields": {"id": {"type": "string"}}},
+        {"method": "GET", "path": "/api/coding/repository-status", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "repo": {"type": "string"}}, "response_fields": {"blasto_status": {"type": "string"}, "spec_status": {"type": "string"}, "spec": {"type": "string"}, "action": {"type": "string"}, "rules": {"type": "string"}}, "notes": "Optional file statuses are present, missing or unknown (default). spec is the selected path. action and rules are suggested prompts. No file contents are returned."},
+        {"method": "GET", "path": "/api/coding/projects", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"starter_presets": {"type": "array", "required": false}, "projects": {"type": "array"}, "active_project": {"type": "string"}, "providers": {"type": "object"}}},
+        {"method": "POST", "path": "/api/coding/projects", "auth": "bearer_or_session", "request_fields": {"starter_preset": {"type": "string", "required": false}, "id": {"type": "string"}, "name": {"type": "string"}, "repos": {"type": "array"}, "primary_repo": {"type": "string"}, "tasks_url": {"type": "string"}, "max_active_tasks": {"type": "integer"}, "provider": {"type": "string"}, "model": {"type": "string"}}, "response_fields": {"starter_preset": {"type": "string", "required": false}, "starter_brief": {"type": "string", "required": false}, "id": {"type": "string"}}},
         {"method": "PUT", "path": "/api/coding/projects/{id}", "auth": "bearer_or_session", "request_fields": {"name": {"type": "string"}, "repos": {"type": "array"}, "primary_repo": {"type": "string"}, "tasks_url": {"type": "string"}, "max_active_tasks": {"type": "integer"}, "provider": {"type": "string"}, "model": {"type": "string"}}, "response_fields": {"id": {"type": "string"}}},
         {"method": "GET", "path": "/api/coding/state", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"jobs": {"type": "array"}, "counts": {"type": "object"}, "nodes": {"type": "array"}, "paused": {"type": "boolean"}, "provider_metrics": {"type": "object"}}, "notes": "Omits Blasto Bots chat jobs from jobs and recomputes counts from the remaining coding tasks. A generic Chat title is omitted only with Bots attribution."},
         {"method": "POST", "path": "/api/coding/control", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "action": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Action is pause or resume."},
-        {"method": "POST", "path": "/api/coding/tasks/submit", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "spec": {"type": "string"}, "spec_url": {"type": "string"}, "prompt": {"type": "string"}, "tasks": {"type": "array"}, "id": {"type": "string"}, "serial": {"type": "boolean"}, "title": {"type": "string"}, "kind": {"type": "string"}, "difficulty": {"type": "string"}, "work_type": {"type": "string"}, "repo": {"type": "string"}, "provider": {"type": "string"}, "model": {"type": "string"}, "depends_on": {"type": "array"}, "labels": {"type": "array"}}, "response_fields": {"task_ids": {"type": "array"}, "routes": {"type": "array"}}, "notes": "Also accepts the Core worker requirement, risk and usage fields."},
+        {"method": "POST", "path": "/api/coding/tasks/submit", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "spec": {"type": "string"}, "spec_url": {"type": "string"}, "prompt": {"type": "string"}, "tasks": {"type": "array"}, "id": {"type": "string"}, "serial": {"type": "boolean"}, "title": {"type": "string"}, "kind": {"type": "string"}, "difficulty": {"type": "string"}, "work_type": {"type": "string"}, "repo": {"type": "string"}, "provider": {"type": "string"}, "model": {"type": "string"}, "depends_on": {"type": "array"}, "labels": {"type": "array"}}, "response_fields": {"task_ids": {"type": "array"}, "routes": {"type": "array"}}, "notes": "Text jobs can receive a repository invariant and contract summary. Also accepts the Core worker requirement, risk and usage fields."},
         {"method": "GET", "path": "/api/coding/jobs/{id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"task_id": {"type": "string"}, "status": {"type": "string"}, "events": {"type": "array"}, "patch": {"type": "string"}, "report": {"type": "string"}, "tasks": {"type": "string"}}},
         {"method": "POST", "path": "/api/coding/jobs/{id}/pause", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "POST", "path": "/api/coding/jobs/{id}/resume", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},

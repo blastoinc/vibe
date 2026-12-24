@@ -1,5 +1,5 @@
 import { projectAccess, projectLifecycle } from "../blasto/projects.mjs";
-import { ask, holds, verdict } from "../blasto/facts.mjs";
+import { catalog, ask, holds, verdict } from "../blasto/facts.mjs";
 import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
 import { accounts, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
@@ -120,13 +120,14 @@ function route(state, { headers, method }, url, body) {
   if (action === "list") {
     const includeArchived = ["1", "true"].includes(query.get("include_archived") ?? "");
     const access = projectAccess(state.projects, user_id, workspace_id, includeArchived);
-    return { user_id, workspace_id, projects: state.projects.flatMap((project, index) => {
+    return { user_id, workspace_id, starter_presets: catalog("starters"), starter_briefs: catalog("starterBriefs"),
+      projects: state.projects.flatMap((project, index) => {
       const { role, listed } = access[index];
       return role && listed && (id !== "shared" || !owned(project)) ? [summary(project, role)] : [];
     }) };
   }
   if (action === "create") {
-    const project = { id: randomUUID(), name: string(body.name), owner_user_id: user_id,
+    const project = { ...verdict("starter", { starter_preset: body.starter_preset }), id: randomUUID(), name: string(body.name), owner_user_id: user_id,
       workspace_id, shares: [], activity: [], archived_at: null };
     if (body.repo) project.repo = repository(body.repo);
     state.projects.push(project);

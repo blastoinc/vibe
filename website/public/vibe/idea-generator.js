@@ -40,7 +40,7 @@ const categories = ["background", "interest", "preference", "convention", "proje
 const memory = { auto_learn: true, entries: [] };
 let offline = location.protocol === "file:";
 let previewId = 0;
-let session;
+let session, starters = [];
 let busy = false;
 
 function escapeText(value) {
@@ -76,7 +76,8 @@ function remember(entry) {
 }
 
 async function start() {
-  session = offline ? interview.start(String(++previewId), memory.entries) : (await request(sessions, "POST", {})).session;
+  if (offline) session = interview.start(String(++previewId), memory.entries);
+  else ({ session, starter_presets: starters = [] } = await request(sessions, "POST", {}));
   render();
 }
 
@@ -129,6 +130,12 @@ function render() {
       };
       card.querySelector(".plan").onclick = event => run(() => newSheet({ session_id: session.id, idea_id: idea.id }), event.currentTarget);
       card.querySelector(".primary").onclick = event => run(() => step("create-project", { idea_id: idea.id }), event.currentTarget);
+      for (const starter_preset of starters) {
+        const button = document.createElement("button");
+        button.textContent = copy("idea.starter." + starter_preset);
+        button.onclick = () => run(() => step("create-project", { idea_id: idea.id, starter_preset }), button);
+        card.append(button);
+      }
       find(".cards").append(card);
     }
     return;
@@ -209,6 +216,14 @@ async function startInterview() {
     catch { offline = true; }
   }
   find("#mode").hidden = !offline;
+  if (!offline) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.id = "existing";
+    label.append(input, copy("idea.existing"));
+    find("#topic button").before(label);
+  }
   await start();
 }
 
@@ -220,7 +235,7 @@ function controls(q, answer = {}) {
     const multiple = q.input_type === "multiselect";
     const choices = q.options.map(option => {
       const selected = [].concat(value).includes(option.value);
-      const text = escapeText(choiceLabel(option.label)) + (option.recommended ? " ★ " + copy("idea.recommended") : "");
+      const text = escapeText(choiceLabel(option.value)) + (option.recommended ? " ★ " + copy("idea.recommended") : "");
       const attr = 'value="' + escapeText(option.value) + '"';
       return multiple
         ? `<label class="choice ${option.recommended ? "recommended" : ""}">
@@ -274,7 +289,7 @@ async function newSheet(body) {
     previewIdea = source?.ideas.find(item => item.id === (body.idea_id ?? source.selected));
     sheet = planning.create(String(++previewId), body.topic ?? previewIdea?.title ??
       source?.profile.interests ?? copy("idea.project"), previewIdea, source?.profile);
-  } else sheet = (await request("/api/worksheets", "POST", body)).worksheet;
+  } else sheet = (await request("/api/worksheets", "POST", { ...body, existing_repo: find("#existing").checked })).worksheet;
   showPlanner(true);
   renderSheet();
 }
@@ -318,6 +333,7 @@ function renderSheet() {
     <p role="status" id="save-status" class="form-status">${copy("idea.review")}</p>
     <div class="actions"><button type="button" id="save">${copy("idea.saveDraft")}</button>
     <button type="button" id="export">${copy("idea.export")}</button>
+    ${offline ? "" : `<button type="button" id="exportSpec">${copy("idea.exportSpec")}</button>`}
     <button class="primary">${copy("idea.apply")}</button></div></form>`;
   const questions = sheet.sections.flatMap(section => section.questions);
   const bar = find("#decisions progress");
@@ -340,10 +356,15 @@ function renderSheet() {
     run(() => saveSheet(true), event.submitter);
   };
   find("#save").onclick = event => run(() => saveSheet(false), event.currentTarget);
-  find("#export").onclick = () => {
+  if (!offline) find("#exportSpec").onclick = event => run(async () => {
+    const { blastospec } = await request("/api/worksheets/" + sheet.id + "/export", "POST", { answers: sheet.answers });
+    download("service.blastospec", JSON.stringify(blastospec, null, 2) + "\n", "application/json");
+  }, event.currentTarget);
+  find("#export").onclick = () => download("blasto-vibe-plan.md", planning.markdown(sheet), "text/markdown");
+  function download(name, text, type) {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([planning.markdown(sheet)], { type: "text/markdown" }));
-    link.download = "blasto-vibe-plan.md";
+    link.href = URL.createObjectURL(new Blob([text], { type }));
+    link.download = name;
     link.click();
     URL.revokeObjectURL(link.href);
   };

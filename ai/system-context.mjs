@@ -173,3 +173,18 @@ export function handleSystemContext(store, method, url, body) {
   if (kind === "sync") return store.sync(body);
   if (kind) return store.update(decodeURIComponent(id), body, kind === "forget");
 }
+
+// Project only public contract fields into the rules program.
+export function codingContext(status, spec) {
+  const rules = spec?.invariants?.map?.(row => row?.rule);
+  const contracts = spec?.provides?.flatMap?.(row => [
+    { id: row?.id }, ...(row?.endpoints ?? []).map(({ method, path }) => ({ method, path })),
+    ...(row?.capabilities ?? []).map(id => ({ id })),
+  ]);
+  return ask("specContext", { status, rules, contracts });
+}
+
+export function attachContext(task, context) {
+  const { prompt, spec } = task;
+  Object.assign(task, verdict("withSpec", { prompt, spec, context }));
+}

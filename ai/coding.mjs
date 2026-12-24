@@ -2,6 +2,7 @@
 // explicit list of Core routes and keeps Vibe's own copy of the records in a separate document.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { accounts, digest, sessionUser } from "./accounts.mjs";
+import { codingContext, attachContext } from "./system-context.mjs";
 import { readOnly } from "./core-sso.mjs";
 import { denial, suspension } from "./check-in.mjs";
 import { coreRequest, coreUrl, requestSurface, TrustError, trustFailure } from "./trust.mjs";
@@ -345,6 +346,41 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (headers.get("content-type")?.split(";")[0].trim() !== "application/json") throw new CodingError("invalid_request");
   }
 
+  async function inspect(token, scope, selected, context = false) {
+    let status = verdict("repoStatus", {});
+    try {
+      const { projects } = await call(token, "projects?project=" + encodeURIComponent(scope));
+      const project = projects.find(row => row.id === scope);
+      const value = ask("scanRepo", { repo: selected, primary: project?.primary_repo, repos: project?.repos });
+      if (!holds("repositoryName", { value })) return status;
+      // Anonymous GitHub reads only. Never forward account credentials to a repository.
+      const signal = AbortSignal.timeout(5000);
+      async function read(path) {
+        const response = await send(new URL("https://api.github.com/repos/" + value + "/git/" + path),
+          { signal, redirect: "error", headers: { "User-Agent": "Blasto-Vibe" } });
+        if (!response.ok) throw Error("Repository unavailable");
+        return response.json();
+      }
+      const { tree, truncated } = await read("trees/HEAD?recursive=1");
+      const blobs = tree.filter(row => row.type === "blob");
+      // Keep each batch within the facts bridge's map limit.
+      for (let index = 0; index <= blobs.length; index += 256) {
+        status = verdict("repoStatus", { files: blobs.slice(index, index + 256).map(row => row.path),
+          previous: status.blasto_status, spec: status.spec, complete: truncated === false });
+      }
+      if (context && status.spec) {
+        const file = blobs.find(row => row.path === status.spec);
+        const { content } = await read("blobs/" + encodeURIComponent(file.sha));
+        const bytes = Uint8Array.from(atob(content), char => char.charCodeAt(0));
+        status.context = codingContext(status.spec_status, JSON.parse(new TextDecoder().decode(bytes)));
+      }
+    } catch (error) {
+      if (error.license) throw error;
+      // Missing access, malformed files and network failures must not block ordinary work.
+    }
+    return status;
+  }
+
   async function dispatch(request) {
     const url = new URL(request.url);
     const path = url.pathname.slice(base.length);
@@ -386,9 +422,27 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         throw new CodingError("invalid_request");
       }
     }
+    if (path === "repository-status") return ok(await inspect(token, scope, url.searchParams.get("repo")));
+    let starter;
+    if (path === "projects" && method === "POST") {
+      starter = verdict("starter", { starter_preset: body.starter_preset });
+      delete body.starter_preset;
+    }
+    if (path === "tasks/submit") {
+      const scans = new Map();
+      const tasks = Array.isArray(body.tasks) ? body.tasks : [body];
+      for (const task of tasks) {
+        if (!object(task)) continue;
+        const repo = task.repo ?? body.repo;
+        if (!scans.has(repo)) scans.set(repo, await inspect(token, scope, repo, true));
+        attachContext(task, scans.get(repo).context);
+      }
+    }
     if (now() >= nextRun) migrate().catch(report);
     const order = ++clock;
     const data = await call(token, path + url.search, { method, body, surface: requestSurface(headers, body) });
+    if (path === "projects" && method === "GET") data.starter_presets = catalog("starters");
+    if (starter) Object.assign(data, starter);
     // View tokens open a browser session without signing in, so they stay on the server.
     if (path.endsWith("/stream")) delete data.view_token;
     if (method === "GET") {

@@ -166,6 +166,13 @@ test("adaptive interview, refinement, project inventory and learning", async () 
   assert.equal((await call("GET", context)).revision, project.revision);
   assert.equal((await call("POST", sessions)).session.next_question.id, "target_users");
   await call("PUT", context + "/settings", { auto_learn: false });
+  for (const starter_preset of ["guardrail", "blasto"]) {
+    const result = await call("POST", path + "/create-project", { starter_preset, idea_id: ideas[0].id });
+    assert.equal(result.project.starter_preset, starter_preset);
+    assert.equal(result.project.starter_brief, result.starter_brief);
+    assert.match(result.starter_brief, /blastospec-coverage/);
+    assert.equal(result.starter_brief.includes("blasto/main.blasto"), starter_preset === "blasto");
+  }
   const disabled = await call("POST", path + "/create-project", { idea_id: ideas[0].id });
   assert.deepEqual(disabled.learned_entries, []);
 });
@@ -312,4 +319,29 @@ test("worksheet applies to the selected idea even with automatic learning disabl
   const project = await call("POST", path + "/create-project", { idea_id: idea.id });
   assert.match(project.starter_brief, /blind drawing challenge/);
   assert.deepEqual((await call("GET", context)).entries, []);
+});
+
+test("worksheet export follows the project stack and preserves rules and routes", async () => {
+  const call = api();
+  for (const existing_repo of [true, false]) {
+    const { worksheet } = await call("POST", "/api/worksheets", { topic: "Garden Club", existing_repo });
+    assert.equal(worksheet.answers.language.value, existing_repo ? "guardrail" : "blasto");
+    const path = "/api/worksheets/" + worksheet.id;
+    await call("PATCH", path, { answers: { purpose: "Exchange seeds", rules: 'Keep "orders" private\nRequire a member',
+      routes: "GET /orders\nOrder screen\nGET /orders", features: ["Exchange"] } });
+    const { blastospec: spec } = await call("GET", path + "?format=blastospec");
+    const preview = await call("POST", path + "/export", { answers: { purpose: "Unsaved purpose" } });
+    assert.equal(preview.blastospec.purpose, "Unsaved purpose");
+    assert.equal((await call("GET", path)).worksheet.answers.purpose.value, "Exchange seeds");
+    assert.equal(spec.version, 5);
+    assert.equal(spec.kind, "service");
+    assert.equal(spec.service, "garden-club");
+    assert.equal(spec.runtime[0], existing_repo ? "existing" : "blasto");
+    assert.equal(spec.purpose, "Exchange seeds");
+    assert.equal(spec.compatibility.policy, "additive-only");
+    assert.deepEqual(spec.invariants.map(row => row.rule), ['Keep "orders" private', "Require a member"]);
+    assert.deepEqual(spec.provides[0].capabilities, ["Exchange", "GET /orders", "Order screen"]);
+    assert.deepEqual(spec.provides[0].endpoints.map(row => row.path), ["/orders"]);
+    assert.deepEqual(spec.consumes, []);
+  }
 });

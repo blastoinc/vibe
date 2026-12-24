@@ -178,3 +178,16 @@ test("bot attribution, project scope, filters, marking and validation", async ()
   assert.deepEqual(cleared.entry.tags, ["ci"]);
   assert.equal((await api(feed)).marked_count, 0);
 });
+
+test("workspace project creation persists only recognized starter choices", async () => {
+  const api = client(createVibeHandler());
+  const { starter_presets, starter_briefs } = await api("projects");
+  assert.deepEqual(starter_presets, ["blasto", "guardrail"]);
+  for (const starter_preset of starter_presets) {
+    const { project } = await api("projects", "POST", { name: "Sample", starter_preset });
+    assert.equal(project.starter_brief, starter_briefs[starter_preset]);
+    assert.equal((await api("projects/" + project.id)).project.starter_preset, starter_preset);
+  }
+  const { project } = await api("projects", "POST", { name: "Other", starter_preset: "unknown" });
+  assert.equal(project.starter_brief, undefined);
+});

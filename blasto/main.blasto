@@ -13,7 +13,7 @@ import {
     authorError, markError, recipientError, step, workspaceRoute,
 } from "./workspaces.blasto";
 import {
-    botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
+    scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, codingAccount, JobFact,
 } from "./coding.blasto";
 import {
@@ -48,7 +48,7 @@ import {
     pullNumber, runId, reviewEvent, vcsMerge, vcsMergeable, vcsApproved, vcsBinding,
 } from "./vcs.blasto";
 import { contextCatalog, contextPriority, contextAsk, withinRange } from "./context.blasto";
-import { utcShape, contextEntry, contextNewer, contextPeer, routeStep, systemContextRoute } from "./system_context.blasto";
+import { withSpec, specContext, utcShape, contextEntry, contextNewer, contextPeer, routeStep, systemContextRoute } from "./system_context.blasto";
 import { ideaArea, ideaRoute, ideaGate, worksheetRoute } from "./ideas.blasto";
 import { bridgeRoute, bridgeOrigin, bridgeAction } from "./bridge.blasto";
 import {
@@ -57,7 +57,19 @@ import {
 import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseChoice, databaseProblem } from "./storage.blasto";
 import { modelPick, reviewTopics } from "./models.blasto";
 
+import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample } from "./adoption.blasto";
+
 function main(op: string, input: string): void {
+    if (op === "starterBriefs") console.log(starterBriefs());
+    if (op === "starters") console.log(starters());
+    if (op === "starter") console.log(starter(input));
+    if (op === "worksheetOptions") console.log(worksheetOptions(input));
+    if (op === "worksheetSpec") console.log(worksheetSpec(input));
+    if (op === "ruleExample") console.log(ruleExample());
+    if (op === "repoStatus") console.log(repoStatus(input));
+    if (op === "scanRepo") console.log(scanRepo(input));
+    if (op === "withSpec") console.log(withSpec(input));
+    if (op === "specContext") console.log(specContext(input));
     // Gateway, sessions and headers
     if (op === "sessionHeaders") console.log("cookie,authorization,accept-language");
     if (op === "cache") console.log("no-store");
@@ -677,3 +689,23 @@ test(modelPick(sample("flow=code|model=auto|voice=auto")).includes(`"id":"claude
 test(modelPick(sample("flow=code|model=claude/unknown|voice=auto")) === "");
 test(reviewTopics(`{"/replies":"a1","/replies/0":"o1","/replies/0/topic":"s8:existing"}`) === "existing");
 test(reviewTopics(`{"/replies":"a0"}`) === "invalid");
+
+test(starterBriefs().includes("guardrail") === true);
+test(worksheetRoute(sample("method=POST|path=/api/worksheets/w1/export")) === routeStep("preview", "w1"));
+test(starters().includes("guardrail") === true);
+test(starter(sample("starter_preset=blasto")).includes("main.blasto") === true);
+test(starter(sample("starter_preset=guardrail")).includes("Keep the existing") === true);
+test(starter("{}") === "{}");
+test(worksheetOptions(sample("existing_repo=true")).includes(`"default_value":"guardrail"`) === true);
+test(worksheetSpec(sample("title=Garden Club")).includes("garden-club") === true);
+test(ruleExample().includes("valid(1)") === true);
+test(repoStatus(sample("complete=true|files=[1]|files/0=a.blastospec")).includes("present") === true);
+test(specContext("{}") === "");
+test(specContext(sample("status=present|rules=[1]|rules/0=Keep")).includes("Keep") === true);
+test(repoStatus("{}").includes("unknown") === true);
+test(repoStatus(sample("complete=true|files=[0]")).includes("missing") === true);
+test(scanRepo(sample("repo=a/b|repos=[1]|repos/0=a/b")) === "a/b");
+test(scanRepo(sample("repo=x/y")) === "");
+test(withSpec(sample("prompt=build|context=rules")).includes("rules") === true);
+test(withSpec(sample("spec=https://example.org|context=rules")) === "{}");
+test(worksheetRoute(sample("method=GET|path=/api/worksheets/w1|format=blastospec")) === routeStep("export", "w1"));

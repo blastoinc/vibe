@@ -129,7 +129,19 @@ window.ideaPreview = (() => {
     "idea.choice.Mobile": "Mobile",
     "idea.choice.Desktop": "Desktop",
     "idea.choice.One month": "One month",
-    "idea.choice.Free tools only": "Free tools only"
+    "idea.choice.Free tools only": "Free tools only",
+    "idea.starters": "Optional project starter",
+    "idea.starter.blasto": "Start with Blasto + BlastoSpec",
+    "idea.starter.guardrail": "Add BlastoSpec guardrail",
+    "idea.existing": "Existing repository",
+    "idea.exportSpec": "Export .blastospec",
+    "idea.question.language": "Language & Spec",
+    "idea.choice.blasto": "Blasto + BlastoSpec for new projects",
+    "idea.choice.guardrail": "BlastoSpec alongside your existing stack",
+    "idea.choice.later": "Decide later or keep the current stack",
+    "idea.question.purpose": "What should the project do?",
+    "idea.question.rules": "Which rules must always hold? Enter one per line.",
+    "idea.question.routes": "Routes (GET /orders), screens or capabilities, one per line"
   },
   "es": {
     "idea.title": "Generador de ideas · Blasto Vibe",
@@ -259,7 +271,19 @@ window.ideaPreview = (() => {
     "idea.choice.Mobile": "Móvil",
     "idea.choice.Desktop": "Escritorio",
     "idea.choice.One month": "Un mes",
-    "idea.choice.Free tools only": "Solo herramientas gratuitas"
+    "idea.choice.Free tools only": "Solo herramientas gratuitas",
+    "idea.starters": "Inicio opcional del proyecto",
+    "idea.starter.blasto": "Comience con Blasto + BlastoSpec",
+    "idea.starter.guardrail": "Proteja el proyecto con BlastoSpec",
+    "idea.existing": "Repositorio existente",
+    "idea.exportSpec": "Exportar .blastospec",
+    "idea.question.language": "Lenguaje y especificación",
+    "idea.choice.blasto": "Blasto + BlastoSpec para proyectos nuevos",
+    "idea.choice.guardrail": "BlastoSpec con sus tecnologías actuales",
+    "idea.choice.later": "Decidir después o conservar las tecnologías actuales",
+    "idea.question.purpose": "¿Qué debe hacer el proyecto?",
+    "idea.question.rules": "¿Qué reglas se deben cumplir siempre? Escriba una por línea.",
+    "idea.question.routes": "Rutas (GET /pedidos), pantallas o funciones, una por línea"
   }
 };
   const params = new URLSearchParams(location.search);

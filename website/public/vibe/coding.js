@@ -1,4 +1,4 @@
-import { action } from "./ui.mjs";
+import { action, starterChoices } from "./ui.mjs";
 import { localizePage, showSuspension, translatedValue } from "./i18n.mjs";
 import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
@@ -22,6 +22,7 @@ const project = params.get("project") || stored("project") || "default";
 
 let page = "work", sequence = 0, inspection = 0, saving = false;
 let state = { jobs: [], nodes: [], counts: {}, provider_metrics: {} };
+let starters = [], scan = 0;
 let current, providers = {}, paused, selected = "", shownJob = "", offline = false;
 
 function node(tag, props = {}, ...children) {
@@ -137,6 +138,7 @@ $("projects").onchange = event => openProject(event.target.value);
 
 async function loadProjects(data) {
   data ??= await api("projects");
+  starters = data.starter_presets ?? [];
   providers = data.providers ?? providers;
   const hidden = new Set(archivedProjects());
   const visible = data.projects.filter(item => !hidden.has(item.id) || item.id === project);
@@ -149,7 +151,14 @@ async function loadProjects(data) {
   picker("workPick", own ? c("project_default", { model: own }) : c("automatic"));
   $("github").replaceChildren(...(current?.repos ?? []).map(repo => node("a", { href: "https://github.com/" + repo,
     target: "_blank", rel: "noopener noreferrer" }, repo + " ↗")));
-  if (!$("spec").value) $("spec").value = current?.tasks_url ?? "";
+  const key = "vibe.starter." + project;
+  const spec = $("spec");
+  let starter;
+  try {
+    if (!spec.value) starter = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+  } catch { /* Storage disabled */ }
+  if (!spec.value) spec.value = starter ?? current?.tasks_url ?? "";
   showRepos(current?.repos ?? []);
 }
 function showRepos(repos) {
@@ -157,8 +166,35 @@ function showRepos(repos) {
   $("repo").replaceChildren(...names.map(name => option(name || c("current_checkout"), name)));
   const saved = stored("repo." + project);
   $("repo").value = names.includes(saved) ? saved : current?.primary_repo ?? "";
+  repositoryStatus();
 }
-$("repo").onchange = () => remember("repo." + project, $("repo").value);
+$("repo").onchange = () => {
+  remember("repo." + project, $("repo").value);
+  repositoryStatus();
+};
+
+async function repositoryStatus() {
+  const request = ++scan, repo = $("repo").value, box = $("repoStatus");
+  box.replaceChildren();
+  const data = await api("repository-status?repo=" + encode(repo)).catch(() => ({}));
+  if (request !== scan) return;
+  const status = data.spec_status ?? "unknown";
+  box.append(badge(c("spec_" + status)));
+  if (data.blasto_status === "present") box.append(badge(c("blasto_present")));
+  if (data.action) {
+    const start = button(c("job_" + status), async () => {
+      await api("tasks/submit", { spec: data.action, repo, ...picked("workPick") });
+      BlastoUI.toast(c("job_queued"), { kind: "success" });
+      await refresh();
+    });
+    if (status === "missing") start.title = c("lock_routes");
+    box.append(start);
+  }
+  if (data.rules) box.append(button(c("write_rules"), () => {
+    $("spec").value = [data.rules, $("spec").value].filter(Boolean).join("\n");
+    $("spec").focus();
+  }));
+}
 
 const github = () => $("githubAccount").value ? { account_id: $("githubAccount").value } : {};
 const githubQuery = () => $("githubAccount").value ? "account_id=" + encode($("githubAccount").value) : "";
@@ -184,6 +220,7 @@ function projectForm(record) {
   const form = openForm("projectDialog"), fields = form.elements;
   form.querySelector("h2").textContent = c(record ? "edit_project" : "new_project");
   fields.id.disabled = !!record;
+  starterChoices(form, record ? [] : starters, lang);
   fields.repos.required = !record || record.id !== "default";
   if (record) {
     for (const key of ["id", "name", "tasks_url", "max_active_tasks"]) fields[key].value = record[key] ?? "";
@@ -198,7 +235,13 @@ function projectForm(record) {
       await api("projects/" + record.id, body, "PUT");
       $("projectDialog").close();
       await loadProjects();
-    } else openProject((await api("projects", { ...body, id: fields.id.value })).id);
+    } else {
+      const created = await api("projects", { ...body, id: fields.id.value, starter_preset: fields.starter_preset?.value });
+      if (created.starter_brief) {
+        try { sessionStorage.setItem("vibe.starter." + created.id, created.starter_brief); } catch { /* Storage disabled */ }
+      }
+      openProject(created.id);
+    }
   });
 }
 click("newProject", async () => projectForm());

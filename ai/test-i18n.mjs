@@ -127,3 +127,9 @@ for (const field of ["locale", "preferred_language"]) {
   assert.deepEqual(result.reviews[0].questions, reviews[0].view.questions);
 }
 console.log("Vibe i18n checks passed");
+
+for (const key of ["idea.starter.blasto", "idea.starter.guardrail", "idea.exportSpec", "idea.question.language",
+  "idea.choice.blasto", "idea.choice.guardrail", "idea.choice.later", "coding.spec_present", "coding.spec_missing",
+  "coding.spec_unknown", "coding.job_present", "coding.job_missing", "coding.write_rules", "help.example", "help.rule"]) {
+  assert.notEqual(t(key, "en"), t(key, "es"), key);
+}

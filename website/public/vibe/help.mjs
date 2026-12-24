@@ -87,7 +87,7 @@ async function openHelp(tab) {
   }
 }
 
-function render({ articles, categories, app_version }, scope, tab, close, current) {
+function render({ rule_example, articles, categories, app_version }, scope, tab, close, current) {
   const key = prefix + scope;
   purge(key);
   let messages = [];
@@ -141,6 +141,10 @@ function render({ articles, categories, app_version }, scope, tab, close, curren
       item.open = target === article.id;
       item.append(element("summary", article.title), element("strong", article.summary),
         element("p", article.body));
+      if (article.id === rule_example?.article) {
+        item.append(element("p", label("rule")), element("pre", JSON.stringify(rule_example.spec, null, 2)),
+          element("pre", rule_example.test));
+      }
       if (item.open) list.prepend(item);
       else list.append(item);
     }

@@ -129,6 +129,8 @@ try {
   const walk = () => call("setup/walkthrough");
   const initial = await walk();
   assert.ok(initial.api_version && initial.capabilities.includes("setup_walkthrough"));
+  assert.equal(initial.rule_example.spec.severity, "must");
+  assert.match(initial.rule_example.test, /test\(valid\(1\) === true/);
   assert.deepEqual(initial.steps.map(s => s.status), ["complete", "complete", "optional", "pending", "optional", "optional"]);
   await call("setup/walkthrough/progress", { dismissed: true });
   assert.equal((await walk()).dismissed, true);

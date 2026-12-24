@@ -6,8 +6,9 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join, extname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import interview from "../website/public/vibe/interview.js";
-import { ask, plain, verdict } from "../blasto/facts.mjs";
+import { catalog, ask, plain, verdict } from "../blasto/facts.mjs";
 import { api_version, check, required, SystemContextStore, handleSystemContext } from "./system-context.mjs";
 
 const capabilities = ["idea_generator", "system_context"];
@@ -47,6 +48,9 @@ export class IdeaGenerator {
     if (action === "refine") return { session, idea: interview.refine(session, idea, required(body.feedback, "feedback")) };
     const name = body.project_name === undefined ? idea.title : required(body.project_name, "project name");
     const result = interview.project(session, idea, randomUUID(), name);
+    const starter = verdict("starter", { starter_preset: body.starter_preset, brief: result.starter_brief });
+    Object.assign(result.project, starter);
+    Object.assign(result, starter);
     const { learned, revision } = this.contextStore.learn({ entries: interview.learning(session) });
     return { ...result, learned_entries: learned, revision };
   }
@@ -54,7 +58,7 @@ export class IdeaGenerator {
 
 export function handleIdeaGenerator(generator, method, url, body) {
   const { kind, id } = verdict("ideaRoute", { method, path: url.pathname });
-  if (kind === "start") return { session: generator.start(), capabilities };
+  if (kind === "start") return { session: generator.start(), starter_presets: catalog("starters"), capabilities };
   if (kind) return generator.run(id, kind === "read" ? undefined : kind, body);
 }
 
@@ -95,7 +99,8 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
         if (area === "capabilities" && method === "GET") result = { service: "vibe", capabilities };
         if (area === "context/system") result = handleSystemContext(store, method, url, body);
         if (area === "idea-generator/sessions") result = handleIdeaGenerator(generator, method, url, body);
-        if (area === "worksheets") result = handleWorksheets(worksheets, generator, store, method, url, body);
+        if (area === "worksheets") result = handleWorksheets(worksheets, generator, store, method, url, body,
+          resolveLanguage({ acceptLanguage: req.headers?.["accept-language"] }));
         if (result) return send(200, result);
       } else if (method === "GET" || method === "HEAD") {
         const file = path === "/" ? "idea-generator.html" : path.replace(/^\/(website\/public\/vibe\/|vibe\/)?/, "");

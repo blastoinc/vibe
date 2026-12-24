@@ -1,0 +1,86 @@
+import { parsed, text, yes, is, item, units, quoted, lower, digits } from "./facts.blasto";
+
+export function starters(): string { return `["blasto","guardrail"]`; }
+
+export function starterBrief(id: string): string {
+    if (id !== "blasto" && id !== "guardrail") { return ""; }
+    const start = id === "blasto" ? "Implement business rules and tests in blasto/main.blasto. " : "Keep the existing language and stack. ";
+    return start + "Document routes and invariants in spec/service.blastospec (v5). Add blastospec.enforcement.json, guidance in CLAUDE.md and AGENTS.md, and blastospec-coverage CI.";
+}
+
+export function starter(input: string): string {
+    const m = parsed(input);
+    const id = text(m, "/starter_preset");
+    const brief = starterBrief(id);
+    if (brief === "") { return "{}"; }
+    const prior = text(m, "/brief");
+    return `{"starter_preset":${quoted(id)},"starter_brief":${quoted(prior === "" ? brief : prior + "\n\n" + brief)}}`;
+}
+
+export function starterBriefs(): string {
+    return `{"blasto":${quoted(starterBrief("blasto"))},"guardrail":${quoted(starterBrief("guardrail"))}}`;
+}
+
+export function worksheetOptions(input: string): string {
+    const existing = yes(parsed(input), "/existing_repo");
+    const first = existing ? "guardrail" : "blasto";
+    const second = existing ? "blasto" : "guardrail";
+    return `[{"id":"language","input_type":"select","default_value":"${first}","options":[{"value":"${first}","recommended":true},{"value":"${second}","recommended":false},{"value":"later","recommended":false}]},{"id":"purpose","input_type":"text","default_value":""},{"id":"rules","input_type":"text","default_value":""},{"id":"routes","input_type":"text","default_value":""}]`;
+}
+
+export function slug(title: string): string {
+    let id = "";
+    const name = title.slice(0, 128).toLowerCase();
+    for (let i: i64 = 0; i < name.chars(); i++) {
+        const ch = name.charAt(u32(i));
+        if (id.chars() >= 48) { break; }
+        if (lower().includes(ch) || (id !== "" && digits().includes(ch))) { id += ch; }
+        else if (id !== "" && !id.endsWith("-")) { id += "-"; }
+    }
+    return id === "" ? "project" : id.stripSuffix("-");
+}
+
+export function worksheetSpec(input: string): string {
+    const m = parsed(input);
+    const id = slug(text(m, "/title"));
+    const purpose = text(m, "/answers/purpose/value").trim();
+    const summary = purpose === "" ? text(m, "/summary").trim() : purpose;
+    const stack = text(m, "/answers/language/value");
+    const runtime = stack === "blasto" ? "blasto" : (stack === "guardrail" ? "existing" : "unspecified");
+    let rules = "";
+    let n: i64 = 0;
+    for (const line of text(m, "/answers/rules/value").split("\n")) {
+        if (line.trim() !== "" && rules.chars() < 4000) {
+            n++;
+            if (rules !== "") { rules += ","; }
+            rules += `{"id":"rule-${n}","severity":"must","rule":${quoted(line.trim().slice(0, 500))}}`;
+        }
+    }
+    const caps: string[] = [];
+    const features: string[] = [];
+    const base = "/answers/features/value";
+    for (let i: i64 = 0; i < units(m, base) && features.length < 24; i++) {
+        const value = text(m, item(base, i)).trim().slice(0, 120);
+        if (value !== "") { features.push(value); }
+    }
+    let routes = "";
+    const extra = features.join("\n") + "\n" + text(m, "/answers/features/custom") + "\n" + text(m, "/answers/routes/value");
+    for (const line of extra.split("\n")) {
+        const value = line.trim().slice(0, 120);
+        if (value === "" || caps.includes(value) || caps.length >= 48) { continue; }
+        caps.push(value);
+        const parts = value.split(" ");
+        const method = parts[0] ?? "";
+        const path = parts[1] ?? "";
+        if (parts.length === 2 && path.startsWith("/") && ["GET","POST","PUT","PATCH","DELETE","WS"].includes(method)) {
+            if (routes !== "") { routes += ","; }
+            routes += `{"method":"${method}","path":${quoted(path)},"auth":"bearer_or_session"}`;
+        }
+    }
+    const goal = summary === "" ? id : summary.slice(0, 200);
+    return `{"version":5,"kind":"service","service":"${id}","repo":"owner/${id}","revision":1,"purpose":${quoted(goal)},"runtime":["${runtime}"],"compatibility":{"policy":"additive-only","min_client_api_version":"v1","supports_unupdated_clients":true,"rules":["Keep existing routes and fields."]},"invariants":[${rules}],"provides":[{"id":"${id}.api","api_version":"v1","capabilities":${JSON.stringify(caps)},"envelope":{"success_fields":[],"error_fields":[],"content_type":"application/json"},"compatibility":{"additive_only":true,"defaults_for_missing_fields":true},"endpoints":[${routes}]}],"consumes":[]}`;
+}
+
+export function ruleExample(): string {
+    return `{"article":"planning","spec":{"id":"minimum","severity":"must","rule":"Orders require at least one item."},"test":"function main(): void {}\\nfunction valid(items: i64): boolean { return items >= 1; }\\ntest(valid(1) === true);\\ntest(valid(0) === false);"}`;
+}

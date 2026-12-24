@@ -107,7 +107,8 @@ export function codingRoutes(): string {
     const schedule = scheduleFields();
     return [
         "GET;projects;project;;",
-        `POST;projects;;id ${project};projects`,
+        "GET;repository-status;project repo;;",
+        `POST;projects;;id starter_preset ${project};projects`,
         `PUT;projects/*;;${project};projects`,
         "GET;state;project;;",
         "POST;control;project;action;jobs",
@@ -250,4 +251,27 @@ export function codingAccount(input: string): boolean {
     const m = parsed(input);
     if (!is(m, "/provider", "github")) { return false; }
     return !yes(m, "/limited") || listHas(m, "/projects", "*") || listHas(m, "/projects", text(m, "/scope"));
+}
+
+export function repoStatus(input: string): string {
+    const m = parsed(input);
+    const absent = yes(m, "/complete") && isList(m, "/files") ? "missing" : "unknown";
+    let language = is(m, "/previous", "present") ? "present" : absent;
+    let spec = text(m, "/spec");
+    for (let i: i64 = 0; i < units(m, "/files"); i++) {
+        const path = text(m, item("/files", i));
+        if (path.endsWith(".blasto")) { language = "present"; }
+        if (path.endsWith(".blastospec") && (spec === "" || path === "spec/service.blastospec")) { spec = path; }
+    }
+    const status = spec === "" ? absent : "present";
+    const action = status === "missing" ? "Generate spec/service.blastospec v5 from existing routes, capabilities and business rules. Keep the current stack." : (status === "present" ? "Check BlastoSpec coverage against the repository and report missing routes and rules." : "");
+    return `{"spec_status":"${status}","blasto_status":"${language}","spec":${JSON.stringify(spec)},"action":${JSON.stringify(action)},"rules":"Write business rules and passing tests in Blasto."}`;
+}
+
+/// Only inspect repositories listed by Core for this account and project.
+export function scanRepo(input: string): string {
+    const m = parsed(input);
+    const selected = text(m, "/repo");
+    const repo = selected === "" ? text(m, "/primary") : selected;
+    return listHas(m, "/repos", repo) ? repo : "";
 }
