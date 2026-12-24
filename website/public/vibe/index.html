@@ -31,6 +31,7 @@
 <main>
   <aside>
     <h2 data-view="workspace" data-copy="workspace.mine"></h2>
+    <label data-view="workspace" class="row"><input type="checkbox" id="showArchived"> <span data-copy="workspace.showArchived"></span></label>
     <nav data-view="workspace" id="mine" data-aria-label="workspace.mine"></nav>
     <h2 data-view="bridge" data-copy="workspace.projects"></h2>
     <form id="create">
@@ -43,6 +44,8 @@
   </aside>
   <article data-view="workspace">
     <h1 id="title" data-copy="workspace.start"></h1>
+    <p id="archivedNote" hidden></p>
+    <div id="manage" class="row" hidden></div>
     <section id="schedules" hidden></section>
     <section id="sharing" hidden>
       <h2 data-copy="workspace.sharing"></h2>
@@ -66,6 +69,14 @@
   </article>
   <article data-view="bridge" aria-live="polite"></article>
 </main>
+<dialog data-view="workspace" id="deleteDialog">
+  <h2 data-copy="workspace.deleteTitle"></h2>
+  <p id="deleteMessage"></p>
+  <div class="row">
+    <button type="button" id="confirmDelete" data-copy="workspace.delete"></button>
+    <button type="button" id="cancelDelete" data-copy="workspace.cancel"></button>
+  </div>
+</dialog>
 <details data-view="bridge">
   <summary data-copy="workspace.storage"></summary>
   <p data-copy="workspace.storageHelp"></p>

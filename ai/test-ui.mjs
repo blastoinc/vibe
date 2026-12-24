@@ -104,6 +104,43 @@ test("Blasto UI caches a choice on Blasto hosts, with a host-only cookie elsewhe
   }
 });
 
+test("workspace projects can be archived, restored and deleted with confirmation", () => {
+  const html = read("index.html");
+  const js = read("workspace.js");
+  assert.match(html, /id="showArchived"/);
+  assert.match(html, /data-copy="workspace.showArchived"/);
+  assert.match(html, /id="deleteDialog"/);
+  assert.match(html, /id="confirmDelete"/);
+  assert.match(js, /include_archived=1/);
+  assert.match(js, /\/archive/);
+  assert.match(js, /\/unarchive/);
+  assert.match(js, /"DELETE"/);
+  assert.match(js, /confirmDelete/);
+  assert.match(js, /workspace.confirmDelete/);
+  assert.match(js, /showModal/);
+  assert.match(js, /const project = current/);
+  assert.match(js, /A failed refresh must not offer to repeat a committed deletion/);
+  assert.match(js, /await run\(\(\) => load\(\)\)/);
+  assert.match(js, /archiveChanged/);
+  assert.match(js, /Boolean\(current\?\.archived_at\) !== Boolean\(project\.archived_at\)/);
+  assert.equal(t("workspace.archive", "en"), "Archive");
+  assert.equal(t("workspace.unarchive", "en"), "Unarchive");
+  assert.equal(t("workspace.delete", "en"), "Delete");
+  assert.equal(t("workspace.confirmDelete", "en"), "Delete {{name}} permanently? This cannot be undone.");
+  assert.equal(t("workspace.archive", "es"), "Archivar");
+  assert.equal(t("workspace.unarchive", "es"), "Desarchivar");
+  assert.equal(t("workspace.delete", "es"), "Eliminar");
+  assert.equal(t("workspace.confirmDelete", "es"), "¿Desea eliminar {{name}} de forma permanente? Esta acción no se puede deshacer.");
+  assert.equal(t("workspace.archivedBlocked", "en"), "This project is archived.");
+  assert.equal(t("workspace.archivedBlocked", "es"), "Este proyecto está archivado.");
+  const server = readFileSync(new URL("./vibe-server.mjs", import.meta.url), "utf8");
+  const policy = readFileSync(new URL("../blasto/main.blasto", import.meta.url), "utf8");
+  assert.match(policy, /function projectLifecycle/);
+  assert.match(server, /from "\.\.\/blasto\/projects\.mjs"/);
+  assert.doesNotMatch(server, /Project is archived/);
+  assert.match(server, /workspace\.archivedBlocked/);
+});
+
 test("coding machines can pause and resume, and Bots chat jobs stay filtered", () => {
   const js = read("coding.js");
   assert.doesNotMatch(js, /coding-jobs\.mjs|botsChatJob|codingView\(/);
