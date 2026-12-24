@@ -249,6 +249,9 @@ export function createVibeHandler(file, options = {}) {
     try {
       if (waitlistPath(request.url)) return handleWaitlist(request, response, waitlist, { env: process.env });
       const url = new URL(request.url, "http://localhost");
+      if (request.method === "GET" && url.pathname.startsWith("/repo-icons/")) {
+        url.pathname = "/vibe" + url.pathname;
+      }
       if (request.method === "GET" && ["/", "/vibe", "/vibe/"].includes(url.pathname)) {
         url.pathname = "/vibe/index.html";
       }

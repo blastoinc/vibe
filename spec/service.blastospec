@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 23,
+  "revision": 24,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -102,7 +102,7 @@
     },
     {
       "id": "cross-app-switcher",
-      "rule": "Use only the live verified manifest and verified account. Intersect tenant products with any account and session product_scopes. Only a Core SSO operator with an Admin URL can see Admin. Return configured HTTPS origins, allowing HTTP only for localhost or 127.0.0.1 in explicit local mode. When the request host is *.blasto.dev or *.dev.blasto.dev and an explicit URL is unset, fill the matching sibling origin on that environment domain. Preserve 402 LICENSE_SUSPENDED and renewUrl. Never expose a switcher during suspension or on offline fallback. No model calls. Every Vibe page, including coding, settings, setup, viewer, idea generator, source control and recovery, shares a sticky localized 56px top bar. The top-left control always shows the current app icon, Blasto Vibe and a chevron, and opens a dropdown of the entitled apps in canonical order Command Center, Blasto Core, Blasto Vibe, Blasto Pulse, Blasto Bots and Blasto Admin, with Blasto Vibe marked aria-current=page. Product links live in .blasto-topbar-nav. Provide a keyboard menu and local Cmd/Ctrl+K search. Clear on sign-out and suspension. Signed-in headers show a localized Sign out control pinned to the far right that posts /api/auth/logout and opens logout_url when Core SSO returns it.",
+      "rule": "Use only the live verified manifest and verified account. Intersect tenant products with any account and session product_scopes. Only a Core SSO operator with an Admin URL can see Admin. Return configured HTTPS origins, allowing HTTP only for localhost or 127.0.0.1 in explicit local mode. When the request host is *.blasto.dev or *.dev.blasto.dev and an explicit URL is unset, fill the matching sibling origin on that environment domain. Preserve 402 LICENSE_SUSPENDED and renewUrl. Never expose a switcher during suspension or on offline fallback. No model calls. Every Vibe page, including coding, settings, setup, viewer, idea generator, source control and recovery, shares a sticky localized 56px top bar. The top-left control always shows the current app icon, Blasto Vibe and a chevron, and opens a dropdown of the entitled apps in canonical order Command Center, Blasto Core, Blasto Vibe, Blasto Pulse, Blasto Bots and Blasto Admin, with Blasto Vibe marked aria-current=page. Hosted pages load those icons from /vibe/repo-icons/<id>.svg, including when the workspace is served at /. The same SVG files are public at /repo-icons/<id>.svg. Recovery keeps icons next to the recovery assets. Product links live in .blasto-topbar-nav. Provide a keyboard menu and local Cmd/Ctrl+K search. Clear on sign-out and suspension. Signed-in headers show a localized Sign out control pinned to the far right that posts /api/auth/logout and opens logout_url when Core SSO returns it.",
       "severity": "must"
     },
     {

@@ -49,9 +49,12 @@ test("the header and walkthrough both open the workspace and Settings returns ex
     assert.match(bar, /class="app-actions"/);
     assert.match(html, /app-switcher\.mjs/);
     assert.match(html, /app-switcher\.css/);
+    assert.match(html, /src="\/vibe\/repo-icons\/vibe\.svg"/);
+    assert.doesNotMatch(html, /src="\.\/repo-icons\//);
   }
   const recovery = read("../../../ai/settings.html");
   assert.match(header(recovery), /id="app-switcher"/);
+  assert.match(recovery, /src="\.\/repo-icons\/vibe\.svg"/);
   assert.match(header(recovery), /class="blasto-topbar-nav"/);
   assert.match(recovery, /app-switcher\.mjs/);
   assert.match(read("ui.css"), /--blasto-topbar-h: 56px/);

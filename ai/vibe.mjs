@@ -202,7 +202,10 @@ export function createVibeServer(options) {
 export function createRecoveryServer(dir = process.env.VIBE_DATA_DIR || join(homedir(), ".blasto", "vibe")) {
   const settings = readFileSync(new URL("settings.html", import.meta.url), "utf8");
   const assets = new Map([...uiAssets.keys(), ...switcherAssets.keys(), "datetime.mjs", "languages.mjs", "i18n.mjs", "locales/en.json", "locales/es.json"]
-    .map(name => ["/" + name, readFileSync(new URL("../website/public/vibe/" + name, import.meta.url))]));
+    .flatMap(name => {
+      const body = readFileSync(new URL("../website/public/vibe/" + name, import.meta.url));
+      return name.startsWith("repo-icons/") ? [["/" + name, body], ["/vibe/" + name, body]] : [["/" + name, body]];
+    }));
   const engine = createRecovery(dir);
   engine.boot();
   const routes = new Map([

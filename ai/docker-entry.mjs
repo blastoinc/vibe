@@ -15,6 +15,7 @@ const ACCOUNT_API = ["/api/capabilities", "/api/help/", "/api/trust", "/api/auth
   "/api/notifications/", "/api/invites", "/api/v1/waitlist"];
 const ACCOUNT_PAGES = new Set(["/api/app-switcher", "/api/profile/theme", "/vibe/onboarding.mjs",
   ...Array.from([...switcherAssets.keys(), ...uiAssets.keys()], name => "/vibe/" + name),
+  ...Array.from(switcherAssets.keys()).filter(name => name.startsWith("repo-icons/")).map(name => "/" + name),
   "/", "/settings.js", "/settings.css", "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css",
   "/vibe/help.css", "/vibe/help.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs", "/vibe/languages.mjs",
   "/vibe/datetime.mjs", "/vibe/auth-alert.mjs", "/vibe/locales/en.json", "/vibe/locales/es.json"]);

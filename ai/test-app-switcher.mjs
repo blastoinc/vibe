@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { accounts, digest } from "./accounts.mjs";
 import { candidates, origin, payload, serveSwitcher, siblingDomain, siblingOrigin, switcherAssets } from "./app-switcher.mjs";
-import { fallbackApps, matches, mount, mountSignOut, move, render, resolveApps } from "../website/public/vibe/app-switcher.mjs";
+import { fallbackApps, iconSrc, matches, mount, mountSignOut, move, render, resolveApps } from "../website/public/vibe/app-switcher.mjs";
+import { createVibe, handleRequest } from "./server.mjs";
+import { createVibeServer } from "./vibe-server.mjs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const ids = ["command-center", "core", "vibe", "pulse", "bots", "admin"];
 const names = ["Command Center", "Blasto Core", "Blasto Vibe", "Blasto Pulse", "Blasto Bots", "Blasto Admin"];
@@ -28,6 +33,72 @@ test("closed v1 shape, canonical order, stable public revision and six local ico
     const asset = "repo-icons/" + id + ".svg";
     assert.equal(switcherAssets.get(asset), "image/svg+xml");
     assert.match(readFileSync(new URL("../website/public/vibe/" + asset, import.meta.url), "utf8"), /^<svg/);
+  }
+});
+
+test("iconSrc uses the hosted /vibe/repo-icons path on / and /vibe routes", t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "location");
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "location", original);
+    else delete globalThis.location;
+  });
+  for (const pathname of ["/", "/vibe", "/vibe/", "/vibe/coding.html"]) {
+    globalThis.location = { pathname, protocol: "https:", search: pathname === "/" ? "?settings=1" : "" };
+    for (const id of ids) assert.equal(iconSrc(id), "/vibe/repo-icons/" + id + ".svg", pathname + " " + id);
+  }
+  globalThis.location = { pathname: "/website/public/vibe/index.html", protocol: "file:" };
+  assert.equal(iconSrc("vibe"), "./repo-icons/vibe.svg");
+  globalThis.location = { pathname: "/settings.html", protocol: "http:" };
+  assert.equal(iconSrc("core"), "./repo-icons/core.svg");
+});
+
+function requestAsset(handler, path) {
+  return new Promise(resolve => {
+    const req = { method: "GET", url: path, headers: { host: "localhost", accept: "image/svg+xml" } };
+    const res = {
+      statusCode: 200,
+      headers: {},
+      setHeader(name, value) { this.headers[name.toLowerCase()] = value; },
+      writeHead(code, headers) { this.statusCode = code; Object.assign(this.headers, headers || {}); },
+      end(body) { resolve({ status: this.statusCode, type: this.headers["content-type"] || this.headers["Content-Type"], body: String(body || "") }); },
+    };
+    handler(req, res);
+  });
+}
+
+test("hosted and root repo icon routes return SVG for all six apps", async t => {
+  for (const id of ids) {
+    for (const path of ["/vibe/repo-icons/" + id + ".svg", "/repo-icons/" + id + ".svg"]) {
+      const icon = await requestAsset(handleRequest, path);
+      assert.equal(icon.status, 200, path);
+      assert.match(icon.type, /image\/svg\+xml/);
+      assert.match(icon.body, /^<svg/);
+    }
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), "vibe-switcher-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const account = createVibe({
+    env: { BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap", VIBE_URL: "http://localhost:8787" },
+    file: join(dir, "accounts.json"),
+  });
+  const workspace = createVibeServer(join(dir, "state.json"));
+  const servers = [account.server, workspace];
+  const bases = [];
+  for (const server of servers) {
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    bases.push("http://127.0.0.1:" + server.address().port);
+    t.after(() => new Promise(resolve => server.close(resolve)));
+  }
+  for (const base of bases) {
+    for (const id of ids) {
+      for (const path of ["/vibe/repo-icons/" + id + ".svg", "/repo-icons/" + id + ".svg"]) {
+        const icon = await fetch(base + path);
+        assert.equal(icon.status, 200, base + path);
+        assert.match(icon.headers.get("content-type"), /image\/svg\+xml/);
+        assert.match(await icon.text(), /^<svg/);
+      }
+    }
   }
 });
 
@@ -162,6 +233,7 @@ test("collapsed brand, menu focus, current row, modal search, new tab and teardo
   assert.equal(document.activeElement, menu.children[1]);
   assert.equal(menu.children[3].attrs["aria-current"], "page");
   assert.equal(menu.children[3].children[0].attrs.alt, "");
+  assert.equal(menu.children[3].children[0].attrs.src, "/vibe/repo-icons/vibe.svg");
   key("End");
   assert.equal(document.activeElement, menu.children[6]);
   menu.children[3].onclick({});
