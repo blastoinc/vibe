@@ -63,6 +63,10 @@ assert.equal(renderFailure({ status: 403, code: "MFA_FAILED", error: "invalid_to
   copy("signup.mfa"));
 assert.equal(renderFailure({ status: 401, code: "OAUTH_FAILED", error: "sso_failed", action: "login" }),
   copy("signup.sso"));
+assert.equal(renderFailure({ status: 403, code: "ACCESS_DENIED", path: "auth/sso/callback" }),
+  copy("sso.ACCESS_DENIED"));
+assert.equal(renderFailure({ status: 400, code: "SIGN_IN_FAILED", path: "auth/sso/callback" }),
+  copy("sso.SIGN_IN_FAILED"));
 assert.equal(renderFailure({ network: true, path: "auth/login" }), copy("signup.network"));
 assert.equal(renderFailure({ status: 500, error: "Server error", path: "auth/login" }), copy("signup.server"));
 assert.equal(renderFailure({ status: 429, error: "Try again in 15 minutes", path: "auth/login" }),

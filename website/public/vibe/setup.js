@@ -55,7 +55,7 @@ function renderTurnstile(form, actionName) {
   }
 }
 async function mountTurnstile(siteKey) {
-  if (!siteKey || turnstileKey) return;
+  if (!siteKey || turnstileKey || sso) return;
   turnstileKey = siteKey;
   try {
     for (const [form, actionName] of [[el("access"), turnstileAction(action)], [el("waitlist"), "waitlist"]]) {
@@ -96,11 +96,13 @@ function on(id, fn, event = "click") {
   });
 }
 const links = new URLSearchParams(location.hash.slice(1));
+const ssoError = new URLSearchParams(location.search).get("sso_error");
 if (!location.hash.startsWith("#help/")) history.replaceState(null, "", "/" + location.search);
 const fields = el("access").elements;
 const actions = { login: copy("signup.login"), signup: copy("signup.signup"), "forgot-password": "Request password reset",
   "reset-password": "Reset password", "verify-email/confirm": "Verify email" };
 let action;
+let sso = false;
 function show(next) {
   action = next;
   el("workspace").hidden = el("logout").hidden = true;
@@ -119,6 +121,9 @@ function show(next) {
   fields.password.autocomplete = next === "login" ? "current-password" : "new-password";
   if (next === "signup") fields.token.value = links.get("invite") || "";
   for (const id of ["signup", "login"]) el(id).hidden = next === id;
+  el("sso").hidden = !sso;
+  el("ssoOther").hidden = !(sso && ssoError === "ACCESS_DENIED");
+  el("access").hidden = el("choices").hidden = sso;
 }
 on("login", () => show("login"));
 on("signup", () => show("signup"));
@@ -206,17 +211,27 @@ async function refresh(dismissed) {
   }
 }
 async function load() {
-  const { user, ownerNeeded, help_scope, turnstile_site_key } = await api("auth/me");
+  const { user, ownerNeeded, help_scope, turnstile_site_key, sso_enabled, sso_login_url, sso_logout_url } = await api("auth/me");
+  sso = sso_enabled === true;
   try { await mountTurnstile(turnstile_site_key); } catch { turnstileKey = ""; }
   helpSession(help_scope);
   window.dispatchEvent?.(new Event("vibe-auth"));
-  if (!user) return show(ownerNeeded ? "signup" : "login");
+  if (!user) {
+    show(ownerNeeded ? "signup" : "login");
+    if (sso && ssoError) {
+      if (sso_logout_url) el("ssoOtherLink").href = sso_logout_url;
+      try { showAuthFailure(copy("sso." + ssoError)); }
+      catch { showAuthFailure(copy("signup.sso")); }
+    } else if (sso) location.assign(sso_login_url || "/api/auth/sso/login");
+    return;
+  }
   el("auth").hidden = true;
   if (user.verified) mountTrust();
   el("workspace").hidden = el("logout").hidden = false;
   el("identity").textContent = user.email + " · " + user.role + (user.verified ? " · Verified" : " · Unverified");
   el("verify").hidden = user.verified;
-  el("admin").hidden = user.role !== "owner";
+  el("admin").hidden = !["owner", "admin"].includes(user.role);
+  el("invite").hidden = sso;
   const prefs = await api("notifications/email/preferences");
   for (const box of el("preferences").querySelectorAll("input")) box.checked = prefs[box.name];
   await refresh();
@@ -226,9 +241,10 @@ on("open", () => refresh(false));
 on("refresh", () => refresh());
 on("logout", async () => {
   window.dispatchEvent?.(new Event("vibe-logout"));
-  await api("auth/logout", {});
+  const { logout_url } = await api("auth/logout", {});
   helpSession(false);
-  location.reload();
+  if (logout_url) location.assign(logout_url);
+  else location.reload();
 });
 on("test", async () => {
   const status = await api("email/test", {});
@@ -248,7 +264,7 @@ on("preferences", async () => {
   notice("Preferences saved.");
 }, "submit");
 if (links.has("password_reset") || links.has("email_verification") || links.has("invite")) {
-  api("auth/me").then(me => mountTurnstile(me.turnstile_site_key)).catch(() => {});
+  api("auth/me").then(me => { sso = me.sso_enabled === true; return mountTurnstile(me.turnstile_site_key); }).catch(() => {});
 }
 if (links.has("password_reset")) show("reset-password");
 else if (links.has("email_verification")) show("verify-email/confirm");

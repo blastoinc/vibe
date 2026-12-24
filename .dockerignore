@@ -1,5 +1,7 @@
 **
 !ai/vibe-server.mjs
+!ai/server.mjs
+!ai/docker-entry.mjs
 !ai/app-switcher.mjs
 !website/public/vibe/app-switcher.mjs
 !website/public/vibe/app-switcher.css
@@ -8,6 +10,15 @@
 !ai/check-in.mjs
 !ai/help.mjs
 !ai/accounts.mjs
+!ai/core-sso.mjs
+!ai/email.mjs
+!ai/vibe.mjs
+!ai/bridge.mjs
+!ai/context.mjs
+!ai/recovery.mjs
+!ai/migrations.mjs
+!ai/storage.mjs
+!ai/vcs.mjs
 !website/public/vibe/index.html
 !website/public/vibe/workspace.js
 !website/public/vibe/workspace.css
@@ -19,8 +30,13 @@
 !website/public/vibe/i18n.mjs
 !website/public/vibe/datetime.mjs
 !website/public/vibe/languages.mjs
+!website/public/vibe/review.mjs
 !website/public/vibe/locales/en.json
 !website/public/vibe/locales/es.json
+!website/public/vibe/setup.html
+!website/public/vibe/setup.js
+!website/public/vibe/setup.css
+!website/public/vibe/auth-alert.mjs
 !LICENSE
 !ai/trust.mjs
 !ai/signup.mjs

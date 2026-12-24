@@ -65,6 +65,18 @@ Turnstile is optional. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` toget
 browser login, signup, password reset and waitlist. Leave both unset to disable the widget.
 A partial configuration fails closed.
 
+With `CORE_SSO_URL` set, people [sign in with Blasto Core](../README.md#sign-in-with-blasto-core)
+instead. Add it under `vars` in the configuration you deploy and store the client secret with
+`npx wrangler secret put CORE_SSO_CLIENT_SECRET --config worker/wrangler.local.jsonc`. If Core runs
+in the same Cloudflare account, bind it so that server calls skip the public network:
+
+```json
+"services": [{ "binding": "CORE", "service": "<Core Worker name>" }]
+```
+
+When the Worker answers on several domains, set `VIBE_URL` to the one registered in Core. Sign-in
+then always starts and ends there.
+
 ## Domain
 
 Links in account emails point to the customer's own Vibe address:
@@ -74,9 +86,9 @@ Links in account emails point to the customer's own Vibe address:
 2. Otherwise the address of the request that caused the email. It always uses HTTPS, except on
    `localhost` and `127.0.0.1`.
 
-`VIBE_URL` is optional. Set it when the Worker answers on more than one domain and emails should
+`VIBE_URL` is optional without Core sign-in. Set it when the Worker answers on more than one domain and emails should
 always use the same one. Add it under `vars` in the configuration you deploy. It changes email
-links only. Sign-in works on every domain that serves the Worker.
+links and the Core sign-in address. Local sign-in works on every domain that serves the Worker.
 
 `CANONICAL` in `entry.mjs` is a fixed internal origin. The Worker replaces a same-origin `Origin`
 header with it so that the account server's origin check passes on any domain. Requests from

@@ -57,8 +57,8 @@ export function payload(apps, user, session) {
   return { api_version: "1", switcher: { current_app, revision, entitled_apps } };
 }
 
-export async function serveSwitcher(req, res, { database, env = process.env, switcherApps } = {}) {
-  const account = await sessionAccount(new Headers(req.headers), database, env);
+export async function serveSwitcher(req, res, { database, env = process.env, switcherApps, send } = {}) {
+  const account = await sessionAccount(new Headers(req.headers), database, env, send);
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Type", "application/json");
   if (!account?.user?.verified) {

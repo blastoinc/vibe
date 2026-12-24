@@ -62,6 +62,7 @@ generates everything else, stores it in the host's secret manager and never show
 | `BLASTO_INVITE_SERVICE_SECRET` | The same value as in Blasto Admin |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Optional. Create a Cloudflare Turnstile widget for the Vibe hostname. Leave both unset to keep browser forms unchanged. |
 | `CORE_API_TOKEN`, `VIBE_BOTS_TOKEN`, `VIBE_WORKER_TOKEN` | Generated, one for each connected service |
+| `CORE_SSO_URL`, `CORE_SSO_CLIENT_SECRET` | Optional. From Blasto Core, for [one sign-in across all apps](../README.md#sign-in-with-blasto-core) |
 | Email settings | The Cloudflare account, as described in [email setup](SETUP.md#3-enable-cloudflare-email-sending) |
 
 The user still types an email, a password and a Blasto invite code to create the
@@ -115,7 +116,7 @@ workspace process and one setup process per database. If two overlap during
 a restart, Vibe refuses the stale save with HTTP 503 and
 `DATABASE_UNAVAILABLE` instead of losing data.
 
-The image serves the project workspace. Setup, recovery and Core run separately.
+The image serves the project workspace. Setup, recovery and Core run separately. When `CORE_SSO_URL` is set, the same image also serves sign-in, the OAuth callback and logout on the published port.
 The container listens on its private interface and the published port stays on
 host loopback. Do not set local mode inside a bridged container because its
 loopback is separate. Only the bundled server and allowlisted browser assets

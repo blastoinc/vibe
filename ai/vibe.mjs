@@ -258,7 +258,7 @@ export function createRecoveryServer(dir = process.env.VIBE_DATA_DIR || join(hom
   return server;
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (/(^|\/)vibe\.mjs$/.test(process.argv[1] || "") && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args.length === 1 && args[0] === "--serve") {
     const server = createRecoveryServer();
