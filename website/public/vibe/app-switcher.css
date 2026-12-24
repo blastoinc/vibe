@@ -26,6 +26,13 @@ header.app-bar {
 }
 .app-actions { display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow-x: auto; min-width: 0 }
 .app-actions > * { flex-shrink: 0 }
+.app-actions #logout {
+  height: 32px; padding: 0 10px; border: 1px solid var(--divider); border-radius: 9999px;
+  background: transparent; color: var(--ink); font: 600 13px/20px Inter, system-ui, sans-serif; cursor: pointer;
+}
+.app-actions #logout:hover { background: color-mix(in srgb, var(--ink) 6%, var(--paper)) }
+.app-actions #logout:disabled { opacity: .55; cursor: wait }
+.app-actions #logout[hidden] { display: none }
 #app-switcher { position: relative; flex: none; max-width: min(240px, 55vw); font: 14px/20px Inter, system-ui, sans-serif; color: var(--ink) }
 #app-switcher * { box-sizing: border-box }
 #app-switcher button { background: transparent; color: inherit; border: 0; margin: 0; padding: 0; cursor: pointer; font: inherit; filter: none; text-decoration: none }
