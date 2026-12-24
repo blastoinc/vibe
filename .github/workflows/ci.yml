@@ -10,6 +10,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: node scripts/build-blasto.mjs --check
+      - run: node --test worker/test-policy.mjs
       - run: node --test ai/test-app-switcher.mjs
       - run: node ai/test-vibe.mjs
       - run: node ai/test-setup-email.mjs

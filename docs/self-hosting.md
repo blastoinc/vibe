@@ -21,11 +21,13 @@ Provision these values through the host's secret manager before starting Vibe.
 Vibe posts `license_key` and optional `tenant_id` to `/api/v1/licenses/checkin`
 on each request. Only Admin's signed manifest grants access to Vibe.
 Missing, invalid, expired and suspended licenses return HTTP 402 with
-`LICENSE_SUSPENDED`. During outages a warm process or Worker isolate can
+`LICENSE_SUSPENDED`. During outages a warm Node or Docker process can
 reuse a verified manifest until its expiry or the signed grace deadline
 (default 72 hours after the next check-in), whichever comes first.
 A rejection clears that cached manifest. Without a cached manifest an
-outage returns HTTP 503.
+outage returns HTTP 503. The Cloudflare Workers never reuse a cached
+offline manifest: they check the license live on every request, so an
+Admin outage returns HTTP 503 from both Workers right away.
 
 On non-payment the server returns HTTP 402 Payment Required, for example
 

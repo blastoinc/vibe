@@ -98,10 +98,22 @@ try {
   assert.match(icon.headers.get("content-type"), /image\/svg\+xml/);
   assert.match(await icon.text(), /^<svg/);
   await call("projects", { status: 401 });
+  const page = await fetch(base + "/vibe/", { headers: { Accept: "text/html" }, redirect: "manual" });
+  assert.equal(page.status, 302);
+  assert.equal(page.headers.get("location"), "/");
+  assert.equal(page.headers.get("cache-control"), "no-store");
+  const info = await fetch(base + "/api/capabilities?view=workspace", {
+    headers: { Accept: "text/html", "Accept-Language": "en;q=0.2,es-MX" },
+  });
+  assert.equal(info.status, 401);
+  const catalog = await fetch(base + "/vibe/locales/es.json");
+  assert.match(catalog.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  assert.equal((await info.json()).error, (await catalog.json())["worker.signIn"]);
   const { token } = await call("auth/signup", { body: { ...account, token: "bootstrap", invite_code: "CI-CODE" } });
   const { database } = await call("setup/walkthrough", { token });
   assert.equal(database.provider, provider);
   assert.equal(database.recommended, "hyperdrive");
+  await call("projects", { token, body: {}, origin: "https://other.example.org", status: 403 });
   await call("projects", { token, body: { name: "Kept in " + provider } });
   // A signed-in but unverified account is recognized, then refused.
   await call("app-switcher", { token, status: 401 });

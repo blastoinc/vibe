@@ -22,6 +22,29 @@ Marketing pages and site assets for Blasto Vibe (`blasto.dev/vibe/`) now live in
 See the [end-to-end setup and architecture guide](docs/SETUP.md) for the web workspace, account recovery, Cloudflare email, and mobile pairing.
 The Flutter clients live in [blastoinc/vibe-mobile](https://github.com/blastoinc/vibe-mobile) and [blastoinc/bots-mobile](https://github.com/blastoinc/bots-mobile).
 
+## Build and run the Blasto Workers
+
+Both the gateway (`wrangler.jsonc`) and origin (`worker/wrangler.jsonc`) run
+`blasto/main.blasto` through an ESM WASI bridge. With Node 22, run the
+following from the repository root. CI and local development can use the
+committed WebAssembly module without Rust.
+
+```sh
+npm ci
+node scripts/build-blasto.mjs --check
+node --test worker/test-policy.mjs
+node worker/build.mjs
+node worker/test-worker.mjs local
+```
+
+To change Worker logic, install the Blasto compiler with support for
+`wasm32-wasip1`. Set `BLASTO_BIN` to the executable if `blasto` is outside
+your PATH. Run `node scripts/build-blasto.mjs --test-only` and then
+`node scripts/build-blasto.mjs` before repeating the checks above. Commit
+`generated/blasto/program.wasm` and `generated/blasto/SHA256SUMS` with
+the source. See the [Worker guide](worker/README.md#local-development)
+for interactive runs and bindings.
+
 ## Seeded from blastoinc/blasto
 
 These files were copied from [`blastoinc/blasto`](https://github.com/blastoinc/blasto) `main` (commit `706ec8e`). `ai/vibe.mjs` and `ai/test-vibe.mjs` have since added model selection:

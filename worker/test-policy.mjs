@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import gateway from "../ai/worker.mjs";
+import { denial } from "../ai/check-in.mjs";
+import { turnstileCsp } from "../ai/turnstile.mjs";
+import { resolveLanguage } from "../website/public/vibe/languages.mjs";
+import { invoke } from "../blasto/blasto-runtime.mjs";
+import { decide, locale } from "../blasto/policy.mjs";
+
+test("WASI denial and locale selection match the Node server", async () => {
+  for (const acceptLanguage of ["", "fr", "es-MX", "es;q=0", "en;q=.4,es;q=.9", "ES;q=.5,en;q=.5", "es;q=bogus"]) {
+    const request = new Request("https://vibe.example/api/projects", { headers: { "accept-language": acceptLanguage } });
+    assert.equal(locale(request), resolveLanguage({ acceptLanguage }));
+    const response = await gateway.fetch(request, {});
+    const result = await response.json();
+    const expected = denial({ valid: false, status: "missing_key" }, acceptLanguage);
+    assert.equal(response.status, expected.status);
+    assert.equal(result.error, expected.body.error);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+});
+
+test("Worker CSP matches account and workspace servers", () => {
+  assert.equal(invoke("csp", "account"), turnstileCsp({}));
+  assert.equal(invoke("csp", "turnstile"), turnstileCsp({ TURNSTILE_SITE_KEY: "enabled" }));
+  assert.equal(invoke("csp", "workspace"), "img-src 'self' data:");
+});
+
+test("session decisions are independent across WASI invocations", () => {
+  const facts = { method: "POST", path: "/api/projects", sso: true, accept: "text/html",
+    host: "vibe.example", site: "same-origin", origin: "vibe.example", signedIn: true };
+  assert.equal(decide("workspace", facts), "workspace");
+  assert.equal(decide("workspace", { ...facts, origin: "other.example" }), "forbidden");
+  assert.equal(decide("workspace", { ...facts, signedIn: false }), "unauthorized");
+  assert.equal(decide("session", { status: 503, sso: true }), "unavailable");
+  assert.throws(() => invoke("cache", "\0"), /Invalid WASI argument/);
+  assert.throws(() => invoke("unknown"), /Missing output/);
+});
+
+test("oversized Accept-Language headers fall back cleanly instead of trapping", async () => {
+  for (const acceptLanguage of [",".repeat(1024), ",".repeat(1100), ",".repeat(20000),
+    "es" + ",".repeat(1100), "es" + "-a".repeat(1100), "fr;q=0.9,".repeat(1100) + "es"]) {
+    const request = new Request("https://vibe.example/api/projects", { headers: { "accept-language": acceptLanguage } });
+    const language = locale(request);
+    assert.equal(language, acceptLanguage.startsWith("es") ? "es" : "en");
+    const response = await gateway.fetch(request, {});
+    assert.equal(response.status, denial({ valid: false, status: "missing_key" }, acceptLanguage).status);
+    const result = await response.json();
+    assert.equal(typeof result.error, "string");
+  }
+});

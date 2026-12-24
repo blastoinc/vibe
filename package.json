@@ -1,6 +1,13 @@
 {
   "name": "blasto-vibe",
   "private": true,
+  "imports": {
+    "#blasto-program": {
+      "workerd": "./blasto/blasto-program.mjs",
+      "node": "./blasto/blasto-node.mjs",
+      "default": "./blasto/blasto-program.mjs"
+    }
+  },
   "license": "SEE LICENSE IN LICENSE",
   "engines": { "node": ">=22" },
   "dependencies": {

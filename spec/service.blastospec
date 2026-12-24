@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 16,
+  "revision": 17,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "screens": ["website/public/vibe/index.html", "website/public/vibe/coding.html", "website/public/vibe/idea-generator.html", "website/public/vibe/settings.html", "website/public/vibe/setup.html", "website/public/vibe/vcs.html", "website/public/vibe/viewer.html"],
   "runtime": [
@@ -24,6 +24,7 @@
   },
   "architecture": {
     "boundaries": [
+      "Both Workers run routing and access policy from blasto/main.blasto compiled to generated/blasto/program.wasm through an ESM WASI bridge for Cloudflare bindings.",
       "Vibe owns the workspace UI and its /api surface.",
       "Vibe owns projects and coding for users: the Coding screens, the /api/coding surface and Vibe's own copy of coding projects, jobs, review records, schedules and shares. Core stays the job engine and the place for overall system configuration.",
       "Core owns job routing and execution, voice presets, access control, tenancy, email delivery and preferences, onboarding state and canonical learned context; Vibe reaches them only through the declared core.* interfaces.",
@@ -102,7 +103,7 @@
     },
     {
       "id": "commercial-licensing",
-      "rule": "Workers and Node including Docker and loopback POST license_key and optional tenant_id to Admin /api/v1/licenses/checkin. Verify signed with Ed25519 SPKI, configured tenant and vibe or * entitlement. Only during outages reuse a cached signed manifest within expiry and signed offlineGraceHours (default 72) after nextCheckInAt. Missing, invalid, expired and suspended licenses return flat HTTP 402 with ok=false, error and code LICENSE_SUSPENDED. Include renewUrl for signed suspensions. Preserve data.",
+      "rule": "Workers and Node including Docker and loopback POST license_key and optional tenant_id to Admin /api/v1/licenses/checkin. Verify signed with Ed25519 SPKI, configured tenant and vibe or * entitlement. Workers require live check-in and return HTTP 503 when Admin is unavailable. Only during outages may Node reuse a cached signed manifest within expiry and signed offlineGraceHours (default 72) after nextCheckInAt. Missing, invalid, expired and suspended licenses return flat HTTP 402 with ok=false, error and code LICENSE_SUSPENDED. Include renewUrl for signed suspensions. Preserve data.",
       "severity": "must"
     },
     {

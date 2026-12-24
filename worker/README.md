@@ -3,7 +3,10 @@
 `worker/` holds the Vibe origin that runs on Cloudflare Workers. It is what
 https://vibe.blasto.dev and https://vibe.blastolabs.com serve.
 
-- `entry.mjs` checks the license, then sends every request to one Durable Object (`VibeDO`).
+- Both Workers use the same Blasto program for license decisions and routing.
+  The ESM WASI bridge connects `ai/worker.mjs` to `VIBE_ORIGIN` and
+  `worker/entry.mjs` to one Durable Object (`VibeDO`). Both require live
+  check-in with Blasto Admin through `ADMIN` or HTTPS.
 - Inside the Durable Object, the Node workspace server (`ai/vibe-server.mjs`) and the Node
   account server (`ai/server.mjs`) run through `cloudflare:node`. Their files are kept in the
   Durable Object's SQLite storage by `fs-shim.mjs`.
@@ -12,6 +15,39 @@ https://vibe.blasto.dev and https://vibe.blastolabs.com serve.
 
 This guide is for administrators and installer developers. To install Vibe without technical
 steps, start with [Install Blasto Vibe](../docs/SETUP.md#install-blasto-vibe).
+
+## Local development
+
+Run these commands from the repository root with Node 22. The local test
+starts Wrangler with a temporary Admin fixture and checks persistence
+across a restart.
+
+```sh
+npm ci
+node scripts/build-blasto.mjs --check
+node --test worker/test-policy.mjs
+node worker/build.mjs
+node worker/test-worker.mjs local
+```
+
+Edit policy in `blasto/main.blasto`. With the Blasto compiler on PATH or
+`BLASTO_BIN` pointing to it, test both native and WASI targets and rebuild
+the committed module before rerunning the checks.
+
+```sh
+node scripts/build-blasto.mjs --test-only
+node scripts/build-blasto.mjs
+```
+
+Commit `generated/blasto/program.wasm` and its sibling `SHA256SUMS`.
+The check verifies source and binary hashes and runs the module without
+invoking the compiler. Wrangler imports the module directly.
+
+For an interactive session, run `npx wrangler dev --config worker/wrangler.jsonc`
+for the origin or `npx wrangler dev --config wrangler.jsonc` for the gateway.
+The gateway needs a running service matching its `VIBE_ORIGIN` binding.
+Supply local license and Admin settings through a private environment file
+with `--env-file`. Keep credentials out of version control.
 
 ## Database
 

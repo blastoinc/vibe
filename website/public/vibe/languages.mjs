@@ -11,14 +11,20 @@ export function normalizeLanguage(tag) {
 export const localeFor = lang => INTL_LOCALES[normalizeLanguage(lang) ?? DEFAULT_LANGUAGE];
 export const atTimeWord = lang => normalizeLanguage(lang) === 'es' ? 'a las' : 'at';
 
+export function* languagePreferences(header) {
+  for (const entry of (header ?? '').split(',')) {
+    const [tag, ...params] = entry.split(';');
+    const quality = params.find(p => /^\s*q\s*=/i.test(p));
+    const q = quality ? Number(quality.slice(quality.indexOf('=') + 1)) : 1;
+    if (Number.isFinite(q)) yield { tag, weight: q };
+  }
+}
+
 export function languageFromAcceptLanguage(header = '') {
   let best = null;
   let weight = 0;
-  for (const entry of (header ?? '').split(',')) {
-    const [tag, ...params] = entry.split(';');
+  for (const { tag, weight: q } of languagePreferences(header)) {
     const language = normalizeLanguage(tag);
-    const quality = params.find(p => /^\s*q\s*=/i.test(p));
-    const q = quality ? Number(quality.slice(quality.indexOf('=') + 1)) : 1;
     if (language && q > weight && q <= 1) {
       best = language;
       weight = q;

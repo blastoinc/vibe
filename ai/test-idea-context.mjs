@@ -200,7 +200,7 @@ test("static assets and API errors", async () => {
     });
   }
   assert.match((await read("/")).text, /Blasto Vibe/);
-  for (const file of ["idea-generator.js", "idea-generator.css", "interview.js", "blog.css"]) {
+  for (const file of ["idea-generator.js", "idea-generator.css", "interview.js", "worksheet.js", "app-switcher.css"]) {
     assert.equal((await read("/" + file)).status, 200);
   }
   assert.equal((await read("/../ai/vibe.mjs")).status, 404);

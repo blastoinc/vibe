@@ -87,7 +87,7 @@ const events = {
 export { candidates, switcherAssets } from "./app-switcher.mjs";
 
 export function createVibe({ switcherApps, env = process.env, sendCore = fetch, sendAdmin = fetch, sendTurnstile = fetch, file = env.VIBE_DB, document, now = Date.now,
-  publicOrigin, mail = createMailer(env, fetch, item => {
+  publicOrigin, accountCsp, mail = createMailer(env, fetch, item => {
     if (env.VIBE_DEV_OUTBOX === "1") console.log(item.text);
   }) } = {}) {
   const origin = new URL(env.VIBE_URL || "http://localhost:8787").origin;
@@ -344,7 +344,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
   }
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Security-Policy", turnstileCsp(env));
+    res.setHeader("Content-Security-Policy", accountCsp ?? turnstileCsp(env));
     if (waitlistPath(req.url)) return handleWaitlist(req, res, waitlist, { env, send: sendTurnstile });
     try {
       const url = new URL(req.url, origin);

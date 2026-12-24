@@ -12,7 +12,7 @@ const { values, positionals } = parseArgs({ options: { bundles: { type: "boolean
 const code = new Set([".js", ".mjs", ".css"]);
 
 function checkFile(name, text) {
-  assert.doesNotMatch(name, /\.(map|ts)$|(^|\/)(test-[^/]*|spec\/.*)$|\.test\./, name + " must not ship");
+  assert.doesNotMatch(name, /\.(map|ts|blasto)$|(^|\/)(test-[^/]*|spec\/.*)$|\.test\./, name + " must not ship");
   assert.ok(!text.includes("sourceMappingURL"), name + " references a source map");
 }
 // A shipped script or style must differ from the repository file at the same path.
@@ -68,9 +68,16 @@ if (values.bundles) {
 for (const directory of positionals) {
   const files = readdirSync(directory, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile());
   assert.ok(files.length, directory + " is empty");
+  if (values.bundles) {
+    assert.ok(files.some(entry => entry.name.endsWith(".wasm")), directory + " lacks the Blasto module");
+  }
   for (const entry of files) {
     const path = join(entry.parentPath, entry.name);
     const name = path.slice(join(directory, "/").length);
+    if (extname(name) === ".wasm") {
+      assert.ok(readFileSync(path).equals(readFileSync(join(root, "generated/blasto/program.wasm"))),
+        name + " differs from the checked Blasto build");
+    }
     const text = readFileSync(path, "utf8");
     checkFile(name, text);
     checkCompiled(name, text, name);

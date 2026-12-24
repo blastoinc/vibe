@@ -113,7 +113,7 @@ export async function checkIn(settings, key = settings.env.BLASTO_LICENSE_KEY?.t
   const id = createHash("sha256").update(JSON.stringify([env.BLASTO_ADMIN_URL, tenant, spki, key])).digest("hex");
   const data = await post(settings, "checkin", { license_key: key, tenant_id: tenant || undefined });
   if (data.status === "unavailable") {
-    return manifests.has(id) ? verifyOffline(manifests.get(id), spki, tenant) : data;
+    return !settings.liveOnly && manifests.has(id) ? verifyOffline(manifests.get(id), spki, tenant) : data;
   }
   manifests.delete(id);
   const result = verifyOffline(data.signed, spki, tenant, data.blocked, "online");

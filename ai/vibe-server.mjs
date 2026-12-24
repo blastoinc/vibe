@@ -253,7 +253,7 @@ export function createVibeHandler(file, options = {}) {
         url.pathname = "/vibe/index.html";
       }
       if (request.method === "GET" && files.has(url.pathname)) {
-        response.setHeader("Content-Security-Policy", "img-src 'self' data:");
+        response.setHeader("Content-Security-Policy", options.workspaceCsp ?? "img-src 'self' data:");
         response.setHeader("Content-Type", files.get(url.pathname) + "; charset=utf-8");
         return response.end(readFileSync(new URL("../website/public" + url.pathname, import.meta.url)));
       }
