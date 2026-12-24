@@ -28,17 +28,16 @@ function label(node, app) {
 export function render(root, apps, lang) {
   const brand = root.firstElementChild;
   if (apps.length <= 1) return () => {};
-  const copy = key => t("switcher_" + key, lang);
   const trigger = element("button", { class: "app-brand", type: "button", "aria-haspopup": "menu",
-    "aria-controls": "app-menu", "aria-expanded": false, "aria-label": copy("aria_label") + ", " + brand.textContent });
+    "aria-controls": "app-menu", "aria-expanded": false, "aria-label": t("switcher_aria_label", lang) + ", " + brand.textContent });
   trigger.append(...brand.cloneNode(true).childNodes, element("i", { "aria-hidden": true }));
-  const menu = element("div", { id: "app-menu", role: "menu", "aria-label": copy("menu_label"), hidden: "" });
-  const dialog = element("dialog", { id: "app-jump", role: "dialog", "aria-modal": true, "aria-label": copy("shortcut_hint") });
+  const menu = element("div", { id: "app-menu", role: "menu", "aria-label": t("switcher_menu_label", lang), hidden: "" });
+  const dialog = element("dialog", { id: "app-jump", role: "dialog", "aria-modal": true, "aria-label": t("switcher_shortcut_hint", lang) });
   const field = element("input", { role: "combobox", "aria-controls": "app-results", "aria-expanded": true,
-    "aria-autocomplete": "list", "aria-label": copy("aria_label"), placeholder: copy("search_placeholder") });
-  const list = element("div", { role: "listbox", id: "app-results", "aria-label": copy("menu_label") });
+    "aria-autocomplete": "list", "aria-label": t("switcher_aria_label", lang), placeholder: t("switcher_search_placeholder", lang) });
+  const list = element("div", { role: "listbox", id: "app-results", "aria-label": t("switcher_menu_label", lang) });
   const search = element("div", { class: "app-search" });
-  const dismiss = element("button", { type: "button", "aria-label": copy("close") }, "Esc");
+  const dismiss = element("button", { type: "button", "aria-label": t("switcher_close", lang) }, "Esc");
   search.append(element("i", { "aria-hidden": true }), field, dismiss);
   dialog.append(search, list);
   root.replaceChildren(trigger, menu, dialog);
@@ -67,7 +66,7 @@ export function render(root, apps, lang) {
     label(node, app);
     if (current) {
       node.setAttribute("aria-current", "page");
-      node.append(element("b", { "aria-label": copy("current_badge") }, "✓"));
+      node.append(element("b", { "aria-label": t("switcher_current_badge", lang) }, "✓"));
     }
     node.onclick = event => activate(app, event);
     node.onauxclick = event => { if (event.button === 1) activate(app, event); };
@@ -75,9 +74,9 @@ export function render(root, apps, lang) {
   }
 
   const items = apps.map(app => row(app));
-  const footer = element("div", { class: "app-hint" }, copy("shortcut_hint"));
+  const footer = element("div", { class: "app-hint" }, t("switcher_shortcut_hint", lang));
   footer.append(element("kbd", {}, /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl+K"));
-  menu.append(element("div", { class: "app-title" }, copy("menu_label")), ...items, footer);
+  menu.append(element("div", { class: "app-title" }, t("switcher_menu_label", lang)), ...items, footer);
   function openMenu(index) {
     menu.hidden = false;
     trigger.setAttribute("aria-expanded", true);
@@ -98,7 +97,7 @@ export function render(root, apps, lang) {
   field.oninput = () => {
     results = matches(apps, field.value);
     list.replaceChildren(...results.map(app => row(app, true)));
-    if (!results.length) list.append(element("div", { role: "status" }, copy("no_results")));
+    if (!results.length) list.append(element("div", { role: "status" }, t("switcher_no_results", lang)));
     select(0);
   };
   dismiss.onclick = close;

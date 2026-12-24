@@ -1,5 +1,9 @@
 **
 !ai/vibe-server.mjs
+!ai/app-switcher.mjs
+!website/public/vibe/app-switcher.mjs
+!website/public/vibe/app-switcher.css
+!website/public/vibe/repo-icons/*.svg
 !ai/licensing.mjs
 !ai/check-in.mjs
 !ai/help.mjs
