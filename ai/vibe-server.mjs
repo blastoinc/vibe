@@ -5,6 +5,7 @@ import { protect } from "./licensing.mjs";
 import { discoveryWithTrust, guarded, serveTrust, TrustError, trustFailure, workspaceUser } from "./trust.mjs";
 import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from "./signup.mjs";
 import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
+import { acknowledgeStartup } from "./walkthrough.mjs";
 import { createCoding, fileDocument, serveCoding } from "./coding.mjs";
 import { openDatabase } from "./database.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
@@ -238,6 +239,8 @@ export function createVibeHandler(file, options = {}) {
   }
   load(document ? document.text : file && existsSync(file) ? readFileSync(file, "utf8") : undefined);
   document?.onRestore(load);
+
+  void acknowledgeStartup({ env: options.env ?? process.env, send: options.send ?? fetch, service: true });
 
   return async (request, response) => {
     response.setHeader("Cache-Control", "no-store");

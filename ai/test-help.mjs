@@ -32,6 +32,9 @@ export async function checkHelp() {
   let mode = "ready";
   const { server, mail } = createVibe({ env, async sendCore(url, options) {
     if (url.pathname === "/api/capabilities") return Response.json({ capabilities: {} });
+    if (url.pathname === "/api/state" || url.pathname === "/api/setup/walkthrough/progress") {
+      return Response.json({ ok: true });
+    }
     calls.push({ url: String(url), auth: options.headers.Authorization, body: JSON.parse(options.body) });
     if (mode === "pending") return Response.json({ ok: false, api_version: "v1",
       code: "approval_required", approval: { id: "pending", status: "pending" } }, { status: 409 });
