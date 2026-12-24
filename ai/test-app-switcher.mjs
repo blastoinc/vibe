@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { accounts, digest } from "./accounts.mjs";
 import { candidates, origin, payload, serveSwitcher, switcherAssets } from "./app-switcher.mjs";
-import { matches, move, render, mount } from "../website/public/vibe/app-switcher.mjs";
+import { matches, move, render, mount, mountSignOut } from "../website/public/vibe/app-switcher.mjs";
 
 const ids = ["command-center", "core", "vibe", "pulse", "bots", "admin"];
 const names = ["Command Center", "Blasto Core", "Blasto Vibe", "Blasto Pulse", "Blasto Bots", "Blasto Admin"];
@@ -193,4 +193,79 @@ test("collapsed brand, menu focus, current row, modal search, new tab and teardo
   await pending;
   assert.deepEqual(root.children, [brand]);
   assert.ok(!listeners.has("keydown"));
+});
+
+test("workspace header sign-out appears for a signed-in user and follows logout_url", async t => {
+  const events = new Map();
+  const assigned = [];
+  const fetches = [];
+  function node(tag) {
+    return { tag, children: [], attrs: {}, hidden: false, disabled: false,
+      append(...children) { this.children.push(...children); },
+      setAttribute(k, v) { this.attrs[k] = String(v); if (k === "hidden") this.hidden = true; },
+      get lastElementChild() { return this.children.at(-1); } };
+  }
+  const actions = node("div");
+  const sessionStorage = { "vibe.help.keep": "1", other: "1" };
+  Object.defineProperty(sessionStorage, "removeItem", { value(key) { delete this[key]; } });
+  for (const [name, value] of Object.entries({
+    location: { search: "?preferred_language=en", assign: url => assigned.push(url) },
+    sessionStorage,
+    document: { documentElement: { lang: "en" }, createElement: node,
+      getElementById: () => null, querySelector: selector => selector === ".app-actions" ? actions : null },
+    window: { addEventListener: (k, fn) => events.set(k, fn), dispatchEvent() {} },
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    globalThis[name] = value;
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else delete globalThis[name];
+    });
+  }
+  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
+    fetches.push([String(url), options.method || "GET"]);
+    if (String(url) === "/api/auth/me") return Response.json({ user: { email: "a@tenant.test" } });
+    if (String(url) === "/api/auth/logout") {
+      return Response.json({ ok: true, logout_url: "https://core.test/logout?post_logout_redirect_uri=https://vibe.test/" });
+    }
+    return Response.json({}, { status: 404 });
+  });
+  await mountSignOut();
+  const button = actions.lastElementChild;
+  assert.equal(button.attrs.id, "logout");
+  assert.equal(button.textContent, "Sign out");
+  assert.equal(button.hidden, false);
+  await button.onclick();
+  assert.deepEqual(fetches, [["/api/auth/me", "GET"], ["/api/auth/logout", "POST"]]);
+  assert.deepEqual(assigned, ["https://core.test/logout?post_logout_redirect_uri=https://vibe.test/"]);
+  assert.equal(sessionStorage["vibe.help.keep"], undefined);
+  assert.equal(sessionStorage.other, "1");
+});
+
+test("workspace header sign-out stays hidden when signed out", async t => {
+  function node(tag) {
+    return { tag, children: [], attrs: {}, hidden: false,
+      append(...children) { this.children.push(...children); },
+      setAttribute(k, v) { this.attrs[k] = String(v); if (k === "hidden") this.hidden = true; },
+      get lastElementChild() { return this.children.at(-1); } };
+  }
+  const actions = node("div");
+  for (const [name, value] of Object.entries({
+    location: { search: "?preferred_language=es" },
+    document: { documentElement: { lang: "es" }, createElement: node,
+      getElementById: () => null, querySelector: selector => selector === ".app-actions" ? actions : null },
+    window: { addEventListener() {} },
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    globalThis[name] = value;
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else delete globalThis[name];
+    });
+  }
+  t.mock.method(globalThis, "fetch", async () => Response.json({ user: null }));
+  await mountSignOut();
+  assert.equal(actions.lastElementChild.attrs.id, "logout");
+  assert.equal(actions.lastElementChild.textContent, "Cerrar sesión");
+  assert.equal(actions.lastElementChild.hidden, true);
 });

@@ -93,7 +93,7 @@
   "invariants": [
     {
       "id": "cross-app-switcher",
-      "rule": "Use only the live verified manifest and verified account. Intersect tenant products with any account and session product_scopes. Only a Core SSO operator with an Admin URL can see Admin. Return configured HTTPS origins, allowing HTTP only for localhost or 127.0.0.1 in explicit local mode. Preserve 402 LICENSE_SUSPENDED and renewUrl. Never expose a switcher during suspension or on offline fallback. No model calls. Setup, workspace, coding, idea generator and source control share the localized 48px header and separate repo-icons SVGs. At most one app means a static mark without shortcuts. Otherwise provide a keyboard menu and local Cmd/Ctrl+K search. Clear on sign-out and suspension.",
+      "rule": "Use only the live verified manifest and verified account. Intersect tenant products with any account and session product_scopes. Only a Core SSO operator with an Admin URL can see Admin. Return configured HTTPS origins, allowing HTTP only for localhost or 127.0.0.1 in explicit local mode. Preserve 402 LICENSE_SUSPENDED and renewUrl. Never expose a switcher during suspension or on offline fallback. No model calls. Setup, workspace, coding, idea generator and source control share the localized 48px header and separate repo-icons SVGs. At most one app means a static mark without shortcuts. Otherwise provide a keyboard menu and local Cmd/Ctrl+K search. Clear on sign-out and suspension. Signed-in workspace headers show a localized Sign out control that posts /api/auth/logout and opens logout_url when Core SSO returns it.",
       "severity": "must"
     },
     {
@@ -391,7 +391,7 @@
             "ok": { "type": "boolean" },
             "logout_url": { "type": "string" }
           },
-          "notes": "Ends the Vibe session. With CORE_SSO_URL also revokes the Core session, clears the vibe cookie and returns logout_url. Browsers open logout_url to finish global sign-out."
+          "notes": "Ends the Vibe session. With CORE_SSO_URL also revokes the Core session, clears the vibe cookie and returns logout_url. Browsers open logout_url to finish global sign-out. Setup and signed-in /vibe/ workspace headers use this route."
         },
         {
           "method": "GET",

@@ -130,6 +130,7 @@
   "vcs.workspace": "Espacio de trabajo",
   "vcs.https": "URL HTTPS del espacio de trabajo",
   "vcs.link": "Vincular espacio de trabajo",
+  "auth.sign_out": "Cerrar sesión",
   "signup.email": "Correo electrónico",
   "signup.password": "Contraseña",
   "signup.minimum": "Al menos 12 caracteres",
