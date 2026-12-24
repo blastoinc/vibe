@@ -2,7 +2,7 @@ import { action } from "./ui.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { formatDate, formatDateTime } from "./datetime.mjs";
 import { t, translatedValue, showSuspension } from "./i18n.mjs";
-import { mountTrust } from "./trust.mjs";
+import { guardedFetch, mountTrust } from "./trust.mjs";
 
 const locale = browserLanguage();
 const label = (key, values) => t("license." + key, locale, values);
@@ -195,7 +195,8 @@ function openProjectForm(record) {
   form.elements.id.disabled = !!record;
   if (record) {
     for (const key of ["id", "name", "tasks_url", "max_active_tasks"]) form.elements[key].value = record[key] ?? "";
-    form.elements.repos.value = (record.repos || []).join(", ");
+    form.elements.repos.value = [record.primary_repo, ...(record.repos || []).filter(repo => repo !== record.primary_repo)]
+      .filter(Boolean).join(", ");
   }
   dialog.showModal();
   form.onsubmit = async event => {
@@ -227,16 +228,15 @@ document.querySelector("#archiveProject").onclick = () => {
   renderProjects();
 };
 document.querySelector("#deleteProject").onclick = async () => {
-  const workspace = workspaceProjects.find(item => item.name === projects.find(p => p.id === currentProject)?.name) || workspaceProjects[0];
+  const id = document.querySelector("#deleteWorkspace").value;
+  const workspace = workspaceProjects.find(item => item.id === id);
   if (!workspace) {
-    errorBox.textContent = copy("settings.no_workspace_project");
+    errorBox.textContent = copy(workspaceProjects.length ? "settings.select_workspace_project" : "settings.no_workspace_project");
     return;
   }
   if (!confirm(copy("settings.confirm_delete", { id: workspace.name }))) return;
   try {
-    const response = await fetch("/api/projects/" + encodeURIComponent(workspace.id), { method: "DELETE" });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw Error(data.error || copy("coding.error.unavailable"));
+    await workspaceApi("/" + encodeURIComponent(workspace.id), "DELETE");
     await loadWorkspace();
   } catch (error) {
     errorBox.textContent = error.message;
@@ -270,7 +270,7 @@ async function loadCoding() {
   try {
     const state = await coding("state");
     document.querySelector("#machineCards").replaceChildren(...((state.nodes || []).length ? state.nodes.map(item =>
-      card(item.node_id, [item.status, item.paused && copy("coding.status.paused")].filter(Boolean).join(" · "))) :
+      card(item.node_id, [health(item.status), item.paused && copy("coding.status.paused")].filter(Boolean).join(" · "))) :
       [card(copy("coding.no_machines"), "")]));
     document.querySelector("#usageCards").replaceChildren(...Object.entries(state.provider_metrics || {}).map(([name, item]) =>
       card(name, copy("coding.active_of", { active: item.active_jobs ?? 0, max: item.max_concurrency || 1 }))));
@@ -286,17 +286,32 @@ async function loadCoding() {
   } catch { /* Trust controls stay in their default state. */ }
 }
 
-async function loadWorkspace() {
-  const response = await fetch("/api/projects");
+async function workspaceApi(path = "", method = "GET", body) {
+  const response = await guardedFetch("/api/projects" + path, {
+    method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body),
+  });
   const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(Error(data.error || copy("coding.error.unavailable")), { data });
+  return data;
+}
+
+const health = status => ["online", "offline", "stale"].includes(status) ? copy("coding." + status) : status;
+
+async function loadWorkspace() {
+  const data = await workspaceApi();
   workspaceProjects = data.projects || [];
   document.querySelector("#workspaceProjects").replaceChildren(...workspaceProjects.map(item =>
     card(item.name, [item.repo, item.role].filter(Boolean).join(" · "))));
+  const select = document.querySelector("#deleteWorkspace");
+  const chosen = select.value;
+  select.replaceChildren(new Option(copy("settings.select_workspace"), ""),
+    ...workspaceProjects.map(item => new Option(item.name, item.id)));
+  select.value = workspaceProjects.some(item => item.id === chosen) ? chosen : "";
   const members = [];
   for (const project of workspaceProjects) {
     if (project.role !== "admin") continue;
     try {
-      const shares = await fetch("/api/projects/" + encodeURIComponent(project.id) + "/shares").then(r => r.json());
+      const shares = await workspaceApi("/" + encodeURIComponent(project.id) + "/shares");
       for (const share of shares.shares || []) members.push(card(share.display_name || share.user_id, project.name + " · " + share.role));
     } catch { /* Skip projects the account cannot list. */ }
   }
@@ -307,12 +322,7 @@ document.querySelector("#createWorkspace").onsubmit = async event => {
   event.preventDefault();
   const form = event.target;
   try {
-    const response = await fetch("/api/projects", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: form.name.value, repo: form.repo.value || undefined }),
-    });
-    const data = await response.json();
-    if (!response.ok) throw Error(data.error || copy("coding.error.unavailable"));
+    await workspaceApi("", "POST", { name: form.name.value, repo: form.repo.value || undefined });
     form.reset();
     await loadWorkspace();
   } catch (error) { errorBox.textContent = error.message; }

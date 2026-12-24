@@ -1016,5 +1016,7 @@
   "settings.confirm_delete": "Delete workspace project {{id}}? This cannot be undone.",
   "settings.no_projects": "No projects yet.",
   "settings.no_members": "No shared members yet.",
-  "settings.no_workspace_project": "Create a workspace project before deleting one."
+  "settings.no_workspace_project": "Create a workspace project before deleting one.",
+  "settings.select_workspace": "Workspace project to delete",
+  "settings.select_workspace_project": "Select a workspace project before deleting it."
 }

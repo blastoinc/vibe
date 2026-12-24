@@ -967,6 +967,10 @@ for (const chip of $("filters").children) chip.onclick = () => {
   open(filter === "input" ? "input" : filter === "review" ? "review" : "work");
 };
 $("newTask").onclick = () => {
+  if (!["work", "input", "review"].includes(page)) {
+    filter = "all";
+    open("work");
+  }
   $("spec").focus();
   $("submit").scrollIntoView({ block: "nearest" });
 };

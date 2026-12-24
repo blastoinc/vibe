@@ -1016,5 +1016,7 @@
   "settings.confirm_delete": "¿Desea eliminar el proyecto del espacio de trabajo {{id}}? Esta acción no se puede deshacer.",
   "settings.no_projects": "Todavía no hay proyectos.",
   "settings.no_members": "Todavía no hay miembros compartidos.",
-  "settings.no_workspace_project": "Cree un proyecto del espacio de trabajo antes de eliminar uno."
+  "settings.no_workspace_project": "Cree un proyecto del espacio de trabajo antes de eliminar uno.",
+  "settings.select_workspace": "Proyecto del espacio de trabajo que desea eliminar",
+  "settings.select_workspace_project": "Seleccione un proyecto del espacio de trabajo antes de eliminarlo."
 }

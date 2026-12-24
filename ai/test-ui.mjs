@@ -51,6 +51,17 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("settings.html"), /data-section="license"/);
   assert.match(read("settings.html"), /id="archiveProject"/);
   assert.match(read("settings.html"), /id="deleteProject"/);
+  assert.match(read("settings.html"), /id="deleteWorkspace"/);
+  assert.match(read("settings.js"), /guardedFetch/);
+  assert.match(read("settings.js"), /workspaceApi\("\/" \+ encodeURIComponent\(workspace\.id\), "DELETE"\)/);
+  assert.doesNotMatch(read("settings.js"), /workspaceProjects\[0\]/);
+  assert.match(read("settings.js"), /record\.primary_repo/);
+  assert.match(read("settings.js"), /health\(item\.status\)/);
+  assert.match(read("coding.js"), /if \(!\["work", "input", "review"\]\.includes\(page\)\)/);
+  assert.equal(t("coding.online", "es"), "En línea");
+  assert.equal(t("coding.offline", "es"), "Sin conexión");
+  assert.equal(t("coding.stale", "es"), "Sin actualizar");
+  assert.equal(t("settings.select_workspace_project", "es"), "Seleccione un proyecto del espacio de trabajo antes de eliminarlo.");
   assert.match(read("settings.html"), /data-blasto-theme-control/);
   assert.match(read("../../../ai/vibe-server.mjs"), /url.pathname = "\/vibe\/coding.html"/);
   assert.match(setup, /data-copy="ui.appearance"[\s\S]*data-blasto-theme-control/);
