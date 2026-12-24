@@ -9,10 +9,11 @@ export const helpAssets = new Map([
   ["trust.mjs", "text/javascript"], ["trust.css", "text/css"], ["datetime.mjs", "text/javascript"],
   ["help.mjs", "text/javascript"], ["help.css", "text/css"],
   ["i18n.mjs", "text/javascript"], ["languages.mjs", "text/javascript"],
+  ["auth-alert.mjs", "text/javascript"],
   ["locales/en.json", "application/json"], ["locales/es.json", "application/json"],
 ]);
 export const helpScope = user => digest("vibe.help." + user.email);
-const release = "2026-12-22";
+const release = "2026-12-24";
 const ids = ["start", "core", "planning", "git", "apps", "support"];
 
 export function articlesFor(language) {

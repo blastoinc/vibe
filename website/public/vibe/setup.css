@@ -17,4 +17,8 @@ b { display:inline-block; margin-left:.4rem; padding:.1rem .5rem; border-radius:
 .complete { background:#d5f4de }
 .pending { background:#ffedc0 }
 #notice:not(:empty) { padding:1rem; background:#fff2d1; position:sticky; top:0 }
+.auth-alert { display:flex; align-items:flex-start; gap:.85rem; margin:0 0 1.1rem; padding:1.05rem 1.15rem; background:#b42318; color:#fff; border:3px solid #7a160f; border-radius:12px; box-shadow:0 0 0 3px #f8d0cb; font-size:1.2rem; font-weight:700; line-height:1.4 }
+.auth-alert[hidden] { display:none !important }
+.auth-alert-icon { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; width:2rem; height:2rem; border-radius:999px; background:#fff; color:#b42318; font-size:1.35rem; font-weight:900; line-height:1 }
+.auth-alert p { margin:0; color:#fff; font-size:1.2rem; font-weight:700 }
 #identity { overflow-wrap:anywhere }
