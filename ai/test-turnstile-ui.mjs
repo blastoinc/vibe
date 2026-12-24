@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { register } from "node:module";
 import { fileURLToPath } from "node:url";
 
-const cases = ["load", "script-error", "missing-api", "render-error"];
+const cases = ["load", "script-error", "missing-api", "render-error", "complete", "dismissed", "incomplete", "checks-error"];
 const selected = process.argv[2];
 
 if (!selected) {
@@ -73,6 +73,7 @@ function createNode(tag, id = "") {
       else children.splice(index, 0, item);
       if (item && typeof item === "object") item.parentElement = node;
     },
+    matches(selector) { return matches(node, selector); },
     querySelector(selector) {
       return node.querySelectorAll(selector)[0] || null;
     },
@@ -122,7 +123,7 @@ function installDom() {
     "forgot", "forgotRow", "choices", "requestInvite",
     "waitlist", "workspace", "identity", "verify", "open", "guide", "steps", "refresh", "dismiss",
     "database", "databaseCurrent", "databaseChoices", "admin", "delivery", "test", "invite",
-    "preferences", "logout",
+    "preferences", "logout", "openWorkspace", "progress", "loading",
   ];
   const byId = new Map();
   const documentElement = createNode("html");
@@ -209,6 +210,13 @@ function installDom() {
 
   globalThis.document = document;
   globalThis.window = globalThis;
+  globalThis.BlastoUI = {
+    setStrings() {}, initTheme() {}, hasUnsavedChanges() { return false; },
+    statusStrip: { update(node, state) { node.status = state; } },
+    async runAction(button, task, options) {
+      try { await task(); } catch (error) { options.onError(error); }
+    },
+  };
   globalThis.location = { hash: "", search: "", pathname: "/", href: "http://localhost/", assign() {} };
   globalThis.history = { replaceState() {} };
   globalThis.localStorage = memoryStorage();
@@ -309,12 +317,20 @@ if (selected === "script-error") {
   assert.equal(page.byId.get("auth").hidden, false);
 }
 
-if (selected === "missing-api") {
+if (["missing-api", "complete", "dismissed", "incomplete", "checks-error"].includes(selected)) {
+  let user = selected !== "missing-api";
+  const redirects = [];
+  location.replace = path => redirects.push(path);
+  if (!user) location.search = "?settings=1";
   globalThis.fetch = async url => {
     const path = String(url);
+    if (path.includes("auth/login")) {
+      user = true;
+      return json({ ok: true });
+    }
     if (path.includes("auth/me")) {
       return json({
-        user: { email: "owner@example.org", role: "owner", verified: false },
+        user: user ? { email: "owner@example.org", role: "owner", verified: false } : null,
         ownerNeeded: false,
         help_scope: "scope",
         turnstile_site_key: "site-key",
@@ -323,17 +339,41 @@ if (selected === "missing-api") {
     if (path.includes("notifications/email/preferences")) {
       return json({ human_needed: true, bot_activity: false, worker_health: false });
     }
-    if (path.includes("setup/walkthrough")) return json({ dismissed: true, steps: [], database: null });
+    if (path.endsWith("walkthrough/progress")) return json({ dismissed: true, steps: [] });
+    if (path.includes("setup/walkthrough") && selected === "checks-error") return json({}, 503);
+    if (path.includes("setup/walkthrough")) return json({
+      dismissed: selected === "dismissed" || selected === "missing-api",
+      steps: [{ id: "worker", status: selected === "complete" ? "complete" : "pending" }, { id: "mobile", status: "optional" }],
+    });
     if (path.includes("email/status")) return json({ configured: false });
     return json({ error: "unexpected " + url }, 500);
   };
   await import(new URL("../website/public/vibe/setup.js", import.meta.url).href);
-  await waitFor(() => page.scripts.length === 1, "Turnstile script on settings");
-  page.scripts[0].onload();
-  await waitFor(() => page.byId.get("workspace").hidden === false, "settings after missing Turnstile API");
-  assert.equal(page.byId.get("auth").hidden, true);
-  assert.equal(page.preferences.hidden, false);
-  assert.equal(page.byId.get("identity").textContent.includes("owner@example.org"), true);
+  if (!user) {
+    await waitFor(() => page.scripts.length === 1, "Turnstile script");
+    page.scripts[0].onload();
+    await waitFor(() => !page.byId.get("auth").hidden, "sign-in after missing Turnstile API");
+    assert.equal(page.byId.get("openWorkspace").hidden, true);
+    await page.access.dispatch("submit");
+  }
+  if (["complete", "dismissed"].includes(selected)) {
+    await waitFor(() => redirects.length, "workspace redirect");
+    assert.deepEqual(redirects, ["/vibe/"]);
+    assert.ok(page.byId.get("workspace").hidden);
+  } else {
+    await waitFor(() => !page.byId.get("workspace").hidden, "settings after sign-in");
+    assert.deepEqual(redirects, []);
+    assert.equal(page.byId.get("auth").hidden, true);
+    assert.equal(page.preferences.hidden, false);
+    assert.equal(page.byId.get("identity").textContent.includes("owner@example.org"), true);
+    assert.equal(page.byId.get("openWorkspace").hidden, false);
+    if (selected === "checks-error") assert.ok(page.byId.get("notice").textContent);
+    else assert.equal(page.byId.get("progress").status.kind, "info");
+    if (selected === "incomplete") {
+      await page.byId.get("dismiss").dispatch("click");
+      assert.deepEqual(redirects, ["/vibe/"]);
+    }
+  }
 }
 
 if (selected === "render-error") {

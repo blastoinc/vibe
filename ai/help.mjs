@@ -1,3 +1,4 @@
+import { uiAssets } from "./app-switcher.mjs";
 import { denial, suspension } from "./check-in.mjs";
 import { coreUrl, TrustError, trustFailure } from "./trust.mjs";
 import { accounts, sessionUser, digest } from "./accounts.mjs";
@@ -6,6 +7,7 @@ import { normalizeLanguage, resolveLanguage } from "../website/public/vibe/langu
 
 export const helpCapabilities = { in_app_docs: true, help_assistant: true };
 export const helpAssets = new Map([
+  ...uiAssets,
   ["trust.mjs", "text/javascript"], ["trust.css", "text/css"], ["datetime.mjs", "text/javascript"],
   ["help.mjs", "text/javascript"], ["help.css", "text/css"],
   ["i18n.mjs", "text/javascript"], ["languages.mjs", "text/javascript"],

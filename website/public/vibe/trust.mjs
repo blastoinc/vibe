@@ -1,3 +1,4 @@
+import { action } from "./ui.mjs";
 import { t } from "./i18n.mjs";
 import { browserLanguage, localeFor } from "./languages.mjs";
 import { formatDateTime } from "./datetime.mjs";
@@ -136,11 +137,12 @@ export async function mountTrust(info) {
     return box;
   }
   async function run(control, work) {
-    control.disabled = true;
     status.replaceChildren();
-    try { await work(); }
-    catch (error) { status.replaceChildren(message(error.code), ...limits(error.alerts || error.headroom)); }
-    finally { control.disabled = false; }
+    // Keep the redacted error and explicit confirmation flow for guarded changes.
+    return action(control, work, {
+      errorBox: node("div"),
+      onError: error => status.replaceChildren(message(error.code), ...limits(error.alerts || error.headroom)),
+    });
   }
   function command(key, path, body = {}) {
     return button(key, event => {
@@ -150,9 +152,10 @@ export async function mountTrust(info) {
         if (!reason) return;
         input.reason = reason;
       }
-      run(event.currentTarget, async () => {
+      const control = event.currentTarget;
+      run(control, async () => {
         await api(path, input);
-        if (key === "undo") event.target.remove();
+        if (key === "undo") control.remove();
         status.textContent = label("done");
         await refresh();
       });

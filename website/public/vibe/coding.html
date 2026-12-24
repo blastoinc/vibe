@@ -1,6 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html data-module="vibe" lang="en">
+<head>
 <meta charset="utf-8">
+<script src="/vibe/theme-head.js"></script>
+<link rel="stylesheet" href="/vibe/blasto-ui.css">
+<link rel="stylesheet" href="/vibe/ui.css">
+<script src="/vibe/blasto-ui.js"></script>
+<script type="module" src="/vibe/ui.mjs"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title data-copy="coding.page_title"></title>
 <link rel="stylesheet" href="/vibe/trust.css">
@@ -8,20 +14,25 @@
 <link rel="stylesheet" href="/vibe/coding.css">
 <link rel="stylesheet" href="/vibe/app-switcher.css">
 <script type="module" src="/vibe/app-switcher.mjs"></script>
-<header class="app-bar">
-  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt="">Blasto Vibe</div></div>
+</head>
+<body>
+<header class="app-bar blasto-topbar">
+  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></div></div>
   <div class="app-actions">
     <a href="/vibe/" data-copy="vcs.workspace"></a>
+    <a href="/?settings=1" data-copy="ui.settings"></a>
+  </div>
+</header>
+<div class="project-tools row">
     <select id="projects" data-aria-label="coding.project"></select>
     <button id="editProject" data-copy="coding.edit_project"></button>
     <button id="newProject" data-copy="coding.new_project"></button>
     <span id="github" class="row"></span>
-    <small id="counts"></small>
     <button id="toggle" class="primary" hidden></button>
     <button id="pauseAll" data-copy="coding.pause_all"></button>
     <button id="resumeAll" data-copy="coding.resume_all" hidden></button>
-  </div>
-</header>
+</div>
+<div id="counts" class="status-strip"></div>
 <p id="notice" role="status" hidden></p>
 <p id="error" class="bad" role="alert"></p>
 <nav id="tabs" data-aria-label="coding.title">
@@ -232,4 +243,5 @@ claude auth login</pre>
   <div class="row"><button class="primary" data-copy="coding.save"></button><button type="button" value="close" data-copy="coding.cancel"></button></div>
 </form></dialog>
 <script type="module" src="/vibe/coding.js"></script>
+</body>
 </html>

@@ -1,12 +1,11 @@
-body { margin: 0; background: #f4f6fb; color: #182442; font: 1rem/1.5 system-ui, sans-serif }
-header, main { padding: 1.25rem max(5%, (100% - 64rem)/2) }
-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; background: #182442; color: white }
-strong { font-size: 1.35rem }
-select { font: inherit; padding: .45rem; border: 1px solid #bac4da; border-radius: .5rem; background: white; color: #182442; max-width: 100% }
+body { --content: 64rem }
+header.blasto-topbar { justify-content: space-between; flex-wrap: wrap }
+header.blasto-topbar label { flex: 0 1 auto }
+strong { font-size: 1.2rem }
 section { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; margin: 2rem 0 }
-article, aside { padding: 1.5rem; background: white; border-radius: 1rem }
-small { text-transform: uppercase; letter-spacing: .1em; color: #4253ac; font-weight: bold }
+article, aside { padding: 1.5rem; background: var(--blasto-surface); border-radius: 1rem }
+small { text-transform: uppercase; letter-spacing: .1em; color: var(--blasto-accent-text); font-weight: bold }
 h2 { margin: .5rem 0 }
-article span { background: #edf0ff; color: #354599; padding: .3rem .65rem; border-radius: 1rem }
-aside { grid-column: 1 / -1; border-left: .3rem solid #5264cf }
-footer { color: #52607a }
+article span { background: var(--blasto-accent-soft); color: var(--blasto-accent-text); padding: .3rem .65rem; border-radius: 1rem }
+aside { grid-column: 1 / -1; border-left: .3rem solid var(--blasto-accent) }
+footer { color: var(--blasto-muted) }

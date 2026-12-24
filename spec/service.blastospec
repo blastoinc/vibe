@@ -3,9 +3,8 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 18,
+  "revision": 19,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
-  "screens": ["website/public/vibe/index.html", "website/public/vibe/coding.html", "website/public/vibe/idea-generator.html", "website/public/vibe/settings.html", "website/public/vibe/setup.html", "website/public/vibe/vcs.html", "website/public/vibe/viewer.html"],
   "runtime": [
     "node",
     "cloudflare-worker"
@@ -91,6 +90,16 @@
     }
   },
   "invariants": [
+    {
+      "id": "workspace-entry",
+      "rule": "At /, signed-out users see sign-in or signup. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. Optional checks do not block entry. Keep incomplete or unavailable setup, explicit /?settings=1, Help and account recovery flows accessible. Signed-in setup offers Open Workspace in the header and walkthrough. Workspace links back to /?settings=1.",
+      "severity": "must"
+    },
+    {
+      "id": "appearance-and-feedback",
+      "rule": "Use Blasto UI 2.0.0, module vibe, 06 Light and 03 Dark. Apply the shared theme before styles. Core owns theme_preference. Only a verified account may sync its own profile with a personal token or delegated Core SSO subject. The blasto_theme_preference cookie (.blasto.dev on Blasto hosts) and blasto.theme_preference localStorage entry are presentation caches only. Keep local appearance available without Core. Use sticky navigation, a mobile sheet, inline save status, live status strips, four-state actions and accessible toasts. Pages fit 320px and wider.",
+      "severity": "must"
+    },
     {
       "id": "cross-app-switcher",
       "rule": "Use only the live verified manifest and verified account. Intersect tenant products with any account and session product_scopes. Only a Core SSO operator with an Admin URL can see Admin. Return configured HTTPS origins, allowing HTTP only for localhost or 127.0.0.1 in explicit local mode. Preserve 402 LICENSE_SUSPENDED and renewUrl. Never expose a switcher during suspension or on offline fallback. No model calls. Setup, workspace, coding, idea generator and source control share the localized 48px header and separate repo-icons SVGs. At most one app means a static mark without shortcuts. Otherwise provide a keyboard menu and local Cmd/Ctrl+K search. Clear on sign-out and suspension. Signed-in workspace headers show a localized Sign out control that posts /api/auth/logout and opens logout_url when Core SSO returns it.",
@@ -327,6 +336,21 @@
             "data": { "type": "object" }
           },
           "notes": "Public JSON proxy. OPTIONS returns 204. Success returns data.request with id and pending status. When Turnstile is enabled, cf-turnstile-response is required and verified first."
+        },
+        {
+          "method": "GET",
+          "path": "/api/profile/theme",
+          "auth": "bearer_or_session",
+          "response_fields": { "theme_preference": { "type": "string" } },
+          "notes": "Flat Core profile for the verified user. Read system, light or dark. Without a connection use the local cache or system."
+        },
+        {
+          "method": "PUT",
+          "path": "/api/profile/theme",
+          "auth": "bearer_or_session",
+          "request_fields": { "theme_preference": { "type": "string", "required": true } },
+          "response_fields": { "theme_preference": { "type": "string" } },
+          "notes": "Update only the verified user's own appearance in Core. Reject unknown themes with 400. Return 503 when the profile connection is not configured."
         },
         {
           "method": "GET",
@@ -1555,6 +1579,7 @@
         "coding"
       ],
       "envelope": {
+        "success_fields": [],
         "error_fields": ["ok", "code", "error"],
         "content_type": "application/json"
       },
@@ -1867,6 +1892,8 @@
           "method": "GET",
           "path": "/api/health"
         },
+        { "method": "GET", "path": "/api/profile/theme", "required_response_fields": ["theme_preference"] },
+        { "method": "PUT", "path": "/api/profile/theme", "required_request_fields": ["theme_preference"], "required_response_fields": ["theme_preference"] },
         {
           "method": "POST",
           "path": "/api/tasks/submit",
@@ -1891,7 +1918,7 @@
         { "method": "POST", "path": "/api/github/pulls/link" },
         { "method": "POST", "path": "/api/github/pulls/merge" }
       ],
-      "fallback_behavior": "For help, return localized Vibe excerpts with ai_configured false. Report that code jobs are unavailable and keep the user's draft; never report an unsubmitted job as accepted. Show the saved coding copy while Core is unreachable."
+      "fallback_behavior": "For appearance, retain the cached theme and report failed saves. For help, return localized Vibe excerpts with ai_configured false. Report that code jobs are unavailable and keep the user's draft; never report an unsubmitted job as accepted. Show the saved coding copy while Core is unreachable."
     },
     {
       "service": "core",

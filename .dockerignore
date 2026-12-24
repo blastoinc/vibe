@@ -50,3 +50,9 @@
 !ai/walkthrough.mjs
 !package.json
 !package-lock.json
+!website/public/vibe/blasto-ui.js
+!website/public/vibe/blasto-ui.css
+!website/public/vibe/theme-head.js
+!website/public/vibe/ui.mjs
+!website/public/vibe/ui.css
+!website/public/vibe/onboarding.mjs

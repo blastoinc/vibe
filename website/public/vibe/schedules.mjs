@@ -1,3 +1,4 @@
+import { action, trackForm } from "./ui.mjs";
 import { t, showSuspension, translatedValue } from "./i18n.mjs";
 import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
@@ -36,12 +37,15 @@ export function mountSchedules(host, project, api, lang) {
   host.hidden = false;
 
   let busy = false;
-  async function run(task) {
+  async function run(task, control) {
     if (busy) return;
     busy = true;
     status.textContent = label("working");
     try {
-      await task();
+      if (control) {
+        const result = await action(control, task, { errorBox: node("div") });
+        if (result.error) throw result.error;
+      } else await task();
       status.textContent = "";
     } catch (error) {
       if (showSuspension(status, error.data, lang)) return;
@@ -53,10 +57,12 @@ export function mountSchedules(host, project, api, lang) {
     }
   }
 
-  function button(key, task) {
+  function button(key, task, question) {
     const item = node("button", label(key));
     item.type = "button";
-    item.onclick = () => run(task);
+    item.onclick = () => {
+      if (!question || confirm(question)) return run(task, item);
+    };
     return item;
   }
 
@@ -102,6 +108,7 @@ export function mountSchedules(host, project, api, lang) {
     }
     const original = JSON.stringify(readTrigger());
     form.append(node("button", label("save")), button("cancel", () => editor.replaceChildren()));
+    const saveForm = trackForm(form);
     form.onsubmit = e => {
       e.preventDefault();
       const data = { name: name.value.trim(), prompt: prompt.value.trim(), repo: repo.value.trim() || null };
@@ -109,7 +116,8 @@ export function mountSchedules(host, project, api, lang) {
       // Sending an unchanged trigger would reset the deadline in Core.
       const next = readTrigger();
       if (!schedule || JSON.stringify(next) !== original) data.trigger = next;
-      run(() => save(schedule ? "/" + schedule.id : "", schedule ? "PATCH" : "POST", data));
+      run(() => saveForm(() => save(schedule ? "/" + schedule.id : "", schedule ? "PATCH" : "POST", data)),
+        e.submitter || form.querySelector("button"));
     };
     editor.replaceChildren(form);
     (preset ? repo : name).focus();
@@ -156,9 +164,7 @@ export function mountSchedules(host, project, api, lang) {
       const toggle = paused ? "resume" : "pause";
       actions.append(button("run", () => save(suffix + "/run", "POST", {})),
         button("edit", () => edit(schedule)), button(toggle, () => save(suffix + "/" + toggle, "POST", {})),
-        button("delete", () => {
-          if (confirm(label("confirm", { name: schedule.name }))) return save(suffix, "DELETE");
-        }));
+        button("delete", () => save(suffix, "DELETE"), label("confirm", { name: schedule.name })));
     }
     item.append(actions, history);
     return item;

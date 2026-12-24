@@ -12,6 +12,8 @@ function account(path: string, view: string, asset: boolean): boolean {
     if (path === "/api/capabilities" && view === "workspace") return false;
     if (asset) return true;
     const pages = ["/api/app-switcher", "/", "/settings.js", "/settings.css",
+        "/api/profile/theme", "/vibe/theme-head.js", "/vibe/blasto-ui.js", "/vibe/blasto-ui.css",
+        "/vibe/ui.mjs", "/vibe/ui.css", "/vibe/onboarding.mjs",
         "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css", "/vibe/help.css",
         "/vibe/help.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs",
         "/vibe/languages.mjs", "/vibe/datetime.mjs", "/vibe/auth-alert.mjs",
@@ -152,6 +154,9 @@ test(gate(true, "active", false, "/api/app-switcher") === "switcher");
 test(gate(true, "active", false, "/api/app-switcher/") === "durable");
 test(account("/api/capabilities", "workspace", false) === false);
 test(account("/api/capabilities", "", false) === true);
+test(account("/api/profile/theme", "", false) === true);
+test(account("/api/profile/theme/extra", "", false) === false);
+test(account("/vibe/theme-head.js", "", false) === true);
 test(account("/api/auth", "", false) === false);
 test(account("/api/auth/me", "", false) === true);
 test(account("/api/invites/new", "", false) === true);

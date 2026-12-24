@@ -1,54 +1,47 @@
-* { box-sizing: border-box }
-body { margin: auto; max-width: 1320px; padding: 12px 16px; background: #f5f7fa; color: #202940; font: 14px/1.45 system-ui; overflow-wrap: anywhere }
-header, .row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px }
-header { padding-bottom: 8px }
-header strong { font-size: 18px; color: #4036ab }
-header a { text-decoration: none }
+body { --content: 82rem; font-size: .9rem }
+.row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+.project-tools { margin-block: 16px }
+#counts { margin-block: 12px }
 h2 { margin: 0; font-size: 15px }
 h3 { margin: 10px 0 4px; font-size: 14px }
-p { margin: 6px 0 }
-.card, .grid > article { background: white; border: 1px solid #dfe3ec; border-radius: 10px; padding: 10px 12px }
+p { margin-block: 6px }
+.card, .grid > article { background: var(--blasto-surface); border: 1px solid var(--blasto-line); border-radius: 10px; padding: 10px 12px }
 main > * { margin-top: 10px }
 form.card > * + *, dialog label { margin-top: 8px }
 section > h2 { margin: 14px 0 6px }
 #panes { display: grid; grid-template-columns: minmax(230px, 30%) minmax(0, 1fr); gap: 10px; align-items: start }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; margin-top: 8px }
-input, select, textarea, button { min-width: 0; max-width: 100%; border: 1px solid #cbd2e0; padding: 5px 9px; border-radius: 7px; background: white; color: inherit; font: inherit }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 10px; margin-top: 8px }
 textarea, #search { width: 100%; resize: vertical }
-button { cursor: pointer; color: #4036ab; font-weight: 600 }
-button:hover { filter: brightness(.95) }
-button:disabled { opacity: .55; cursor: wait }
-.primary { background: #453bb8; color: white; border-color: transparent }
-button.bad, .bad { color: #a22239 }
-.good { color: #14604e }
+button.bad, .bad { color: var(--blasto-danger-text) }
+.good { color: var(--blasto-success-text) }
 #error:empty, .bad:empty { display: none }
-#notice { background: #fff2d1; border-radius: 8px; padding: 7px 10px }
-small { color: #53617a }
-#tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid #d6dce6 }
-#tabs button { border: 0; border-radius: 7px 7px 0 0; background: none; white-space: nowrap }
-[aria-current=true], [aria-pressed=true] { background: #edeaff !important }
+#notice { background: var(--blasto-warning-bg); border-radius: 8px; padding: 7px 10px }
+small { color: var(--blasto-muted) }
+#tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--blasto-line) }
+#tabs button { border: 0; border-radius: 7px 7px 0 0; background: none; white-space: nowrap; flex: none }
+main [aria-current=true], main [aria-pressed=true], #tabs [aria-current=true] { background: var(--blasto-module-soft); color: var(--blasto-module-accent-text) }
 #jobs { max-height: 65vh; overflow: auto; margin-top: 6px }
-.job { display: flex; align-items: start; gap: 6px; border-top: 1px solid #e3e6ee; padding: 3px 0 }
+.job { display: flex; align-items: start; gap: 6px; border-top: 1px solid var(--blasto-line); padding: 3px 0 }
 .job input { margin-top: 9px }
 .job button { flex: 1; border: 0; text-align: left; color: inherit; font-weight: 400; padding: 5px 7px }
 .job small, .snippet { display: block }
 .snippet { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.badge { display: inline-block; background: #eef0f5; border-radius: 6px; padding: 1px 6px; font-size: 12px; font-weight: 600 }
-.badge[data-status=running] { background: #e2f5ef; color: #14604e }
-.badge[data-status=needs_human], .badge[data-status=blocked] { background: #ffe8dc; color: #97370f }
+.badge { display: inline-block; background: var(--blasto-bg-sunken); border-radius: 6px; padding: 1px 6px; font-size: 12px; font-weight: 600 }
+.badge[data-status=running] { background: var(--blasto-success-bg); color: var(--blasto-success-text) }
+.badge[data-status=needs_human], .badge[data-status=blocked] { background: var(--blasto-warning-bg); color: var(--blasto-warning-text) }
 article > .row, article > form, article > div { margin-top: 8px }
-pre { white-space: pre-wrap; background: #f4f6fa; border-radius: 7px; padding: 8px; margin: 6px 0; max-height: 60vh; overflow: auto; font: 12px/1.45 ui-monospace, monospace }
+pre { white-space: pre-wrap; background: var(--blasto-bg-sunken); border-radius: 7px; padding: 8px; margin: 6px 0; max-height: 60vh; overflow: auto; font: 12px/1.45 ui-monospace, monospace }
 pre:empty { display: none }
-.plus { color: #14604e; background: #e2f5ef }
-.minus { color: #a22239; background: #fdeaec }
-.hunk { color: #4036ab }
+.plus { color: var(--blasto-success-text); background: var(--blasto-success-bg) }
+.minus { color: var(--blasto-danger-text); background: var(--blasto-danger-bg) }
+.hunk { color: var(--blasto-accent-text) }
 #activity p { white-space: pre-wrap }
 summary { cursor: pointer }
-.track { height: 6px; background: #e3e6ee; border-radius: 3px; overflow: hidden; margin: 4px 0 }
-.fill { height: 100%; background: #453bb8 }
-.fill.low { background: #a22239 }
-footer { margin: 12px 0 }
-dialog:not(.trust, #vibe-help) { width: min(34rem, 94vw); max-height: 90dvh; border: 1px solid #d6dce6; border-radius: 12px; padding: 16px; color: inherit }
+.track { height: 6px; background: var(--blasto-line); border-radius: 3px; overflow: hidden; margin: 4px 0 }
+.fill { height: 100%; background: var(--blasto-accent) }
+.fill.low { background: var(--blasto-danger-text) }
+footer { margin-block: 12px }
+dialog:not(.trust, #vibe-help, #app-jump) { width: min(34rem, 94vw); max-height: 90dvh; border: 1px solid var(--blasto-line); border-radius: 12px; padding: 16px; color: inherit }
 dialog::backdrop { background: #16203580 }
 dialog label { display: block }
 dialog label input, dialog label select, dialog label textarea { display: block; width: 100% }

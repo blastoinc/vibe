@@ -1,34 +1,33 @@
 <!doctype html>
-<html lang="en">
+<html data-module="vibe" lang="en">
+<head>
 <meta charset="utf-8">
+<script src="/vibe/theme-head.js"></script>
+<link rel="stylesheet" href="/vibe/blasto-ui.css">
+<link rel="stylesheet" href="/vibe/ui.css">
+<script src="/vibe/blasto-ui.js"></script>
+<script type="module" src="/vibe/ui.mjs"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/vibe/trust.css">
 <title data-copy="vcs.title"></title>
 <style>
-  * { box-sizing:border-box }
-  body { max-width:960px; margin:auto; padding:4vw; background:#f4f6fa; color:#182338; font:16px/1.5 system-ui }
-  header { color:#5146bb; font-weight:700; letter-spacing:.08em }
-  h1 { margin:.25em 0 .7em; letter-spacing:-.04em }
+  body { --content: 60rem }
   h2 { margin:0; font-size:1.15rem }
-  section { background:white; border:1px solid #dae0eb; border-radius:14px; margin:16px 0; padding:20px }
+  section { background:var(--blasto-surface); border:1px solid var(--blasto-line); border-radius:14px; margin-block:16px; padding:20px }
   form, .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:12px 0 }
-  input, select, button { min-width:0; font:inherit; padding:8px 12px; border:1px solid #ccd2dd; border-radius:7px }
-  input { flex:1 1 145px }
-  button { background:#5146bb; color:white; cursor:pointer; border-color:transparent }
-  button:hover { background:#322c88 }
-  button:disabled { opacity:.55; cursor:wait }
-  button[value=merge] { background:#176349 }
-  select, .row button { background:#eef0fb; color:#353183; max-width:100% }
-  li { border-top:1px solid #eee; padding:10px 0; overflow-wrap:anywhere }
+  input { flex: 1 1 145px }
+  li { border-top:1px solid var(--blasto-line); padding:10px 0; overflow-wrap:anywhere }
   ul { list-style:none; padding:0; margin:0 }
-  output { display:block; overflow-wrap:anywhere; color:#5146bb }
-  #notice { position:sticky; top:0; background:#f4f6fa; padding:6px }
-  small { color:#53617a }
+  output { display:block; overflow-wrap:anywhere; color:var(--blasto-accent-text) }
+  #notice { position:sticky; top:var(--blasto-topbar-h); background:var(--blasto-bg-sunken); padding:6px }
+  small { color:var(--blasto-muted) }
 </style>
 <link rel="stylesheet" href="/vibe/app-switcher.css">
 <script type="module" src="/vibe/app-switcher.mjs"></script>
-<header class="app-bar">
-  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt="">Blasto Vibe</div></div>
+</head>
+<body>
+<header class="app-bar blasto-topbar">
+  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></div></div>
   <div class="app-actions"></div>
 </header>
 <h1 data-copy="vcs.control"></h1>
@@ -87,4 +86,5 @@
   </section>
 </main>
 <script type="module" src="vcs.js"></script>
+</body>
 </html>

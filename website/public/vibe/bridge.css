@@ -1,34 +1,19 @@
-* { box-sizing: border-box }
-body {
-  --wine: #721f32;
-  --line: 1px solid #dcd5ca;
-  background: #faf8f3;
-  color: #302825;
-  margin: 3vw auto;
-  width: min(92%, 1100px);
-  font: 16px/1.5 system-ui, sans-serif;
-  overflow-wrap: anywhere;
-}
-header, #create, article form { display: flex; align-items: center; justify-content: space-between; gap: 8px }
-header, main, section { border-bottom: var(--line); padding-bottom: 18px }
-strong, small, legend, h3 { font: 600 13px/1.5 monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--wine) }
-h1, h2, body > details > summary { font: 400 34px Georgia, serif; letter-spacing: -.04em; margin: 8px 0 20px }
-h1 { font-size: clamp(48px, 7vw, 84px); margin-block: 32px }
+body { --rule: 1px solid var(--blasto-line) }
+#create, article form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+main, section { border-bottom: var(--rule); padding-bottom: 18px }
+legend, h3 { font-weight: 600; color: var(--blasto-muted) }
 main, #providers { display: grid; grid-template-columns: 1fr 2fr; gap: 5% }
 main > *, fieldset, input { min-width: 0 }
-input, select, button { padding: 10px; border-radius: 5px; border: var(--line); font: inherit }
 input, select { width: 100% }
-button, summary { cursor: pointer }
-button { background: var(--wine); color: white }
 nav, section, body > details { margin-top: 20px }
-nav div { margin-left: 16px; border-left: var(--line) }
+nav div { margin-left: 16px; border-left: var(--rule) }
 nav button { width: 100%; text-align: left; color: inherit; background: transparent; border: none }
-nav button:hover, [aria-current=true] { background: #efe3df; color: var(--wine) }
+nav button:hover, [aria-current=true] { background: var(--blasto-accent-soft); color: var(--blasto-accent-text) }
 #providers { grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px }
-fieldset { border: var(--line) }
+fieldset { border: var(--rule) }
 label { display: block; margin: 8px 0 }
 pre { white-space: pre-wrap }
-#error { color: var(--wine) }
+#error { color: var(--blasto-accent-text) }
 @media (max-width: 700px) {
   main, #providers { grid-template-columns: 100%; gap: 24px }
 }

@@ -1,37 +1,35 @@
-* { box-sizing: border-box }
-body { margin: auto; max-width: 1080px; padding: 24px; background: #f5f7fa; color: #202940; font: 15px/1.5 system-ui; overflow-wrap: anywhere }
-header, form, .row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 12px 0 }
-header { border-bottom: 1px solid #d6dce6; padding-bottom: 18px }
-header strong { font-size: 22px; color: #4036ab }
-main { display: grid; grid-template-columns: minmax(240px, 28%) minmax(0, 1fr); gap: 28px; align-items: start }
-aside, section { background: white; border: 1px solid #dfe3ec; border-radius: 14px; padding: 20px; margin-bottom: 18px }
-h1 { margin-top: 0; font-size: 24px }
-h2 { margin: 0; font-size: 17px }
-nav, #feed { margin-top: 12px }
-form + h2 { margin-top: 28px }
-input, select, button { min-width: 0; border: 1px solid #cbd2e0; padding: 9px; border-radius: 7px; background: white; color: inherit; font: inherit }
-input:not([type]) { flex: 1 }
-button { cursor: pointer; color: #4036ab; font-weight: 600 }
-form button { background: #453bb8; color: white; border-color: transparent }
-nav button { width: 100%; text-align: left; border: none }
-button:hover { filter: brightness(.93) }
-[aria-current=true], .bot { background: #edeaff; color: #4036ab }
-.entry { border-top: 1px solid #e3e6ee; padding-top: 16px; margin-top: 16px }
+form, .row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 12px 0 }
+main { display: grid; grid-template-columns: minmax(248px, 28%) minmax(0, 1fr); gap: 24px; align-items: start }
+aside, section { min-width: 0; margin-bottom: 18px; padding: clamp(14px, 2.5vw, 24px);
+  background: var(--blasto-card-gradient); border: 1px solid var(--blasto-line);
+  border-radius: var(--blasto-radius-card); box-shadow: var(--blasto-shadow-card) }
+h2 { margin: 0; font-size: 1.05rem }
+aside h2 { color: var(--blasto-muted); font: 600 .75rem/1.4 var(--blasto-font-body); letter-spacing: .08em; text-transform: uppercase }
+aside nav, #feed { margin-top: 12px }
+aside nav { color: var(--blasto-muted); font-size: .9rem }
+form + h2 { border-top: 1px solid var(--blasto-line); padding-top: 18px; margin-top: 22px }
+input:not([type]) { flex: 1 1 12rem }
+aside nav button { width: 100%; text-align: left; border: none; background: transparent }
+aside [aria-current=true] { background: var(--blasto-module-soft); color: var(--blasto-module-accent-text); box-shadow: inset 3px 0 var(--blasto-module-accent) }
+.entry { border-top: 1px solid var(--blasto-line); padding-top: 16px; margin-top: 16px }
 .entry p { white-space: pre-wrap }
-.human { background: #e2f5ef; color: #14604e }
+.bot { background: var(--blasto-info-bg); color: var(--blasto-info-text) }
+.human { background: var(--blasto-success-bg); color: var(--blasto-success-text) }
 .bot, .human { padding: 3px 7px; border-radius: 6px; margin-right: 8px; font-size: 13px; font-weight: 650 }
-#error { color: #a22239 }
-[hidden] { display: none }
-@media (max-width: 720px) { main { display: block } body { padding: 12px } }
+#create :is(input, button) { flex-basis: 100% }
 #schedules .row { justify-content: flex-start; gap: 8px }
-#create input { flex-basis: 100% }
 #schedules .row > div:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px }
 #schedules h2 { margin-right: auto }
 #schedules [role=status]:empty { display: none }
 #schedules label { flex: 1 1 170px }
 #schedules label:has(textarea) { flex-basis: 100% }
 #schedules input, #schedules select, #schedules textarea { display: block; width: 100% }
-#schedules textarea { min-height: 6em; padding: 9px; border: 1px solid #cbd2e0; border-radius: 7px; font: inherit; color: inherit }
-#schedules small { display: block; color: #505d74 }
-#schedules summary { cursor: pointer; color: #4036ab; font-weight: 600 }
+#schedules textarea { min-height: 6em }
+#schedules small { display: block }
+#schedules summary { color: var(--blasto-accent-text) }
 #schedules .entry p { margin: 6px 0; max-height: 20em; overflow: auto }
+@media (max-width: 720px) {
+  main { display: block }
+  aside nav { max-height: 30dvh; overflow: auto }
+  form > button { flex: 1 1 100% }
+}

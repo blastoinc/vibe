@@ -1,55 +1,63 @@
 <!doctype html>
-<html lang="en">
+<html data-module="vibe" lang="en">
+<head>
 <meta charset="utf-8">
+<script src="/vibe/theme-head.js"></script>
+<link rel="stylesheet" href="/vibe/blasto-ui.css">
+<link rel="stylesheet" href="/vibe/ui.css">
+<script src="/vibe/blasto-ui.js"></script>
+<script type="module" src="/vibe/ui.mjs"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="/vibe/trust.css">
-<title>Blasto Vibe · Workspace</title>
+<title data-copy="workspace.title"></title>
 <link rel="stylesheet" href="/vibe/help.css">
 <link rel="stylesheet" href="/vibe/app-switcher.css">
 <script type="module" src="/vibe/app-switcher.mjs"></script>
+</head>
 <body hidden>
-<header class="app-bar">
-  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt="">Blasto Vibe</div></div>
+<header class="app-bar blasto-topbar">
+  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></div></div>
+  <a class="btn btn-secondary shortcut" href="/?settings=1" data-copy="ui.settings"></a>
   <div class="app-actions">
     <span data-view="workspace" id="identity"></span>
-    <button data-view="bridge" id="refresh">Refresh</button>
+    <button data-view="bridge" id="refresh" data-copy="vcs.refresh"></button>
     <a id="coding" href="/vibe/coding.html" hidden></a>
   </div>
 </header>
 <p id="error" role="alert"></p>
-<h1 data-view="bridge">Workspace</h1>
+<h1 data-view="bridge" data-copy="vcs.workspace"></h1>
 <main>
   <aside>
-    <h2 data-view="workspace">My projects</h2>
-    <nav data-view="workspace" id="mine" aria-label="My projects"></nav>
-    <h2 data-view="bridge">Projects</h2>
+    <h2 data-view="workspace" data-copy="workspace.mine"></h2>
+    <nav data-view="workspace" id="mine" data-aria-label="workspace.mine"></nav>
+    <h2 data-view="bridge" data-copy="workspace.projects"></h2>
     <form id="create">
-      <input name="name" placeholder="New project" aria-label="Project name" required>
-      <button>Create</button>
+      <input name="name" data-placeholder="workspace.placeholder" data-aria-label="workspace.name" required>
+      <button data-copy="workspace.create"></button>
     </form>
-    <nav data-view="bridge" aria-label="Projects"></nav>
-    <h2 data-view="workspace">Shared with me</h2>
-    <nav data-view="workspace" id="shared" aria-label="Shared with me"></nav>
+    <nav data-view="bridge" data-aria-label="workspace.projects"></nav>
+    <h2 data-view="workspace" data-copy="workspace.shared"></h2>
+    <nav data-view="workspace" id="shared" data-aria-label="workspace.shared"></nav>
   </aside>
   <article data-view="workspace">
-    <h1 id="title">Create a project to get started</h1>
+    <h1 id="title" data-copy="workspace.start"></h1>
     <section id="schedules" hidden></section>
     <section id="sharing" hidden>
-      <h2>Project sharing</h2>
+      <h2 data-copy="workspace.sharing"></h2>
       <div id="shares"></div>
       <form id="invite">
-        <input name="recipient" placeholder="Email or user ID" aria-label="Email or user ID" required>
-        <select name="role" aria-label="Role">
-          <option>viewer</option><option>collaborator</option><option>editor</option><option>admin</option>
+        <input name="recipient" data-placeholder="workspace.recipient" data-aria-label="workspace.recipient" required>
+        <select name="role" data-aria-label="workspace.role">
+          <option value="viewer" data-copy="setup.role.viewer"></option><option value="collaborator" data-copy="workspace.collaborator"></option><option value="editor" data-copy="workspace.editor"></option><option value="admin" data-copy="setup.role.admin"></option>
         </select>
-        <button>Save share</button>
+        <button data-copy="workspace.share"></button>
       </form>
     </section>
     <section id="activity" hidden>
-      <div class="row"><h2>Project activity</h2><label><input type="checkbox" id="marked"> Marked only</label></div>
+      <div class="row"><h2 data-copy="workspace.activity"></h2><label><input type="checkbox" id="marked"> <span data-copy="workspace.marked"></span></label></div>
       <form id="post">
-        <input name="message" placeholder="Write an update" aria-label="Update" required>
-        <button>Post</button>
+        <input name="message" data-placeholder="workspace.update" data-aria-label="workspace.update" required>
+        <button data-copy="workspace.post"></button>
       </form>
       <div id="feed" aria-live="polite"></div>
     </section>
@@ -57,34 +65,34 @@
   <article data-view="bridge" aria-live="polite"></article>
 </main>
 <details data-view="bridge">
-  <summary>Setup / Storage</summary>
-  <p>Vibe only · Enter binding and environment variable names. Keep credentials out of this form.</p>
+  <summary data-copy="workspace.storage"></summary>
+  <p data-copy="workspace.storageHelp"></p>
   <form id="storage">
     <div id="providers"></div>
-    <button value="test">Test</button> <button value="save">Save</button>
+    <button value="test" data-copy="workspace.test"></button> <button value="save" data-copy="workspace.save"></button>
     <output></output>
   </form>
 </details>
 <script type="module">
+  import { t } from "/vibe/i18n.mjs";
+  import { browserLanguage } from "/vibe/languages.mjs";
   await import("/vibe/help.mjs");
   // Each server serves /vibe/ with its own project API and client assets.
   try {
     const response = await fetch("/api/capabilities?view=workspace");
-    if (!response.ok) throw new Error("Could not load workspace capabilities.");
+    if (!response.ok) throw new Error();
     const info = await response.json();
     const { capabilities } = info;
     const { mountTrust } = await import("/vibe/trust.mjs");
     mountTrust(info);
     if (capabilities?.coding) {
-      const { t } = await import("/vibe/i18n.mjs");
-      const { browserLanguage } = await import("/vibe/languages.mjs");
       const link = document.getElementById("coding");
       link.textContent = t("coding.title", browserLanguage());
       link.hidden = false;
     }
     const view = capabilities?.multi_tenant_workspaces ? "workspace"
       : capabilities?.shared_projects ? "bridge" : null;
-    if (!view) throw new Error("No supported workspace available.");
+    if (!view) throw new Error();
     for (const element of document.querySelectorAll("[data-view]")) {
       if (element.dataset.view !== view) element.remove();
     }
@@ -94,8 +102,8 @@
     document.head.append(style);
     await import(`/vibe/${view}.js`);
   } catch (error) {
-    document.body.replaceChildren(document.getElementById("error"));
-    document.getElementById("error").textContent = error.message;
+    document.querySelector("main").hidden = true;
+    document.getElementById("error").textContent = t("workspace.unavailable", browserLanguage());
   } finally {
     document.body.hidden = false;
   }

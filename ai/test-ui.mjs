@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync, readdirSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { setupComplete, shouldOpenWorkspace } from "../website/public/vibe/onboarding.mjs";
+import { profileTheme } from "../website/public/vibe/ui.mjs";
+import { t } from "../website/public/vibe/i18n.mjs";
+
+const web = new URL("../website/public/vibe/", import.meta.url);
+const read = file => readFileSync(new URL(file, web), "utf8");
+const user = { email: "member@example.org" };
+const url = path => new URL(path, "https://vibe.blasto.dev");
+const ready = { steps: [{ status: "complete" }, { status: "optional" }] };
+
+test("workspace entry requires a session and positive walkthrough evidence", () => {
+  for (const walk of [null, {}, { steps: [] }, { steps: [{ status: "optional" }] },
+    { steps: [...ready.steps, { status: "pending" }] }, { steps: [{ status: "unknown" }] }]) {
+    assert.equal(setupComplete(walk), false);
+    assert.equal(shouldOpenWorkspace(user, walk, url("/")), false);
+  }
+  for (const walk of [ready, { dismissed: true, steps: [{ status: "pending" }] }]) {
+    assert.equal(shouldOpenWorkspace(null, walk, url("/")), false);
+    assert.equal(shouldOpenWorkspace(user, walk, url("/")), true);
+    for (const path of ["/?settings=1", "/?locale=es&settings=1", "/vibe/setup.html", "/vibe/", "/settings",
+      "/#help/docs", "/?help=assistant", "/?sso_error=ACCESS_DENIED", "/#password_reset=token", "/#invite=token"]) {
+      assert.equal(shouldOpenWorkspace(user, walk, url(path)), false, path);
+    }
+  }
+});
+
+test("the header and walkthrough both open the workspace and Settings returns explicitly", () => {
+  const setup = read("setup.html");
+  const header = html => html.match(/<header[\s\S]*?<\/header>/)[0];
+  const primary = /<a class="btn btn-primary[^"]*"[^>]*href="\/vibe\/"[^>]*data-copy="ui.openWorkspace"/;
+  assert.match(header(setup), primary);
+  assert.match(setup.match(/<section id="guide"[\s\S]*?<\/section>/)[0], primary);
+  assert.match(header(read("index.html")), /href="\/\?settings=1" data-copy="ui.settings"/);
+  assert.match(setup, /data-copy="ui.appearance"[\s\S]*data-blasto-theme-control/);
+  assert.equal(t("ui.openWorkspace", "en"), "Open Workspace");
+  assert.equal(t("ui.openWorkspace", "es"), "Abrir el espacio de trabajo");
+  for (const file of ["index", "setup", "coding", "vcs", "idea-generator"]) {
+    const bar = header(read(file + ".html"));
+    assert.match(bar, /blasto-topbar/);
+    assert.match(bar, /id="app-switcher"/);
+    assert.match(bar, /class="app-actions"/);
+  }
+});
+
+test("every screen loads the synchronous theme script before styles, including recovery", () => {
+  for (const file of [...readdirSync(web).filter(file => file.endsWith(".html")), "../../../ai/settings.html"]) {
+    const html = read(file);
+    assert.match(html, /<html data-module="vibe"/, file);
+    assert.match(html, /<head>\s*<meta charset="utf-8">\s*<script src="[^"]*theme-head.js"><\/script>\s*<link rel="stylesheet" href="[^"]*blasto-ui.css">/, file);
+    assert.match(html, /<script src="[^"]*blasto-ui.js">/, file);
+    assert.match(html, /<script type="module" src="[^"]*ui.mjs">/, file);
+    assert.equal(html.match(/<main\b/g).length, 1, file);
+  }
+  assert.equal(read("../../../vendor/branding/ui/theme-head-snippet.html"), "<script>\n" + read("theme-head.js") + "</script>\n");
+  assert.ok(read("blasto-ui.css").includes(read("../../../vendor/branding/tokens/brand-tokens.css").trim()));
+});
+
+test("theme bootstrap prefers the domain cookie, then storage, then system", () => {
+  for (const [cookie, cached, expected] of [["dark", "light", "dark"], ["system", "dark", "system"],
+    ["", "light", "light"], ["", "bad", "system"], ["", null, "system"]]) {
+    const root = { setAttribute(key, value) { this[key] = value; } };
+    runInNewContext(read("theme-head.js"), {
+      document: { cookie: "other=1; blasto_theme_preference=" + cookie, documentElement: root },
+      localStorage: { getItem(key) { assert.equal(key, "blasto.theme_preference"); return cached; } },
+    });
+    assert.equal(root["data-theme"], expected);
+  }
+});
+
+test("Blasto UI caches a choice on Blasto hosts, with a host-only cookie elsewhere", () => {
+  for (const hostname of ["vibe.blasto.dev", "vibe.example.org"]) {
+    const root = { setAttribute(key, value) { this[key] = value; }, getAttribute(key) { return this[key]; } };
+    const document = { documentElement: root, cookie: "", querySelectorAll: () => [], dispatchEvent() {} };
+    const window = { matchMedia: () => ({ matches: true }) };
+    const cache = new Map();
+    runInNewContext(read("blasto-ui.js"), { window, document, CustomEvent,
+      localStorage: { setItem: (key, value) => cache.set(key, value) }, location: { hostname, protocol: "https:" } });
+    assert.equal(window.BlastoUI.version, "2.0.0");
+    assert.equal(window.BlastoUI.setPreference("system"), "dark");
+    assert.equal(window.BlastoUI.setPreference("light"), "light");
+    assert.equal(root["data-theme"], "light");
+    assert.equal(cache.get("blasto.theme_preference"), "light");
+    assert.match(document.cookie, /^blasto_theme_preference=light; Path=\/; .*SameSite=Lax.*; Secure$/);
+    assert.equal(document.cookie.includes("; Domain=.blasto.dev"), hostname === "vibe.blasto.dev");
+  }
+});
+
+test("profile reads never echo a write or overwrite a newer choice, failures offer retry", async () => {
+  const applied = [], notices = [], writes = [];
+  let choose, fail = false;
+  const ui = {
+    initTheme({ onChange }) { choose = onChange; },
+    setPreference(value, opts) { assert.equal(opts.notify, false); applied.push(value); },
+    toast(message, options) { notices.push(options); return { dismiss() {} }; },
+  };
+  const profile = profileTheme(ui, key => t(key, "es"), async (path, opts) => {
+    assert.equal(path, "/api/profile/theme");
+    if (!opts.method) return Response.json({ theme_preference: "dark" });
+    assert.equal(opts.method, "PUT");
+    writes.push(JSON.parse(opts.body));
+    if (fail) throw Error();
+    return Response.json(writes.at(-1));
+  });
+  await profile.load();
+  assert.deepEqual(applied, ["dark"]);
+  assert.deepEqual(writes, []);
+  const loading = profile.load();
+  await Promise.all([loading, choose("light")]);
+  assert.deepEqual(applied, ["dark"]);
+  assert.deepEqual(writes, [{ theme_preference: "light" }]);
+  fail = true;
+  await choose("system");
+  assert.equal(notices.at(-1).kind, "warning");
+  fail = false;
+  await notices.at(-1).action.onClick();
+  assert.equal(notices.at(-1).kind, "success");
+  profile.stop();
+  await choose("dark");
+  assert.equal(writes.length, 3);
+});

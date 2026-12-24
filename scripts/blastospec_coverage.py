@@ -90,6 +90,8 @@ def norm(p):
 
 def spec_paths(text):
     paths = {norm(m) for m in re.findall(r"/(?:api|v1)/[A-Za-z0-9_/:{}絵子$.-]*".replace("絵子", ""), text)}
+    # Core SSO also declares paths outside /api and /v1, such as /authorize.
+    paths.update(norm(p) for p in re.findall(r'"path"\s*:\s*"(/[^"]*)"', text))
     for m in re.finditer(r"\b(?:" + METHODS + r") (/\S+)", text):
         paths.add(norm(m.group(1).strip("\"',")))
     return paths
