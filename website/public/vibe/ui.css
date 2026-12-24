@@ -1,4 +1,4 @@
-:root { --blasto-topbar-h: 48px; scroll-padding-top: 64px }
+:root { --blasto-topbar-h: 56px; scroll-padding-top: 72px }
 body { margin: 0; padding-bottom: max(32px, env(safe-area-inset-bottom)); --content: 70rem }
 body > :where(main, h1, p, details, section, output, .project-tools, #tabs, #counts, footer) {
   width: min(calc(100% - 2 * clamp(12px, 4vw, 32px)), var(--content));

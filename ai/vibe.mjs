@@ -1,4 +1,4 @@
-import { uiAssets } from "./app-switcher.mjs";
+import { switcherAssets, uiAssets } from "./app-switcher.mjs";
 import { protect } from "./licensing.mjs";
 // The sample reviewer remains offline. Only --serve opens a local listener.
 import { createServer } from "node:http";
@@ -201,7 +201,7 @@ export function createVibeServer(options) {
 
 export function createRecoveryServer(dir = process.env.VIBE_DATA_DIR || join(homedir(), ".blasto", "vibe")) {
   const settings = readFileSync(new URL("settings.html", import.meta.url), "utf8");
-  const assets = new Map([...uiAssets.keys(), "datetime.mjs", "languages.mjs", "i18n.mjs", "locales/en.json", "locales/es.json"]
+  const assets = new Map([...uiAssets.keys(), ...switcherAssets.keys(), "datetime.mjs", "languages.mjs", "i18n.mjs", "locales/en.json", "locales/es.json"]
     .map(name => ["/" + name, readFileSync(new URL("../website/public/vibe/" + name, import.meta.url))]));
   const engine = createRecovery(dir);
   engine.boot();
@@ -228,7 +228,7 @@ export function createRecoveryServer(dir = process.env.VIBE_DATA_DIR || join(hom
       return reply(403, { error: "Local requests only" });
     const path = req.url.split("?")[0];
     if (req.method === "GET" && assets.has(path)) {
-      res.setHeader("Content-Type", path.endsWith(".json") ? "application/json" : path.endsWith(".css") ? "text/css" : "text/javascript");
+      res.setHeader("Content-Type", path.endsWith(".json") ? "application/json" : path.endsWith(".css") ? "text/css" : path.endsWith(".svg") ? "image/svg+xml" : "text/javascript");
       return res.end(assets.get(path));
     }
     if (req.method === "GET" && ["/", "/settings"].includes(path)) {

@@ -17,11 +17,13 @@
 </head>
 <body>
 <header class="app-bar blasto-topbar">
-  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></div></div>
-  <div class="app-actions">
-    <a href="/vibe/" data-copy="vcs.workspace"></a>
-    <a href="/?settings=1" data-copy="ui.settings"></a>
-  </div>
+  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span><i aria-hidden="true">▾</i></div></div>
+  <nav class="blasto-topbar-nav" data-aria-label="ui.nav">
+    <div class="app-actions">
+      <a href="/vibe/" data-copy="vcs.workspace"></a>
+      <a href="/?settings=1" data-copy="ui.settings"></a>
+    </div>
+  </nav>
 </header>
 <div class="project-tools row">
     <select id="projects" data-aria-label="coding.project"></select>

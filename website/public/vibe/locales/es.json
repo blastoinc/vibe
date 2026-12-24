@@ -24,6 +24,7 @@
   "ui.themeLocal": "El tema se aplicó aquí. No se pudo guardar en Blasto Core.",
   "ui.menu": "Menú",
   "ui.settings": "Configuración",
+  "ui.nav": "Vibe",
   "ui.openWorkspace": "Abrir el espacio de trabajo",
   "ui.active": "En curso",
   "ui.offline": "Sin conexión",

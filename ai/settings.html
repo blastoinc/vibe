@@ -9,6 +9,8 @@
 <script type="module" src="./ui.mjs"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blasto Vibe</title>
+<link rel="stylesheet" href="./app-switcher.css">
+<script type="module" src="./app-switcher.mjs"></script>
 <style>
 body{--content:52rem}
 header strong{color:var(--blasto-module-accent-text)}
@@ -24,7 +26,13 @@ ul{padding:0;margin:0}
 </style>
 </head>
 <body>
-<header class="blasto-topbar"><strong>Blasto Vibe</strong> / &nbsp; <span data-key="settings"></span></header>
+<header class="app-bar blasto-topbar">
+  <div id="app-switcher"><div class="app-brand"><img src="./repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span><i aria-hidden="true">▾</i></div></div>
+  <nav class="blasto-topbar-nav" data-aria-label="ui.nav">
+    <span data-key="settings"></span>
+    <div class="app-actions"></div>
+  </nav>
+</header>
 <main>
 <h1 data-key="heading">{{heading}}</h1>
 <section>

@@ -224,7 +224,7 @@ export default {
       const headers = new Headers(request.headers);
       headers.delete(SWITCHER);
       if (switching) {
-        headers.set(SWITCHER, JSON.stringify(candidates(result, env)));
+        headers.set(SWITCHER, JSON.stringify(candidates(result, env, new URL(request.url).host)));
       }
       request = new Request(request, { headers });
     }

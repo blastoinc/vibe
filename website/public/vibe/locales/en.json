@@ -24,6 +24,7 @@
   "ui.themeLocal": "Theme applied here. Could not save it in Blasto Core.",
   "ui.menu": "Menu",
   "ui.settings": "Settings",
+  "ui.nav": "Vibe",
   "ui.openWorkspace": "Open Workspace",
   "ui.active": "Active",
   "ui.offline": "Offline",
