@@ -3,6 +3,7 @@ import { localizePage, showSuspension, translatedValue } from "./i18n.mjs";
 import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
+import { activitySteps } from "./activity.mjs";
 
 const { copy, lang } = localizePage();
 const c = (key, values) => copy("coding." + key, values);
@@ -366,19 +367,15 @@ async function inspect() {
   selectionChanged();
 }
 function showActivity(job) {
-  const open = [...$("activity").querySelectorAll("details")].map(item => item.open);
-  let index = 0;
-  const events = (job.events ?? []).map(event => {
-    if (!["thinking", "command", "tool_call", "file_edit"].includes(event.type)) return node("p", {}, event.summary ?? "");
-    const thought = event.type === "thinking", input = event.data?.input;
-    const name = String(input?.file_path || input?.command || event.summary || "").slice(0, 110);
-    return node("details", { open: open[index++] ?? false },
-      node("summary", {}, thought ? c("thinking") : c("tool_command", { name })),
-      node("pre", {}, thought ? event.summary ?? "" : JSON.stringify(event.data, null, 2) ?? ""));
-  });
-  $("activity").replaceChildren(...(events.length || job.status === "running" ? [node("h3", {}, c("live_activity"))] : []),
-    ...(job.status === "running" ? [node("p", { className: "good" }, c("in_progress"))] : []), ...events,
-    ...(job.error ? [node("pre", { className: "minus" }, job.error)] : []));
+  const open = $("activity").querySelector("details")?.open ?? false;
+  const steps = activitySteps(job).map(({ step, text, current }) => text ? node("p", { className: "message" }, text) :
+    node("p", { className: current ? "good" : "step" }, c("activity." + step + (current || step === "writing" ? "" : "_done"))));
+  const raw = (job.events ?? []).map(event => [event.summary, event.data && JSON.stringify(event.data, null, 2)].filter(Boolean).join("\n"))
+    .filter(Boolean).map(text => node("pre", {}, text));
+  if (job.error) raw.unshift(node("pre", { className: "minus" }, job.error));
+  $("activity").replaceChildren(...(steps.length || raw.length ? [node("h3", {}, c("live_activity"))] : []), ...steps,
+    ...(job.error ? [node("p", { className: "bad" }, c("task_failed"))] : []),
+    ...(raw.length ? [node("details", { open }, node("summary", {}, c("technical_details")), ...raw)] : []));
 }
 function showOutput(job) {
   const parts = [];

@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { setupComplete, shouldOpenWorkspace } from "../website/public/vibe/onboarding.mjs";
 import { profileTheme } from "../website/public/vibe/ui.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
+import { activityStep, activitySteps, messageText } from "../website/public/vibe/activity.mjs";
 
 const web = new URL("../website/public/vibe/", import.meta.url);
 const read = file => readFileSync(new URL(file, web), "utf8");
@@ -194,6 +195,98 @@ test("coding machines can pause and resume, and Bots chat jobs stay filtered", (
   assert.equal(t("coding.delete", "es"), "Eliminar");
   assert.equal(t("coding.confirm_delete_machine", "en"), "Delete revoked machine {{id}}?");
   assert.equal(t("coding.confirm_delete_machine", "es"), "¿Desea eliminar la máquina revocada {{id}}?");
+});
+
+test("coding events map to plain-language steps", () => {
+  const command = (command, type = "command") => activityStep({ type, data: { name: "Bash", input: { command } } });
+  const tool = (name, input) => activityStep({ type: "tool_call", data: { name, input } });
+  for (const [step, commands] of Object.entries({
+    reading: ["cat test/build.js", "sed -n 1,20p a.js", "cat a.js 2>/dev/null", "ls -la"],
+    searching: ["rg 'a|b' src", "cd /repo && grep -rn test .", "find . -name '*.js'", ["bash", "-lc", "rg foo"]],
+    editing: ["apply_patch <<EOF", "sed -i s/a/b/ a.js", "cat > a.js <<EOF\nnpm test", "mkdir -p src"],
+    checks: ["npm test", "CI=1 npm run lint", "cargo test", "npx tsc --noEmit", "bash -lc 'cd app && npm run build'", "node ai/test-ui.mjs"],
+    changes: ["git diff", "gh pr view 12"],
+    web: ["curl https://example.org"],
+    command: ["npm ci", "docker ps", "", undefined],
+  })) for (const value of commands) {
+    assert.equal(command(value), step, String(value));
+    assert.equal(command(value, "tool_call"), step, String(value));
+  }
+  for (const [name, step] of Object.entries({ Read: "reading", Grep: "searching", Glob: "searching", Edit: "editing", MultiEdit: "editing",
+    Write: "editing", apply_patch: "editing", WebSearch: "web", WebFetch: "web", TodoWrite: "planning", run_tests: "checks",
+    mcp__github__get_file: "changes", Mystery: "tool" })) assert.equal(tool(name), step, name);
+  assert.equal(activityStep({ type: "command", summary: "npm test" }), "checks");
+  assert.equal(activityStep({ type: "tool_call", summary: "Read src/a.js" }), "reading");
+  assert.equal(activityStep({ type: "tool_call", data: { input: { file_path: "/a.js" } } }), "reading");
+  assert.equal(activityStep({ type: "thinking" }), "thinking");
+  assert.equal(activityStep({ type: "file_edit" }), "editing");
+  assert.equal(activityStep({ type: "message" }), "writing");
+  assert.equal(activityStep({ type: "tool_result" }), "working");
+
+  const events = ["thinking", "thinking", "file_edit", "tool_result", "file_edit"].map(type => ({ type }));
+  assert.deepEqual(activitySteps({ status: "running", events }), [{ step: "thinking", current: false }, { step: "editing", current: true }]);
+  assert.deepEqual(activitySteps({ status: "review", events }), [{ step: "thinking", current: false }, { step: "editing", current: false }]);
+  assert.deepEqual(activitySteps({ status: "running" }), [{ step: "working", current: true }]);
+  assert.deepEqual(activitySteps({ status: "waiting" }), []);
+  const status = { type: "status", summary: "running" }, message = { type: "message", summary: "I'll run the tests." };
+  const note = { text: message.summary, current: false }, working = { step: "working", current: true };
+  assert.deepEqual(activitySteps({ status: "running", events: [status] }), [working]);
+  assert.deepEqual(activitySteps({ status: "review", events: [status] }), []);
+  assert.deepEqual(activitySteps({ status: "running", events: [{ type: "file_edit" }, status, { type: "stdout", summary: "log" }] }),
+    [{ step: "editing", current: true }]);
+  assert.deepEqual(activitySteps({ status: "running", events: [message, message, status] }), [note, working]);
+  assert.deepEqual(activitySteps({ status: "review", events: [message, { type: "result", summary: "raw" }] }), [note]);
+});
+
+test("coding messages show readable prose and hide JSON, code and logs", () => {
+  for (const text of ["I'll update the login form and rerun the tests.", "Done.", "$5 plans now show up.", "Voy a actualizar el formulario.",
+    "I'll call `save({ id });` next.", "Two fixes:\n- Import the helper\n- Let me check src/a.js", "Error handling is fixed; tests pass."])
+    assert.equal(messageText(text), text);
+  for (const text of ['{"ok":true}', " [1, 2]", "```js\nconst a = 1;\n```", "const a = 1;\nreturn a;", "", undefined,
+    "2026-12-24T10:00:00Z start\n2026-12-24T10:00:01Z stop", "src/a.js:12:3: error TS1005", "diff --git a/a.js b/a.js\n@@ -1 +1 @@"])
+    assert.equal(messageText(text), "", String(text));
+  assert.equal(messageText("I updated the login form and its tests:\n```js\nlet a;\n```"), "I updated the login form and its tests:");
+  assert.equal(messageText("a".repeat(300)), "a".repeat(300));
+  assert.equal(messageText("😀".repeat(400)), "😀".repeat(299) + "…");
+});
+
+test("Live activity keeps raw commands, payloads and errors in one closed toggle", () => {
+  const source = read("coding.js").match(/function showActivity\(job\) \{[\s\S]*?\n\}/)[0];
+  const node = (tag, props, ...children) => ({ tag, ...props, children });
+  const text = item => typeof item === "string" ? item : item.children.map(text).join("\n");
+  for (const lang of ["en", "es"]) {
+    let shown = [];
+    const activity = { querySelector: tag => shown.find(item => item.tag === tag), replaceChildren(...items) { shown = items; } };
+    const show = runInNewContext("(" + source + ")", { activitySteps, node, $: () => activity, c: key => t("coding." + key, lang) });
+    const job = { status: "running", error: "SECRET stack", events: [
+      { type: "thinking", summary: "SECRET thought" },
+      { type: "tool_call", summary: "SECRET", data: { name: "Read", input: { file_path: "/SECRET.js" } } },
+      { type: "command", summary: "npm test SECRET", data: { input: { command: "npm test SECRET" } } },
+      { type: "other", summary: "SECRET log" },
+      { type: "message", summary: "I'll update the login form." },
+      ...["stdout", "result", "error", "diff", "status"].map(type => ({ type, summary: "SECRET " + type })),
+      { type: "message", summary: '{"SECRET":true}' },
+      { type: "status", summary: "running" },
+    ] };
+    show(job);
+    assert.equal(shown.filter(item => item.tag === "details").length, 1);
+    const details = shown.at(-1);
+    assert.equal(details.tag, "details");
+    assert.equal(details.open, false);
+    assert.equal(details.children.length, 14);
+    const visible = [...shown.slice(0, -1), details.children[0]].map(text);
+    const phrases = keys => keys.map(key => t("coding." + key, lang));
+    assert.deepEqual(visible, [...phrases(["live_activity", "activity.thinking_done", "activity.reading_done", "activity.checks_done"]),
+      "I'll update the login form.", ...phrases(["activity.writing", "task_failed", "technical_details"])]);
+    assert.equal(visible.filter(line => line.endsWith("…")).length, 1);
+    details.open = true;
+    show(job);
+    assert.equal(shown.at(-1).open, true, "a refresh keeps the user's choice");
+    show({ status: "review", events: [{ type: "message", summary: "[1]" }] });
+    assert.equal(text(shown[1]), t("coding.activity.writing", lang));
+    show({ status: "waiting" });
+    assert.equal(shown.length, 0);
+  }
 });
 
 test("profile reads never echo a write or overwrite a newer choice, failures offer retry", async () => {
