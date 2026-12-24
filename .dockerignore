@@ -51,6 +51,7 @@
 !blasto/blasto-runtime.mjs
 !blasto/blasto-node.mjs
 !blasto/coding-jobs.mjs
+!blasto/projects.mjs
 !generated/blasto/program.wasm
 !package.json
 !package-lock.json
