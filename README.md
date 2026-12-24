@@ -412,3 +412,10 @@ Existing accounts can still sign in.
 
 For offline development or CI only, `BLASTO_INVITE_CODES` replaces redemption
 with a comma-separated list of reusable codes. This logs one warning per isolate. Leave it unset in production.
+
+## Optional Turnstile
+
+Browser login, signup, password reset and waitlist can use Cloudflare Turnstile.
+Leave `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` unset to keep those forms
+working without a widget. Set both keys to enforce verification. Keep the secret
+in the host secret manager. Do not commit Turnstile keys.

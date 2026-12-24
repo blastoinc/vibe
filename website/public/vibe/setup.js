@@ -9,6 +9,8 @@ async function api(path, data, method = data ? "POST" : "GET") {
     body: JSON.stringify(data) });
   const result = await response.json();
   if (!response.ok) {
+    const turnstileCode = [result.code, result.error].find(value => typeof value === "string" && value.startsWith("TURNSTILE_"));
+    if (turnstileCode) throw Error(copy("signup." + turnstileCode));
     if (path === "auth/signup" || path === "v1/waitlist") {
       throw Error(result.message ? copy("signup." + result.error) : copy("signup.failed"));
     }
@@ -16,11 +18,62 @@ async function api(path, data, method = data ? "POST" : "GET") {
   }
   return result;
 }
+let turnstileKey = "";
+const turnstileWidgets = new Map();
+function turnstileAction(next) {
+  return ["login", "signup", "forgot-password", "reset-password"].includes(next) ? next : "login";
+}
+function resetTurnstile(form) {
+  const id = turnstileWidgets.get(form.id);
+  if (id && window.turnstile) turnstile.reset(id);
+}
+function renderTurnstile(form, actionName) {
+  const box = form.querySelector(".cf-turnstile");
+  if (!box || !window.turnstile || !turnstileKey) return;
+  const previousAction = box.dataset.action;
+  box.dataset.sitekey = turnstileKey;
+  box.dataset.action = actionName;
+  const previous = turnstileWidgets.get(form.id);
+  if (previous) turnstile.remove(previous);
+  else if (box.querySelector("iframe") && previousAction === actionName) return;
+  else box.replaceChildren();
+  turnstileWidgets.set(form.id, turnstile.render(box, { sitekey: turnstileKey, action: actionName }));
+}
+async function mountTurnstile(siteKey) {
+  if (!siteKey || turnstileKey) return;
+  turnstileKey = siteKey;
+  for (const [form, actionName] of [[el("access"), turnstileAction(action)], [el("waitlist"), "waitlist"]]) {
+    if (form.querySelector(".cf-turnstile")) continue;
+    const box = document.createElement("div");
+    box.className = "cf-turnstile";
+    box.dataset.sitekey = siteKey;
+    box.dataset.action = actionName;
+    form.insertBefore(box, form.querySelector("button"));
+  }
+  await new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+    script.async = true;
+    script.defer = true;
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.append(script);
+  });
+  const ready = () => {
+    renderTurnstile(el("access"), turnstileAction(action));
+    renderTurnstile(el("waitlist"), "waitlist");
+  };
+  if (window.turnstile?.ready) turnstile.ready(ready);
+  else ready();
+}
 function on(id, fn, event = "click") {
   el(id).addEventListener(event, async e => {
     e.preventDefault();
     notice("");
-    try { await fn(); } catch (error) { notice(error.message); }
+    try { await fn(); } catch (error) {
+      notice(error.message);
+      resetTurnstile(e.target.closest("form") || el("access"));
+    }
   });
 }
 const links = new URLSearchParams(location.hash.slice(1));
@@ -42,6 +95,7 @@ function show(next) {
     [fields.token, next === "signup"],
   ]) field.disabled = field.parentElement.hidden = !visible;
   el("requestInvite").hidden = next !== "signup";
+  renderTurnstile(el("access"), turnstileAction(next));
   fields.password.autocomplete = next === "login" ? "current-password" : "new-password";
   if (next === "signup") fields.token.value = links.get("invite") || "";
   for (const id of ["signup", "login"]) el(id).hidden = next === id;
@@ -55,8 +109,12 @@ on("waitlist", async () => {
   try {
     await api("v1/waitlist", { ...Object.fromEntries(new FormData(form)), language: lang });
     form.reset();
+    resetTurnstile(form);
     notice(copy("signup.sent"));
-  } catch (error) { notice(error.message); }
+  } catch (error) {
+    notice(error.message);
+    resetTurnstile(form);
+  }
   finally { form.inert = false; }
 }, "submit");
 on("access", async () => {
@@ -128,7 +186,8 @@ async function refresh(dismissed) {
   }
 }
 async function load() {
-  const { user, ownerNeeded, help_scope } = await api("auth/me");
+  const { user, ownerNeeded, help_scope, turnstile_site_key } = await api("auth/me");
+  await mountTurnstile(turnstile_site_key);
   helpSession(help_scope);
   if (!user) return show(ownerNeeded ? "signup" : "login");
   el("auth").hidden = true;
@@ -162,6 +221,9 @@ on("preferences", async () => {
   await api("notifications/email/preferences", data, "PUT");
   notice("Preferences saved.");
 }, "submit");
+if (links.has("password_reset") || links.has("email_verification") || links.has("invite")) {
+  api("auth/me").then(me => mountTurnstile(me.turnstile_site_key)).catch(() => {});
+}
 if (links.has("password_reset")) show("reset-password");
 else if (links.has("email_verification")) show("verify-email/confirm");
 else if (links.has("invite")) show("signup");

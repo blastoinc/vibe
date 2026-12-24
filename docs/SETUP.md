@@ -73,6 +73,8 @@ For offline fixtures and CI only, set `BLASTO_INVITE_CODES` to a comma-separated
 
 Set `VIBE_OWNER_KEY` to a long random secret via your host's secret manager before first public startup. Otherwise a temporary signup key is printed locally. Only the first account can claim ownership. Web sessions use HTTP-only cookies. HTTPS enables Secure cookies. Browser and mobile sessions expire after seven days.
 
+Cloudflare Turnstile is optional. Leave `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` unset to keep login, signup, password reset and waitlist working without a widget. To enable it, set both values from a Turnstile widget for this hostname. The site key is public. Keep the secret key in the Worker or server secret manager and never commit either value. If only one key is set, or `TURNSTILE_REQUIRED=true` without both keys, those browser forms fail closed. Native apps that sign in with `mobile: true` and bearer API calls do not use the widget.
+
 ## 3. Enable Cloudflare Email Sending
 
 Use a Cloudflare account that controls blasto.dev or substitute your own domain throughout. From a terminal authenticated to that account run
