@@ -124,7 +124,7 @@ async function withCoreSignIn() {
       if (!user) {
         const wantsHtml = req.method === "GET" && (req.headers.accept || "").includes("text/html") && !url.pathname.startsWith("/api/");
         if (wantsHtml) {
-          res.writeHead(302, { Location: "/api/auth/sso/login", "Cache-Control": "no-store" });
+          res.writeHead(302, { Location: "/", "Cache-Control": "no-store" });
           return res.end();
         }
         res.writeHead(401, { "Content-Type": "application/json", "Cache-Control": "no-store" });

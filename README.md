@@ -385,8 +385,10 @@ Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on
 
 Use the same private `VIBE_DB`, `CORE_URL` and `VIBE_CORE_USER_TOKENS`
 configuration described above on the account, workspace, bridge and source
-control servers. Use a verified account and a personal Blasto Core bearer
-with `fleet:manage`. Keep the bridge and provider credentials isolated per
+control servers. Use a verified account. Prefer a personal Blasto Core bearer
+with `fleet:manage`. When that mapping is missing, a verified owner or admin
+may use `CORE_API_TOKEN` with the verified email. Members still need a personal
+token. Keep the bridge and provider credentials isolated per
 installation. A project share grants no access to another user's controls.
 In a guarded workspace, share with the verified email of the recipient.
 
@@ -428,7 +430,7 @@ Then configure the Vibe account server and workspace server.
 
 | Setting | Value |
 | --- | --- |
-| `CORE_SSO_URL` | HTTPS address of Core, on the same origin as its token issuer. Setting it turns Core sign-in on. Unauthenticated browser visits redirect to Core. |
+| `CORE_SSO_URL` | HTTPS address of Core, on the same origin as its token issuer. Setting it turns Core sign-in on. Unauthenticated browser visits open Vibe sign-in, with Forgot password opening Core recovery. |
 | `CORE_SSO_CLIENT_ID` | Client ID in Core. Default `vibe`. |
 | `CORE_SSO_CLIENT_SECRET` | Client secret. Required, because Core confirms sessions only for clients with a secret. |
 | `CORE` | Optional Worker service binding to Core for server calls. |

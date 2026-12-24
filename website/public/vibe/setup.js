@@ -99,10 +99,11 @@ const links = new URLSearchParams(location.hash.slice(1));
 const ssoError = new URLSearchParams(location.search).get("sso_error");
 if (!location.hash.startsWith("#help/")) history.replaceState(null, "", "/" + location.search);
 const fields = el("access").elements;
-const actions = { login: copy("signup.login"), signup: copy("signup.signup"), "forgot-password": "Request password reset",
-  "reset-password": "Reset password", "verify-email/confirm": "Verify email" };
+const actions = { login: copy("signup.login"), signup: copy("signup.signup"), "forgot-password": copy("signup.forgotRequest"),
+  "reset-password": copy("signup.reset"), "verify-email/confirm": "Verify email" };
 let action;
 let sso = false;
+let passwordResetUrl = "";
 function show(next) {
   action = next;
   el("workspace").hidden = el("logout").hidden = true;
@@ -124,10 +125,18 @@ function show(next) {
   el("sso").hidden = !sso;
   el("ssoOther").hidden = !(sso && ssoError === "ACCESS_DENIED");
   el("access").hidden = el("choices").hidden = sso;
+  el("forgotRow").hidden = !(sso || next === "login");
 }
 on("login", () => show("login"));
 on("signup", () => show("signup"));
-on("forgot", () => show("forgot-password"));
+on("forgot", () => {
+  if (sso) {
+    if (passwordResetUrl) location.assign(passwordResetUrl);
+    else showAuthFailure(copy("sso.MANAGED_BY_CORE"));
+    return;
+  }
+  show("forgot-password");
+});
 on("waitlist", async () => {
   const form = el("waitlist");
   form.inert = true;
@@ -149,10 +158,10 @@ on("access", async () => {
   await api("auth/" + action, data);
   if (action === "forgot-password") {
     show("login");
-    notice("If the account exists, check your email for a reset link.");
+    notice(copy("signup.resetSent"));
   } else {
     await load();
-    if (action === "reset-password") notice("Password updated. Sign in again.");
+    if (action === "reset-password") notice(copy("signup.resetDone"));
     if (action === "verify-email/confirm") notice("Email verified.");
   }
 }, "submit");
@@ -211,8 +220,9 @@ async function refresh(dismissed) {
   }
 }
 async function load() {
-  const { user, ownerNeeded, help_scope, turnstile_site_key, sso_enabled, sso_login_url, sso_logout_url } = await api("auth/me");
+  const { user, ownerNeeded, help_scope, turnstile_site_key, sso_enabled, sso_logout_url, password_reset_url } = await api("auth/me");
   sso = sso_enabled === true;
+  passwordResetUrl = typeof password_reset_url === "string" ? password_reset_url : "";
   try { await mountTurnstile(turnstile_site_key); } catch { turnstileKey = ""; }
   helpSession(help_scope);
   window.dispatchEvent?.(new Event("vibe-auth"));
@@ -222,7 +232,7 @@ async function load() {
       if (sso_logout_url) el("ssoOtherLink").href = sso_logout_url;
       try { showAuthFailure(copy("sso." + ssoError)); }
       catch { showAuthFailure(copy("signup.sso")); }
-    } else if (sso) location.assign(sso_login_url || "/api/auth/sso/login");
+    }
     return;
   }
   el("auth").hidden = true;

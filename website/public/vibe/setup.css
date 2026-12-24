@@ -10,6 +10,8 @@ input { accent-color:#006756 }
 button { cursor:pointer; font:inherit; font-weight:600; border:none; border-radius:9px; padding:.6rem .9rem; margin:.2rem; background:#006756; color:white }
 #sso a { display:block; padding:.8rem 1rem; border-radius:9px; background:#006756; color:white; font-weight:600; text-align:center }
 nav button,header button,#dismiss { background:#e6efed; color:#174c46 }
+#forgotRow { margin:.75rem 0 0 }
+#forgot.forgot-link { display:inline-block; background:transparent; color:#006756; font-weight:700; text-decoration:underline; padding:.35rem 0; margin:0 }
 button:hover { text-decoration:underline }
 ol,ul { padding-left:1.4rem }
 li { padding:.7rem 0; border-top:1px solid #e4edeb }
