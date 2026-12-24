@@ -79,10 +79,10 @@ test("Blasto hosts fill missing switcher URLs from sibling origins", () => {
   assert.equal(configured.find(app => app.id === "vibe").web_url, "https://vibe.dev.blasto.dev");
   assert.deepEqual(fallbackApps("vibe.blasto.dev").map(app => app.id), ids);
   assert.deepEqual(resolveApps([{ id: "core", name: "Blasto Core", icon_key: "core", web_url: instance_urls.core }],
-    "vibe.dev.blasto.dev").map(app => app.web_url), [
-    "https://command.dev.blasto.dev", instance_urls.core, "https://vibe.dev.blasto.dev",
-    "https://pulse.dev.blasto.dev", "https://bots.dev.blasto.dev", "https://admin.dev.blasto.dev",
-  ]);
+    "vibe.dev.blasto.dev").map(app => app.id), ["core"]);
+  assert.deepEqual(resolveApps([{ id: "vibe", name: "Blasto Vibe", icon_key: "vibe" }],
+    "vibe.dev.blasto.dev").map(app => app.web_url), ["https://vibe.dev.blasto.dev"]);
+  assert.deepEqual(resolveApps([], "vibe.blasto.dev").map(app => app.id), ["vibe"]);
 });
 
 test("session and bearer lookup reject spoofed identity, scopes and operator status", async () => {
@@ -192,7 +192,10 @@ test("collapsed brand, menu focus, current row, modal search, new tab and teardo
   assert.equal(listeners.size, 0);
 
   let response;
-  const calls = t.mock.method(globalThis, "fetch", async () => response);
+  const calls = t.mock.method(globalThis, "fetch", async () => {
+    if (response instanceof Error) throw response;
+    return response;
+  });
   const settle = () => new Promise(resolve => setImmediate(resolve));
   response = Response.json(payload(apps, {}, operator));
   mount(root);
@@ -210,6 +213,16 @@ test("collapsed brand, menu focus, current row, modal search, new tab and teardo
   events.get("focus")();
   await settle();
   assert.equal(root.firstElementChild.tag, "button");
+  const entitled = payload(apps, {}, operator);
+  response = Response.json(entitled);
+  await events.get("entitlements-changed")();
+  assert.equal(root.children[1].children.length, 8);
+  response = new Error("offline");
+  await events.get("entitlements-changed")();
+  assert.equal(root.children[1].children.length, 3);
+  response = Response.json(entitled);
+  await events.get("entitlements-changed")();
+  assert.equal(root.children[1].children.length, 8);
   response = Response.json(payload(apps, {}, {}));
   const pending = events.get("entitlements-changed")();
   events.get("vibe-logout")();

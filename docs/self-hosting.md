@@ -193,9 +193,10 @@ carry this permission, including owner sessions.
 
 Every Vibe page uses the same sticky 56px top bar. The top-left control
 shows the current app icon, Blasto Vibe and a chevron, and always opens a
-dropdown of the six apps in canonical order. Configured public URLs and
+dropdown of the entitled apps in canonical order. Configured public URLs and
 the Core switcher payload win. On `*.blasto.dev` or `*.dev.blasto.dev`,
-missing URLs fall back to sibling origins on the same environment domain.
+missing URLs for those entitled apps fall back to sibling origins on the
+same environment domain.
 Product links sit in `.blasto-topbar-nav`. Signed-in pages pin Sign out to
 the far right. Open the menu or press Cmd+K or Ctrl+K to search. Press
 Enter to open an app, or Cmd+Enter or Ctrl+Enter for a new tab. The page
