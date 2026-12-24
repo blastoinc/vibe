@@ -67,6 +67,21 @@ test("a live check shares the request but never accepts fallback or extends expi
   assert.equal((await checkIn({ env, fetch })).status, "unavailable");
 });
 
+test("HTTP 403 clears a warm approval inside the 60-second cache window and prevents offline reuse", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const options = { env: { ...config, BLASTO_LICENSE_KEY: "rejected-key" }, fetch: async () => reply() };
+  assert.equal((await checkIn(options)).valid, true);
+  options.fetch = async () => new Response(null, { status: 403 });
+  assert.equal((await checkIn(options)).valid, true);
+  assert.equal((await checkIn({ ...options, liveOnly: true })).status, "invalid");
+
+  options.fetch = async () => new Response(null, { status: 503 });
+  assert.equal((await checkIn(options)).status, "unavailable");
+  now += 60000;
+  assert.equal((await checkIn(options)).status, "unavailable");
+});
+
 test("check-in enforces tenant, product and signed grace during outages", async t => {
   const options = setup(t, { ...config, LICENSE_TENANT_ID: "tenant" });
   assert.equal((await getLicenseStatus(options)).status, "missing_key");

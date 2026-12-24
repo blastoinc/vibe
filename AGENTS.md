@@ -91,9 +91,19 @@ account in sessionStorage. CI runs the help coverage through `ai/test-vibe.mjs`.
 
 Follow [self-hosting](docs/self-hosting.md). Keep source maps disabled and
 runtime images free of server sources, tests and secrets. Gate every HTTP
-launcher with Ed25519 verification and live check-in, including loopback
+launcher with Ed25519 verification and check-in, including loopback
 with BLASTO_LOCAL_MODE=true. Preserve data and propagate suspended_unpaid
-as HTTP 402 with LICENSE_SUSPENDED and renewUrl. Never grant offline grace.
+as HTTP 402 with LICENSE_SUSPENDED and renewUrl.
+
+Reuse a verified approval for up to 60 seconds. During transient Admin
+failures (network errors, timeouts, redirects or other 3xx responses, 408,
+429 or 5xx), reuse a previously verified signed manifest only until its
+signed offline-grace deadline and never past expiry. If verification is
+unavailable and no usable grace remains, return retryable HTTP 503
+LICENSE_UNAVAILABLE. Authoritative denials (401, 402, 403, suspended,
+revoked or expired) clear the cache immediately and return HTTP 402
+LICENSE_SUSPENDED.
+
 Use formal usted in Spanish and avoid em dashes in both languages.
 
 ## Compiled-only distribution

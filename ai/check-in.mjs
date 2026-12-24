@@ -98,7 +98,7 @@ async function refresh(settings, id, key, tenant, spki) {
   if (result?.valid) {
     if (!manifests.has(id) && manifests.size >= 64) manifests.delete(manifests.keys().next().value);
     manifests.set(id, { signed: data.signed, checkedAt: Date.now() });
-  } else if (data.blocked || result) {
+  } else {
     manifests.delete(id);
   }
   return result ?? failure("invalid");
