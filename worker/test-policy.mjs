@@ -36,3 +36,16 @@ test("session decisions are independent across WASI invocations", () => {
   assert.throws(() => invoke("cache", "\0"), /Invalid WASI argument/);
   assert.throws(() => invoke("unknown"), /Missing output/);
 });
+
+test("oversized Accept-Language headers fall back cleanly instead of trapping", async () => {
+  for (const acceptLanguage of [",".repeat(1024), ",".repeat(1100), ",".repeat(20000),
+    "es" + ",".repeat(1100), "es" + "-a".repeat(1100), "fr;q=0.9,".repeat(1100) + "es"]) {
+    const request = new Request("https://vibe.example/api/projects", { headers: { "accept-language": acceptLanguage } });
+    const language = locale(request);
+    assert.equal(language, acceptLanguage.startsWith("es") ? "es" : "en");
+    const response = await gateway.fetch(request, {});
+    assert.equal(response.status, denial({ valid: false, status: "missing_key" }, acceptLanguage).status);
+    const result = await response.json();
+    assert.equal(typeof result.error, "string");
+  }
+});
