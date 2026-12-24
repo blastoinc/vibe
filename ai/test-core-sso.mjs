@@ -175,9 +175,9 @@ test("a tampered token or a missing role is refused", async () => {
   assert.equal((await attempt("stranger", 403)).data.code, "ACCESS_DENIED");
   const page = await attempt("stranger", 302, { accept: "text/html", "accept-language": "es" });
   assert.equal(page.headers.get("location"), "/?sso_error=ACCESS_DENIED");
-  const setup = await app("/?sso_error=ACCESS_DENIED", { status: 200, accept: "text/html" });
-  assert.match(setup.text, /id="authAlert"/);
-  assert.match(setup.text, /id="ssoOther"/);
+  const pageHtml = await app("/?sso_error=ACCESS_DENIED", { status: 200, accept: "text/html" });
+  assert.match(pageHtml.text, /id="authAlert"/);
+  assert.match(pageHtml.text, /id="ssoOther"/);
   // A single Vibe permission is enough without a role.
   idp.users.stranger.permissions = ["vibe:chat"];
   assert.equal((await me({ cookie: (await signIn("stranger")).cookie })).role, "member");

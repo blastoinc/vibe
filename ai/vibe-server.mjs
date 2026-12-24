@@ -349,7 +349,7 @@ export function createVibeServer(file, options) {
   return createServer(createVibeHandler(file, options));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1]?.endsWith("vibe-server.mjs") && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const file = process.env.VIBE_STATE || "vibe-state.json";
   const database = await openDatabase();
   const server = createVibeServer(file, database ? {

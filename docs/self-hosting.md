@@ -116,7 +116,7 @@ workspace process and one setup process per database. If two overlap during
 a restart, Vibe refuses the stale save with HTTP 503 and
 `DATABASE_UNAVAILABLE` instead of losing data.
 
-The image serves the project workspace. Setup, recovery and Core run separately.
+The image serves the project workspace. Setup, recovery and Core run separately. When `CORE_SSO_URL` is set, the same image also serves sign-in, the OAuth callback and logout on the published port.
 The container listens on its private interface and the published port stays on
 host loopback. Do not set local mode inside a bridged container because its
 loopback is separate. Only the bundled server and allowlisted browser assets

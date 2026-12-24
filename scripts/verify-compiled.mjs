@@ -32,6 +32,7 @@ for (const line of esbuild) {
   assert.doesNotMatch(line, /--sourcemap/, "Dockerfile must not create source maps");
 }
 assert.ok(esbuild.some(line => line.includes(" ai/vibe-server.mjs ")), "Dockerfile must minify ai/vibe-server.mjs");
+assert.ok(esbuild.some(line => line.includes(" ai/docker-entry.mjs ")), "Dockerfile must minify ai/docker-entry.mjs");
 for (const type of ["js", "css", "mjs"]) {
   assert.ok(esbuild.some(line => line.includes(`'*.${type}'`) && line.includes("--outdir=/out/website")),
     `Dockerfile must minify website .${type} files`);

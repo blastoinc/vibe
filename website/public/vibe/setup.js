@@ -55,7 +55,7 @@ function renderTurnstile(form, actionName) {
   }
 }
 async function mountTurnstile(siteKey) {
-  if (!siteKey || turnstileKey) return;
+  if (!siteKey || turnstileKey || sso) return;
   turnstileKey = siteKey;
   try {
     for (const [form, actionName] of [[el("access"), turnstileAction(action)], [el("waitlist"), "waitlist"]]) {
@@ -213,7 +213,7 @@ async function refresh(dismissed) {
 async function load() {
   const { user, ownerNeeded, help_scope, turnstile_site_key, sso_enabled, sso_login_url, sso_logout_url } = await api("auth/me");
   sso = sso_enabled === true;
-  try { await mountTurnstile(sso ? "" : turnstile_site_key); } catch { turnstileKey = ""; }
+  try { await mountTurnstile(turnstile_site_key); } catch { turnstileKey = ""; }
   helpSession(help_scope);
   window.dispatchEvent?.(new Event("vibe-auth"));
   if (!user) {
@@ -264,7 +264,7 @@ on("preferences", async () => {
   notice("Preferences saved.");
 }, "submit");
 if (links.has("password_reset") || links.has("email_verification") || links.has("invite")) {
-  api("auth/me").then(me => mountTurnstile(me.turnstile_site_key)).catch(() => {});
+  api("auth/me").then(me => { sso = me.sso_enabled === true; return mountTurnstile(me.turnstile_site_key); }).catch(() => {});
 }
 if (links.has("password_reset")) show("reset-password");
 else if (links.has("email_verification")) show("verify-email/confirm");

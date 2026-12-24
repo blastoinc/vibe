@@ -77,7 +77,7 @@ const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities,
   capabilities: [...Object.keys(helpCapabilities), "setup_walkthrough", "database_setup_choice", "email_preferences",
   "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions", ...Object.keys(signupCapabilities)] };
 // Core creates accounts and changes passwords while it handles sign-in.
-const managedByCore = ["signup", "forgot-password", "reset-password"].map(name => "POST /api/auth/" + name);
+const managedByCore = ["POST /api/auth/signup", "POST /api/auth/forgot-password", "POST /api/auth/reset-password"];
 const events = {
   human_needed: "Planning Worksheet awaiting your input",
   bot_activity: "Bot activity or milestone in Blasto Vibe",
@@ -413,7 +413,7 @@ async function newPassword(password) {
   return { salt, hash: await passwordHash(password, salt) };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (/(^|\/)server\.mjs$/.test(process.argv[1] || "") && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv.includes("--viewer")) {
     protect(createServer(handleRequest)).listen(3000, "127.0.0.1");
   } else {
