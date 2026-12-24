@@ -98,6 +98,10 @@ test("coding machines can pause and resume, and Bots chat jobs stay filtered", (
   assert.match(js, /c\(paused \? "resume" : "pause"\)/);
   assert.match(js, /c\("status\.paused"\)/);
   assert.match(js, /nodes\/" \+ item\.node_id \+ "\/" \+ \(paused \? "resume" : "pause"\)/);
+  assert.match(js, /item\.revoked === true \? button\(c\("delete"\)/);
+  assert.match(js, /nodes\/" \+ item\.node_id \+ "\/delete"/);
+  assert.match(js, /c\("confirm_delete_machine"/);
+  assert.match(js, /"bad", c\("confirm_delete_machine"/);
   assert.match(js, /await refresh\(\)/);
   assert.match(jobs, /Chief of Staff|·\\s\*Chat|botsChatJob/);
   assert.equal(t("coding.pause", "en"), "Pause");
@@ -106,6 +110,10 @@ test("coding machines can pause and resume, and Bots chat jobs stay filtered", (
   assert.equal(t("coding.pause", "es"), "Pausar");
   assert.equal(t("coding.resume", "es"), "Reanudar");
   assert.equal(t("coding.status.paused", "es"), "En pausa");
+  assert.equal(t("coding.delete", "en"), "Delete");
+  assert.equal(t("coding.delete", "es"), "Eliminar");
+  assert.equal(t("coding.confirm_delete_machine", "en"), "Delete revoked machine {{id}}?");
+  assert.equal(t("coding.confirm_delete_machine", "es"), "¿Desea eliminar la máquina revocada {{id}}?");
 });
 
 test("profile reads never echo a write or overwrite a newer choice, failures offer retry", async () => {

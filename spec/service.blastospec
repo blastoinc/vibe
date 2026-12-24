@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 20,
+  "revision": 21,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -117,7 +117,7 @@
     },
     {
       "id": "coding-records",
-      "rule": "Forward only the /api/coding routes listed in vibe.coding.v1 to Core, with the verified account's own Core token kept on the server. Never use CORE_API_TOKEN or arbitrary paths. Keep the coding copy in the separate documents coding and coding-details, scoped to one account. Copy by stable Core ID with a ledger of source, source version and import time. Skip records unchanged in Core so Vibe edits stay, mark records missing from Core and never delete them, and save each run atomically. Migration version 1. Coding state, copy lists and counters omit Blasto Bots chat jobs. Machine pause and resume forward to Core.",
+      "rule": "Forward only the /api/coding routes listed in vibe.coding.v1 to Core, with the verified account's own Core token kept on the server. Never use CORE_API_TOKEN or arbitrary paths. Keep the coding copy in the separate documents coding and coding-details, scoped to one account. Copy by stable Core ID with a ledger of source, source version and import time. Skip records unchanged in Core so Vibe edits stay, mark records missing from Core and never delete them, and save each run atomically. Migration version 1. Coding state, copy lists and counters omit Blasto Bots chat jobs. Machine pause, resume and delete forward to Core.",
       "severity": "must"
     },
     {
@@ -1616,6 +1616,8 @@
         {"method": "POST", "path": "/api/coding/nodes/{id}/revoke", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "POST", "path": "/api/coding/nodes/{id}/pause", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Pauses one machine. Forwards to Core POST /api/nodes/{id}/pause."},
         {"method": "POST", "path": "/api/coding/nodes/{id}/resume", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Resumes one paused machine. Forwards to Core POST /api/nodes/{id}/resume."},
+        {"method": "POST", "path": "/api/coding/nodes/{id}/delete", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Permanently removes a revoked machine. Forwards to Core POST /api/nodes/{id}/delete."},
+        {"method": "DELETE", "path": "/api/coding/nodes/{id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Permanently removes a revoked machine. Forwards to Core DELETE /api/nodes/{id}."},
         {"method": "POST", "path": "/api/coding/workers/{id}/recover", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "GET", "path": "/api/coding/browser/sessions", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "status": {"type": "string"}}, "response_fields": {"sessions": {"type": "array"}}},
         {"method": "GET", "path": "/api/coding/browser/sessions/{id}/stream", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"session_id": {"type": "string"}, "frame": {"type": "string"}, "url": {"type": "string"}, "title": {"type": "string"}, "viewport": {"type": "object"}, "controller": {"type": "string"}, "status": {"type": "string"}}, "notes": "One JSON frame. The Core view token is removed."},
@@ -1932,6 +1934,8 @@
         { "method": "POST", "path": "/api/nodes/model-server" },
         { "method": "POST", "path": "/api/nodes/{id}/pause" },
         { "method": "POST", "path": "/api/nodes/{id}/resume" },
+        { "method": "POST", "path": "/api/nodes/{id}/delete" },
+        { "method": "DELETE", "path": "/api/nodes/{id}" },
         { "method": "GET", "path": "/api/workspaces" }
       ],
       "fallback_behavior": "Report that machines are unavailable. Keep projects, jobs and review usable."

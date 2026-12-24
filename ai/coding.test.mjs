@@ -30,7 +30,7 @@ function setup() {
     if (path === "state") return Response.json({ jobs: core.jobs, counts: { running: 9, waiting: 9, needs_human: 9, review: 9 }, nodes: core.nodes, paused: false });
     if (path === "v1/schedules") return Response.json({ schedules: [{ id: "s", name: "Nightly" }] });
     if (path.startsWith("jobs/") && init.method === "GET") return Response.json({ ...core.jobs[0], patch: "+line" });
-    if (init.method === "POST") return Response.json({ ok: true });
+    if (init.method === "POST" || init.method === "DELETE") return Response.json({ ok: true });
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
   const documents = { document: memory(), details: memory() };
@@ -149,6 +149,18 @@ test("machine pause and resume forward to Core", async () => {
   assert.equal(await code("nodes/box/pause", { method: "POST", body: { reason: "no" } }), "invalid_request");
   core.down = true;
   assert.equal(await code("nodes/box/pause", { method: "POST", body: {} }), "unconfirmed");
+});
+
+test("revoked machines can be deleted through the Core proxy", async () => {
+  const { api, code, core } = setup();
+  core.nodes = [{ node_id: "box", revoked: true, status: "offline" }];
+  assert.equal((await api("nodes/box/delete", { method: "POST", body: {} })).status, 200);
+  assert.equal((await api("nodes/box", { method: "DELETE", body: {} })).status, 200);
+  assert.ok(core.calls.some(call => call.path === "nodes/box/delete" && call.method === "POST" && call.token === "Bearer personal"));
+  assert.ok(core.calls.some(call => call.path === "nodes/box" && call.method === "DELETE" && call.token === "Bearer personal"));
+  assert.equal(await code("nodes/box/delete", { method: "POST", body: { reason: "no" } }), "invalid_request");
+  core.down = true;
+  assert.equal(await code("nodes/box/delete", { method: "POST", body: {} }), "unconfirmed");
 });
 
 test("a suspended Core license is reported as 402 with its renewal link", async () => {

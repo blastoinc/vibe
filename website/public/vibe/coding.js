@@ -641,9 +641,13 @@ function machine(item) {
     await api("nodes/" + item.node_id + "/revoke", {});
     await refresh();
   }, "bad", c("confirm_revoke", { id: item.node_id }));
+  const remove = item.revoked === true ? button(c("delete"), async () => {
+    await api("nodes/" + item.node_id + "/delete", {});
+    await refresh();
+  }, "bad", c("confirm_delete_machine", { id: item.node_id })) : null;
   if (item.role === "model_server") {
     return node("article", {}, name, node("p", {}, join(c("model_server"), item.backend, item.endpoint_url, item.labels, item.models)),
-      node("p", {}, c("active_of", { active: number(item.active_requests ?? 0), max: number(item.max_concurrency) })), row(pause, revoke));
+      node("p", {}, c("active_of", { active: number(item.active_requests ?? 0), max: number(item.max_concurrency) })), row(pause, revoke, remove));
   }
   const { capabilities: able = {}, telemetry = {}, active_leases: leases = [] } = item;
   const tools = Object.entries(able.toolchains ?? {}).map(([tool, version]) => (tool + " " + version).trim());
@@ -662,7 +666,7 @@ function machine(item) {
     row(item.revoked ? null : button(c("recover"), async () => {
       await api("workers/" + item.node_id + "/recover", {});
       await refresh();
-    }, "", c("confirm_recover", { id: item.node_id })), pause, revoke));
+    }, "", c("confirm_recover", { id: item.node_id })), pause, revoke, remove));
 }
 async function renderMachines(request) {
   $("nodes").replaceChildren(...(state.nodes.length ? state.nodes.map(machine) : [node("p", {}, c("no_machines"))]));
