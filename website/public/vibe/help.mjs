@@ -32,7 +32,7 @@ dialog.lang = language;
 dialog.setAttribute("aria-label", label("open"));
 const entry = button(label("open"), () => openHelp("docs"));
 entry.id = "help-entry";
-(document.querySelector(".app-actions") || document.querySelector("header")).append(entry);
+(document.querySelector(".blasto-topbar-nav .app-actions") || document.querySelector(".app-actions") || document.querySelector(".blasto-topbar-nav") || document.querySelector("header")).append(entry);
 document.body.append(dialog);
 
 let generation = 0;

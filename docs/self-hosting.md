@@ -191,9 +191,14 @@ array grants no tenant products. Only a trusted Core SSO integration can
 supply `session.core_sso.operator = true`. Local password sessions do not
 carry this permission, including owner sessions.
 
-The setup, workspace, coding, idea generator and source control headers show a static Blasto Vibe mark
-until at least two apps are available. Open the menu or press Cmd+K or
-Ctrl+K to search. Press Enter to open an app, or Cmd+Enter or Ctrl+Enter
-for a new tab. The page refreshes on sign-in, foreground resume and the
-`entitlements-changed` window event. Network failures restore the static
-mark and retry on focus.
+Every Vibe page uses the same sticky 56px top bar. The top-left control
+shows the current app icon, Blasto Vibe and a chevron, and always opens a
+dropdown of the entitled apps in canonical order. Configured public URLs and
+the Core switcher payload win. On `*.blasto.dev` or `*.dev.blasto.dev`,
+missing URLs for those entitled apps fall back to sibling origins on the
+same environment domain.
+Product links sit in `.blasto-topbar-nav`. Signed-in pages pin Sign out to
+the far right. Open the menu or press Cmd+K or Ctrl+K to search. Press
+Enter to open an app, or Cmd+Enter or Ctrl+Enter for a new tab. The page
+refreshes on sign-in, foreground resume and the `entitlements-changed`
+window event. Suspension hides the switcher.

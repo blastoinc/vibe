@@ -38,12 +38,24 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(setup, /data-copy="ui.appearance"[\s\S]*data-blasto-theme-control/);
   assert.equal(t("ui.openWorkspace", "en"), "Open Workspace");
   assert.equal(t("ui.openWorkspace", "es"), "Abrir el espacio de trabajo");
-  for (const file of ["index", "setup", "coding", "vcs", "idea-generator"]) {
-    const bar = header(read(file + ".html"));
+  for (const file of ["index", "setup", "coding", "vcs", "idea-generator", "settings", "viewer"]) {
+    const html = read(file + ".html");
+    const bar = header(html);
     assert.match(bar, /blasto-topbar/);
     assert.match(bar, /id="app-switcher"/);
+    assert.match(bar, /Blasto Vibe/);
+    assert.match(bar, /▾/);
+    assert.match(bar, /class="blasto-topbar-nav"/);
     assert.match(bar, /class="app-actions"/);
+    assert.match(html, /app-switcher\.mjs/);
+    assert.match(html, /app-switcher\.css/);
   }
+  const recovery = read("../../../ai/settings.html");
+  assert.match(header(recovery), /id="app-switcher"/);
+  assert.match(header(recovery), /class="blasto-topbar-nav"/);
+  assert.match(recovery, /app-switcher\.mjs/);
+  assert.match(read("ui.css"), /--blasto-topbar-h: 56px/);
+  assert.match(read("coding.html"), /id="app-switcher"/);
 });
 
 test("every screen loads the synchronous theme script before styles, including recovery", () => {

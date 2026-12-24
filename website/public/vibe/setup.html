@@ -18,9 +18,11 @@
 </head>
 <body>
 <header class="app-bar blasto-topbar">
-  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></div></div>
-  <a class="btn btn-primary shortcut" id="openWorkspace" href="/vibe/" hidden data-copy="ui.openWorkspace"></a>
-  <div class="app-actions"></div>
+  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span><i aria-hidden="true">▾</i></div></div>
+  <nav class="blasto-topbar-nav" data-aria-label="ui.nav">
+    <a class="btn btn-primary shortcut" id="openWorkspace" href="/vibe/" hidden data-copy="ui.openWorkspace"></a>
+    <div class="app-actions"></div>
+  </nav>
   <button id="logout" hidden data-copy="auth.sign_out"></button>
 </header>
 <main>

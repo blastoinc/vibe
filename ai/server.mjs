@@ -25,6 +25,7 @@ import { t } from "../website/public/vibe/i18n.mjs";
 const root = new URL("../website/public/vibe/", import.meta.url);
 const assets = new Map([
   ...uiAssets,
+  ...switcherAssets,
   ["index.html", "text/html"], ["viewer.css", "text/css"],
   ...["viewer", "review", "languages", "datetime", "i18n"].map(name => [name + ".mjs", "text/javascript"]),
   ["locales/en.json", "application/json"], ["locales/es.json", "application/json"],

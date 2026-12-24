@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import { sessionAccount } from "./accounts.mjs";
 
 const catalog = [
-  ["command-center", "Command Center", "blasto-command-center://"],
-  ["core", "Blasto Core", null],
-  ["vibe", "Blasto Vibe", "blasto-vibe://"],
-  ["pulse", "Blasto Pulse", "blasto-pulse://"],
-  ["bots", "Blasto Bots", "blasto-bots://"],
-  ["admin", "Blasto Admin", null],
+  ["command-center", "Command Center", "blasto-command-center://", "command"],
+  ["core", "Blasto Core", null, "core"],
+  ["vibe", "Blasto Vibe", "blasto-vibe://", "vibe"],
+  ["pulse", "Blasto Pulse", "blasto-pulse://", "pulse"],
+  ["bots", "Blasto Bots", "blasto-bots://", "bots"],
+  ["admin", "Blasto Admin", null, "admin"],
 ];
 
 // Shared browser dependencies served by every Vibe launcher.
@@ -36,8 +36,20 @@ export function origin(value, local) {
   return url.origin;
 }
 
+export function siblingDomain(host) {
+  const hostname = String(host || "").split(":")[0].toLowerCase();
+  if (hostname === "dev.blasto.dev" || hostname.endsWith(".dev.blasto.dev")) return "dev.blasto.dev";
+  if (hostname === "blasto.dev" || hostname.endsWith(".blasto.dev")) return "blasto.dev";
+}
+
+export function siblingOrigin(id, host) {
+  const domain = siblingDomain(host);
+  const entry = catalog.find(([app]) => app === id);
+  return domain && entry ? origin("https://" + entry[3] + "." + domain) : undefined;
+}
+
 // Transfer only public candidates from the license gate to the account handler.
-export function candidates(license, env) {
+export function candidates(license, env, host) {
   if (!license?.valid || license.mode === "offline" || !["active", "grace"].includes(license.status) ||
       license.code === "LICENSE_SUSPENDED") return [];
   const products = license.entitlements?.products;
@@ -47,7 +59,7 @@ export function candidates(license, env) {
   return catalog.flatMap(([id, name, uri_scheme]) => {
     if (id !== "admin" && !products.includes("*") && !products.includes(id)) return [];
     const key = id.replace("-", "_").toUpperCase() + "_PUBLIC_URL";
-    const web_url = origin(urls?.[id] ?? (env[key] || defaults[id]), env.BLASTO_LOCAL_MODE);
+    const web_url = origin(urls?.[id] ?? (env[key] || defaults[id]), env.BLASTO_LOCAL_MODE) || siblingOrigin(id, host);
     return web_url ? [{ id, name, icon_key: id, web_url, uri_scheme, sso_handoff: true }] : [];
   });
 }
@@ -71,6 +83,6 @@ export async function serveSwitcher(req, res, { database, env = process.env, swi
     res.statusCode = 401;
     return res.end(JSON.stringify({ error: "UNAUTHORIZED" }));
   }
-  const apps = switcherApps ? switcherApps(req) : candidates(req.license, env);
+  const apps = switcherApps ? switcherApps(req) : candidates(req.license, env, req.headers?.host);
   res.end(JSON.stringify(payload(apps, account.user, account.session)));
 }

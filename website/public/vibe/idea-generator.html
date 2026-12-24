@@ -11,13 +11,16 @@
 <title data-copy="idea.title"></title>
 <link rel="stylesheet" href="idea-generator.css">
 <link rel="stylesheet" href="./app-switcher.css">
+<script type="module" src="./app-switcher.mjs"></script>
 </head>
 <body>
 <header class="app-bar blasto-topbar">
-  <div id="app-switcher"><div class="app-brand"><img src="./repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></div></div>
-  <div class="app-actions">
-    <button id="context" data-copy="idea.context"></button>
-  </div>
+  <div id="app-switcher"><div class="app-brand"><img src="./repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span><i aria-hidden="true">▾</i></div></div>
+  <nav class="blasto-topbar-nav" data-aria-label="ui.nav">
+    <div class="app-actions">
+      <button id="context" data-copy="idea.context"></button>
+    </div>
+  </nav>
 </header>
 <main>
   <p id="mode" hidden data-copy="idea.offline"></p>

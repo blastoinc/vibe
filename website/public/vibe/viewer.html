@@ -10,12 +10,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Blasto Vibe</title>
 <link rel="stylesheet" href="./viewer.css">
+<link rel="stylesheet" href="./app-switcher.css">
+<script type="module" src="./app-switcher.mjs"></script>
 <script type="module" src="./viewer.mjs"></script>
 </head>
 <body>
-<header class="blasto-topbar">
-  <strong>Blasto Vibe</strong>
-  <label><span id="language-label"></span> <select id="language"></select></label>
+<header class="app-bar blasto-topbar">
+  <div id="app-switcher"><div class="app-brand"><img src="./repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span><i aria-hidden="true">▾</i></div></div>
+  <nav class="blasto-topbar-nav" data-aria-label="ui.nav">
+    <div class="app-actions">
+      <label><span id="language-label"></span> <select id="language"></select></label>
+    </div>
+  </nav>
 </header>
 <main>
   <h1></h1>

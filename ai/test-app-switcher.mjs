@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { accounts, digest } from "./accounts.mjs";
-import { candidates, origin, payload, serveSwitcher, switcherAssets } from "./app-switcher.mjs";
-import { matches, move, render, mount, mountSignOut } from "../website/public/vibe/app-switcher.mjs";
+import { candidates, origin, payload, serveSwitcher, siblingDomain, siblingOrigin, switcherAssets } from "./app-switcher.mjs";
+import { fallbackApps, matches, mount, mountSignOut, move, render, resolveApps } from "../website/public/vibe/app-switcher.mjs";
 
 const ids = ["command-center", "core", "vibe", "pulse", "bots", "admin"];
 const names = ["Command Center", "Blasto Core", "Blasto Vibe", "Blasto Pulse", "Blasto Bots", "Blasto Admin"];
@@ -63,6 +63,28 @@ test("strict origin parsing, local mode and signed tenant precedence", () => {
   assert.deepEqual(configured.map(a => a.web_url), [instance_urls.core, instance_urls.vibe]);
 });
 
+test("Blasto hosts fill missing switcher URLs from sibling origins", () => {
+  assert.equal(siblingDomain("vibe.blasto.dev"), "blasto.dev");
+  assert.equal(siblingDomain("vibe.dev.blasto.dev:443"), "dev.blasto.dev");
+  assert.equal(siblingDomain("localhost"), undefined);
+  assert.equal(siblingOrigin("command-center", "vibe.blasto.dev"), "https://command.blasto.dev");
+  assert.equal(siblingOrigin("admin", "vibe.dev.blasto.dev"), "https://admin.dev.blasto.dev");
+  const hosted = candidates({ ...license, instance_urls: { vibe: "https://vibe.blasto.dev" } }, {}, "vibe.blasto.dev");
+  assert.deepEqual(hosted.map(app => app.web_url), [
+    "https://command.blasto.dev", "https://core.blasto.dev", "https://vibe.blasto.dev",
+    "https://pulse.blasto.dev", "https://bots.blasto.dev", "https://admin.blasto.dev",
+  ]);
+  const configured = candidates({ ...license, instance_urls: {} }, { CORE_PUBLIC_URL: instance_urls.core }, "vibe.dev.blasto.dev");
+  assert.equal(configured.find(app => app.id === "core").web_url, instance_urls.core);
+  assert.equal(configured.find(app => app.id === "vibe").web_url, "https://vibe.dev.blasto.dev");
+  assert.deepEqual(fallbackApps("vibe.blasto.dev").map(app => app.id), ids);
+  assert.deepEqual(resolveApps([{ id: "core", name: "Blasto Core", icon_key: "core", web_url: instance_urls.core }],
+    "vibe.dev.blasto.dev").map(app => app.id), ["core"]);
+  assert.deepEqual(resolveApps([{ id: "vibe", name: "Blasto Vibe", icon_key: "vibe" }],
+    "vibe.dev.blasto.dev").map(app => app.web_url), ["https://vibe.dev.blasto.dev"]);
+  assert.deepEqual(resolveApps([], "vibe.blasto.dev").map(app => app.id), ["vibe"]);
+});
+
 test("session and bearer lookup reject spoofed identity, scopes and operator status", async () => {
   const database = accounts(null, Date.now);
   const user = { verified: true, email: "a@tenant.test", role: "owner", product_scopes: ["vibe"] };
@@ -111,7 +133,7 @@ test("collapsed brand, menu focus, current row, modal search, new tab and teardo
       showModal() { this.open = true; }, close() { this.open = false; } };
   }
   for (const [name, value] of Object.entries({
-    location: { search: "" }, BroadcastChannel: undefined,
+    location: { search: "", hostname: "localhost", origin: "http://localhost", pathname: "/vibe/" }, BroadcastChannel: undefined,
     document: { documentElement: { lang: "es" }, createElement: node, querySelector: () => null,
       addEventListener: (k, fn) => listeners.set(k, fn), removeEventListener: k => listeners.delete(k) },
     window: { addEventListener: (k, fn) => events.set(k, fn), open: (...args) => opened.push(args) },
@@ -125,17 +147,18 @@ test("collapsed brand, menu focus, current row, modal search, new tab and teardo
   }
   const root = node("div"), brand = node("div");
   root.append(brand);
-  for (const count of [0, 1]) {
-    render(root, apps.slice(0, count), "es");
-    assert.deepEqual(root.children, [brand]);
-    assert.equal(listeners.size, 0);
-  }
+  const one = render(root, apps.slice(2, 3), "es");
+  assert.equal(root.firstElementChild.tag, "button");
+  assert.equal(root.firstElementChild.attrs["aria-haspopup"], "menu");
+  assert.equal(root.children[1].children[1].attrs["aria-current"], "page");
+  one();
   const clear = render(root, apps, "es");
   const [trigger, menu, dialog] = root.children;
   const key = (key, extra) => listeners.get("keydown")({ key, target: document.activeElement,
     preventDefault() {}, stopPropagation() {}, ...extra });
   trigger.onclick();
   assert.equal(trigger.attrs["aria-expanded"], "true");
+  assert.equal(trigger.attrs["aria-haspopup"], "menu");
   assert.equal(document.activeElement, menu.children[1]);
   assert.equal(menu.children[3].attrs["aria-current"], "page");
   assert.equal(menu.children[3].children[0].attrs.alt, "");
@@ -169,7 +192,10 @@ test("collapsed brand, menu focus, current row, modal search, new tab and teardo
   assert.equal(listeners.size, 0);
 
   let response;
-  const calls = t.mock.method(globalThis, "fetch", async () => response);
+  const calls = t.mock.method(globalThis, "fetch", async () => {
+    if (response instanceof Error) throw response;
+    return response;
+  });
   const settle = () => new Promise(resolve => setImmediate(resolve));
   response = Response.json(payload(apps, {}, operator));
   mount(root);
@@ -179,14 +205,24 @@ test("collapsed brand, menu focus, current row, modal search, new tab and teardo
   assert.equal(calls.mock.callCount(), 1);
   response = Response.json(payload(apps, { product_scopes: ["vibe"] }, {}));
   await events.get("entitlements-changed")();
-  assert.deepEqual(root.children, [brand]);
-  assert.ok(!listeners.has("keydown"));
+  assert.equal(root.firstElementChild.tag, "button");
+  assert.equal(root.children[1].children[1].attrs["aria-current"], "page");
   response = Response.json({}, { status: 503 });
   await events.get("entitlements-changed")();
   response = Response.json(payload(apps, {}, operator));
   events.get("focus")();
   await settle();
   assert.equal(root.firstElementChild.tag, "button");
+  const entitled = payload(apps, {}, operator);
+  response = Response.json(entitled);
+  await events.get("entitlements-changed")();
+  assert.equal(root.children[1].children.length, 8);
+  response = new Error("offline");
+  await events.get("entitlements-changed")();
+  assert.equal(root.children[1].children.length, 3);
+  response = Response.json(entitled);
+  await events.get("entitlements-changed")();
+  assert.equal(root.children[1].children.length, 8);
   response = Response.json(payload(apps, {}, {}));
   const pending = events.get("entitlements-changed")();
   events.get("vibe-logout")();
@@ -205,14 +241,14 @@ test("workspace header sign-out appears for a signed-in user and follows logout_
       setAttribute(k, v) { this.attrs[k] = String(v); if (k === "hidden") this.hidden = true; },
       get lastElementChild() { return this.children.at(-1); } };
   }
-  const actions = node("div");
+  const header = node("header");
   const sessionStorage = { "vibe.help.keep": "1", other: "1" };
   Object.defineProperty(sessionStorage, "removeItem", { value(key) { delete this[key]; } });
   for (const [name, value] of Object.entries({
     location: { search: "?preferred_language=en", assign: url => assigned.push(url) },
     sessionStorage,
     document: { documentElement: { lang: "en" }, createElement: node,
-      getElementById: () => null, querySelector: selector => selector === ".app-actions" ? actions : null },
+      getElementById: () => null, querySelector: selector => selector === "header.app-bar" ? header : null },
     window: { addEventListener: (k, fn) => events.set(k, fn), dispatchEvent() {} },
   })) {
     const original = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -231,7 +267,7 @@ test("workspace header sign-out appears for a signed-in user and follows logout_
     return Response.json({}, { status: 404 });
   });
   await mountSignOut();
-  const button = actions.lastElementChild;
+  const button = header.lastElementChild;
   assert.equal(button.attrs.id, "logout");
   assert.equal(button.textContent, "Sign out");
   assert.equal(button.hidden, false);
@@ -249,11 +285,11 @@ test("workspace header sign-out stays hidden when signed out", async t => {
       setAttribute(k, v) { this.attrs[k] = String(v); if (k === "hidden") this.hidden = true; },
       get lastElementChild() { return this.children.at(-1); } };
   }
-  const actions = node("div");
+  const header = node("header");
   for (const [name, value] of Object.entries({
     location: { search: "?preferred_language=es" },
     document: { documentElement: { lang: "es" }, createElement: node,
-      getElementById: () => null, querySelector: selector => selector === ".app-actions" ? actions : null },
+      getElementById: () => null, querySelector: selector => selector === "header.app-bar" ? header : null },
     window: { addEventListener() {} },
   })) {
     const original = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -265,7 +301,7 @@ test("workspace header sign-out stays hidden when signed out", async t => {
   }
   t.mock.method(globalThis, "fetch", async () => Response.json({ user: null }));
   await mountSignOut();
-  assert.equal(actions.lastElementChild.attrs.id, "logout");
-  assert.equal(actions.lastElementChild.textContent, "Cerrar sesión");
-  assert.equal(actions.lastElementChild.hidden, true);
+  assert.equal(header.lastElementChild.attrs.id, "logout");
+  assert.equal(header.lastElementChild.textContent, "Cerrar sesión");
+  assert.equal(header.lastElementChild.hidden, true);
 });
