@@ -1,20 +1,29 @@
 import { mountTrust } from "/vibe/trust.mjs";
 import { localizePage } from "/vibe/i18n.mjs";
 import { helpSession } from "/vibe/help.mjs";
+import { authFailureMessage, clearAuthAlert, showAuthAlert } from "/vibe/auth-alert.mjs";
 const { copy, lang } = localizePage();
 const el = id => document.getElementById(id);
 const notice = message => el("notice").textContent = message;
+const authAlert = () => el("authAlert");
+function showAuthFailure(message) {
+  notice("");
+  showAuthAlert(authAlert(), message);
+}
 async function api(path, data, method = data ? "POST" : "GET") {
-  const response = await fetch("/api/" + path, { method, headers: { "Content-Type": "application/json", "Accept-Language": lang },
-    body: JSON.stringify(data) });
-  const result = await response.json();
+  let response;
+  try {
+    response = await fetch("/api/" + path, { method, headers: { "Content-Type": "application/json", "Accept-Language": lang },
+      body: JSON.stringify(data) });
+  } catch {
+    throw Error(authFailureMessage({ network: true, path, action }, copy));
+  }
+  let result = {};
+  try { result = await response.json(); } catch { result = {}; }
   if (!response.ok) {
-    const turnstileCode = [result.code, result.error].find(value => typeof value === "string" && value.startsWith("TURNSTILE_"));
-    if (turnstileCode) throw Error(copy("signup." + turnstileCode));
-    if (path === "auth/signup" || path === "v1/waitlist") {
-      throw Error(result.message ? copy("signup." + result.error) : copy("signup.failed"));
-    }
-    throw Error(result.error);
+    throw Error(authFailureMessage({
+      status: response.status, code: result.code, error: result.error, message: result.message, path, action,
+    }, copy));
   }
   return result;
 }
@@ -70,8 +79,10 @@ function on(id, fn, event = "click") {
   el(id).addEventListener(event, async e => {
     e.preventDefault();
     notice("");
+    clearAuthAlert(authAlert());
     try { await fn(); } catch (error) {
-      notice(error.message);
+      if (!el("auth").hidden) showAuthFailure(error.message);
+      else notice(error.message);
       resetTurnstile(e.target.closest("form") || el("access"));
     }
   });
@@ -95,6 +106,7 @@ function show(next) {
     [fields.token, next === "signup"],
   ]) field.disabled = field.parentElement.hidden = !visible;
   el("requestInvite").hidden = next !== "signup";
+  clearAuthAlert(authAlert());
   renderTurnstile(el("access"), turnstileAction(next));
   fields.password.autocomplete = next === "login" ? "current-password" : "new-password";
   if (next === "signup") fields.token.value = links.get("invite") || "";
@@ -112,7 +124,7 @@ on("waitlist", async () => {
     resetTurnstile(form);
     notice(copy("signup.sent"));
   } catch (error) {
-    notice(error.message);
+    showAuthFailure(error.message);
     resetTurnstile(form);
   }
   finally { form.inert = false; }
@@ -227,4 +239,8 @@ if (links.has("password_reset") || links.has("email_verification") || links.has(
 if (links.has("password_reset")) show("reset-password");
 else if (links.has("email_verification")) show("verify-email/confirm");
 else if (links.has("invite")) show("signup");
-else load().catch(error => notice(error.message));
+else load().catch(error => {
+  if (!el("workspace").hidden) return notice(error.message);
+  show(action || "login");
+  showAuthFailure(error.message);
+});
