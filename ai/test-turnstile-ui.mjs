@@ -118,7 +118,7 @@ function matches(node, selector) {
 
 function installDom() {
   const ids = [
-    "notice", "auth", "heading", "access", "submit", "login", "signup", "forgot", "requestInvite",
+    "notice", "auth", "authAlert", "heading", "access", "submit", "login", "signup", "forgot", "requestInvite",
     "waitlist", "workspace", "identity", "verify", "open", "guide", "steps", "refresh", "dismiss",
     "database", "databaseCurrent", "databaseChoices", "admin", "delivery", "test", "invite",
     "preferences", "logout",
@@ -156,7 +156,7 @@ function installDom() {
       : ["auth", "workspace", "guide", "database", "admin"].includes(id) ? "section"
       : "div";
     const node = createNode(tag, id);
-    node.hidden = ["auth", "workspace", "logout", "requestInvite", "database", "admin"].includes(id);
+    node.hidden = ["auth", "authAlert", "workspace", "logout", "requestInvite", "database", "admin"].includes(id);
     byId.set(id, node);
   }
   const access = byId.get("access");
@@ -181,7 +181,10 @@ function installDom() {
     preferences.append(input);
   }
   preferences.append(createNode("button"));
-  byId.get("auth").append(byId.get("heading"), access, byId.get("login"), byId.get("signup"), byId.get("forgot"), byId.get("requestInvite"));
+  const alertText = createNode("p");
+  alertText.setAttribute("data-auth-alert-text", "");
+  byId.get("authAlert").append(alertText);
+  byId.get("auth").append(byId.get("authAlert"), byId.get("heading"), access, byId.get("login"), byId.get("signup"), byId.get("forgot"), byId.get("requestInvite"));
   byId.get("requestInvite").append(byId.get("waitlist"));
   byId.get("workspace").append(
     byId.get("identity"), byId.get("verify"), byId.get("open"), byId.get("guide"),
