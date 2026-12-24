@@ -1,3 +1,4 @@
+import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
 import { protect } from "./licensing.mjs";
 import { handleWorksheets } from "./worksheets.mjs";
 import { randomUUID } from "node:crypto";
@@ -83,6 +84,7 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
     try {
       const url = new URL(req.url, "http://localhost");
       const path = url.pathname;
+      if (req.method === "GET" && path === "/api/app-switcher") return await serveSwitcher(req, res);
       const { method } = req;
       let result;
       if (path.startsWith("/api/")) {
@@ -96,10 +98,10 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
         if (result) return send(200, result);
       } else if (method === "GET" || method === "HEAD") {
         const file = path === "/" ? "idea-generator.html" : path.replace(/^\/(website\/public\/vibe\/|vibe\/)?/, "");
-        const type = types[extname(file)] || ({ ".mjs": "text/javascript", ".json": "application/json" })[extname(file)];
-        if ((/^[\w.-]+$/.test(file) && types[extname(file)]) || ["languages.mjs", "i18n.mjs", "locales/en.json", "locales/es.json"].includes(file)) {
+        const type = switcherAssets.get(file) || types[extname(file)] || ({ ".mjs": "text/javascript", ".json": "application/json" })[extname(file)];
+        if (switcherAssets.has(file) || (/^[\w.-]+$/.test(file) && types[extname(file)]) || ["languages.mjs", "i18n.mjs", "locales/en.json", "locales/es.json"].includes(file)) {
           const data = await readFile(join(staticDir, file));
-          res.writeHead(200, { "Content-Type": type });
+          res.writeHead(200, { "Content-Type": type, "Content-Security-Policy": "img-src 'self' data:" });
           return res.end(data);
         }
       }

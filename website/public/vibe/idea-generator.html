@@ -4,9 +4,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-copy="idea.title"></title>
 <link rel="stylesheet" href="idea-generator.css">
-<header>
-  <strong><span class="mark">✳</span> Blasto Vibe</strong>
-  <button id="context" data-copy="idea.context"></button>
+<link rel="stylesheet" href="./app-switcher.css">
+<header class="app-bar">
+  <div id="app-switcher"><div class="app-brand"><img src="./repo-icons/vibe.svg" alt="">Blasto Vibe</div></div>
+  <div class="app-actions">
+    <button id="context" data-copy="idea.context"></button>
+  </div>
 </header>
 <main>
   <p id="mode" hidden data-copy="idea.offline"></p>
@@ -25,7 +28,7 @@
   </section>
   <section id="workspace" aria-live="polite" data-copy="idea.loading"></section>
 </main>
-<dialog>
+<dialog id="idea-drawer">
   <div class="row"><h2 data-copy="idea.context"></h2><button id="close" data-copy="idea.close"></button></div>
   <label><input type="checkbox" id="auto"> <span data-copy="idea.auto"></span></label>
   <p data-copy="idea.saved"></p>

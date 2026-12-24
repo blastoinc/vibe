@@ -174,3 +174,41 @@ test("check-in uses the ADMIN service binding unless fetch is injected", async t
   assert.equal(ADMIN.fetch.mock.callCount(), 1);
   assert.equal(direct.mock.callCount(), 0);
 });
+
+test("switcher consumes only signed tenant origins behind the live suspension gate", async t => {
+  const { createVibe } = await import("./server.mjs");
+  const { digest } = await import("./accounts.mjs");
+  const env = { ...config, BLASTO_LICENSE_KEY: key };
+  const email = "verified@tenant.test";
+  const document = { text: JSON.stringify({
+    users: [{ email, verified: true }], tokens: [], attempts: [],
+    sessions: [{ email, hash: digest("abcd"), expires: Date.now() + hour }],
+  }), write() {}, async ready() {}, async flush() {} };
+  let blocked = false;
+  const options = setup(t, env);
+  options.fetch = async () => {
+    const manifest = { ...trial, tenant: { instance_urls: { vibe: "https://vibe.tenant.test" } },
+      state: blocked ? "suspended_unpaid" : "active" };
+    return Response.json({ ok: !blocked, signed: sign(manifest), instance_urls: { vibe: "https://wrong.test" } },
+      { status: blocked ? 402 : 200 });
+  };
+  const { server } = createVibe({ env, document });
+  protect(server, options);
+  const [handle] = server.listeners("request");
+  async function request() {
+    const req = { method: "GET", url: "/api/app-switcher", headers: { cookie: "vibe=abcd" } };
+    const res = { statusCode: 200, setHeader() {}, writeHead(status) { this.statusCode = status; },
+      end(data) { this.body = JSON.parse(data); } };
+    await handle(req, res);
+    return res;
+  }
+  const active = await request();
+  assert.equal(active.statusCode, 200);
+  assert.equal(active.body.switcher.entitled_apps[0].web_url, "https://vibe.tenant.test");
+  blocked = true;
+  const { statusCode, body } = await request();
+  assert.equal(statusCode, 402);
+  assert.equal(body.code, "LICENSE_SUSPENDED");
+  assert.equal(body.renewUrl, trial.renewUrl);
+  assert.equal(body.switcher, undefined);
+});

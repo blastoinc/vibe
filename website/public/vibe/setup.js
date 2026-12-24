@@ -21,6 +21,7 @@ async function api(path, data, method = data ? "POST" : "GET") {
   let result = {};
   try { result = await response.json(); } catch { result = {}; }
   if (!response.ok) {
+    if (response.status === 402 && result.code === "LICENSE_SUSPENDED") window.dispatchEvent?.(new Event("vibe-suspended"));
     throw Error(authFailureMessage({
       status: response.status, code: result.code, error: result.error, message: result.message, path, action,
     }, copy));
@@ -208,6 +209,7 @@ async function load() {
   const { user, ownerNeeded, help_scope, turnstile_site_key } = await api("auth/me");
   try { await mountTurnstile(turnstile_site_key); } catch { turnstileKey = ""; }
   helpSession(help_scope);
+  window.dispatchEvent?.(new Event("vibe-auth"));
   if (!user) return show(ownerNeeded ? "signup" : "login");
   el("auth").hidden = true;
   if (user.verified) mountTrust();
@@ -222,7 +224,12 @@ async function load() {
 on("dismiss", () => refresh(true));
 on("open", () => refresh(false));
 on("refresh", () => refresh());
-on("logout", async () => { await api("auth/logout", {}); helpSession(false); location.reload(); });
+on("logout", async () => {
+  window.dispatchEvent?.(new Event("vibe-logout"));
+  await api("auth/logout", {});
+  helpSession(false);
+  location.reload();
+});
 on("test", async () => {
   const status = await api("email/test", {});
   notice(status.tested ? "Test accepted. Check your inbox." : "Test saved in local outbox.");

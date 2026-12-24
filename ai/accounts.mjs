@@ -76,11 +76,15 @@ export function accounts(source, now, readOnly = false) {
 }
 
 // database may be a function that loads the accounts another process owns.
-export async function sessionUser(headers, database, env = process.env) {
+export async function sessionUser(headers, database, env) {
+  return (await sessionAccount(headers, database, env))?.user;
+}
+
+export async function sessionAccount(headers, database, env = process.env) {
   const bearer = headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
   const cookie = headers.get("cookie")?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
   if (!bearer && !cookie) return;
   const { state, lookup } = (typeof database === "function" ? await database() : database) ?? accounts(env.VIBE_DB || ".vibe.json", Date.now, true);
   const session = lookup(state.sessions, bearer || cookie);
-  if (session) return state.users.find(user => user.email === session.email);
+  if (session) return { session, user: state.users.find(user => user.email === session.email) };
 }

@@ -4,6 +4,7 @@
   "default_language": "en",
   "intl_locales": { "en": "en-US", "es": "es-ES" },
   "invariants": [
+    "Keep the twelve switcher_ keys aligned with app-switcher-v1 in en and formal es. Preserve canonical product names and localize menu, quick jump, search and accessibility labels.",
     "Localize Trust & Guardrails errors by code, risk tiers, thresholds, metrics and controls. Preserve opaque IDs and redact previews. Format UTC instants and numbers in the user locale.",
     "Localize all user-facing copy. No hardcoded UI copy.",
     "Use plain, formal Latin American Spanish (usted) in all Spanish copy, including help guides and fallbacks. Do not use em dashes.",

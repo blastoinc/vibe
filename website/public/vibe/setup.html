@@ -7,7 +7,14 @@
 <link rel="stylesheet" href="/vibe/help.css">
 <link rel="stylesheet" href="/settings.css">
 <script type="module" src="/settings.js"></script>
-<header><strong>Blasto Vibe</strong><button id="logout" hidden>Sign out</button></header>
+<link rel="stylesheet" href="/vibe/app-switcher.css">
+<script type="module" src="/vibe/app-switcher.mjs"></script>
+<header class="app-bar">
+  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt="">Blasto Vibe</div></div>
+  <div class="app-actions">
+    <button id="logout" hidden>Sign out</button>
+  </div>
+</header>
 <main>
 <p id="notice" role="status"></p>
 <section id="auth" hidden>

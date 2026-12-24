@@ -2,7 +2,7 @@ import { httpServerHandler } from "cloudflare:node";
 import { DurableObject } from "cloudflare:workers";
 import { Buffer } from "node:buffer";
 import { accounts, createVibeServer } from "./vibe-bundle.mjs";
-import { createVibe } from "./account-bundle.mjs";
+import { createVibe, candidates, switcherAssets } from "./account-bundle.mjs";
 import { bindSql, loadFiles, seed, existsSync, readFileSync, writeFileSync } from "./fs-shim.mjs";
 import { assets } from "./assets.mjs";
 import { checkIn, denial } from "../ai/check-in.mjs";
@@ -15,6 +15,7 @@ const STATE = "/data/vibe-state.json";
 const ACCOUNTS = "/data/vibe-accounts.json";
 // Fixed internal origin for the account server's same-origin checks. Never shown to users.
 const CANONICAL = "https://vibe.blastolabs.com";
+const SWITCHER = "x-vibe-internal-apps";
 const PUBLIC_ORIGIN = "x-blasto-public-origin";
 
 function seedAssets() {
@@ -81,6 +82,7 @@ function accountsApp(env) {
   if (!accountHandler) {
     const appEnv = { ...env, VIBE_URL: CANONICAL, VIBE_DB: ACCOUNTS };
     const { server } = createVibe({ env: appEnv, document: documents.accounts,
+      switcherApps: req => JSON.parse(req.headers[SWITCHER] || "[]"),
       publicOrigin: req => req.headers[PUBLIC_ORIGIN] });
     server.listen(3001);
     accountHandler = httpServerHandler(server);
@@ -89,7 +91,8 @@ function accountsApp(env) {
 }
 
 const ACCOUNT_API = ["/api/capabilities", "/api/help/", "/api/trust","/api/auth/", "/api/setup/", "/api/email/", "/api/notifications/", "/api/invites", "/api/v1/waitlist"];
-const ACCOUNT_PAGES = new Set(["/", "/settings.js", "/settings.css", "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css",
+const ACCOUNT_PAGES = new Set(["/api/app-switcher", ...Array.from(switcherAssets.keys(), name => "/vibe/" + name),
+  "/", "/settings.js", "/settings.css", "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css",
   "/vibe/help.css", "/vibe/help.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs", "/vibe/languages.mjs", "/vibe/datetime.mjs",
   "/vibe/auth-alert.mjs", "/vibe/locales/en.json", "/vibe/locales/es.json"]);
 
@@ -217,6 +220,16 @@ export default {
     if (!result.valid) {
       const { body, status } = denial(result, request.headers.get("accept-language"));
       return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+    }
+    // Replace any client header before dispatch to the private account handler.
+    const switching = new URL(request.url).pathname === "/api/app-switcher";
+    if (switching || request.headers.has(SWITCHER)) {
+      const headers = new Headers(request.headers);
+      headers.delete(SWITCHER);
+      if (switching) {
+        headers.set(SWITCHER, JSON.stringify(candidates(result, env)));
+      }
+      request = new Request(request, { headers });
     }
     return env.VIBE.getByName("default").fetch(request);
   },

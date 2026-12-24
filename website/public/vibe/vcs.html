@@ -25,7 +25,12 @@
   #notice { position:sticky; top:0; background:#f4f6fa; padding:6px }
   small { color:#53617a }
 </style>
-<header>Blasto Vibe</header>
+<link rel="stylesheet" href="/vibe/app-switcher.css">
+<script type="module" src="/vibe/app-switcher.mjs"></script>
+<header class="app-bar">
+  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt="">Blasto Vibe</div></div>
+  <div class="app-actions"></div>
+</header>
 <h1 data-copy="vcs.control"></h1>
 <output id="notice" role="status"></output>
 <section>

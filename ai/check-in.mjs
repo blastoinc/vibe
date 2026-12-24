@@ -35,12 +35,14 @@ function normalize(data, mode, tenant, blocked = false) {
   }
   const status = now < due ? "active" : "grace";
   const days = data.is_trial && expires !== null ? Math.ceil((date(expires) - now) / (24 * hour)) : null;
-  return {
+  const result = {
     ok: true, api_version: "1", mode, valid: true, status, plan: data.plan ?? "licensed",
     is_comped: data.is_comped === true, is_trial: data.is_trial === true,
     trial_days_remaining: days, expires_at: expires,
     entitlements: data.entitlements, grace_until: new Date(end).toISOString(),
   };
+  // Signed tenant configuration stays out of public license status responses.
+  return Object.defineProperty(result, "instance_urls", { value: data.tenant?.instance_urls ?? data.instance_urls });
 }
 
 export function suspension(data, status = "suspended_unpaid") {
