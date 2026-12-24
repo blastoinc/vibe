@@ -1,11 +1,11 @@
-import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
+import { serveSwitcher, switcherAssets, uiAssets } from "./app-switcher.mjs";
 import { protect } from "./licensing.mjs";
 
-import { discoveryWithTrust, serveTrust } from "./trust.mjs";
+import { coreRequest, coreUrl, discoveryWithTrust, serveTrust, TrustError, trustFailure } from "./trust.mjs";
 import { signupCapabilities, signupService, handleWaitlist, waitlistPath, inviteCode, address, input, check } from "./signup.mjs";
 import { guardTurnstile, turnstileConfig, turnstileCsp } from "./turnstile.mjs";
 import { helpAssets, helpCapabilities, helpScope, serveHelp } from "./help.mjs";
-import { acknowledgeSignedIn, acknowledgeStartup } from "./walkthrough.mjs";
+import { acknowledgeSignedIn, acknowledgeStartup, personalCoreToken } from "./walkthrough.mjs";
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -24,6 +24,7 @@ import { t } from "../website/public/vibe/i18n.mjs";
 
 const root = new URL("../website/public/vibe/", import.meta.url);
 const assets = new Map([
+  ...uiAssets,
   ["index.html", "text/html"], ["viewer.css", "text/css"],
   ...["viewer", "review", "languages", "datetime", "i18n"].map(name => [name + ".mjs", "text/javascript"]),
   ["locales/en.json", "application/json"], ["locales/es.json", "application/json"],
@@ -70,6 +71,10 @@ export function handleRequest(req, res) {
 const setupAssets = new Map([
   ...Array.from([...helpAssets.keys(), ...switcherAssets.keys()], name => ["/vibe/" + name, "/" + name]),
   ["/", "/setup.html"],
+  ["/vibe/setup.html", "/setup.html"],
+  ["/vibe/setup.js", "/setup.js"],
+  ["/vibe/setup.css", "/setup.css"],
+  ["/vibe/onboarding.mjs", "/onboarding.mjs"],
   ["/settings.js", "/setup.js"],
   ["/settings.css", "/setup.css"],
 ]);
@@ -296,6 +301,30 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
     const user = await signedIn();
     check(user, 401, "Sign in first");
     switch (path) {
+      case "GET /api/profile/theme":
+      case "PUT /api/profile/theme": {
+        check(user.verified, 403);
+        const write = req.method === "PUT";
+        const valid = value => ["system", "light", "dark"].includes(value);
+        if (write) {
+          check(!["same-site", "cross-site"].includes(req.headers["sec-fetch-site"]), 403);
+          check(valid(body.theme_preference));
+        }
+        // Only Core's verified SSO subject can select a delegated profile.
+        const personal = personalCoreToken(env, user.email);
+        const userId = !personal && sso && user.core_sub;
+        const token = personal || (userId && (env.CORE_API_TOKEN || env.VIBE_CORE_TOKEN));
+        const base = coreUrl(env) || (sso && env.CORE_SSO_URL.trim());
+        check(base && token, 503);
+        const send = !coreUrl(env) && env.CORE?.fetch
+          ? (url, init) => env.CORE.fetch(new Request(url, init)) : sendCore;
+        const response = await coreRequest({ env: { CORE_URL: base }, send }, "/api/profile/theme", {
+          token, userId, method: req.method, body: write ? { theme_preference: body.theme_preference } : undefined,
+        });
+        const data = await response.json().catch(() => null);
+        check(response.ok && valid(data?.theme_preference), 502);
+        return { theme_preference: data.theme_preference };
+      }
       case "POST /api/auth/logout":
         state.sessions = state.sessions.filter(row => row !== session);
         save();
@@ -366,6 +395,11 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
       res.end(JSON.stringify(result));
     } catch (error) {
       res.statusCode = error.status || 500;
+      if (error instanceof TrustError) {
+        const failure = trustFailure(error, req.headers);
+        res.statusCode = failure.status;
+        return res.end(await failure.text());
+      }
       if (error.code === "DATABASE_UNAVAILABLE") {
         const locale = resolveLanguage({ acceptLanguage: req.headers["accept-language"] });
         return res.end(JSON.stringify({ error: t("database.unavailable", locale), code: error.code }));

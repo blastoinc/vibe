@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -58,6 +59,12 @@ for (const root of [web, import.meta.dirname]) {
   for (const file of readdirSync(root, { recursive: true })) {
     if (!/\.(?:[cm]?js|html|tsx?|jsx)$/.test(file) || /^test-/.test(file)) continue;
     const source = readFileSync(join(root, file), "utf8");
+    // The unmodified UI 2.0.0 runtime has its own t() and time fallback. Check the
+    // exact upstream bytes here. Vibe supplies its strings and localized times.
+    if (root === web && file === "blasto-ui.js") {
+      assert.equal(createHash("sha256").update(source).digest("hex"), "2eede7f2bbd2ac05bb9cfcc9e230bf381239d16db9a6478338df41b0a24dee16");
+      continue;
+    }
     for (const [, key] of source.matchAll(/(?:data-(?:copy|placeholder|aria-label)="|\bcopy\(")([\w.]+)"(?!\s*\+)/g)) {
       assert.ok(Object.hasOwn(en, key), file + " " + key);
     }
@@ -106,7 +113,7 @@ function request(url, header) {
     end(body) { return { body, headers }; },
   });
 }
-assert.match(request("/vibe/", "es-419").body, /<html lang="es" dir="ltr">/);
+assert.match(request("/vibe/", "es-419").body, /<html data-module="vibe" lang="es" dir="ltr">/);
 const spanish = request("/vibe/api", "fr, es;q=0.9");
 assert.equal(spanish.headers["Content-Language"], "es");
 const { reviews, reviewed } = JSON.parse(spanish.body);

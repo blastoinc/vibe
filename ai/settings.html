@@ -1,31 +1,31 @@
 <!doctype html>
-<html lang="{{lang}}">
+<html data-module="vibe" lang="{{lang}}">
+<head>
 <meta charset="utf-8">
+<script src="./theme-head.js"></script>
+<link rel="stylesheet" href="./blasto-ui.css">
+<link rel="stylesheet" href="./ui.css">
+<script src="./blasto-ui.js"></script>
+<script type="module" src="./ui.mjs"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blasto Vibe</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#f5f7fa;color:#162439;font:16px/1.5 system-ui,sans-serif}
-main{max-width:820px;margin:auto;padding:5vh 20px}
-header{color:#53637b;border-bottom:1px solid #d5dce5;padding-bottom:20px}
-strong{color:#1345af;margin-right:16px}
-h1{font-size:clamp(24px,5vw,34px);letter-spacing:-.04em;margin:34px 0 20px}
+body{--content:52rem}
+header strong{color:var(--blasto-module-accent-text)}
 h2{font-size:19px;margin:0}
-section{background:white;border:1px solid #dce2eb;border-radius:16px;padding:24px;margin-bottom:20px}
-dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:16px;margin:0 0 20px}
-dt,small,footer{color:#53637b;font-size:14px}
+section{background:var(--blasto-surface);border:1px solid var(--blasto-line);border-radius:16px;padding:24px;margin-bottom:20px}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:16px;margin:0 0 20px}
+dt,small,footer{color:var(--blasto-muted);font-size:14px}
 dd{margin:4px 0;font-weight:600}
-button{border:1px solid #c3cede;border-radius:8px;padding:9px 14px;font:inherit;font-size:14px;font-weight:600;background:white;color:#173968;cursor:pointer}
-button:hover{background:#edf3ff}
-button:disabled{opacity:.5;cursor:default}
-#create{background:#174fc7;color:white}
 .row,li{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-li{padding-top:16px;margin-top:16px;border-top:1px solid #e5eaf1}
+li{padding-top:16px;margin-top:16px;border-top:1px solid var(--blasto-line)}
 ul{padding:0;margin:0}
-#notice{color:#90380a}
+#notice{color:var(--blasto-warning-text)}
 </style>
+</head>
+<body>
+<header class="blasto-topbar"><strong>Blasto Vibe</strong> / &nbsp; <span data-key="settings"></span></header>
 <main>
-<header><strong>Blasto Vibe</strong> / &nbsp; <span data-key="settings"></span></header>
 <h1 data-key="heading">{{heading}}</h1>
 <section>
 <dl>
@@ -34,17 +34,22 @@ ul{padding:0;margin:0}
 <div><dt data-key="mode"></dt><dd id="mode">…</dd></div>
 <div><dt data-key="watch"></dt><dd id="watch">…</dd></div>
 </dl>
-<div class="row"><span id="status"></span><button id="run" data-key="run"></button></div>
+<div class="row"><div class="status-strip" id="status"></div><button id="run" data-key="run"></button></div>
 </section>
 <section>
-<div class="row"><h2 data-key="snapshots"></h2><button id="create" data-key="create"></button></div>
+<div class="row"><h2 data-key="snapshots"></h2><button id="create" class="primary" data-key="create"></button></div>
 <p><small data-key="warning"></small></p>
 <ul id="list"></ul>
 </section>
 <p id="notice" role="status"></p>
+<section class="appearance">
+  <h2 data-copy="ui.appearance"></h2>
+  <div class="form-actions"><span data-copy="ui.theme"></span><div data-blasto-theme-control></div></div>
+</section>
 <footer>Blasto · blasto.dev</footer>
 </main>
 <script type="module">
+import { action } from "./ui.mjs";
 import { t } from "/i18n.mjs";
 import { browserLanguage } from "/languages.mjs";
 import { formatDateTime } from "/datetime.mjs";
@@ -76,7 +81,10 @@ async function refresh() {
   display("migration", label(health.migration_status));
   display("mode", label(health.safe_mode ? "on" : "off"));
   display("watch", label("rate", { count: health.watchdog.crashes, limit: health.watchdog.threshold }));
-  display("status", ["recovery", health.recovery_status, health.reason].filter(Boolean).map(key => label(key)).join(" · "));
+  BlastoUI.statusStrip.update(byId("status"), {
+    kind: health.safe_mode ? "warning" : "info", label: label("recovery"),
+    summary: [health.recovery_status, health.reason].filter(Boolean).map(key => label(key)).join(" · "),
+  });
   const { snapshots } = await request("recovery/snapshots");
   const list = byId("list");
   list.replaceChildren();
@@ -90,25 +98,27 @@ async function refresh() {
     const button = document.createElement("button");
     button.textContent = label("rollback");
     button.disabled = !item.verified;
-    button.onclick = () => act("recovery/rollback", {snapshot_id:item.snapshot_id});
+    button.onclick = () => act(button, "recovery/rollback", {snapshot_id:item.snapshot_id});
     row.append(button);
     list.append(row);
   }
 }
-async function act(path, body = {}) {
-  document.querySelector("main").inert = true;
-  try {
-    await request(path, body);
-    display("notice", label("saved"));
-  } catch (error) { showError(error); }
-  finally { document.querySelector("main").inert = false; }
-  await update();
+function act(button, path, body = {}) {
+  return action(button, async () => {
+    document.querySelector("main").inert = true;
+    try {
+      await request(path, body);
+      display("notice", "");
+      await update();
+    } finally { document.querySelector("main").inert = false; }
+  }, { toast: label("saved"), errorBox: document.createElement("div"), onError: showError });
 }
 async function update() {
   try { await refresh(); } catch (error) { showError(error); }
 }
-byId("create").onclick = () => act("recovery/snapshots");
-byId("run").onclick = () => act("migrations/run");
+byId("create").onclick = event => act(event.currentTarget, "recovery/snapshots");
+byId("run").onclick = event => act(event.currentTarget, "migrations/run");
 update();
 </script>
+</body>
 </html>

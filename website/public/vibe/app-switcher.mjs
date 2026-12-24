@@ -201,26 +201,25 @@ export function mount(root) {
 
 export async function mountSignOut() {
   if (document.getElementById("logout")) return;
-  const actions = document.querySelector(".app-actions");
+  const actions = document.querySelector("header.app-bar") || document.querySelector(".app-actions");
   if (!actions) return;
   const lang = browserLanguage();
   const button = element("button", { id: "logout", type: "button", hidden: "" }, t("auth.sign_out", lang));
-  const place = () => { if (actions.lastElementChild !== button) actions.append(button); };
-  place();
-  if (typeof MutationObserver === "function") new MutationObserver(place).observe(actions, { childList: true });
+  // Sign out stays in the top bar when secondary actions move to the mobile sheet.
+  actions.append(button);
   const hide = () => { button.hidden = true; };
   async function signedIn() {
     try {
       const response = await fetch("/api/auth/me", { cache: "no-store" });
       const data = await response.json().catch(() => null);
       button.hidden = !response.ok || !data?.user;
+      if (!button.hidden) window.dispatchEvent?.(new Event("vibe-signed-in"));
     } catch {
       hide();
     }
   }
   button.onclick = async () => {
     button.disabled = true;
-    window.dispatchEvent?.(new Event("vibe-logout"));
     try {
       for (const key of Object.keys(sessionStorage)) {
         if (key.startsWith("vibe.help.")) sessionStorage.removeItem(key);
@@ -232,9 +231,11 @@ export async function mountSignOut() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error();
+      window.dispatchEvent?.(new Event("vibe-logout"));
       location.assign(data.logout_url || "/");
     } catch {
       button.disabled = false;
+      window.BlastoUI?.toast(t("ui.failed", lang), { kind: "error" });
     }
   };
   window.addEventListener("vibe-auth", signedIn);

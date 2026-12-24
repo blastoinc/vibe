@@ -207,6 +207,25 @@ For embedding, pass a Fetch `Request` and a reusable `createVibeStore()` to
   for update_status. Tasks and artifacts are queued in the project. Subprojects
   and status changes apply immediately.
 
+## Workspace and appearance
+
+On the combined account and workspace server, sign in at `/`. Completed or
+dismissed setup opens `/vibe/`. Choose **Open Workspace** in the header or
+walkthrough to enter earlier. **Settings** returns to `/?settings=1`, where
+you can reopen the walkthrough and change email notifications.
+
+Under **Appearance**, choose **System**, **Light** or **Dark**. System follows
+the device. The site reads the shared `blasto_theme_preference` cookie and
+`blasto.theme_preference` in local storage before drawing the page. Verified
+accounts sync with Core through `GET` and `PUT /api/profile/theme`. Configure
+`CORE_URL` and a personal mapping in `VIBE_CORE_USER_TOKENS`. With Core
+sign-in, the server can also use `CORE_API_TOKEN` with the account's verified
+Core subject. If no API URL is set, Vibe uses `CORE_SSO_URL` and the optional
+Core service binding. When sync fails the local choice still applies.
+
+To verify the vendored Blasto UI 2.0.0 files, run
+`node scripts/sync-ui.mjs ../branding --check`. Omit `--check` to sync them.
+
 ## Database
 
 Setup offers two standard choices. Hyperdrive with MySQL is recommended because it

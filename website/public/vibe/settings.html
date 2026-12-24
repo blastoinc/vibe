@@ -1,34 +1,47 @@
 <!doctype html>
-<html lang="en">
+<html data-module="vibe" lang="en">
+<head>
 <meta charset="utf-8">
+<script src="./theme-head.js"></script>
+<link rel="stylesheet" href="./blasto-ui.css">
+<link rel="stylesheet" href="./ui.css">
+<script src="./blasto-ui.js"></script>
+<script type="module" src="./ui.mjs"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Settings · Blasto Vibe</title>
+<title data-copy="ui.settings"></title>
 <link rel="stylesheet" href="settings.css">
 <script type="module" src="settings.js"></script>
+</head>
+<body>
+<header class="blasto-topbar">Blasto <strong>Vibe</strong></header>
 <main>
-  <header>Blasto <strong>Vibe</strong></header>
-  <h1>Settings</h1>
+  <h1 data-copy="ui.settings"></h1>
   <section aria-labelledby="license">
     <div class="heading">
-      <h2 id="license">License &amp; Trial</h2>
-      <span id="status" role="status">Offline</span>
+      <h2 id="license" data-copy="license.title"></h2>
+      <span id="status" role="status" data-copy="ui.offline"></span>
     </div>
-    <p id="detail">Connect to a Vibe server to check your license or redeem a code.</p>
+    <p id="detail" data-copy="license.connect"></p>
     <form>
       <fieldset disabled>
-        <label for="key">License key</label>
+        <label for="key" data-copy="license.key"></label>
         <input id="key" type="password" autocomplete="off" maxlength="8192" required placeholder="BLASTO-…">
-        <button>Activate License Key</button>
+        <button class="primary" data-copy="license.activate"></button>
       </fieldset>
     </form>
     <form>
       <fieldset disabled>
-        <label for="code">Redemption code</label>
-        <input id="code" type="password" autocomplete="off" maxlength="8192" required placeholder="Enter your code">
-        <button>Redeem Code</button>
+        <label for="code" data-copy="license.code"></label>
+        <input id="code" type="password" autocomplete="off" maxlength="8192" required data-placeholder="license.placeholder">
+        <button class="primary" data-copy="license.redeem"></button>
       </fieldset>
     </form>
     <p id="message" role="status"></p>
   </section>
+<section class="appearance">
+  <h2 data-copy="ui.appearance"></h2>
+  <div class="form-actions"><span data-copy="ui.theme"></span><div data-blasto-theme-control></div></div>
+</section>
 </main>
+</body>
 </html>

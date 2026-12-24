@@ -1,19 +1,11 @@
-body { margin: 0; background: #faf5ee; color: #392523; font: 16px/1.5 system-ui, sans-serif }
-main { max-width: 660px; margin: auto; padding: 32px 5% }
-header { color: #721f32; font-size: 18px }
-h1, h2 { font: 400 3rem/1.15 Georgia, serif; letter-spacing: -.04em; margin: 1em 0 .5em }
-h2 { font-size: 1.8rem; margin: 0 }
-section { background: #fffdfa; border: 1px solid #eadace; border-radius: 18px; padding: clamp(18px, 5vw, 34px) }
+body { --content: 42rem }
+section { background: var(--blasto-card-gradient); border: 1px solid var(--blasto-line); border-radius: var(--blasto-radius-card); padding: clamp(16px, 5vw, 32px); box-shadow: var(--blasto-shadow-card) }
 .heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px }
-#status { background: #f8e7d6; color: #804017; padding: 4px 12px; border-radius: 24px; font-size: .875rem }
-#status.active { background: #e4efde; color: #315532 }
-p { color: #725d55; margin: 12px 0 0 }
-fieldset { border: 0; border-top: 1px solid #eadace; margin: 24px 0 0; padding: 20px 0 0; display: grid; grid-template-columns: 1fr 185px; gap: 10px; min-width: 0 }
+#status { background: var(--blasto-warning-bg); color: var(--blasto-warning-text); padding: 4px 12px; border-radius: 24px; font-size: .875rem }
+#status.active { background: var(--blasto-success-bg); color: var(--blasto-success-text) }
+p { color: var(--blasto-muted); margin: 12px 0 0 }
+fieldset { border: 0; border-top: 1px solid var(--blasto-line); margin: 24px 0 0; padding: 20px 0 0; display: grid; grid-template-columns: 1fr 185px; gap: 10px; min-width: 0 }
 label { grid-column: 1 / -1; font-weight: 600 }
-input, button { font: inherit; border: 1px solid #cfbbb0; border-radius: 8px; padding: 10px; min-width: 0 }
-button { background: #721f32; color: white; border-color: transparent; font-size: .9rem; font-weight: 600; cursor: pointer }
-button:enabled:hover { background: #521322 }
-button:disabled { background: #846f68; cursor: default }
-#message { color: #721f32 }
+#message { color: var(--blasto-accent-text) }
 #message:empty { display: none }
 @media (max-width: 550px) { fieldset { grid-template-columns: 1fr } }

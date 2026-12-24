@@ -1,3 +1,4 @@
+import { action } from "./ui.mjs";
 import { mountSchedules } from "./schedules.mjs";
 import { showSuspension, t } from "./i18n.mjs";
 
@@ -6,6 +7,9 @@ import { browserLanguage } from "./languages.mjs";
 import { formatDateTime } from "./datetime.mjs";
 
 const locale = browserLanguage();
+const word = key => t("workspace." + key, locale);
+const roleName = role => ["collaborator", "editor"].includes(role) ? word(role) :
+  ["admin", "viewer"].includes(role) ? t("setup.role." + role, locale) : role;
 const byId = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const user = params.get("user_id") || "default";
@@ -30,9 +34,12 @@ async function api(path = "", method = "GET", body) {
   return data;
 }
 
-function run(task) {
+function run(task, control, toast) {
   byId("error").textContent = "";
-  task().catch(error => {
+  if (control) return action(control, task, {
+    toast, onError: error => showSuspension(byId("error"), error.data, locale),
+  });
+  return task().catch(error => {
     const node = byId("error");
     if (!showSuspension(node, error.data, locale)) node.textContent = error.message;
   });
@@ -47,15 +54,16 @@ function element(tag, text, className = "") {
 
 function button(text, task) {
   const node = element("button", text);
-  node.onclick = () => run(task);
+  node.onclick = () => run(task, node);
   return node;
 }
 
 function list(id, projects) {
   const nav = byId(id);
-  nav.textContent = projects.length ? "" : "No projects yet";
+  nav.textContent = projects.length ? "" : word("empty");
   for (const project of projects) {
-    const node = button(project.name, () => select(project));
+    const node = element("button", project.name);
+    node.onclick = () => run(() => select(project));
     node.dataset.id = project.id;
     nav.append(node);
   }
@@ -80,43 +88,43 @@ async function select(project) {
   current = project;
   const version = ++revision;
   const path = "/" + encodeURIComponent(project.id);
-  for (const node of document.querySelectorAll("nav button")) {
+  for (const node of document.querySelectorAll("aside nav button")) {
     node.setAttribute("aria-current", node.dataset.id === project.id);
   }
-  byId("title").textContent = project.name + " · " + project.role;
+  byId("title").textContent = project.name + " · " + roleName(project.role);
   byId("activity").hidden = false;
   byId("sharing").hidden = project.role !== "admin";
   byId("post").hidden = project.role === "viewer";
   byId("shares").replaceChildren();
-  byId("feed").textContent = "Loading…";
+  byId("feed").textContent = t("ui.loading", locale);
   const filter = byId("marked").checked ? "?marked=true" : "";
   const [{ activity }, access] = await Promise.all([
     api(path + "/activity" + filter), project.role === "admin" && api(path + "/shares"),
   ]);
   if (revision !== version) return;
   for (const share of access?.shares ?? []) {
-    const row = element("div", share.user_id + " · " + share.role, "row");
-    row.append(button("Remove", async () => {
+    const row = element("div", share.user_id + " · " + roleName(share.role), "row");
+    row.append(button(word("remove"), async () => {
       await api(path + "/shares/" + encodeURIComponent(share.user_id), "DELETE");
       await load(current.id);
     }));
     byId("shares").append(row);
   }
-  byId("feed").textContent = activity.length ? "" : "No matching activity";
+  byId("feed").textContent = activity.length ? "" : word("noActivity");
   for (const entry of activity) {
     const node = element("div", "", "entry");
     const bot = entry.author.kind === "bot";
-    node.append(element("span", bot ? "◆ Bot" : "Human", bot ? "bot" : "human"),
+    node.append(element("span", bot ? "◆ " + word("bot") : word("human"), bot ? "bot" : "human"),
       element("strong", entry.author.name), " · " + entry.kind + " · ",
       element("small", formatDateTime(entry.created_at, locale)), element("p", entry.message));
-    if (entry.marked) node.append(element("strong", "★ " + (entry.mark_label || "Marked")));
+    if (entry.marked) node.append(element("strong", "★ " + (entry.mark_label || word("star"))));
     if (project.role !== "viewer") {
       const label = element("input", "");
-      label.placeholder = "Optional mark label";
+      label.placeholder = word("label");
       label.setAttribute("aria-label", label.placeholder);
       const row = element("div", "", "row");
       if (!entry.marked) row.append(label);
-      row.append(button(entry.marked ? "Unmark" : "Mark", async () => {
+      row.append(button(entry.marked ? word("unmark") : word("mark"), async () => {
         await api(path + "/activity/" + encodeURIComponent(entry.id) + "/mark", "PATCH",
           { marked: !entry.marked, mark_label: label.value.trim() });
         await select(current);
@@ -127,21 +135,22 @@ async function select(project) {
   }
 }
 
-function form(id, submit) {
+function form(id, success, submit) {
   byId(id).onsubmit = event => {
     event.preventDefault();
     const form = event.target;
     run(async () => {
       const result = await submit(Object.fromEntries(new FormData(form)));
       form.reset();
-      await load(result.project?.id ?? current.id);
-    });
+      // A failed refresh must not offer to repeat a committed write.
+      await run(() => load(result.project?.id ?? current.id));
+    }, event.submitter || form.querySelector("button"), word(success));
   };
 }
 
-form("create", data => api("", "POST", data));
-form("invite", ({ recipient, role }) => api("/" + encodeURIComponent(current.id) + "/shares",
+form("create", "created", data => api("", "POST", data));
+form("invite", "sharedSaved", ({ recipient, role }) => api("/" + encodeURIComponent(current.id) + "/shares",
   "POST", { [recipient.includes("@") ? "email" : "user_id"]: recipient, role }));
-form("post", data => api("/" + encodeURIComponent(current.id) + "/activity", "POST", data));
+form("post", "posted", data => api("/" + encodeURIComponent(current.id) + "/activity", "POST", data));
 byId("marked").onchange = () => run(() => select(current));
 run(() => load());

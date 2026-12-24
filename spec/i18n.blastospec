@@ -1,9 +1,11 @@
 {
   "version": 5,
+  "screens": ["ai/settings.html", "website/public/vibe/index.html", "website/public/vibe/coding.html", "website/public/vibe/idea-generator.html", "website/public/vibe/settings.html", "website/public/vibe/setup.html", "website/public/vibe/vcs.html", "website/public/vibe/viewer.html"],
   "supported_languages": ["en", "es"],
   "default_language": "en",
   "intl_locales": { "en": "en-US", "es": "es-ES" },
   "invariants": [
+    "Localize the workspace, walkthrough steps and navigation, Appearance theme segments, action feedback and all Blasto UI string overrides in both catalogs.",
     "Keep the twelve switcher_ keys aligned with app-switcher-v1 in en and formal es. Preserve canonical product names and localize menu, quick jump, search and accessibility labels.",
     "Localize Trust & Guardrails errors by code, risk tiers, thresholds, metrics and controls. Preserve opaque IDs and redact previews. Format UTC instants and numbers in the user locale.",
     "Localize all user-facing copy. No hardcoded UI copy.",

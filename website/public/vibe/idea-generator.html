@@ -1,12 +1,20 @@
 <!doctype html>
-<html lang="en">
+<html data-module="vibe" lang="en">
+<head>
 <meta charset="utf-8">
+<script src="./theme-head.js"></script>
+<link rel="stylesheet" href="./blasto-ui.css">
+<link rel="stylesheet" href="./ui.css">
+<script src="./blasto-ui.js"></script>
+<script type="module" src="./ui.mjs"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-copy="idea.title"></title>
 <link rel="stylesheet" href="idea-generator.css">
 <link rel="stylesheet" href="./app-switcher.css">
-<header class="app-bar">
-  <div id="app-switcher"><div class="app-brand"><img src="./repo-icons/vibe.svg" alt="">Blasto Vibe</div></div>
+</head>
+<body>
+<header class="app-bar blasto-topbar">
+  <div id="app-switcher"><div class="app-brand"><img src="./repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></div></div>
   <div class="app-actions">
     <button id="context" data-copy="idea.context"></button>
   </div>
@@ -42,4 +50,5 @@
 <script src="interview.js"></script>
 <script src="worksheet.js"></script>
 <script src="idea-generator.js"></script>
+</body>
 </html>

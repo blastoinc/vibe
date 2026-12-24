@@ -1,3 +1,4 @@
+import { action } from "/vibe/ui.mjs";
 import { guardedFetch, mountTrust } from "/vibe/trust.mjs";
 mountTrust();
 import { localizePage, translatedValue } from "./i18n.mjs";
@@ -23,21 +24,32 @@ async function api(path, data) {
 function task(fn) {
   return async event => {
     event?.preventDefault();
-    $("#notice").textContent = copy("vcs.working");
-    document.querySelectorAll("section button,section select,section input").forEach(el => el.disabled = true);
-    try {
-      $("#notice").textContent = await fn() || "";
-    } catch (error) {
-      $("#notice").textContent = copy("vcs.failure");
-    } finally {
-      document.querySelectorAll("section button,section select,section input").forEach(el => el.disabled = false);
+    const button = event?.submitter || event?.currentTarget;
+    async function perform() {
+      $("#notice").textContent = copy("vcs.working");
+      const controls = document.querySelectorAll("section button,section select,section input");
+      controls.forEach(el => el.disabled = true);
+      try {
+        const message = await fn();
+        $("#notice").textContent = message || "";
+        if (message) BlastoUI.toast(message, { kind: message === copy("vcs.unconfirmed") ? "warning" : "success" });
+      } catch {
+        $("#notice").textContent = copy("vcs.failure");
+        throw Error(copy("vcs.failure"));
+      } finally {
+        controls.forEach(el => el.disabled = false);
+      }
     }
+    if (button?.matches("button")) return action(button, perform, { errorBox: document.createElement("div") });
+    await perform().catch(() => {});
   };
 }
 
-function form(id, fn) {
+function form(id, fn, question) {
   $(id).onsubmit = event => {
+    event.preventDefault();
     const data = Object.fromEntries(new FormData(event.target));
+    if (question && !confirm(question(data))) return;
     return task(() => fn(data))(event);
   };
 }
@@ -50,7 +62,7 @@ async function list(target, path, render) {
     if (!rows.length) list.textContent = copy("vcs.empty");
     for (const row of rows) {
       const item = document.createElement("li");
-      const [label, action, handler] = render(row);
+      const [label, action, handler, question] = render(row);
       if (URL.parse(row.url)?.protocol === "https:") {
         const link = document.createElement("a");
         Object.assign(link, { href: row.url, textContent: label, target: "_blank", rel: "noopener noreferrer" });
@@ -59,7 +71,9 @@ async function list(target, path, render) {
       if (action) {
         const button = document.createElement("button");
         button.textContent = action;
-        button.onclick = task(handler);
+        button.onclick = event => {
+          if (!question || confirm(question)) return task(handler)(event);
+        };
         item.append(" ", button);
       }
       list.append(item);
@@ -74,11 +88,10 @@ const pulls = () => list("#prList", "pulls", pr =>
 const links = () => list("#linkList", "cross-links", link => [link.product + " / " + link.workspace]);
 const runs = () => list("#runList", "actions", run => [
   (run.name || run.id) + " · " + stateLabel(run.status), copy("vcs.cancel"), async () => {
-    if (!confirm(copy("vcs.confirmCancel", { id: run.id }))) return;
     await api("actions/" + encodeURIComponent(run.id) + "/cancel", {});
     await runs();
     return copy("vcs.cancelledRequest");
-  },
+  }, copy("vcs.confirmCancel", { id: run.id }),
 ]);
 
 async function refresh() {
@@ -123,11 +136,10 @@ form("#review", async data => {
   await inspect(selected.id);
 });
 form("#merge", async data => {
-  if (!confirm(copy("vcs.confirmMerge", { strategy: stateLabel(data.strategy), repo: repo.value, id: selected.id, base: selected.base }))) return;
   const result = await api("pulls/" + selected.id + "/merge", { ...data, sha: selected.sha, base: selected.base });
   await refresh();
   return result.merged ? copy("vcs.merged") : copy("vcs.unconfirmed");
-});
+}, data => copy("vcs.confirmMerge", { strategy: stateLabel(data.strategy), repo: repo.value, id: selected.id, base: selected.base }));
 form("#trigger", async data => {
   await api("actions", data);
   await runs();

@@ -1,3 +1,4 @@
+import { action, trackForm } from "./ui.mjs";
 import { guardedFetch } from "./trust.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { formatDateTime } from "./datetime.mjs";
@@ -33,12 +34,12 @@ function add(parent, tag, text = "") {
 
 async function refresh() {
   const { projects } = await api("vibe/projects");
-  const nav = find("nav");
+  const nav = find("aside nav");
   const article = find("article");
   nav.replaceChildren();
   article.replaceChildren();
   const current = projects.find(row => row.id === selected) ?? projects[0];
-  if (!current) return add(article, "p", "Add a project to start a shared timeline.");
+  if (!current) return add(article, "p", t("workspace.startTimeline", locale));
   selected = current.id;
   function tree(parent, container) {
     for (const row of projects.filter(project => project.parent_id === parent)) {
@@ -55,19 +56,21 @@ async function refresh() {
   add(article, "small", current.status);
   add(article, "h2", current.name);
   add(article, "p", current.description);
-  add(article, "h3", "Linked Bot conversations");
-  add(article, "p", current.linked_threads.join(" · ") || "No conversations linked yet.");
-  add(article, "h3", "Shared timeline");
+  add(article, "h3", t("workspace.conversations", locale));
+  add(article, "p", current.linked_threads.join(" · ") || t("workspace.noConversations", locale));
+  add(article, "h3", t("workspace.timeline", locale));
   const form = add(article, "form");
   const note = add(form, "input");
   note.required = true;
-  note.placeholder = "Share a note with Bots";
+  note.placeholder = t("workspace.shareNote", locale);
   note.setAttribute("aria-label", note.placeholder);
-  add(form, "button", "Post");
+  add(form, "button", t("workspace.post", locale));
   form.onsubmit = event => {
     event.preventDefault();
-    api("vibe/projects/" + current.id + "/context", "POST", { summary: note.value })
-      .then(refresh).catch(showError);
+    action(event.submitter || form.querySelector("button"), async () => {
+      await api("vibe/projects/" + current.id + "/context", "POST", { summary: note.value });
+      await refresh().catch(showError);
+    }, { toast: t("workspace.posted", locale) });
   };
   for (const entry of current.context_entries.reverse()) {
     const item = add(article, "section");
@@ -76,21 +79,22 @@ async function refresh() {
     add(item, "p", entry.summary);
     if (entry.details) {
       const details = add(item, "details");
-      add(details, "summary", "Details");
+      add(details, "summary", t("ui.details", locale));
       add(details, "pre", JSON.stringify(entry.details, null, 2));
     }
   }
 }
 
-find("#refresh").onclick = () => refresh().catch(showError);
+find("#refresh").onclick = event => action(event.currentTarget, refresh);
 find("#create").onsubmit = event => {
   event.preventDefault();
   const form = event.currentTarget;
-  api("vibe/projects", "POST", Object.fromEntries(new FormData(form))).then(({ project }) => {
+  action(event.submitter || form.querySelector("button"), async () => {
+    const { project } = await api("vibe/projects", "POST", Object.fromEntries(new FormData(form)));
     selected = project.id;
     form.reset();
-    return refresh();
-  }).catch(showError);
+    await refresh().catch(showError);
+  }, { toast: t("workspace.created", locale) });
 };
 
 async function setup() {
@@ -99,8 +103,8 @@ async function setup() {
   const output = find("output");
   for (const [group, choices] of Object.entries(fields)) {
     const box = add(find("#providers"), "fieldset");
-    add(box, "legend", group.replaceAll("_", " "));
-    const select = add(add(box, "label", "Provider"), "select");
+    add(box, "legend", t(group === "database" ? "database.title" : "workspace.objects", locale));
+    const select = add(add(box, "label", t("vcs.provider", locale)), "select");
     select.name = group + ".provider";
     for (const key of Object.keys(choices)) {
       const label = group === "database" ? translatedValue("database." + key, locale, key) : key;
@@ -119,21 +123,27 @@ async function setup() {
     };
     select.onchange();
   }
+  const save = trackForm(form);
   form.oninput = () => { output.value = ""; };
   form.onsubmit = event => {
     event.preventDefault();
-    const data = { database: {}, object_storage: {} };
-    for (const [name, value] of new FormData(form)) {
-      const [group, key] = name.split(".");
-      if (value) data[group][key] = value;
-    }
     const test = event.submitter?.value === "test";
-    output.value = "";
-    api(test ? "storage/test" : "storage/config", test ? "POST" : "PUT", data)
-      .then(() => {
-        if (!test) Object.assign(config, data);
-        output.value = test ? "Valid configuration · Offline check only" : "Saved";
-      }).catch(showError);
+    const button = event.submitter || form.querySelector("[value=save]");
+    action(button, async () => {
+      const data = { database: {}, object_storage: {} };
+      for (const [name, value] of new FormData(form)) {
+        const [group, key] = name.split(".");
+        if (value) data[group][key] = value;
+      }
+      output.value = "";
+      if (test) {
+        await api("storage/test", "POST", data);
+        output.value = t("workspace.valid", locale);
+      } else {
+        await save(() => api("storage/config", "PUT", data));
+        Object.assign(config, data);
+      }
+    }, { toast: !test && t("ui.savedNow", locale) });
   };
 }
 

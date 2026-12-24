@@ -1,3 +1,4 @@
+import { action } from "./ui.mjs";
 import { localizePage, showSuspension, translatedValue } from "./i18n.mjs";
 import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
@@ -58,18 +59,24 @@ function show(box, error) {
   if (!showSuspension(box, error.data, lang)) box.textContent = error.message;
 }
 // Runs one action, shows its error next to the open dialog or at the top, and re-enables the control.
-async function run(control, task) {
+async function run(control, task, question) {
+  if (question && !confirm(question)) return;
   const box = control?.closest("dialog")?.querySelector("[role=alert]") ?? $("error");
   box.textContent = "";
+  if (control?.matches("button")) return action(control, task, {
+    // Use the existing alert. Retrying here must go through confirmation and validation again.
+    errorBox: document.createElement("div"), statusStrip: $("counts"), onError: error => show(box, error),
+  });
   if (control) control.disabled = true;
-  try { await task(); } catch (error) { show(box, error); } finally { if (control) control.disabled = false; }
+  try { await task(); } catch (error) { show(box, error); }
+  finally { if (control) control.disabled = false; }
 }
-function button(text, task, className = "") {
+function button(text, task, className = "", question) {
   const item = node("button", { type: "button", className }, text);
-  item.onclick = () => run(item, task);
+  item.onclick = () => run(item, task, question);
   return item;
 }
-const click = (id, task) => { $(id).onclick = event => run(event.currentTarget, task); };
+const click = (id, task, question) => { $(id).onclick = event => run(event.currentTarget, task, question); };
 function submit(form, task) {
   form.onsubmit = event => {
     event.preventDefault();
@@ -79,9 +86,7 @@ function submit(form, task) {
 function copyButton(id, text) {
   click(id, async () => {
     await navigator.clipboard.writeText(text);
-    const label = $(id).textContent;
-    $(id).textContent = c("copied");
-    setTimeout(() => { $(id).textContent = label; }, 1500);
+    BlastoUI.toast(c("copied"), { kind: "success" });
   });
 }
 for (const item of all("dialog button[value=close]")) item.onclick = () => item.closest("dialog").close();
@@ -222,6 +227,7 @@ submit($("submit"), async () => {
     const { task_ids, routes } = await api("tasks/submit", body);
     status.className = "good";
     status.textContent = join(c("queued_count", { count: number(task_ids.length) }), routes?.length === 1 && routeText(routes[0]));
+    BlastoUI.toast(status.textContent, { kind: "success" });
     $("spec").value = $("dependsOn").value = "";
     $("serial").checked = false;
   } catch (error) {
@@ -322,7 +328,7 @@ async function inspect() {
     ran.filter(Boolean).join(" / "), route && c("model_route", { route }), job.routing_reason);
   showPull(job);
   $("actions").replaceChildren(...[...taskActions[job.status] ?? [], "delete"].map(action =>
-    button(c(action + "_task"), () => control(job, action), action === "delete" ? "bad" : "")));
+    taskButton(job, action)));
   $("prompt").textContent = [job.depends_on?.length && c("depends_on", { ids: job.depends_on.join(", ") }), job.prompt,
     ...(job.additions ?? []).map(item => c("added_note", { text: item.text }))].filter(Boolean).join("\n\n");
   $("append").hidden = job.status !== "waiting";
@@ -368,11 +374,12 @@ function showOutput(job) {
   if (page === "review" && !parts.length) parts.push(node("p", {}, c("no_output")));
   $("output").replaceChildren(...parts);
 }
-async function control(job, action) {
+function taskButton(job, action) {
   const question = action === "delete" ? "confirm_delete" : job.status === "running" ? "confirm_interrupt" : "";
-  if (question && !confirm(c(question, { id: job.task_id }))) return;
-  await api("jobs/" + job.task_id + "/" + action, {});
-  await refresh();
+  return button(c(action + "_task"), async () => {
+    await api("jobs/" + job.task_id + "/" + action, {});
+    await refresh();
+  }, action === "delete" ? "bad" : "", question && c(question, { id: job.task_id }));
 }
 submit($("answer"), async () => {
   await api("jobs/" + selected + "/answer", { answer: $("answer").querySelector("input").value });
@@ -390,12 +397,13 @@ const parsePull = value => /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([
 function pullState(job) {
   return job.merge_status || { pr: "open", merged: "merged", closed: "closed" }[job.status] || (job.pr_url && !job.pr_unlinked ? "open" : "");
 }
-async function merge(repo, pull, sha) {
-  if (!confirm(c("pr_confirm_merge", { repo, number: pull, sha: sha.slice(0, 8) }))) return false;
-  const result = await api("github/pulls/merge", { repo, number: pull, sha, ...github() });
-  if (result.merged !== true) throw Error(c("pr_unconfirmed"));
-  await refresh();
-  return true;
+function mergeButton(repo, pull, sha, onMerged) {
+  return button(c("merge", { number: pull }), async () => {
+    const result = await api("github/pulls/merge", { repo, number: pull, sha, ...github() });
+    if (result.merged !== true) throw Error(c("pr_unconfirmed"));
+    await refresh();
+    onMerged?.();
+  }, onMerged ? "" : "primary", c("pr_confirm_merge", { repo, number: pull, sha: sha.slice(0, 8) }));
 }
 function showPull(job) {
   const box = $("pull"), task_id = job.task_id;
@@ -432,11 +440,9 @@ function showPull(job) {
   if (!editable || !match) return;
   const [, repo] = match, pull = Number(match[2]);
   box.append(row(
-    status === "open" && job.pr_head ? button(c("merge", { number: pull }), () => merge(repo, pull, job.pr_head), "primary") : null,
+    status === "open" && job.pr_head ? mergeButton(repo, pull, job.pr_head) : null,
     status !== "merged" ? button(c("pr_refresh"), () => link(repo, pull)) : null,
-    button(c("pr_unlink"), async () => {
-      if (confirm(c("pr_confirm_unlink", { repo, number: pull, task: task_id }))) await link(repo, null);
-    })));
+    button(c("pr_unlink"), () => link(repo, null), "", c("pr_confirm_unlink", { repo, number: pull, task: task_id }))));
 }
 click("pulls", async () => {
   const repos = current?.repos.length ? current.repos : [$("repo").value].filter(Boolean);
@@ -450,7 +456,7 @@ click("pulls", async () => {
     for (const pull of pulls) {
       const line = row(node("a", { href: "https://github.com/" + repo + "/pull/" + pull.number, target: "_blank", rel: "noopener noreferrer" },
         "#" + pull.number + " " + pull.title), pull.draft ? badge(c("pr_draft")) : null,
-        button(c("merge", { number: pull.number }), async () => { if (await merge(repo, pull.number, pull.head.sha)) line.remove(); }));
+        mergeButton(repo, pull.number, pull.head.sha, () => line.remove()));
       box.append(line);
     }
   }
@@ -625,10 +631,9 @@ const gib = bytes => number(bytes / 2 ** 30);
 function machine(item) {
   const name = node("strong", {}, join(item.node_id, health(item.status), item.health !== item.status && health(item.health), item.revoked && c("revoked")));
   const revoke = item.revoked ? null : button(c("revoke"), async () => {
-    if (!confirm(c("confirm_revoke", { id: item.node_id }))) return;
     await api("nodes/" + item.node_id + "/revoke", {});
     await refresh();
-  }, "bad");
+  }, "bad", c("confirm_revoke", { id: item.node_id }));
   if (item.role === "model_server") {
     return node("article", {}, name, node("p", {}, join(c("model_server"), item.backend, item.endpoint_url, item.labels, item.models)),
       node("p", {}, c("active_of", { active: number(item.active_requests ?? 0), max: number(item.max_concurrency) })), row(revoke));
@@ -648,10 +653,9 @@ function machine(item) {
       telemetry.load_avg && c("load", { values: telemetry.load_avg.map(number).join(" ") }), able.os, able.arch, tools, item.toolchains,
       able.features && c(able.features.includes("browser") ? "browser_ready" : "no_browser"), able.features?.filter(name => name !== "browser"))),
     row(item.revoked ? null : button(c("recover"), async () => {
-      if (!confirm(c("confirm_recover", { id: item.node_id }))) return;
       await api("workers/" + item.node_id + "/recover", {});
       await refresh();
-    }), revoke));
+    }, "", c("confirm_recover", { id: item.node_id })), revoke));
 }
 async function renderMachines(request) {
   $("nodes").replaceChildren(...(state.nodes.length ? state.nodes.map(machine) : [node("p", {}, c("no_machines"))]));
@@ -662,10 +666,9 @@ async function renderMachines(request) {
     button(c("watch"), () => watch(watching = item.id)))) : [node("p", {}, c("no_browser_sessions"))]));
   $("workspaces").replaceChildren(...(workspaces.length ? workspaces.map(item => node("article", {},
     node("p", {}, join(item.workspace_id, item.worker_id, item.status)), button(c("clean_up"), async () => {
-      if (!confirm(c("confirm_workspace", { id: item.workspace_id }))) return;
       await api("workspaces/" + item.workspace_id, {}, "DELETE");
       await refresh();
-    }))) : [node("p", {}, c("no_workspaces"))]));
+    }, "", c("confirm_workspace", { id: item.workspace_id })))) : [node("p", {}, c("no_workspaces"))]));
 }
 click("addMachine", async () => {
   const { join_command } = await api("nodes/tokens", {});
@@ -839,32 +842,34 @@ function renderSchedules(schedules) {
             [node("p", {}, c("schedule_never"))]));
         }),
         button(c("delete"), async () => {
-          if (!confirm(c("schedule_delete", { name: item.name }))) return;
           await api(path, {}, "DELETE");
           await refresh();
-        }, "bad")), history);
+        }, "bad", c("schedule_delete", { name: item.name }))), history);
   }) : [node("p", {}, c("schedule_none"))]));
 }
 
 // Queue controls
+const toggleLabel = node("span");
+$("toggle").append(toggleLabel);
 click("toggle", async () => { await api("control", { action: paused ? "resume" : "pause" }); await refresh(); });
 async function loadStops() {
   const { stops } = await api("trust/kill-switch");
   $("resumeAll").hidden = !stops.some(stop => stop.scope === "tenant");
 }
 click("pauseAll", async () => {
-  if (!confirm(c("confirm_pause_all"))) return;
   await api("trust/kill-switch/pause", { scope: "tenant" });
   await loadStops();
   await refresh();
-});
-click("resumeAll", async () => {
+}, c("confirm_pause_all"));
+$("resumeAll").onclick = event => {
   const reason = prompt(c("resume_reason"))?.trim();
   if (!reason) return;
-  await api("trust/kill-switch/resume", { scope: "tenant", reason });
-  await loadStops();
-  await refresh();
-});
+  return run(event.currentTarget, async () => {
+    await api("trust/kill-switch/resume", { scope: "tenant", reason });
+    await loadStops();
+    await refresh();
+  });
+};
 
 // The saved copy keeps finished work readable while Blasto Core is unreachable.
 async function savedState() {
@@ -890,8 +895,13 @@ async function refresh() {
   $("notice").hidden = !lost;
   paused = state.paused;
   $("toggle").hidden = lost;
-  $("toggle").textContent = c(paused ? "start" : "pause");
-  $("counts").textContent = c("job_counts", { running: number(state.counts.running ?? 0), waiting: number(state.counts.waiting ?? 0) });
+  // Keep the mutable toggle label intact while runAction temporarily replaces it.
+  toggleLabel.textContent = c(paused ? "start" : "pause");
+  BlastoUI.statusStrip.update($("counts"), {
+    kind: lost || paused ? "warning" : "success",
+    label: lost ? copy("ui.offline") : paused ? c("status.paused") : copy("ui.active"),
+    summary: c("job_counts", { running: number(state.counts.running ?? 0), waiting: number(state.counts.waiting ?? 0) }),
+  });
   $("inputCount").textContent = number(state.counts.needs_human ?? 0);
   $("reviewCount").textContent = number(state.jobs.filter(job => job.review && reviewView(job) === "ready").length);
   if (["work", "input", "review"].includes(page)) return renderJobs();

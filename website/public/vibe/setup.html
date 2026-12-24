@@ -1,36 +1,45 @@
 <!doctype html>
-<html lang="en">
+<html data-module="vibe" lang="en">
+<head>
 <meta charset="utf-8">
+<script src="/vibe/theme-head.js"></script>
+<link rel="stylesheet" href="/vibe/blasto-ui.css">
+<link rel="stylesheet" href="/vibe/ui.css">
+<script src="/vibe/blasto-ui.js"></script>
+<script type="module" src="/vibe/ui.mjs"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/vibe/trust.css">
-<title>Blasto Vibe · Workspace</title>
+<title data-copy="setup.title"></title>
 <link rel="stylesheet" href="/vibe/help.css">
 <link rel="stylesheet" href="/settings.css">
 <script type="module" src="/settings.js"></script>
 <link rel="stylesheet" href="/vibe/app-switcher.css">
 <script type="module" src="/vibe/app-switcher.mjs"></script>
-<header class="app-bar">
-  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt="">Blasto Vibe</div></div>
-  <div class="app-actions">
-    <button id="logout" hidden data-copy="auth.sign_out"></button>
-  </div>
+</head>
+<body>
+<header class="app-bar blasto-topbar">
+  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></div></div>
+  <a class="btn btn-primary shortcut" id="openWorkspace" href="/vibe/" hidden data-copy="ui.openWorkspace"></a>
+  <div class="app-actions"></div>
+  <button id="logout" hidden data-copy="auth.sign_out"></button>
 </header>
 <main>
 <p id="notice" role="status"></p>
-<section id="auth" hidden>
+<p id="loading" role="status" data-copy="ui.loading"></p>
+<section id="auth" class="card" hidden>
 <div id="authAlert" class="auth-alert" role="alert" aria-live="assertive" hidden tabindex="-1">
 <span class="auth-alert-icon" aria-hidden="true">!</span>
 <p data-auth-alert-text></p>
 </div>
 <h1 id="heading"></h1>
-<p id="sso" hidden><a href="/api/auth/sso/login" data-copy="sso.button"></a></p>
+<p id="sso" hidden><a class="btn btn-primary" href="/api/auth/sso/login" data-copy="sso.button"></a></p>
 <p id="ssoOther" hidden><a id="ssoOtherLink" data-copy="sso.other_account"></a></p>
 <form id="access">
 <label><span data-copy="signup.email"></span><input required name="email" type="email" autocomplete="email"></label>
 <label><span data-copy="signup.password"></span><input required name="password" type="password" minlength="12" data-placeholder="signup.minimum"></label>
 <label><span data-copy="signup.token"></span><input required name="token" type="password"></label>
 <label><span data-copy="signup.code"></span><input required name="invite_code" autocomplete="off"></label>
-<button id="submit"></button>
+<button class="primary" id="submit"></button>
 </form>
 <p id="forgotRow"><button type="button" id="forgot" class="forgot-link" data-copy="signup.forgot"></button></p>
 <nav id="choices"><button id="login" data-copy="signup.login"></button><button id="signup" data-copy="signup.signup"></button></nav>
@@ -45,37 +54,54 @@
 </details>
 </section>
 <div id="workspace" hidden>
-<h1>Workspace settings</h1>
+<h1 data-copy="setup.title"></h1>
 <p id="identity"></p>
-<button id="verify">Send verification email</button>
-<button id="open">Open setup walkthrough</button>
-<section id="guide">
-<h2>Setup walkthrough</h2>
-<ol id="steps"></ol>
-<button id="refresh">Refresh checks</button>
-<button id="dismiss">Dismiss</button>
+<div class="form-actions">
+  <button id="verify" data-copy="setup.verify"></button>
+  <button id="open" hidden data-copy="setup.open"></button>
+</div>
+<section id="guide" class="card">
+  <h2 data-copy="setup.guide"></h2>
+  <div id="progress" class="status-strip"></div>
+  <div class="form-actions">
+    <a class="btn btn-primary" href="/vibe/" data-copy="ui.openWorkspace"></a>
+    <button id="refresh" data-copy="setup.refresh"></button>
+    <button id="dismiss" data-copy="ui.dismiss"></button>
+  </div>
+  <ol id="steps"></ol>
 </section>
-<section id="database" hidden>
-<h2 data-copy="database.title"></h2>
-<p id="databaseCurrent"></p>
-<ul id="databaseChoices"></ul>
+<section class="card appearance">
+  <h2 data-copy="ui.appearance"></h2>
+  <div class="form-actions"><span data-copy="ui.theme"></span><div data-blasto-theme-control></div></div>
 </section>
-<section id="admin" hidden>
-<h2>Cloudflare Email Sending</h2>
-<p id="delivery"></p>
-<button id="test">Send test email</button>
-<form id="invite"><label>Invite a member<input required type="email" name="email"></label><button>Send invitation</button></form>
+<section id="database" class="card" hidden>
+  <h2 data-copy="database.title"></h2>
+  <p id="databaseCurrent"></p>
+  <ul id="databaseChoices"></ul>
 </section>
-<section>
-<h2>Email notifications</h2>
-<form id="preferences">
-<label><input type="checkbox" name="human_needed"> Planning Worksheets needing input</label>
-<label><input type="checkbox" name="bot_activity"> Bot activity and milestones</label>
-<label><input type="checkbox" name="worker_health"> Worker health alerts</label>
-<p>Password resets and security alerts are always enabled.</p>
-<button>Save preferences</button>
-</form>
+<section id="admin" class="card" hidden>
+  <h2 data-copy="setup.email"></h2>
+  <p id="delivery"></p>
+  <button id="test" data-copy="setup.test"></button>
+  <form id="invite">
+    <label><span data-copy="setup.member"></span><input required type="email" name="email"></label>
+    <button data-copy="setup.invite"></button>
+  </form>
+</section>
+<section class="card">
+  <h2 data-copy="setup.notifications"></h2>
+  <form id="preferences" hidden>
+    <label><input type="checkbox" name="human_needed"> <span data-copy="setup.worksheets"></span></label>
+    <label><input type="checkbox" name="bot_activity"> <span data-copy="setup.bots"></span></label>
+    <label><input type="checkbox" name="worker_health"> <span data-copy="setup.alerts"></span></label>
+    <p data-copy="setup.security"></p>
+    <div class="form-actions">
+      <button class="primary" data-copy="setup.save"></button>
+      <span class="form-status" role="status"></span>
+    </div>
+  </form>
 </section>
 </div>
 </main>
+</body>
 </html>

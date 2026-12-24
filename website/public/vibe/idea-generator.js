@@ -5,8 +5,10 @@ if (location.protocol === "file:") {
   script.onload = () => initializeIdeas(window.ideaPreview);
   document.head.append(script);
 } else {
-  import("./i18n.mjs").then(initializeIdeas);
-  import("./app-switcher.mjs");
+  import("./ui.mjs").then(() => {
+    import("./i18n.mjs").then(initializeIdeas);
+    import("./app-switcher.mjs");
+  });
 }
 
 let copy, lang, translatedValue, t;
@@ -52,11 +54,17 @@ async function request(path, method = "GET", body) {
   return data;
 }
 
-async function run(task) {
+async function run(task, button) {
   if (busy) return;
   busy = true;
-  try { await task(); }
-  catch (error) { alert(copy("idea.failure")); }
+  try {
+    if (button) {
+      button.classList.add("btn", button.classList.contains("primary") ? "btn-primary" : "btn-secondary");
+      return await BlastoUI.runAction(button, task);
+    }
+    await task();
+  }
+  catch { BlastoUI.toast(copy("idea.failure"), { kind: "error" }); }
   finally { busy = false; }
 }
 
@@ -117,10 +125,10 @@ function render() {
       card.querySelector("form").onsubmit = event => {
         event.preventDefault();
         const feedback = card.querySelector("textarea").value.trim();
-        if (feedback) run(() => step("refine", { idea_id: idea.id, feedback }));
+        if (feedback) run(() => step("refine", { idea_id: idea.id, feedback }), event.submitter);
       };
-      card.querySelector(".plan").onclick = () => run(() => newSheet({ session_id: session.id, idea_id: idea.id }));
-      card.querySelector(".primary").onclick = () => run(() => step("create-project", { idea_id: idea.id }));
+      card.querySelector(".plan").onclick = event => run(() => newSheet({ session_id: session.id, idea_id: idea.id }), event.currentTarget);
+      card.querySelector(".primary").onclick = event => run(() => step("create-project", { idea_id: idea.id }), event.currentTarget);
       find(".cards").append(card);
     }
     return;
@@ -134,11 +142,11 @@ function render() {
     <div class="actions"><button class="primary">${next_question ? copy("idea.continue") : copy("idea.generate")}</button></div></form></section>`;
   workspace.querySelector("form").onsubmit = event => {
     event.preventDefault();
-    if (!next_question) return run(() => step("generate"));
+    if (!next_question) return run(() => step("generate"), event.submitter);
     const { value, custom } = readAnswer(event.currentTarget, next_question);
     const body = { answer: value, custom, question_id: next_question.id };
-    if (!/[^;\s]/.test(interview.normalizeAnswer(body))) return alert(copy("idea.choose"));
-    run(() => step("answer", body));
+    if (!/[^;\s]/.test(interview.normalizeAnswer(body))) return BlastoUI.toast(copy("idea.choose"), { kind: "warning" });
+    run(() => step("answer", body), event.submitter);
   };
 }
 
@@ -156,27 +164,27 @@ async function context() {
       <textarea aria-label="${copy("idea.entry")}">${escapeText(entry.content)}</textarea><div class="row">
       <button>${copy("idea.save")}</button><button>${entry.pinned ? copy("idea.unpin") : copy("idea.pin")}</button><button>${copy("idea.forget")}</button></div>`;
     const [save, pin, forget] = card.querySelectorAll("button");
-    function change(body) {
+    function change(button, body) {
       run(async () => {
         if (!offline) await request(contextPath + "/" + encodeURIComponent(entry.id), body ? "PATCH" : "DELETE", body);
         else if (body) Object.assign(entry, body);
         else memory.entries.splice(memory.entries.indexOf(entry), 1);
         await context();
-      });
+      }, button);
     }
     save.onclick = () => {
       const content = card.querySelector("textarea").value.trim();
-      if (content) change({ content, category: card.querySelector("select").value });
+      if (content) change(save, { content, category: card.querySelector("select").value });
     };
-    pin.onclick = () => change({ pinned: !entry.pinned });
-    forget.onclick = () => change();
+    pin.onclick = () => change(pin, { pinned: !entry.pinned });
+    forget.onclick = () => change(forget);
     find("#entries").append(card);
   }
   if (!drawer.open) drawer.showModal();
 }
 
-find("#reset").onclick = () => run(start);
-find("#context").onclick = () => run(context);
+find("#reset").onclick = event => run(start, event.currentTarget);
+find("#context").onclick = event => run(context, event.currentTarget);
 find("#close").onclick = () => drawer.close();
 find("#auto").onchange = event => run(async () => {
   const auto_learn = event.target.checked;
@@ -192,7 +200,7 @@ find("#add").onsubmit = event => {
     else await request(contextPath + "/learn", "POST", { entry, explicit: true });
     find("#add textarea").value = "";
     await context();
-  });
+  }, event.submitter);
 };
 
 async function startInterview() {
@@ -256,9 +264,9 @@ find("#plan").onclick = () => showPlanner(true);
 find("#topic").onsubmit = event => {
   event.preventDefault();
   const topic = find("#topic input").value.trim();
-  if (topic) run(() => newSheet({ topic }));
+  if (topic) run(() => newSheet({ topic }), event.submitter);
 };
-find("#from-session").onclick = () => run(() => newSheet({ session_id: session.id }));
+find("#from-session").onclick = event => run(() => newSheet({ session_id: session.id }), event.currentTarget);
 
 async function newSheet(body) {
   if (offline) {
@@ -274,6 +282,7 @@ async function newSheet(body) {
 async function saveSheet(submit) {
   const form = find("#decisions");
   form.inert = true;
+  BlastoUI.setFormDirty(form, "saving");
   try {
     if (offline) {
       sheet.status = submit ? "submitted" : "in_progress";
@@ -284,7 +293,12 @@ async function saveSheet(submit) {
       const path = "/api/worksheets/" + sheet.id + (submit ? "/submit" : "");
       sheet = (await request(path, submit ? "POST" : "PATCH", { answers: sheet.answers })).worksheet;
     }
-    find("#save-status").textContent = submit ? copy("idea.applied") : copy("idea.draft");
+    const message = submit ? copy("idea.applied") : copy("idea.draft");
+    BlastoUI.setFormDirty(form, "saved", message);
+    BlastoUI.toast(message, { kind: "success" });
+  } catch (error) {
+    BlastoUI.setFormDirty(form, "error");
+    throw error;
   } finally { form.inert = false; }
 }
 
@@ -301,7 +315,7 @@ function renderSheet() {
         <legend>${escapeText(promptText(q))}</legend>${controls(q, sheet.answers[q.id])}
         <label>${copy("idea.notes")}<textarea class="note">${escapeText(sheet.answers[q.id].note ?? "")}</textarea></label>
       </fieldset>`).join("")}</section>`).join("")}
-    <p role="status" id="save-status">${copy("idea.review")}</p>
+    <p role="status" id="save-status" class="form-status">${copy("idea.review")}</p>
     <div class="actions"><button type="button" id="save">${copy("idea.saveDraft")}</button>
     <button type="button" id="export">${copy("idea.export")}</button>
     <button class="primary">${copy("idea.apply")}</button></div></form>`;
@@ -317,15 +331,15 @@ function renderSheet() {
     const field = find("#field-" + q.id);
     field.oninput = () => {
       sheet.answers[q.id] = { ...readAnswer(field, q), note: field.querySelector(".note").value.trim() };
-      find("#save-status").textContent = copy("idea.unsaved");
+      BlastoUI.setFormDirty(find("#decisions"), "dirty", copy("idea.unsaved"));
       progress();
     };
   }
   find("#decisions").onsubmit = event => {
     event.preventDefault();
-    run(() => saveSheet(true));
+    run(() => saveSheet(true), event.submitter);
   };
-  find("#save").onclick = () => run(() => saveSheet(false));
+  find("#save").onclick = event => run(() => saveSheet(false), event.currentTarget);
   find("#export").onclick = () => {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([planning.markdown(sheet)], { type: "text/markdown" }));

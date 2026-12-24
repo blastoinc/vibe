@@ -10,6 +10,12 @@ const catalog = [
   ["admin", "Blasto Admin", null],
 ];
 
+// Shared browser dependencies served by every Vibe launcher.
+export const uiAssets = new Map([
+  ["theme-head.js", "text/javascript"], ["blasto-ui.js", "text/javascript"], ["blasto-ui.css", "text/css"],
+  ["ui.mjs", "text/javascript"], ["ui.css", "text/css"],
+]);
+
 export const switcherAssets = new Map([
   ["app-switcher.mjs", "text/javascript"], ["app-switcher.css", "text/css"],
   ...catalog.map(([id]) => ["repo-icons/" + id + ".svg", "image/svg+xml"]),

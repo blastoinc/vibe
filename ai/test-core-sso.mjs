@@ -59,9 +59,15 @@ async function setup(extra) {
   };
   const claims = (sid, more) => ({ iss: core, aud: "vibe", azp: "vibe", app: "vibe", sid, sub: idp.sessions[sid],
     iat: Math.floor(time / 1000), exp: Math.floor(time / 1000) + 300, ...more });
-  async function send(url, { method = "GET", body } = {}) {
+  async function send(url, { method = "GET", body, headers } = {}) {
     const { origin, pathname: path } = new URL(url);
     assert.equal(origin, core);
+    if (path === "/api/profile/theme") {
+      idp.calls.push({ path, method, headers, body: body && JSON.parse(body) });
+      if (idp.down) return Response.json({ error: "offline" }, { status: 503 });
+      if (body) idp.theme = JSON.parse(body).theme_preference;
+      return Response.json({ theme_preference: idp.theme ?? "system", private: "never forward" });
+    }
     const data = Object.fromEntries(body ?? []);
     idp.calls.push({ path, data });
     if (idp.down) throw new Error("offline");
@@ -390,4 +396,52 @@ test("the cross-app switcher recognizes a Core SSO session", async () => {
   const { cookie } = await signIn("dev");
   const switched = await app("/api/app-switcher", { cookie });
   assert.equal(switched.data.switcher.current_app, "vibe");
+});
+
+test("theme proxy forwards only the authenticated Core subject and the selected theme", async () => {
+  const { app, idp, signIn } = await setup();
+  const path = "/api/profile/theme";
+  await app(path, { status: 401 });
+  const { cookie } = await signIn("dev");
+  const headers = { cookie, "X-Blasto-User-Id": "owner" };
+  assert.deepEqual((await app(path, headers)).data, { theme_preference: "system" });
+  const put = { ...headers, method: "PUT", body: { theme_preference: "dark", user_id: "owner", preferred_language: "es" } };
+  await app(path, { ...put, body: { theme_preference: "auto" }, status: 400 });
+  await app(path, { ...put, origin: "https://foreign.test", status: 403 });
+  await app(path, { ...put, "sec-fetch-site": "cross-site", status: 403 });
+  assert.deepEqual((await app(path, put)).data, { theme_preference: "dark" });
+  const calls = idp.calls.filter(c => c.path === path);
+  assert.deepEqual(calls.map(c => c.method), ["GET", "PUT"]);
+  assert.equal(calls[1].headers["X-Blasto-User-Id"], "dev");
+  assert.equal(calls[1].headers.Authorization, "Bearer core.heartbeat.key");
+  assert.deepEqual(calls[1].body, { theme_preference: "dark" });
+  idp.down = true;
+  await app(path, { cookie, status: 502 });
+});
+
+test("theme sync prefers the account's personal token and fails closed without a mapping", async () => {
+  const path = "/api/profile/theme";
+  const { app, idp, signIn } = await setup({ CORE_URL: core, CORE_API_TOKEN: "",
+    VIBE_CORE_USER_TOKENS: JSON.stringify({ "dev@example.org": "personal" }) });
+  const { cookie } = await signIn("dev");
+  await app(path, { cookie });
+  const call = idp.calls.find(c => c.path === path);
+  assert.equal(call.headers.Authorization, "Bearer personal");
+  assert.equal(call.headers["X-Blasto-User-Id"], undefined);
+  await app(path, { cookie: (await signIn("viewer")).cookie, status: 503 });
+});
+
+test("theme sync uses the configured Core binding and preserves suspension", async () => {
+  const { app, env, signIn } = await setup();
+  const { cookie } = await signIn("dev");
+  const path = "/api/profile/theme";
+  const renewUrl = "https://blasto.dev/renew";
+  env.CORE = { async fetch(request) {
+    assert.equal(request.url, core + path);
+    assert.equal(request.headers.get("X-Blasto-User-Id"), "dev");
+    return Response.json({ code: "LICENSE_SUSPENDED", renewUrl }, { status: 402 });
+  } };
+  const { data } = await app(path, { cookie, status: 402 });
+  assert.equal(data.code, "LICENSE_SUSPENDED");
+  assert.equal(data.renewUrl, renewUrl);
 });

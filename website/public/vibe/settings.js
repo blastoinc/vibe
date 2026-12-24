@@ -1,8 +1,10 @@
+import { action } from "./ui.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { formatDate, formatDateTime } from "./datetime.mjs";
-import { t, showSuspension } from "./i18n.mjs";
+import { t, translatedValue, showSuspension } from "./i18n.mjs";
 
 const locale = browserLanguage();
+const label = (key, values) => t("license." + key, locale, values);
 const badge = document.querySelector("#status");
 const detail = document.querySelector("#detail");
 const message = document.querySelector("#message");
@@ -17,21 +19,19 @@ function display(data) {
     badge.textContent = "";
     return;
   }
-  const labels = { missing_key: "No license key", unavailable: "Verification unavailable",
-    invalid: "Invalid license", expired: "Expired", revoked: "Revoked", suspended: "Suspended" };
   badge.classList.toggle("active", data.valid && data.mode !== "grace");
-  badge.textContent = data.valid ? (data.mode === "grace" ? "Offline grace" : data.is_trial ? "Trial" : "Active")
-    : labels[data.status] || "Inactive";
+  badge.textContent = data.valid ? label(data.mode === "grace" ? "grace" : data.is_trial ? "trial" : "active")
+    : translatedValue("license." + data.status, locale, label("inactive"));
   const info = [];
   if (data.valid) {
-    info.push(data.mode === "self_hosted" ? "Self-hosted" : data.plan);
-    if (data.is_comped) info.push("Complimentary");
+    info.push(data.mode === "self_hosted" ? label("selfHosted") : data.plan);
+    if (data.is_comped) info.push(label("complimentary"));
     const days = data.trial_days_remaining;
-    if (data.is_trial && days != null) info.push(days + (days === 1 ? " day left" : " days left"));
+    if (data.is_trial && days != null) info.push(label(days === 1 ? "day" : "days", { count: days }));
     if (data.expires_at) info.push(t("expires", locale, { when: formatDate(data.expires_at, locale) }));
     if (data.grace_until) info.push(t("graceEnds", locale, { when: formatDateTime(data.grace_until, locale) }));
   } else {
-    info.push(data.status === "unavailable" ? "Try again when Admin is reachable." : "Activate a key or redeem a code below.");
+    info.push(label(data.status === "unavailable" ? "retry" : "prompt"));
   }
   detail.textContent = info.join(" · ");
 }
@@ -48,40 +48,41 @@ async function loadStatus() {
 }
 
 for (const form of document.forms) {
-  form.addEventListener("submit", async event => {
+  form.addEventListener("submit", event => {
     event.preventDefault();
     const input = form.querySelector("input");
     const activate = input.id === "key";
-    const value = input.value.trim();
-    if (!value) return;
-    enableForms(false);
-    message.textContent = "Checking…";
-    try {
-      const response = await fetch("/api/license/" + (activate ? "activate" : "redeem"), {
-        method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
-        body: JSON.stringify(activate ? { license_key: value } : { code: value }),
-        signal: AbortSignal.timeout(20000),
-      });
-      const data = await response.json();
-      if (response.status === 402 && data.code === "LICENSE_SUSPENDED") {
-        message.textContent = "";
-        display(data);
-      } else if (response.ok && data.valid) {
+    const button = event.submitter || form.querySelector("button");
+    if (!input.value.trim()) return;
+    action(button, async () => {
+      const value = input.value.trim();
+      enableForms(false);
+      message.textContent = "";
+      try {
+        const response = await fetch("/api/license/" + (activate ? "activate" : "redeem"), {
+          method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
+          body: JSON.stringify(activate ? { license_key: value } : { code: value }),
+          signal: AbortSignal.timeout(20000),
+        });
+        const data = await response.json();
+        if (response.status === 402 && data.code === "LICENSE_SUSPENDED") {
+          display(data);
+          throw Error(t("license.unpaid", locale));
+        }
+        if (!response.ok || !data.valid) {
+          const errors = { environment_key: "managed", admin_required: "admin",
+            invalid: activate ? "checkKey" : "checkCode", expired: "expiredError" };
+          throw Error(label(errors[data.status] || "failure"));
+        }
         display(data);
         form.reset();
-        message.textContent = activate ? "License activated." : "Code redeemed.";
-      } else {
-        const errors = { environment_key: "This license is managed by the server.",
-          admin_required: "Redemption requires a Blasto Admin connection.",
-          invalid: activate ? "Check your license key." : "Check your redemption code.",
-          expired: "This license has expired." };
-        message.textContent = errors[data.status] || "Could not verify the license. Try again later.";
+        message.textContent = label(activate ? "activated" : "redeemed");
+      } catch (error) {
+        throw error instanceof TypeError || error.name === "TimeoutError" ? Error(label("network")) : error;
+      } finally {
+        enableForms(true);
       }
-    } catch {
-      message.textContent = "Could not reach the Vibe server.";
-    } finally {
-      enableForms(true);
-    }
+    }, { toast: label(activate ? "activated" : "redeemed") });
   });
 }
 if (location.protocol !== "file:") loadStatus();

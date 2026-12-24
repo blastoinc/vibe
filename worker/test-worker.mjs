@@ -97,6 +97,12 @@ try {
   const icon = await fetch(base + "/vibe/repo-icons/vibe.svg");
   assert.match(icon.headers.get("content-type"), /image\/svg\+xml/);
   assert.match(await icon.text(), /^<svg/);
+  for (const file of ["blasto-ui.css", "blasto-ui.js", "theme-head.js", "ui.css", "ui.mjs", "onboarding.mjs"]) {
+    const asset = await fetch(base + "/vibe/" + file);
+    assert.equal(asset.status, 200, file);
+    assert.match(asset.headers.get("content-type"), file.endsWith(".css") ? /text\/css/ : /javascript/);
+  }
+  await call("profile/theme", { status: 401 });
   await call("projects", { status: 401 });
   const page = await fetch(base + "/vibe/", { headers: { Accept: "text/html" }, redirect: "manual" });
   assert.equal(page.status, 302);
@@ -110,6 +116,7 @@ try {
   assert.match(catalog.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   assert.equal((await info.json()).error, (await catalog.json())["worker.signIn"]);
   const { token } = await call("auth/signup", { body: { ...account, token: "bootstrap", invite_code: "CI-CODE" } });
+  await call("profile/theme", { token, status: 403 });
   const { database } = await call("setup/walkthrough", { token });
   assert.equal(database.provider, provider);
   assert.equal(database.recommended, "hyperdrive");
