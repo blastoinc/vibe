@@ -381,3 +381,11 @@ test("unauthenticated visits redirect to Core sign-in", async () => {
   const home = await app("/", { status: 200, cookie, accept: "text/html" });
   assert.match(home.text, /id="authAlert"/);
 });
+
+test("the cross-app switcher recognizes a Core SSO session", async () => {
+  const { app, signIn } = await setup();
+  assert.equal((await app("/api/app-switcher", { status: 401 })).data.error, "UNAUTHORIZED");
+  const { cookie } = await signIn("dev");
+  const switched = await app("/api/app-switcher", { cookie });
+  assert.equal(switched.data.switcher.current_app, "vibe");
+});

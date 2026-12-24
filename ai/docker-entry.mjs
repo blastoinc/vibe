@@ -9,10 +9,12 @@ import { accounts, createVibeServer } from "./vibe-server.mjs";
 import { fileDocument } from "./coding.mjs";
 import { openDatabase } from "./database.mjs";
 import { ssoEnabled } from "./core-sso.mjs";
+import { switcherAssets } from "./app-switcher.mjs";
 
 const ACCOUNT_API = ["/api/capabilities", "/api/help/", "/api/trust", "/api/auth/", "/api/setup/", "/api/email/",
   "/api/notifications/", "/api/invites", "/api/v1/waitlist"];
-const ACCOUNT_PAGES = new Set(["/", "/settings.js", "/settings.css", "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css",
+const ACCOUNT_PAGES = new Set(["/api/app-switcher", ...Array.from(switcherAssets.keys(), name => "/vibe/" + name),
+  "/", "/settings.js", "/settings.css", "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css",
   "/vibe/help.css", "/vibe/help.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs", "/vibe/languages.mjs",
   "/vibe/datetime.mjs", "/vibe/auth-alert.mjs", "/vibe/locales/en.json", "/vibe/locales/es.json"]);
 
