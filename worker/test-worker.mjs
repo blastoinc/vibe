@@ -94,9 +94,14 @@ try {
   await start();
   const account = { email: "owner@example.org", password: "correct horse battery", mobile: true };
   await call("app-switcher", { status: 401 });
-  const icon = await fetch(base + "/vibe/repo-icons/vibe.svg");
-  assert.match(icon.headers.get("content-type"), /image\/svg\+xml/);
-  assert.match(await icon.text(), /^<svg/);
+  for (const id of ["command-center", "core", "vibe", "pulse", "bots", "admin"]) {
+    for (const path of ["/vibe/repo-icons/" + id + ".svg", "/repo-icons/" + id + ".svg"]) {
+      const icon = await fetch(base + path);
+      assert.equal(icon.status, 200, path);
+      assert.match(icon.headers.get("content-type"), /image\/svg\+xml/);
+      assert.match(await icon.text(), /^<svg/);
+    }
+  }
   for (const file of ["blasto-ui.css", "blasto-ui.js", "theme-head.js", "ui.css", "ui.mjs", "onboarding.mjs"]) {
     const asset = await fetch(base + "/vibe/" + file);
     assert.equal(asset.status, 200, file);

@@ -92,7 +92,10 @@ function accountsApp(env) {
   return accountHandler;
 }
 
-const switcherPaths = new Set(Array.from(switcherAssets.keys(), name => "/vibe/" + name));
+const switcherPaths = new Set([
+  ...Array.from(switcherAssets.keys(), name => "/vibe/" + name),
+  ...Array.from(switcherAssets.keys()).filter(name => name.startsWith("repo-icons/")).map(name => "/" + name),
+]);
 
 // Earlier builds let anyone pick an identity, and the owner's projects were saved under the
 // name "chris". Give those legacy projects to the signed-in owner account, once.

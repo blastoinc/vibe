@@ -64,9 +64,20 @@ function label(node, app) {
     element("span", {}, app.name));
 }
 
-function iconSrc(id) {
+export function iconSrc(id) {
   const path = globalThis.location?.pathname || "";
-  return (path.startsWith("/vibe/") || path === "/vibe" ? "/vibe/" : "./") + "repo-icons/" + id + ".svg";
+  const protocol = globalThis.location?.protocol || "";
+  let modulePath = "";
+  try { modulePath = new URL(import.meta.url).pathname; } catch { /* Tests may omit URL. */ }
+  // Recovery and a static server rooted at the vibe folder load /app-switcher.mjs.
+  if (protocol === "file:" || modulePath === "/app-switcher.mjs") {
+    return "./repo-icons/" + id + ".svg";
+  }
+  // Hosted Vibe serves the workspace at / and nested pages under /vibe/.
+  if (path === "/" || path === "/vibe" || path.startsWith("/vibe/")) {
+    return "/vibe/repo-icons/" + id + ".svg";
+  }
+  return "./repo-icons/" + id + ".svg";
 }
 
 export function render(root, apps, lang) {

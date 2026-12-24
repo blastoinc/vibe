@@ -54,7 +54,8 @@ export function handleRequest(req, res) {
       res.writeHead(302, { Location: "/vibe/" + (searchParams.size ? "?" + searchParams : "") });
       return res.end();
     }
-    const file = pathname === "/vibe/" ? "index.html" : pathname.replace(/^\/vibe\//, "");
+    const file = pathname.startsWith("/repo-icons/") ? pathname.slice(1)
+      : pathname === "/vibe/" ? "index.html" : pathname.replace(/^\/vibe\//, "");
     if (!assets.has(file)) {
       res.writeHead(404);
       return res.end();
@@ -71,6 +72,7 @@ export function handleRequest(req, res) {
 // Keep the setup server's public URLs separate from the workspace and license pages.
 const setupAssets = new Map([
   ...Array.from([...helpAssets.keys(), ...switcherAssets.keys()], name => ["/vibe/" + name, "/" + name]),
+  ...Array.from(switcherAssets.keys()).filter(name => name.startsWith("repo-icons/")).map(name => ["/" + name, "/" + name]),
   ["/", "/setup.html"],
   ["/vibe/setup.html", "/setup.html"],
   ["/vibe/setup.js", "/setup.js"],
