@@ -214,7 +214,7 @@ function openProjectForm(record) {
         const created = await coding("projects", { ...body, id: form.elements.id.value,
           starter_preset: form.elements.starter_preset?.value });
         if (created.starter_brief) {
-          sessionStorage.setItem("vibe.starter." + created.id, created.starter_brief);
+          try { sessionStorage.setItem("vibe.starter." + created.id, created.starter_brief); } catch { /* Storage disabled */ }
           location.assign("/vibe/?project=" + encodeURIComponent(created.id));
           return;
         }

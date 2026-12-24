@@ -152,8 +152,13 @@ async function loadProjects(data) {
   $("github").replaceChildren(...(current?.repos ?? []).map(repo => node("a", { href: "https://github.com/" + repo,
     target: "_blank", rel: "noopener noreferrer" }, repo + " ↗")));
   const key = "vibe.starter." + project;
-  if (!$("spec").value) $("spec").value = sessionStorage.getItem(key) ?? current?.tasks_url ?? "";
-  sessionStorage.removeItem(key);
+  const spec = $("spec");
+  let starter;
+  try {
+    if (!spec.value) starter = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+  } catch { /* Storage disabled */ }
+  if (!spec.value) spec.value = starter ?? current?.tasks_url ?? "";
   showRepos(current?.repos ?? []);
 }
 function showRepos(repos) {
@@ -232,7 +237,9 @@ function projectForm(record) {
       await loadProjects();
     } else {
       const created = await api("projects", { ...body, id: fields.id.value, starter_preset: fields.starter_preset?.value });
-      if (created.starter_brief) sessionStorage.setItem("vibe.starter." + created.id, created.starter_brief);
+      if (created.starter_brief) {
+        try { sessionStorage.setItem("vibe.starter." + created.id, created.starter_brief); } catch { /* Storage disabled */ }
+      }
       openProject(created.id);
     }
   });
