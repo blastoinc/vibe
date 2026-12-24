@@ -1,5 +1,5 @@
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-const CSP = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+const CSP = "default-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'";
 const TURNSTILE_CSP = CSP +
   "; script-src 'self' https://challenges.cloudflare.com" +
   "; frame-src https://challenges.cloudflare.com" +

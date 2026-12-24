@@ -1,3 +1,4 @@
+import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
 import { accounts, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
 import { protect } from "./licensing.mjs";
@@ -28,7 +29,7 @@ const files = new Map([
   ["/vibe/coding.css", "text/css"],
   ["/vibe/coding.js", "text/javascript"],
   ["/vibe/schedules.mjs", "text/javascript"],
-  ...Array.from(helpAssets, ([name, type]) => ["/vibe/" + name, type]),
+  ...Array.from([...helpAssets, ...switcherAssets], ([name, type]) => ["/vibe/" + name, type]),
 ]);
 
 function check(condition, message = "Invalid request", status = 400) {
@@ -251,12 +252,14 @@ export function createVibeHandler(file, options = {}) {
         url.pathname = "/vibe/index.html";
       }
       if (request.method === "GET" && files.has(url.pathname)) {
+        response.setHeader("Content-Security-Policy", "img-src 'self' data:");
         response.setHeader("Content-Type", files.get(url.pathname) + "; charset=utf-8");
         return response.end(readFileSync(new URL("../website/public" + url.pathname, import.meta.url)));
       }
       check(url.pathname.startsWith("/api/"), "Not found", 404);
       const write = request.method !== "GET";
       if (write) check(request.headers["sec-fetch-site"] !== "cross-site", "Cross-site write denied", 403);
+      if (request.method === "GET" && url.pathname === "/api/app-switcher") return await serveSwitcher(request, response, options);
       if (url.pathname.startsWith("/api/help/")) return await serveHelp(request, response, url, options);
       if (url.pathname.startsWith("/api/trust/")) return await serveTrust(request, response, url, options);
       if (coding && url.pathname.startsWith("/api/coding/")) return await serveCoding(request, response, url, coding);

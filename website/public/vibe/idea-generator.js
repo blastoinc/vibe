@@ -4,7 +4,10 @@ if (location.protocol === "file:") {
   script.src = "idea-preview.js";
   script.onload = () => initializeIdeas(window.ideaPreview);
   document.head.append(script);
-} else import("./i18n.mjs").then(initializeIdeas);
+} else {
+  import("./i18n.mjs").then(initializeIdeas);
+  import("./app-switcher.mjs");
+}
 
 let copy, lang, translatedValue, t;
 
@@ -28,7 +31,7 @@ function promptText(q) {
 
 const find = selector => document.querySelector(selector);
 const workspace = find("#workspace");
-const drawer = find("dialog");
+const drawer = find("#idea-drawer");
 const contextPath = "/api/context/system";
 const sessions = "/api/idea-generator/sessions";
 const categories = ["background", "interest", "preference", "convention", "project_learning", "goal"];

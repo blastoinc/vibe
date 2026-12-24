@@ -5,12 +5,16 @@
 <link rel="stylesheet" href="/vibe/trust.css">
 <title>Blasto Vibe · Workspace</title>
 <link rel="stylesheet" href="/vibe/help.css">
+<link rel="stylesheet" href="/vibe/app-switcher.css">
+<script type="module" src="/vibe/app-switcher.mjs"></script>
 <body hidden>
-<header>
-  <strong>Blasto Vibe</strong>
-  <span data-view="workspace" id="identity"></span>
-  <button data-view="bridge" id="refresh">Refresh</button>
-  <a id="coding" href="/vibe/coding.html" hidden></a>
+<header class="app-bar">
+  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt="">Blasto Vibe</div></div>
+  <div class="app-actions">
+    <span data-view="workspace" id="identity"></span>
+    <button data-view="bridge" id="refresh">Refresh</button>
+    <a id="coding" href="/vibe/coding.html" hidden></a>
+  </div>
 </header>
 <p id="error" role="alert"></p>
 <h1 data-view="bridge">Workspace</h1>

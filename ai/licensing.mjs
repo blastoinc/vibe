@@ -36,7 +36,10 @@ export async function allowRequest(req, res, options) {
   let result;
   try { result = await getLicenseStatus(options); }
   catch { result = failure("unavailable"); }
-  if (result.valid) return true;
+  if (result.valid) {
+    req.license = result;
+    return true;
+  }
   const { status, body } = denial(result, req.headers["accept-language"]);
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   res.end(JSON.stringify(body));

@@ -119,7 +119,7 @@ export async function mountTrust(info) {
   dialog.className = "trust";
   dialog.lang = language;
   entry.id = "trust-entry";
-  document.querySelector("header").append(entry);
+  (document.querySelector(".app-actions") || document.querySelector("header")).append(entry);
   document.body.append(dialog);
   const polls = [];
   let generation = 0;

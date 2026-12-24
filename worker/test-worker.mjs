@@ -93,6 +93,10 @@ try {
   configure();
   await start();
   const account = { email: "owner@example.org", password: "correct horse battery", mobile: true };
+  await call("app-switcher", { status: 401 });
+  const icon = await fetch(base + "/vibe/repo-icons/vibe.svg");
+  assert.match(icon.headers.get("content-type"), /image\/svg\+xml/);
+  assert.match(await icon.text(), /^<svg/);
   await call("projects", { status: 401 });
   const { token } = await call("auth/signup", { body: { ...account, token: "bootstrap", invite_code: "CI-CODE" } });
   const { database } = await call("setup/walkthrough", { token });
@@ -100,6 +104,7 @@ try {
   assert.equal(database.recommended, "hyperdrive");
   await call("projects", { token, body: { name: "Kept in " + provider } });
   // A signed-in but unverified account is recognized, then refused.
+  await call("app-switcher", { token, status: 401 });
   await call("schedules", { token, status: 403 });
   await verificationLink(token, base);
   await stop();

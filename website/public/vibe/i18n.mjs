@@ -12,6 +12,7 @@ export function t(key, lang, values = {}) {
 
 export function showSuspension(node, data, language) {
   if (data?.code !== "LICENSE_SUSPENDED") return false;
+  globalThis.dispatchEvent?.(new Event("vibe-suspended"));
   node.textContent = t("license.unpaid", language);
   const link = document.createElement("a");
   link.href = data.renewUrl;

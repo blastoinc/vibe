@@ -169,3 +169,28 @@ Set `BLASTO_LOCAL_MODE=true` for native Node to force the workspace onto
 local worker is registered and online. Configure Claude, Codex or Grok API
 keys in the worker's private environment or use supported host CLI logins
 under the worker's OS account. Keep CLI profiles and keys off the web server.
+
+## Cross-app switcher
+
+Set the public origins in the Vibe server or origin Worker environment. Use
+`COMMAND_CENTER_PUBLIC_URL`, `CORE_PUBLIC_URL`, `VIBE_PUBLIC_URL`,
+`PULSE_PUBLIC_URL`, `BOTS_PUBLIC_URL` and `ADMIN_PUBLIC_URL`. If unset,
+Core and Vibe also accept `CORE_SSO_URL` and `VIBE_URL` respectively.
+Signed tenant `instance_urls` entries keyed by app ID take precedence.
+Use HTTPS origins without credentials, paths, queries or fragments.
+Only `BLASTO_LOCAL_MODE=true` permits HTTP on localhost or 127.0.0.1.
+The Admin check-in address is separate from the public Admin address.
+
+`GET /api/app-switcher` uses a verified Vibe account and a live license
+check. Optional server-side `product_scopes` arrays on the account, session
+and session's `core_sso` record each restrict product access. An empty
+array grants no tenant products. Only a trusted Core SSO integration can
+supply `session.core_sso.operator = true`. Local password sessions do not
+carry this permission, including owner sessions.
+
+The setup, workspace, coding, idea generator and source control headers show a static Blasto Vibe mark
+until at least two apps are available. Open the menu or press Cmd+K or
+Ctrl+K to search. Press Enter to open an app, or Cmd+Enter or Ctrl+Enter
+for a new tab. The page refreshes on sign-in, foreground resume and the
+`entitlements-changed` window event. Network failures restore the static
+mark and retry on focus.

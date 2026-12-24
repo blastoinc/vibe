@@ -1,3 +1,4 @@
+import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
 import { protect } from "./licensing.mjs";
 
 import { discoveryWithTrust, serveTrust } from "./trust.mjs";
@@ -15,13 +16,15 @@ protect(createServer(async (req, res) => {
     if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== base) ||
         (req.method === "POST" && req.headers["content-type"] !== "application/json"))
       return res.writeHead(403).end();
-    res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+    res.setHeader("Content-Security-Policy", "default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'");
     res.setHeader("Cache-Control", "no-store");
     const url = new URL(req.url, base);
     const path = url.pathname;
+    if (req.method === "GET" && path === "/api/app-switcher") return await serveSwitcher(req, res);
     const name = path.slice("/vibe/".length);
-    if (path.startsWith("/vibe/") && helpAssets.has(name)) {
-      res.setHeader("Content-Type", helpAssets.get(name));
+    const type = helpAssets.get(name) || switcherAssets.get(name);
+    if (path.startsWith("/vibe/") && type) {
+      res.setHeader("Content-Type", type);
       return res.end(await readFile(new URL("../website/public/vibe/" + name, import.meta.url)));
     }
     if (path === "/api/capabilities") {

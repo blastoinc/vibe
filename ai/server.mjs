@@ -1,3 +1,4 @@
+import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
 import { protect } from "./licensing.mjs";
 
 import { discoveryWithTrust, serveTrust } from "./trust.mjs";
@@ -64,7 +65,7 @@ export function handleRequest(req, res) {
 
 // Keep the setup server's public URLs separate from the workspace and license pages.
 const setupAssets = new Map([
-  ...Array.from(helpAssets.keys(), name => ["/vibe/" + name, "/" + name]),
+  ...Array.from([...helpAssets.keys(), ...switcherAssets.keys()], name => ["/vibe/" + name, "/" + name]),
   ["/", "/setup.html"],
   ["/settings.js", "/setup.js"],
   ["/settings.css", "/setup.css"],
@@ -78,7 +79,9 @@ const events = {
   worker_health: "Worker health alert",
 };
 
-export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fetch, sendTurnstile = fetch, file = env.VIBE_DB, document, now = Date.now,
+export { candidates, switcherAssets } from "./app-switcher.mjs";
+
+export function createVibe({ switcherApps, env = process.env, sendCore = fetch, sendAdmin = fetch, sendTurnstile = fetch, file = env.VIBE_DB, document, now = Date.now,
   publicOrigin, mail = createMailer(env, fetch, item => {
     if (env.VIBE_DEV_OUTBOX === "1") console.log(item.text);
   }) } = {}) {
@@ -88,7 +91,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
   const { redeem, waitlist } = signupService(env, sendAdmin);
   const pending = new Set();
   const database = accounts(document ?? file, now);
-  const options = { database, env, send: sendCore };
+  const options = { database, env, send: sendCore, switcherApps };
   const { state, save, issue, lookup, consume, limited } = database;
   const find = email => state.users.find(user => user.email === email);
   const admin = user => user?.role === "owner";
@@ -297,7 +300,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       const url = new URL(req.url, origin);
       const file = setupAssets.get(url.pathname);
       if (req.method === "GET" && file) {
-        res.setHeader("Content-Type", file.endsWith(".json") ? "application/json" : file.endsWith("js") ? "text/javascript" :
+        res.setHeader("Content-Type", file.endsWith(".svg") ? "image/svg+xml" : file.endsWith(".json") ? "application/json" : file.endsWith("js") ? "text/javascript" :
           file.endsWith("css") ? "text/css" : "text/html; charset=utf-8");
         return res.end(await readFile(new URL("../website/public/vibe" + file, import.meta.url)));
       }
@@ -305,6 +308,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
       if (req.headers.origin && req.method !== "GET") check(req.headers.origin === origin, 403);
       if (document) await document.ready();
       if (url.pathname.startsWith("/api/trust/")) return await serveTrust(req, res, url, options);
+      if (req.method === "GET" && url.pathname === "/api/app-switcher") return await serveSwitcher(req, res, options);
       if (url.pathname.startsWith("/api/help/")) return await serveHelp(req, res, url, options);
       const result = await route(req, res);
       if (document) await document.flush();

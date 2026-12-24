@@ -35,7 +35,7 @@ await writeBundle("vibe-bundle.mjs", vibe);
 let acct = await bundle("ai/server.mjs");
 acct = acct.replace(/new URL\("\.\.\/website\/public([^"]*)"(?:, import\.meta\.url)?\)/g, '"/blasto-assets$1"');
 acct = acct.split('new URL("../website/public/vibe/" + name, import.meta.url)').join('"/blasto-assets/vibe/" + name');
-acct = acct.split('new URL("../website/public/vibe" + file2, import.meta.url)').join('"/blasto-assets/vibe" + file2');
+acct = acct.replace(/new URL\("\.\.\/website\/public\/vibe" \+ (file\d*), import\.meta\.url\)/g, '"/blasto-assets/vibe" + $1');
 acct = acct.split('new URL("settings.html", import.meta.url)').join('"/blasto-assets/ai/settings.html"');
 acct = acct.split('var root = "/blasto-assets/vibe/";').join('var root = "/blasto-assets/vibe/";');
 acct = acct.replace(/new URL\((file === "index\.html" \? "viewer\.html" : file), root\)/g, "root + ($1)");
@@ -43,6 +43,7 @@ await writeBundle("account-bundle.mjs", acct);
 
 // Only these types ship, so source maps and anything else are left out.
 const types = {
+  ".svg": text => text,
   ".html": text => text,
   ".css": text => minify(text, { loader: "css" }),
   ".js": text => minify(text, { loader: "js" }),

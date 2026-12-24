@@ -1,0 +1,196 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { accounts, digest } from "./accounts.mjs";
+import { candidates, origin, payload, serveSwitcher, switcherAssets } from "./app-switcher.mjs";
+import { matches, move, render, mount } from "../website/public/vibe/app-switcher.mjs";
+
+const ids = ["command-center", "core", "vibe", "pulse", "bots", "admin"];
+const names = ["Command Center", "Blasto Core", "Blasto Vibe", "Blasto Pulse", "Blasto Bots", "Blasto Admin"];
+const instance_urls = Object.fromEntries(ids.map(id => [id, "https://" + id + ".tenant.test"]));
+const license = { valid: true, status: "active", instance_urls, entitlements: { products: [...ids].reverse().concat("bots", "other") } };
+const operator = { core_sso: { operator: true } };
+const apps = candidates(license, {});
+const visible = (user, session = {}, list = apps) => payload(list, user, session).switcher.entitled_apps.map(a => a.id);
+
+test("closed v1 shape, canonical order, stable public revision and six local icons", () => {
+  const result = payload(apps, {}, operator);
+  const { revision } = result.switcher;
+  assert.ok(Number.isSafeInteger(revision) && revision >= 0);
+  assert.deepEqual(result, { api_version: "1", switcher: { current_app: "vibe", revision,
+    entitled_apps: ids.map((id, index) => ({
+      id, icon_key: id, name: names[index], web_url: instance_urls[id], sso_handoff: true,
+      uri_scheme: ["core", "admin"].includes(id) ? null : "blasto-" + id + "://",
+    })) } });
+  assert.deepEqual(payload(candidates({ ...license, entitlements: { products: ["*"] } }, {}), { token: "private" }, operator), result);
+  assert.notEqual(payload(apps, {}, {}).switcher.revision, revision);
+  for (const id of ids) {
+    const asset = "repo-icons/" + id + ".svg";
+    assert.equal(switcherAssets.get(asset), "image/svg+xml");
+    assert.match(readFileSync(new URL("../website/public/vibe/" + asset, import.meta.url), "utf8"), /^<svg/);
+  }
+});
+
+test("RBAC restrictions intersect and only Core operators get configured Admin", () => {
+  assert.deepEqual(visible({ role: "owner", operator: true }), ids.slice(0, 5));
+  assert.deepEqual(visible({ product_scopes: ["bots", "core"] }, { product_scopes: ["vibe", "core"] }), ["core"]);
+  assert.deepEqual(visible({ product_scopes: [] }, operator), ["admin"]);
+  assert.deepEqual(visible({ product_scopes: "core" }, { core_sso: { operator: "true" } }), []);
+  const single = { ...license, instance_urls: {}, entitlements: { products: ["vibe"] } };
+  assert.deepEqual(visible({}, operator, candidates(single, { VIBE_URL: instance_urls.vibe })), ["vibe"]);
+  assert.deepEqual(visible({}, operator, candidates(single, { CORE_PUBLIC_URL: instance_urls.core, ADMIN_PUBLIC_URL: instance_urls.admin })), ["admin"]);
+  for (const change of [{ valid: false }, { status: "suspended_unpaid" }, { mode: "offline" },
+    { code: "LICENSE_SUSPENDED" }, { entitlements: {} }]) {
+    assert.deepEqual(candidates({ ...license, ...change }, {}), []);
+  }
+});
+
+test("strict origin parsing, local mode and signed tenant precedence", () => {
+  for (const value of [null, "", "https://", "https://a:65536", "https://a:0", "https://a..b",
+    "https://example.com", "https://app.example", "https://placeholder.test", "https://a.invalid",
+    "https://a/..", "https://a?token=x", "https://a/#", "https://me@host", "https://a\\b",
+    "http://localhost.bad", "http://[::1]", "http://127.1", "file:///etc", "javascript:alert(1)"]) {
+    assert.equal(origin(value, "true"), undefined, value);
+  }
+  for (const url of ["http://localhost", "http://127.0.0.1:8080"]) {
+    assert.equal(origin(url), undefined);
+    assert.equal(origin(url, "true"), url);
+  }
+  assert.equal(origin("https://[::1]:8443/"), "https://[::1]:8443");
+  assert.equal(origin("https://A.test:443/"), "https://a.test");
+  const configured = candidates({ ...license, instance_urls: { vibe: instance_urls.vibe, bots: "bad" } },
+    { VIBE_URL: "https://fallback.test", BOTS_PUBLIC_URL: instance_urls.bots, CORE_SSO_URL: instance_urls.core });
+  assert.deepEqual(configured.map(a => a.web_url), [instance_urls.core, instance_urls.vibe]);
+});
+
+test("session and bearer lookup reject spoofed identity, scopes and operator status", async () => {
+  const database = accounts(null, Date.now);
+  const user = { verified: true, email: "a@tenant.test", role: "owner", product_scopes: ["vibe"] };
+  database.state.users.push(user);
+  const session = { hash: digest("abcd"), email: user.email, expires: Date.now() + 30000 };
+  database.state.sessions.push(session);
+  async function request(headers) {
+    const res = { statusCode: 200, setHeader() {}, end(data) { this.body = JSON.parse(data); } };
+    await serveSwitcher({ headers, license }, res, { database, env: {} });
+    return res;
+  }
+  assert.equal((await request({ "x-blasto-user-id": user.email })).statusCode, 401);
+  for (const auth of [{ cookie: "vibe=abcd" }, { authorization: "Bearer abcd" }]) {
+    const res = await request({ ...auth, "x-vibe-internal-apps": JSON.stringify(apps), operator: "true" });
+    assert.deepEqual(res.body.switcher.entitled_apps.map(a => a.id), ["vibe"]);
+  }
+  Object.assign(session, operator);
+  assert.equal((await request({ cookie: "vibe=abcd" })).body.switcher.entitled_apps.at(-1).id, "admin");
+  session.expires = 0;
+  assert.equal((await request({ cookie: "vibe=abcd" })).statusCode, 401);
+});
+
+test("local substring filtering, empty state and wrapping", () => {
+  assert.deepEqual(matches(apps, "  BLASTO B "), [apps[4]]);
+  assert.deepEqual(matches(apps, "x"), []);
+  assert.deepEqual(matches(apps, ""), apps);
+  assert.equal(move(0, "ArrowUp", 6), 5);
+  assert.equal(move(5, "ArrowDown", 6), 0);
+  assert.equal(move(2, "Home", 6), 0);
+  assert.equal(move(2, "End", 6), 5);
+  assert.equal(move(0, "ArrowDown", 0), -1);
+});
+
+test("collapsed brand, menu focus, current row, modal search, new tab and teardown", async t => {
+  const listeners = new Map();
+  const opened = [];
+  const events = new Map();
+  function node(tag) {
+    return { tag, children: [], attrs: {}, get firstElementChild() { return this.children[0]; },
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      setAttribute(k, v) { this.attrs[k] = String(v); if (k === "hidden") this.hidden = true; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      cloneNode() { return { childNodes: [] }; },
+      focus() { document.activeElement = this; }, scrollIntoView() {},
+      showModal() { this.open = true; }, close() { this.open = false; } };
+  }
+  for (const [name, value] of Object.entries({
+    location: { search: "" }, BroadcastChannel: undefined,
+    document: { documentElement: { lang: "es" }, createElement: node, querySelector: () => null,
+      addEventListener: (k, fn) => listeners.set(k, fn), removeEventListener: k => listeners.delete(k) },
+    window: { addEventListener: (k, fn) => events.set(k, fn), open: (...args) => opened.push(args) },
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    globalThis[name] = value;
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else delete globalThis[name];
+    });
+  }
+  const root = node("div"), brand = node("div");
+  root.append(brand);
+  for (const count of [0, 1]) {
+    render(root, apps.slice(0, count), "es");
+    assert.deepEqual(root.children, [brand]);
+    assert.equal(listeners.size, 0);
+  }
+  const clear = render(root, apps, "es");
+  const [trigger, menu, dialog] = root.children;
+  const key = (key, extra) => listeners.get("keydown")({ key, target: document.activeElement,
+    preventDefault() {}, stopPropagation() {}, ...extra });
+  trigger.onclick();
+  assert.equal(trigger.attrs["aria-expanded"], "true");
+  assert.equal(document.activeElement, menu.children[1]);
+  assert.equal(menu.children[3].attrs["aria-current"], "page");
+  assert.equal(menu.children[3].children[0].attrs.alt, "");
+  key("End");
+  assert.equal(document.activeElement, menu.children[6]);
+  menu.children[3].onclick({});
+  assert.ok(menu.hidden);
+  assert.equal(document.activeElement, trigger);
+  key("k", { ctrlKey: true });
+  const [field, dismiss] = dialog.children[0].children.slice(1);
+  assert.ok(dialog.open);
+  assert.equal(document.activeElement, field);
+  key("Tab");
+  assert.equal(document.activeElement, dismiss);
+  key("Tab", { shiftKey: true });
+  field.value = "missing";
+  field.oninput();
+  key("Enter");
+  assert.ok(dialog.open);
+  field.value = "bla";
+  field.oninput();
+  key("ArrowUp");
+  assert.equal(field.attrs["aria-activedescendant"], "jump-admin");
+  key("Enter", { metaKey: true });
+  assert.deepEqual(opened, [[instance_urls.admin, "_blank", "noopener,noreferrer"]]);
+  key("K", { metaKey: true });
+  key("Escape");
+  assert.equal(document.activeElement, trigger);
+  clear();
+  assert.deepEqual(root.children, [brand]);
+  assert.equal(listeners.size, 0);
+
+  let response;
+  const calls = t.mock.method(globalThis, "fetch", async () => response);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  response = Response.json(payload(apps, {}, operator));
+  mount(root);
+  await settle();
+  assert.equal(root.firstElementChild.tag, "button");
+  events.get("focus")();
+  assert.equal(calls.mock.callCount(), 1);
+  response = Response.json(payload(apps, { product_scopes: ["vibe"] }, {}));
+  await events.get("entitlements-changed")();
+  assert.deepEqual(root.children, [brand]);
+  assert.ok(!listeners.has("keydown"));
+  response = Response.json({}, { status: 503 });
+  await events.get("entitlements-changed")();
+  response = Response.json(payload(apps, {}, operator));
+  events.get("focus")();
+  await settle();
+  assert.equal(root.firstElementChild.tag, "button");
+  response = Response.json(payload(apps, {}, {}));
+  const pending = events.get("entitlements-changed")();
+  events.get("vibe-logout")();
+  await pending;
+  assert.deepEqual(root.children, [brand]);
+  assert.ok(!listeners.has("keydown"));
+});

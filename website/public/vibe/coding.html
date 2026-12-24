@@ -6,16 +6,21 @@
 <link rel="stylesheet" href="/vibe/trust.css">
 <link rel="stylesheet" href="/vibe/help.css">
 <link rel="stylesheet" href="/vibe/coding.css">
-<header>
-  <a href="/vibe/"><strong>Blasto Vibe</strong></a>
-  <select id="projects" data-aria-label="coding.project"></select>
-  <button id="editProject" data-copy="coding.edit_project"></button>
-  <button id="newProject" data-copy="coding.new_project"></button>
-  <span id="github" class="row"></span>
-  <small id="counts"></small>
-  <button id="toggle" class="primary" hidden></button>
-  <button id="pauseAll" data-copy="coding.pause_all"></button>
-  <button id="resumeAll" data-copy="coding.resume_all" hidden></button>
+<link rel="stylesheet" href="/vibe/app-switcher.css">
+<script type="module" src="/vibe/app-switcher.mjs"></script>
+<header class="app-bar">
+  <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt="">Blasto Vibe</div></div>
+  <div class="app-actions">
+    <a href="/vibe/" data-copy="vcs.workspace"></a>
+    <select id="projects" data-aria-label="coding.project"></select>
+    <button id="editProject" data-copy="coding.edit_project"></button>
+    <button id="newProject" data-copy="coding.new_project"></button>
+    <span id="github" class="row"></span>
+    <small id="counts"></small>
+    <button id="toggle" class="primary" hidden></button>
+    <button id="pauseAll" data-copy="coding.pause_all"></button>
+    <button id="resumeAll" data-copy="coding.resume_all" hidden></button>
+  </div>
 </header>
 <p id="notice" role="status" hidden></p>
 <p id="error" class="bad" role="alert"></p>

@@ -1,3 +1,4 @@
+import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
 import { discoveryWithTrust, guarded, handleTrust, TrustError, trustFailure } from "./trust.mjs";
 import { helpAssets, helpCapabilities, serveHelp, handleHelp } from "./help.mjs";
 import { createServer } from "node:http";
@@ -233,7 +234,7 @@ const assets = new Map([
   ["/vibe/", ["index.html", "text/html"]],
   ["/vibe/index.html", ["index.html", "text/html"]],
   ["/vibe/bridge.js", ["bridge.js", "text/javascript"]],
-  ...Array.from(helpAssets, ([name, type]) => ["/vibe/" + name, [name, type]]),
+  ...Array.from([...helpAssets, ...switcherAssets], ([name, type]) => ["/vibe/" + name, [name, type]]),
   ["/vibe/bridge.css", ["bridge.css", "text/css"]],
 ]);
 
@@ -249,10 +250,12 @@ export function createVibeServer({ file, store = createVibeStore(), ...options }
       const asset = assets.get(url.pathname);
       if (asset && req.method === "GET") {
         const [name, type] = asset;
+        res.setHeader("Content-Security-Policy", "img-src 'self' data:");
         res.setHeader("Content-Type", type + "; charset=utf-8");
         res.end(readFileSync(new URL("../website/public/vibe/" + name, import.meta.url)));
         return;
       }
+      if (req.method === "GET" && url.pathname === "/api/app-switcher") return await serveSwitcher(req, res, options);
       if (url.pathname.startsWith("/api/help/")) return await serveHelp(req, res, url, options);
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
