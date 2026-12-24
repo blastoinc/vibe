@@ -30,7 +30,7 @@ function save(settings, file, value) {
 
 export async function getLicenseStatus(options) {
   const settings = config(options);
-  return checkIn(settings, settings.key || read(settings.activation)?.key);
+  return checkIn({ ...settings, liveOnly: options?.liveOnly }, settings.key || read(settings.activation)?.key);
 }
 
 export async function allowRequest(req, res, options) {
@@ -51,7 +51,7 @@ export async function activateLicense(key, options) {
   const settings = config(options);
   if (settings.key) return failure("environment_key");
   if (!credential(key)) return failure("invalid");
-  const result = await checkIn(settings, key.trim());
+  const result = await checkIn({ ...settings, liveOnly: true }, key.trim());
   if (result.valid) save(settings, settings.activation, { key: key.trim() });
   return result;
 }
@@ -97,7 +97,10 @@ export async function handleLicenseRequest(req, res, options) {
       res.setHeader("Allow", method);
       return send(405, failure("method_not_allowed"));
     }
-    if (action === "status") return send(200, await getLicenseStatus(options));
+    if (action === "status") {
+      const liveOnly = new URLSearchParams(req.url.split("?")[1]).has("refresh");
+      return send(200, await getLicenseStatus({ ...options, liveOnly }));
+    }
     if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? "")) {
       return send(415, failure("json_required"));
     }

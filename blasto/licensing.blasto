@@ -42,7 +42,7 @@ export function licenseReply(input: string): string {
     const m = parsed(input);
     const status = amount(m, "/status", 0.0);
     if (is(m, "/action", "checkin")) {
-        if (status >= 500.0) { return "unavailable"; }
+        if ((status >= 300.0 && status < 400.0) || status === 408.0 || status === 429.0 || status >= 500.0) { return "unavailable"; }
         if (status === 402.0) { return "blocked"; }
         return status === 200.0 && yes(m, "/ok") ? "signed" : "invalid";
     }
@@ -69,13 +69,23 @@ export function licenseManifest(input: string): string {
     const expires = amount(m, "/expires", 0.0);
     if (is(m, "/state", "expired") || (dated && now >= expires)) { return verdictOf("expired", false, "null"); }
     if (is(m, "/state", "revoked")) { return verdictOf("revoked", false, "null"); }
-    const current = (dated || isNull(m, "/expires")) && isNumber(m, "/issued") && amount(m, "/issued", 0.0) <= now &&
-        now < due + hours * 3600000.0;
+    const deadline = due + hours * 3600000.0;
+    const end = dated && expires < deadline ? expires : deadline;
+    const current = (dated || isNull(m, "/expires")) && isNumber(m, "/issued") && amount(m, "/issued", 0.0) <= now + 300000.0 &&
+        now < end;
     if (yes(m, "/blocked") || !is(m, "/access", "active") || !choice(m, "/state", "active grace") || !current) {
         return verdictOf(is(m, "/state", "suspended_unpaid") ? "suspended_unpaid" : "suspended", false, "null");
     }
     const days = yes(m, "/trial") && dated ? `${Math.ceil((expires - now) / 86400000.0)}` : "null";
-    return verdictOf(now < due ? "active" : "grace", true, days);
+    const status = now < due ? "active" : "grace";
+    return `{"status":"${status}","valid":true,"days":${days},"end":${end}}`;
+}
+
+/// Reuse only a recent check-in. The signed manifest still has to pass licenseManifest.
+export function licenseFresh(input: string): boolean {
+    const m = parsed(input);
+    const age = amount(m, "/now", 0.0) - amount(m, "/checkedAt", 0.0);
+    return isNumber(m, "/now") && isNumber(m, "/checkedAt") && age >= 0.0 && age < 60000.0;
 }
 
 /// The status of a license route reply. A refused license always answers 402.

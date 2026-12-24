@@ -73,11 +73,11 @@ export function siblingDomain(host: string): string {
     return name === "blasto.dev" || name.endsWith(".blasto.dev") ? "blasto.dev" : "";
 }
 
-/// The apps a live license includes. Admin is offered to every licensee and checked per account.
+/// The apps a verified license includes. Admin is offered to every licensee and checked per account.
 export function licensedApps(input: string): string {
     const m = parsed(input);
     let out: string[] = [];
-    if (!truthy(m, "/valid") || is(m, "/mode", "offline") || !choice(m, "/status", "active grace") || is(m, "/code", "LICENSE_SUSPENDED")) {
+    if (!truthy(m, "/valid") || !choice(m, "/status", "active grace") || is(m, "/code", "LICENSE_SUSPENDED")) {
         return JSON.stringify(out);
     }
     const all = listHas(m, "/products", "*");

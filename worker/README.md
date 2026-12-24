@@ -5,8 +5,9 @@ https://vibe.blasto.dev and https://vibe.blastolabs.com serve.
 
 - Both Workers use the same Blasto program for license decisions and routing.
   The ESM WASI bridge connects `ai/worker.mjs` to `VIBE_ORIGIN` and
-  `worker/entry.mjs` to one Durable Object (`VibeDO`). Both require live
-  check-in with Blasto Admin through `ADMIN` or HTTPS.
+  `worker/entry.mjs` to one Durable Object (`VibeDO`). Both check in
+  with Blasto Admin through `ADMIN` or HTTPS, reuse successful checks for
+  up to 60 seconds and enforce signed grace and expiry during outages.
 - Inside the Durable Object, the Node workspace server (`ai/vibe-server.mjs`) and the Node
   account server (`ai/server.mjs`) run through `cloudflare:node`. Their files are kept in the
   Durable Object's SQLite storage by `fs-shim.mjs`.

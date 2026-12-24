@@ -1,3 +1,4 @@
+import { generateKeyPairSync, sign } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import gateway from "../ai/worker.mjs";
@@ -5,7 +6,7 @@ import { denial } from "../ai/check-in.mjs";
 import { turnstileCsp } from "../ai/turnstile.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { invoke } from "../blasto/blasto-runtime.mjs";
-import { decide, locale } from "../blasto/policy.mjs";
+import { decide, licensed, locale } from "../blasto/policy.mjs";
 import { projectLifecycle, projectListed } from "../blasto/projects.mjs";
 
 test("WASI denial and locale selection match the Node server", async () => {
@@ -60,4 +61,45 @@ test("oversized Accept-Language headers fall back cleanly instead of trapping", 
     const result = await response.json();
     assert.equal(typeof result.error, "string");
   }
+});
+
+test("Worker coalesces check-ins, rechecks at 60 seconds and clears grace on denial", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const request = new Request("https://vibe.example/api/projects");
+  const manifest = {
+    issuedAt: new Date(now + 60000), nextCheckInAt: new Date(now + 60000),
+    expires_at: null, offlineGraceHours: 1, access: "active", state: "active",
+    entitlements: { products: ["vibe"] },
+  };
+  const payload = Buffer.from(JSON.stringify(manifest)).toString("base64url");
+  const signed = payload + "." + sign(null, Buffer.from(payload), privateKey).toString("base64url");
+  let status = 200;
+  const admin = t.mock.fn(async () => {
+    if (!status) throw new DOMException("Timed out", "TimeoutError");
+    return Response.json({ ok: status === 200, signed }, { status });
+  });
+  const env = { BLASTO_ADMIN_URL: "https://admin.example", BLASTO_LICENSE_KEY: "worker",
+    LICENSE_ED25519_PUBLIC_KEY: publicKey.export({ type: "spki", format: "pem" }), ADMIN: { fetch: admin } };
+  const poll = () => licensed(request, env, true);
+  const batch = await Promise.all(Array.from({ length: 10 }, poll));
+  assert.ok(batch.every(({ action }) => action === "origin"));
+  assert.equal(admin.mock.calls[0].arguments[1].redirect, "manual");
+  now += 59999;
+  assert.equal((await poll()).action, "origin");
+  assert.equal(admin.mock.callCount(), 1);
+  now++;
+  for (status of [429, 408, 503, 302, 0]) {
+    const { action, result } = await poll();
+    assert.equal(action, "origin");
+    assert.equal(result.mode, "offline");
+    assert.equal(result.status, "grace");
+  }
+  status = 402;
+  const { response } = await poll();
+  assert.equal(response.status, 402);
+  assert.equal((await response.json()).code, "LICENSE_SUSPENDED");
+  status = 503;
+  assert.equal((await poll()).response.status, 503);
 });

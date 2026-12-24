@@ -20,13 +20,12 @@ function normalize(data, mode, tenant, blocked = false) {
   const date = value => typeof value === "string" ? Date.parse(value) : NaN;
   const due = date(data.nextCheckInAt);
   const expires = data.expires_at;
-  const { status, valid, days } = verdict("licenseManifest", {
+  const { status, valid, days, end } = verdict("licenseManifest", {
     tenant: tenant || "", tenant_id: data.tenant_id, products: data.entitlements?.products, hours: data.offlineGraceHours,
     now, due, issued: date(data.issuedAt), expires: expires === null ? null : date(expires),
     state: data.state, access: data.access, blocked, trial: !!data.is_trial,
   });
   if (!valid) return status === "invalid" ? failure(status) : suspension(data, status);
-  const end = due + data.offlineGraceHours * 3600000;
   const result = {
     ok: true, api_version: "1", mode, valid: true, status, plan: data.plan ?? "licensed",
     is_comped: data.is_comped === true, is_trial: data.is_trial === true,
@@ -47,6 +46,10 @@ export function suspension(data, status = "suspended_unpaid") {
 }
 
 export function verifyOffline(signed, spki, tenant, blocked = false, mode = "offline") {
+  return verifiedManifest(signed, spki, tenant, blocked, mode) ?? failure("invalid");
+}
+
+function verifiedManifest(signed, spki, tenant, blocked, mode) {
   try {
     const [, payload, signature] = /^([\w-]+)\.([\w-]+)$/.exec(signed);
     const publicKey = createPublicKey(spki.startsWith("-----BEGIN PUBLIC KEY-----")
@@ -58,7 +61,6 @@ export function verifyOffline(signed, spki, tenant, blocked = false, mode = "off
       return normalize(JSON.parse(Buffer.from(payload, "base64url")), mode, tenant, blocked);
     }
   } catch { /* Reject malformed keys and manifests. */ }
-  return failure("invalid");
 }
 
 export async function post({ env, fetch = globalThis.fetch }, action, body) {
@@ -71,7 +73,7 @@ export async function post({ env, fetch = globalThis.fetch }, action, body) {
     const target = env.BLASTO_ADMIN_URL.replace(/\/+$/, "") + path;
     const init = {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(8000), redirect: "error",
+      body: JSON.stringify(body), signal: AbortSignal.timeout(8000), redirect: "manual",
     };
     // Workers on one Cloudflare account reach Admin through a service binding. An injected fetch wins.
     const bound = fetch === globalThis.fetch && typeof env.ADMIN?.fetch === "function";
@@ -87,6 +89,20 @@ export async function post({ env, fetch = globalThis.fetch }, action, body) {
 
 // Disposable per-process/isolate cache. Never persist credentials or trust a cached verdict.
 const manifests = new Map();
+const pending = new Map();
+
+async function refresh(settings, id, key, tenant, spki) {
+  const data = await post(settings, "checkin", { license_key: key, tenant_id: tenant || undefined });
+  if (data.status === "unavailable") return data;
+  const result = verifiedManifest(data.signed, spki, tenant, data.blocked, "online");
+  if (result?.valid) {
+    if (!manifests.has(id) && manifests.size >= 64) manifests.delete(manifests.keys().next().value);
+    manifests.set(id, { signed: data.signed, checkedAt: Date.now() });
+  } else if (data.blocked || result) {
+    manifests.delete(id);
+  }
+  return result ?? failure("invalid");
+}
 
 export async function checkIn(settings, key = settings.env.BLASTO_LICENSE_KEY?.trim()) {
   const env = settings.env;
@@ -95,17 +111,23 @@ export async function checkIn(settings, key = settings.env.BLASTO_LICENSE_KEY?.t
   if (missing) return failure(missing);
   const tenant = (env.LICENSE_TENANT_ID || env.BLASTO_LICENSE_TENANT_ID || env.BLASTO_TENANT_ID)?.trim();
   const id = createHash("sha256").update(JSON.stringify([env.BLASTO_ADMIN_URL, tenant, spki, key])).digest("hex");
-  const data = await post(settings, "checkin", { license_key: key, tenant_id: tenant || undefined });
-  if (data.status === "unavailable") {
-    return !settings.liveOnly && manifests.has(id) ? verifyOffline(manifests.get(id), spki, tenant) : data;
+  let request = pending.get(id);
+  if (!request) {
+    const cached = manifests.get(id);
+    if (!settings.liveOnly && cached && holds("licenseFresh", { now: Date.now(), checkedAt: cached.checkedAt })) {
+      const result = verifyOffline(cached.signed, spki, tenant, false, "online");
+      if (result.valid) return result;
+    }
+    request = refresh(settings, id, key, tenant, spki).finally(() => pending.delete(id));
+    pending.set(id, request);
   }
-  manifests.delete(id);
-  const result = verifyOffline(data.signed, spki, tenant, data.blocked, "online");
-  if (result.valid) {
-    if (manifests.size >= 64) manifests.delete(manifests.keys().next().value);
-    manifests.set(id, data.signed);
-  }
-  return result;
+  const result = await request;
+  if (settings.liveOnly || result.status !== "unavailable") return result;
+  const cached = manifests.get(id);
+  if (!cached) return result;
+  const offline = verifyOffline(cached.signed, spki, tenant);
+  if (!offline.valid) manifests.delete(id);
+  return offline;
 }
 
 export function denial(result, acceptLanguage) {

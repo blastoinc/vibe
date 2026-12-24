@@ -116,7 +116,8 @@ test("RBAC restrictions intersect and only Core operators get configured Admin",
   const single = { ...license, instance_urls: {}, entitlements: { products: ["vibe"] } };
   assert.deepEqual(visible({}, operator, candidates(single, { VIBE_URL: instance_urls.vibe })), ["vibe"]);
   assert.deepEqual(visible({}, operator, candidates(single, { CORE_PUBLIC_URL: instance_urls.core, ADMIN_PUBLIC_URL: instance_urls.admin })), ["admin"]);
-  for (const change of [{ valid: false }, { status: "suspended_unpaid" }, { mode: "offline" },
+  assert.deepEqual(candidates({ ...license, mode: "offline", status: "grace" }, {}), apps);
+  for (const change of [{ valid: false }, { status: "suspended_unpaid" }, { valid: "true" },
     { code: "LICENSE_SUSPENDED" }, { entitlements: {} }]) {
     assert.deepEqual(candidates({ ...license, ...change }, {}), []);
   }
