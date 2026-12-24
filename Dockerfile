@@ -2,7 +2,7 @@ FROM node:22-alpine AS bundle
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY ai/vibe-server.mjs ai/licensing.mjs ai/check-in.mjs ai/help.mjs ai/accounts.mjs ai/trust.mjs ai/schedules.mjs ai/signup.mjs ai/turnstile.mjs ai/database.mjs ai/coding.mjs ai/
+COPY ai/vibe-server.mjs ai/licensing.mjs ai/check-in.mjs ai/help.mjs ai/accounts.mjs ai/trust.mjs ai/schedules.mjs ai/signup.mjs ai/turnstile.mjs ai/database.mjs ai/coding.mjs ai/walkthrough.mjs ai/
 COPY website/ website/
 RUN npx --yes esbuild@0.25.12 ai/vibe-server.mjs --bundle --platform=node --target=node22 --format=esm --minify --legal-comments=none --banner:js="import { createRequire as vibeRequire } from 'node:module'; const require = vibeRequire(import.meta.url);" --outfile=/out/ai/vibe-server.mjs
 # Copy static files, then write minified scripts and styles. esbuild names every script .js unless told otherwise.

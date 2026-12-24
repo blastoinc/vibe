@@ -27,5 +27,6 @@
 !website/public/vibe/trust.css
 !ai/database.mjs
 !ai/coding.mjs
+!ai/walkthrough.mjs
 !package.json
 !package-lock.json

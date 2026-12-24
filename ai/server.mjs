@@ -4,6 +4,7 @@ import { discoveryWithTrust, serveTrust } from "./trust.mjs";
 import { signupCapabilities, signupService, handleWaitlist, waitlistPath, inviteCode, address, input, check } from "./signup.mjs";
 import { guardTurnstile, turnstileConfig, turnstileCsp } from "./turnstile.mjs";
 import { helpAssets, helpCapabilities, helpScope, serveHelp } from "./help.mjs";
+import { acknowledgeSignedIn, acknowledgeStartup } from "./walkthrough.mjs";
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -149,10 +150,13 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
     const ok = { ok: true };
     const base = emailOrigin(req);
     if (path === "GET /api/capabilities") return discoveryWithTrust(discovery, options);
-    if (path === "GET /api/auth/me") return { ...discovery, help_scope: user ? helpScope(user) : null,
-      ownerNeeded: !state.users.length,
-      turnstile_site_key: turnstileConfig(env).siteKey || null,
-      user: user ? { email: user.email, role: user.role, verified: user.verified } : null };
+    if (path === "GET /api/auth/me") {
+      if (user) void acknowledgeSignedIn({ env, send: sendCore }, user.email);
+      return { ...discovery, help_scope: user ? helpScope(user) : null,
+        ownerNeeded: !state.users.length,
+        turnstile_site_key: turnstileConfig(env).siteKey || null,
+        user: user ? { email: user.email, role: user.role, verified: user.verified } : null };
+    }
     if (path === "POST /api/setup/heartbeat") {
       check(["worker", "core", "bots"].includes(body.service));
       check(bearer && bearer === heartbeatToken(body.service), 403);
@@ -228,6 +232,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
         background(send(email, "welcome_signup", { url: base }));
         if (!account.verified) background(link(email, "email_verification", base));
       }
+      void acknowledgeSignedIn({ env, send: sendCore }, email);
       if (mobile) return { ...ok, token };
       res.setHeader("Set-Cookie", "vibe=" + token + "; Path=/; HttpOnly; SameSite=Strict" +
         (origin.startsWith("https:") ? "; Secure" : ""));
@@ -321,6 +326,7 @@ export function createVibe({ env = process.env, sendCore = fetch, sendAdmin = fe
         ...(error.turnstileError ? { code: error.turnstileError } : {}) }));
     }
   });
+  void acknowledgeStartup({ env, send: sendCore });
   return { server, mail, hasOwner: () => state.users.some(admin) };
 }
 

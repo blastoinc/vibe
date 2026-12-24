@@ -12,6 +12,7 @@ jobs:
           node-version: 22
       - run: node ai/test-vibe.mjs
       - run: node ai/test-setup-email.mjs
+      - run: node --test ai/test-walkthrough.mjs
       - run: node ai/test-turnstile.mjs
       - run: node ai/test-i18n.mjs
       - run: node --test ai/test-schedules.mjs

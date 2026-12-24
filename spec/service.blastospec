@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 13,
+  "revision": 14,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "screens": ["website/public/vibe/index.html", "website/public/vibe/coding.html", "website/public/vibe/idea-generator.html", "website/public/vibe/settings.html", "website/public/vibe/setup.html", "website/public/vibe/vcs.html", "website/public/vibe/viewer.html"],
   "runtime": [
@@ -166,7 +166,7 @@
     },
     {
       "id": "guided-setup",
-      "rule": "Users have a guided setup wizard and an architecture walkthrough. Setup offers Hyperdrive with MySQL and D1 as the standard database choices and recommends Hyperdrive with MySQL. GET /api/setup/walkthrough returns database with provider, recommended and choices.",
+      "rule": "Users have a guided setup wizard and an architecture walkthrough. Setup offers Hyperdrive with MySQL and D1 as the standard database choices and recommends Hyperdrive with MySQL. GET /api/setup/walkthrough returns database with provider, recommended and choices. After an authenticated Core connection, Vibe verifies GET /api/state?project=default and posts {\"client\":\"vibe\"} to Core POST /api/setup/walkthrough/progress once per Core token. Failures never block startup or login.",
       "severity": "must"
     },
     {
@@ -1929,9 +1929,18 @@
         {
           "method": "GET",
           "path": "/api/onboarding/status"
+        },
+        {
+          "method": "GET",
+          "path": "/api/setup/walkthrough"
+        },
+        {
+          "method": "POST",
+          "path": "/api/setup/walkthrough/progress",
+          "required_request_fields": ["client"]
         }
       ],
-      "fallback_behavior": "Show setup status as unavailable without blocking the workspace."
+      "fallback_behavior": "Show setup status as unavailable without blocking the workspace. Skip the Core walkthrough acknowledgment when Core is missing, returns 404 or is unreachable. Never fail startup or login."
     }
   ]
 }

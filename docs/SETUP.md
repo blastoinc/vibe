@@ -119,6 +119,8 @@ Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on
 
 Set `CORE_URL` to the trusted Blasto Core HTTPS origin for Coding, Help and Trust. Vibe falls back to `VIBE_CORE_URL` if `CORE_URL` is unset or empty. Supply personal credentials through [`VIBE_CORE_USER_TOKENS`](../README.md#help--docs).
 
+After a successful Core link, the Vibe backend verifies the workspace with GET `/api/state?project=default` and posts `{"client":"vibe"}` to Core `/api/setup/walkthrough/progress`. That acknowledgment is sent once per Core token, on startup and after sign-in. A missing Core walkthrough, a 404 or a network error is ignored and never blocks startup or login.
+
 On the project workspace server, enable [scheduled tasks](../spec/schedules.blasto.json)
 with the same private `VIBE_DB`, trusted Core URL and personal tokens used by Trust.
 Set `CORE_API_TOKEN` on that server to a Core service bearer authorized to delegate

@@ -21,6 +21,9 @@ async function workspace() {
   const calls = [], replies = [];
   const handler = createVibeHandler(null, { database, env, async send(url, init) {
     if (url.pathname === "/api/capabilities") return Response.json({ capabilities });
+    if (url.pathname === "/api/state" || url.pathname === "/api/setup/walkthrough/progress") {
+      return Response.json({ ok: true });
+    }
     calls.push({ url, ...init, body: init.body && JSON.parse(init.body) });
     const reply = replies.shift();
     return typeof reply === "function" ? reply(calls.at(-1)) : reply;
