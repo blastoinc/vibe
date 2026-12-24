@@ -1,0 +1,70 @@
+// Project tree rules: IDs, names, assets and safe relative paths. The host walks the tree.
+import { parsed, given, yes, text, units, amount, is, isText, isWhole, isList, isRecord, choice, trimmed, lower, digits, madeOf, hasControl, byteText, part, partCount, alnum, bodyOf } from "./facts.blasto";
+
+/// A lowercase letter, then up to 47 lowercase letters, digits, underscores or hyphens.
+export function shortId(value: string): boolean {
+    return value.chars() <= 48 && madeOf(value, lower() + digits() + "_-") && lower().includes(value.charAt(0));
+}
+
+/// The record holds exactly these fields.
+export function exactly(m: Map<string,string>, key: string, words: string): boolean {
+    const wanted: string[] = words.split(" ");
+    if (!isRecord(m, key) || bodyOf(m, key) !== wanted.length.toString()) { return false; }
+    for (const field of wanted) { if (!given(m, key + "/" + field)) { return false; } }
+    return true;
+}
+
+/// One line of 1 to 100 characters that is not blank.
+export function lineName(value: string): boolean {
+    if (value === "" || value.chars() > 100 || hasControl(value, false)) { return false; }
+    const first = part(part(value, byteText("e280a8"), 0), byteText("e280a9"), 0);
+    return trimmed(first) !== "";
+}
+
+export function mimeHalf(value: string): boolean {
+    return value.chars() <= 63 && madeOf(value, lower() + digits() + ".+-") && !".+-".includes(value.charAt(0));
+}
+
+/// A path that cannot leave the project: no backslash, drive letter, empty part or dots.
+export function safePath(value: string): boolean {
+    if (value === "" || value.chars() > 255 || value.includes("\\") || hasControl(value, false)) { return false; }
+    if (value.charAt(1) === ":" && madeOf(value.charAt(0).toLowerCase(), lower())) { return false; }
+    const parts: string[] = value.split("/");
+    return parts.every(name => name !== "" && name !== "." && name !== "..");
+}
+
+export function idProblem(value: string): string { return shortId(value) ? "" : "Use a short scenario ID."; }
+
+export function invalidAsset(): string {
+    return "Use assets with only an id, name, type, mime, size, path and optional metadata, and unique IDs.";
+}
+export function invalidProject(): string {
+    return "Use projects with only an id, name, subprojects, assets and references, and unique IDs.";
+}
+
+/// The first problem of one asset, or nothing.
+export function assetProblem(input: string): string {
+    const m = parsed(input);
+    if (!exactly(m, "/asset", "id name type mime size path")) { return invalidAsset(); }
+    if (!shortId(text(m, "/asset/id"))) { return "Use a short scenario ID."; }
+    if (!lineName(text(m, "/asset/name"))) { return "Use a name of up to 100 characters."; }
+    if (!choice(m, "/asset/type", "image audio video file")) { return "Use a listed asset type."; }
+    const mime = text(m, "/asset/mime");
+    if (partCount(mime, "/") !== 2 || !mimeHalf(part(mime, "/", 0)) || !mimeHalf(part(mime, "/", 1))) { return "Use a lowercase MIME type."; }
+    if (!isWhole(m, "/asset/size") || amount(m, "/asset/size", -1.0) < 0.0) { return "Use a whole number of bytes."; }
+    if (!safePath(text(m, "/asset/path"))) { return "Use a relative path inside the project."; }
+    if (!yes(m, "/metadata/strings") || amount(m, "/metadata/length", 9999.0) > 2048.0) {
+        return "Use metadata with string values, up to 2048 characters of JSON.";
+    }
+    return yes(m, "/seen") ? invalidAsset() : "";
+}
+
+/// The first problem of one project, without its assets and subprojects.
+export function projectProblem(input: string): string {
+    const m = parsed(input);
+    if (!exactly(m, "/project", "id name subprojects assets references")) { return invalidProject(); }
+    if (!shortId(text(m, "/project/id"))) { return "Use a short scenario ID."; }
+    if (!lineName(text(m, "/project/name"))) { return "Use a name of up to 100 characters."; }
+    const lists = isList(m, "/project/subprojects") && isList(m, "/project/assets") && isList(m, "/project/references");
+    return yes(m, "/seen") || !lists ? invalidProject() : "";
+}

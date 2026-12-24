@@ -12,6 +12,7 @@ jobs:
           node-version: 22
       - run: node scripts/build-blasto.mjs --check
       - run: node --test worker/test-policy.mjs
+      - run: node --test worker/test-blasto.mjs
       - run: node --test ai/test-app-switcher.mjs
       - run: node --test ai/test-ui.mjs
       - run: node ai/test-vibe.mjs

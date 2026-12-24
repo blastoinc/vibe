@@ -1,0 +1,26 @@
+// Which email Vibe sends and how it is delivered. The host adds links, because they hold one-time tokens.
+import { parsed, yes } from "./facts.blasto";
+
+export function emailRow(title: string, body: string): string {
+    return `{"title":${JSON.stringify(title)},"body":${JSON.stringify(body)}}`;
+}
+
+export function emailCopy(type: string): string {
+    return match (type) {
+        "welcome_signup" => emailRow("Welcome to Blasto Vibe", "Your workspace is ready. Open settings to explore setup."),
+        "email_verification" => emailRow("Verify your email", "Confirm your Blasto Vibe address within 24 hours."),
+        "password_reset" => emailRow("Reset your password", "Choose a new password within 30 minutes. If you didn't request this, ignore this email."),
+        "security_alert" => emailRow("Security alert", "Your password changed and all sessions ended. Contact your workspace owner if this wasn't you."),
+        "invite" => emailRow("Join Blasto Vibe", "Create your workspace account within 24 hours."),
+        "notification" => emailRow("Workspace update", "Open Blasto Vibe to review this update."),
+        _ => ""
+    };
+}
+
+/// The Cloudflare binding first, then the REST API, then a local outbox that sends nothing.
+export function emailMode(input: string): string {
+    const m = parsed(input);
+    if (!yes(m, "/address")) { return "outbox"; }
+    if (yes(m, "/binding")) { return "binding"; }
+    return yes(m, "/account") && yes(m, "/token") ? "rest" : "outbox";
+}

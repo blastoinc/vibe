@@ -25,12 +25,13 @@ across a restart.
 ```sh
 npm ci
 node scripts/build-blasto.mjs --check
-node --test worker/test-policy.mjs
+node --test worker/test-policy.mjs worker/test-blasto.mjs
 node worker/build.mjs
 node worker/test-worker.mjs local
 ```
 
-Edit policy in `blasto/main.blasto`. With the Blasto compiler on PATH or
+Edit rules in the matching `blasto/*.blasto` module. `blasto/main.blasto` lists the
+operations and holds their tests. With the Blasto compiler on PATH or
 `BLASTO_BIN` pointing to it, test both native and WASI targets and rebuild
 the committed module before rerunning the checks.
 

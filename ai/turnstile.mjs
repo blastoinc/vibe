@@ -1,9 +1,7 @@
+import { ask, holds, plain } from "../blasto/facts.mjs";
+
+// blasto/turnstile.blasto decides when forms are protected and which results count.
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-const CSP = "default-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'";
-const TURNSTILE_CSP = CSP +
-  "; script-src 'self' https://challenges.cloudflare.com" +
-  "; frame-src https://challenges.cloudflare.com" +
-  "; connect-src 'self' https://challenges.cloudflare.com";
 
 function trim(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -13,14 +11,12 @@ export function turnstileConfig(env = {}) {
   const siteKey = trim(env.TURNSTILE_SITE_KEY);
   const secretKey = trim(env.TURNSTILE_SECRET_KEY);
   const required = trim(env.TURNSTILE_REQUIRED) === "true";
-  const ready = Boolean(siteKey && secretKey);
-  // Stay off only when neither key is set and Turnstile is not required.
-  const enabled = required || Boolean(siteKey || secretKey);
-  return { siteKey, secretKey, required, ready, enabled };
+  const mode = ask("turnstileMode", { site: !!siteKey, secret: !!secretKey, required: String(required) });
+  return { siteKey, secretKey, required, mode, ready: mode === "ready", enabled: mode !== "off" };
 }
 
 export function turnstileCsp(env) {
-  return turnstileConfig(env).siteKey ? TURNSTILE_CSP : CSP;
+  return plain("csp", turnstileConfig(env).siteKey ? "turnstile" : "account");
 }
 
 export function turnstileToken(body = {}) {
@@ -61,10 +57,10 @@ function fail(status, message, code) {
 export async function verifyTurnstile(token, env, ip, expectedAction, options = {}) {
   const config = turnstileConfig(env);
   if (!config.enabled) return;
-  if (!config.ready) fail(403, "Turnstile is not configured", "TURNSTILE_UNAVAILABLE");
   const response = trim(token);
-  if (!response) fail(400, "Turnstile token required", "TURNSTILE_REQUIRED");
-  if (response.length > 2048) fail(400, "Invalid Turnstile token", "TURNSTILE_FAILED");
+  const refusal = ask("turnstileInput", { mode: config.mode, length: response.length });
+  if (refusal === "TURNSTILE_UNAVAILABLE") fail(403, "Turnstile is not configured", refusal);
+  if (refusal) fail(400, refusal === "TURNSTILE_REQUIRED" ? "Turnstile token required" : "Invalid Turnstile token", refusal);
   const send = options.send || fetch;
   let result;
   try {
@@ -78,13 +74,9 @@ export async function verifyTurnstile(token, env, ip, expectedAction, options = 
   } catch {
     fail(403, "Turnstile verification failed", "TURNSTILE_FAILED");
   }
-  if (result?.success !== true) fail(403, "Turnstile verification failed", "TURNSTILE_FAILED");
-  const hostname = trim(result.hostname).toLowerCase();
   const allowed = options.hostnames instanceof Set ? options.hostnames : allowedHostnames(options.req, env);
-  if (!hostname || !allowed.has(hostname)) {
-    fail(403, "Turnstile verification failed", "TURNSTILE_FAILED");
-  }
-  if (expectedAction && result.action !== expectedAction) {
+  if (!holds("turnstileVerdict", { success: result?.success, hostname: result?.hostname, hosts: [...allowed],
+    expected: expectedAction, action: result?.action })) {
     fail(403, "Turnstile verification failed", "TURNSTILE_FAILED");
   }
 }

@@ -1,14 +1,15 @@
 import { t } from "../website/public/vibe/i18n.mjs";
-import { normalizeLanguage, resolveLanguage } from "../website/public/vibe/languages.mjs";
+import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { guardTurnstile } from "./turnstile.mjs";
+import { allows, ask, holds, plain } from "../blasto/facts.mjs";
 
 export const signupCapabilities = { invite_codes: true, invite_only_signup: true, waitlist: true, waitlist_enabled: true };
-const errors = { INVITE_REQUIRED: 400, INVITE_INVALID: 404, INVITE_REVOKED: 410, INVITE_EXPIRED: 410, INVITE_EXHAUSTED: 410 };
 
+// blasto/signup.blasto maps replies and errors. Codes and the service secret stay here.
 let warnedOffline = false;
 
-function fail(code = "ADMIN_UNAVAILABLE", status = errors[code] || 503, retryAfter) {
-  throw Object.assign(new Error(code), { status, signupError: code, retryAfter });
+function fail(code = "ADMIN_UNAVAILABLE", retryAfter) {
+  throw Object.assign(new Error(code), { status: Number(plain("signupStatus", code)), signupError: code, retryAfter });
 }
 
 export function inviteCode(body) {
@@ -38,16 +39,12 @@ export function signupService(env, send) {
         redirect: "manual", signal: AbortSignal.timeout(10000),
       });
     } catch { fail(); }
-    if (response.status === 429) fail("RATE_LIMITED", 429, response.headers?.get("Retry-After"));
-    if (path === "invites/redeem" && [401, 503].includes(response.status)) fail("INVITE_SERVICE_UNAVAILABLE");
-    try {
-      result = await response.json();
-    } catch { fail(); }
-    if (response.status !== 200 || result?.ok !== true || result.api_version !== "1") {
-      if (typeof result?.error === "string" && Object.hasOwn(errors, result.error)) fail(result.error);
-      if (path === "waitlist" && response.status === 400) fail("Invalid input", 400);
-      fail();
-    }
+    const status = String(response.status);
+    try { result = await response.json(); } catch { /* The status can still name the error. */ }
+    // A reply without JSON never names an invite or input error.
+    const error = result === undefined && status === "400" ? "ADMIN_UNAVAILABLE" :
+      ask("signupReply", { path, status, ok: result?.ok, api_version: result?.api_version, error: result?.error });
+    if (error) fail(error, error === "RATE_LIMITED" ? response.headers?.get("Retry-After") : undefined);
     return result.data;
   }
 
@@ -62,15 +59,16 @@ export function signupService(env, send) {
   }
 
   async function waitlist(body, email) {
+    const { name, company, use_case, language, source } = body;
+    const defaults = ask("waitlistRequest", { name, company, use_case, language, source });
+    if (!defaults) fail("Invalid input");
     const fields = { email };
     for (const key of ["name", "company", "use_case", "language", "source"]) {
-      if (body[key] === undefined) continue;
-      if (typeof body[key] !== "string") fail("Invalid input", 400);
-      fields[key] = body[key].trim();
+      if (body[key] !== undefined) fields[key] = body[key].trim();
     }
-    if (!fields.name) fail("Invalid input", 400);
-    fields.language = normalizeLanguage(fields.language) || "en";
-    fields.source ||= "vibe";
+    const { language: preferred, source: named } = JSON.parse(defaults);
+    fields.language = preferred;
+    if (!named) fields.source = "vibe";
     const data = await post("waitlist", fields);
     if (!data?.request?.id || data.request.status !== "pending") fail();
     return { ok: true, api_version: "1", data: { request: { id: data.request.id, status: "pending" } } };
@@ -82,7 +80,7 @@ export function check(ok, status = 400, message = "Invalid or expired request") 
   if (!ok) throw Object.assign(new Error(message), { status });
 }
 export function address(value) {
-  check(typeof value === "string" && value.length <= 254 && /^[^@\s<>;,]+@[^@\s<>;,]+\.[^@\s<>;,]+$/u.test(value));
+  check(holds("emailAddress", { value }));
   return value.toLowerCase();
 }
 export async function input(req) {
@@ -101,7 +99,7 @@ export async function input(req) {
   check(false);
 }
 
-export const waitlistPath = path => path === "/api/waitlist" || path === "/api/v1/waitlist";
+export const waitlistPath = path => allows("waitlistPath", path);
 
 export async function handleWaitlist(req, res, waitlist, options = {}) {
   res.setHeader("Access-Control-Allow-Origin", "*");

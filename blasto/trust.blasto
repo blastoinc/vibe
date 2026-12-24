@@ -1,0 +1,135 @@
+// Trust & Guardrails rules in front of Blasto Core. Core decides and audits. These rules choose which
+// Core route a request may reach, who may ask and what a decision means. Leases and tokens stay in the host.
+import { parsed, given, yes, text, units, amount, is, isText, truthy, filled, choice, item, listHas, isNumber, wordsJson, part, partCount } from "./facts.blasto";
+
+export function flags(): string {
+    return "risk_tiers approvals hard_caps audit undo scoped_leases secret_redaction kill_switch dry_run circuit_breakers";
+}
+export function codes(): string {
+    return "invalid_request unauthorized forbidden carplay_forbidden invalid_lease not_found approval_required approval_invalid paused breaker_open undo_unavailable cap_exceeded";
+}
+
+/// The field names that may cross between Vibe and Core.
+export function trustCatalog(): string {
+    return `{"flags":${wordsJson(flags())},"details":["approval","alerts","headroom","frozen","metric","mfa"],"dry_run":["action","payload","bot_id","task_id","store_id","org_id","usage","risk_tier"],"lease":["bot_id","task_id","store_id","org_id","surface"]}`;
+}
+
+export function trustCode(code: string): string {
+    const known: string[] = codes().split(" ");
+    return known.includes(code) ? code : "unavailable";
+}
+
+/// A write from our own pages, or from an app that sends no browser headers.
+export function sameOrigin(input: string): boolean {
+    const m = parsed(input);
+    if (truthy(m, "/site") && !choice(m, "/site", "same-origin none")) { return false; }
+    if (!given(m, "/origin") || units(m, "/expected") === 0) { return true; }
+    return listHas(m, "/expected", text(m, "/origin"));
+}
+
+/// Reads the capabilities of Core. An unknown contract is refused instead of guessed.
+export function trustDiscovery(input: string): string {
+    const m = parsed(input);
+    const schedules = yes(m, "/schedules") && is(m, "/schedules_version", "v1");
+    const known = is(m, "/block/api_version", "v1") && is(m, "/block/base", "/api/trust");
+    let on: string[] = [];
+    for (const flag of flags().split(" ")) {
+        if (known && yes(m, "/block/" + flag)) { on.push(flag); }
+    }
+    return `{"schedules":${schedules},"valid":${known || !truthy(m, "/block")},"flags":${JSON.stringify(on)}}`;
+}
+
+/// Which credential an account uses: its own, the service token or none.
+export function trustCredential(input: string): string {
+    const m = parsed(input);
+    if (given(m, "/bot") && !filled(m, "/bot")) { return "forbidden"; }
+    if (yes(m, "/token")) { return "personal"; }
+    return choice(m, "/role", "owner admin") && yes(m, "/connected") && yes(m, "/service") ? "service" : "forbidden";
+}
+
+export function trustStep(kind: string, flag: string, keys: string, reason: boolean): string {
+    return `{"kind":"${kind}","flag":"${flag}","keys":${wordsJson(keys)},"reason":${reason}}`;
+}
+
+/// The only Core routes people can reach here. Leases and commits belong to the executor alone.
+export function trustRoute(input: string): string {
+    const m = parsed(input);
+    const path = text(m, "/path");
+    if (is(m, "/method", "GET")) {
+        const audit = "actor bot tenant action risk_tier surface from to q limit";
+        return match (path) {
+            "approvals" => trustStep("read", "approvals", "status bot user risk_tier", false),
+            "caps" => trustStep("read", "hard_caps", "", false),
+            "usage" => trustStep("read", "hard_caps", "bot_id", false),
+            "breakers" => trustStep("read", "circuit_breakers", "", false),
+            "kill-switch" => trustStep("read", "kill_switch", "", false),
+            "audit" => trustStep("read", "audit", audit, false),
+            "audit/export" => trustStep("read", "audit", audit + " format", false),
+            _ => trustStep("missing", "", "", false)
+        };
+    }
+    if (!is(m, "/method", "POST")) { return trustStep("missing", "", "", false); }
+    if (path === "dry-run") { return trustStep("dry", "dry_run", "", false); }
+    if (path === "kill-switch/pause") { return trustStep("stop", "kill_switch", "", false); }
+    if (path === "kill-switch/resume") { return trustStep("stop", "kill_switch", "", true); }
+    if (partCount(path, "/") !== 3 || part(path, "/", 1) === "") { return trustStep("missing", "", "", false); }
+    return match (part(path, "/", 0) + "/" + part(path, "/", 2)) {
+        "approvals/approve" | "approvals/deny" => trustStep("record", "approvals", "", false),
+        "breakers/reset" => trustStep("record", "circuit_breakers", "", true),
+        "audit/undo" => trustStep("record", "undo", "", false),
+        _ => trustStep("missing", "", "", false)
+    };
+}
+
+export function trustReason(input: string): boolean {
+    const m = parsed(input);
+    return !given(m, "/reason") || (isText(m, "/reason") && units(m, "/reason") <= 1000);
+}
+
+export function stopScope(input: string): boolean {
+    const m = parsed(input);
+    return choice(m, "/scope", "bot user store org") && (is(m, "/scope", "user") || filled(m, "/scope_id"));
+}
+
+/// What a decision from Core means. Status 0 continues. A commit also needs its audit record.
+export function trustOutcome(input: string): string {
+    const m = parsed(input);
+    if (is(m, "/decision", "allow") && (!yes(m, "/commit") || filled(m, "/audit_id"))) { return `{"status":0,"code":""}`; }
+    const code = trustCode(truthy(m, "/code") ? text(m, "/code") : text(m, "/decision"));
+    const status = match (code) { "unavailable" => 502, "cap_exceeded" => 429, "forbidden" => 403, _ => 409 };
+    return `{"status":${status},"code":"${code}"}`;
+}
+
+export function claims(m: Map<string,string>, key: string, bot: string): boolean {
+    return truthy(m, key) && (bot === "" || !is(m, key, bot));
+}
+
+/// Nobody may write as another bot, and people may not write as a bot. Leases never come from a caller.
+export function trustAttribution(input: string): boolean {
+    const m = parsed(input);
+    const bot = text(m, "/bot");
+    if (yes(m, "/lease") || claims(m, "/bot_id", bot) || claims(m, "/author_bot", bot)) { return false; }
+    return bot !== "" || !(is(m, "/origin", "bots") || is(m, "/author_kind", "bot") || truthy(m, "/context_bot") || is(m, "/context_origin", "bots"));
+}
+
+/// The signal a failed bot action sends to its circuit breaker. Rate limits count as errors once it runs.
+export function trustSignal(input: string): string {
+    const m = parsed(input);
+    const status = amount(m, "/status", 500.0);
+    return status < 500.0 && !(yes(m, "/running") && status === 429.0) ? "invariant" : "error";
+}
+
+/// The usage a write reserves. A merge is one outbound action whatever it calls.
+export function trustUsage(input: string): string {
+    const m = parsed(input);
+    const calls = `${amount(m, "/calls", 1.0)}`;
+    if (is(m, "/method", "GET") || yes(m, "/local")) { return `{"tool_calls":${calls}}`; }
+    return `{"tool_calls":${calls},"outbound_actions":${is(m, "/action", "github.merge") ? "1" : calls}}`;
+}
+
+/// Sharing a project is always high risk. Otherwise the caller may name a tier for Core to judge.
+export function trustRisk(input: string): string {
+    const m = parsed(input);
+    if (yes(m, "/local") && !yes(m, "/bridge") && is(m, "/section", "shares")) { return "high_risk"; }
+    return filled(m, "/risk_tier") ? text(m, "/risk_tier") : "";
+}

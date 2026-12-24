@@ -8,73 +8,22 @@ import { coreRequest, coreUrl, requestSurface, TrustError, trustFailure } from "
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { codingJobs, codingView } from "../blasto/coding-jobs.mjs";
+import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 
 const api_version = "2026-12-23";
 export const migrationVersion = 1;
 const base = "/api/coding/";
-const maxBody = 1024 * 1024;
-const maxDetail = 1024 * 1024;
-const maxDetails = 8 * 1024 * 1024;
-const detailBatch = 40;
-const retryDelay = 5 * 60000;
-
-const id = "[a-zA-Z0-9][\\w.-]*";
-const requirements = ["required_capabilities", "required_features", "required_toolchains", "needs_browser",
-  "preferred_worker_id", "workspace_affinity", "min_disk_free_bytes"];
-const taskOptions = ["title", "kind", "difficulty", "work_type", "repo", "provider", "model", "depends_on", "labels",
-  "risk_tier", "usage", "org_id", "store_id", ...requirements];
-const project = ["name", "repos", "primary_repo", "tasks_url", "max_active_tasks", "provider", "model"];
-const schedule = ["name", "task", "trigger", "project"];
-// Set only by the server or by Core.
-const reserved = ["bot_id", "lease_token", "owner_user_id", "surface"];
-
-// [method, path, query names, body fields, records to read again after a write]
-const routes = [
-  ["GET", "projects", ["project"]],
-  ["POST", "projects", [], ["id", ...project], "projects"],
-  ["PUT", `projects/${id}`, [], project, "projects"],
-  ["GET", "state", ["project"]],
-  ["POST", "control", ["project"], ["action"], "jobs"],
-  ["POST", "tasks/submit", ["project"], ["spec", "spec_url", "prompt", "tasks", "id", "serial", ...taskOptions], "jobs"],
-  ["GET", `jobs/${id}`, ["project"]],
-  ["POST", `jobs/${id}/(?:pause|resume|stop|delete)`, ["project"], [], "jobs"],
-  ["POST", `jobs/${id}/answer`, ["project"], ["answer"], "jobs"],
-  ["POST", `jobs/${id}/append`, ["project"], ["text"], "jobs"],
-  ["POST", "review", ["project"], ["action", "items", "value"], "jobs"],
-  ["GET", "connections", ["project"]],
-  ["GET", "github/repos", ["project", "account_id"]],
-  ["GET", "github/pulls", ["project", "repo", "account_id"]],
-  ["POST", "github/pulls/link", ["project"], ["task_id", "repo", "number", "account_id"], "jobs"],
-  ["POST", "github/pulls/merge", ["project"], ["repo", "number", "sha", "account_id"], "jobs"],
-  ["POST", "nodes/tokens", ["project"], ["role"]],
-  ["POST", "nodes/model-server", ["project"], ["node_id", "backend", "endpoint_url", "max_concurrency", "labels", "models"]],
-  ["POST", "nodes/container", ["project"], ["name", "labels", "max_concurrency", "providers"]],
-  ["POST", `nodes/${id}/revoke`, ["project"], [], "jobs"],
-  ["POST", `nodes/${id}/(?:pause|resume|delete)`, ["project"], [], "jobs"],
-  ["DELETE", `nodes/${id}`, ["project"], []],
-  ["POST", `workers/${id}/recover`, ["project"], [], "jobs"],
-  ["GET", "browser/sessions", ["project", "status"]],
-  ["GET", `browser/sessions/${id}/stream`, ["project"]],
-  ["POST", `browser/sessions/${id}/control`, ["project"], ["controller", "actor"]],
-  ["POST", `browser/sessions/${id}/action`, ["project"], ["action", "x", "y", "text", "key", "actor"]],
-  ["GET", "workspaces", ["project", "project_id"]],
-  ["DELETE", `workspaces/${id}`, ["project"], []],
-  ["GET", "v1/schedules", []],
-  ["POST", "v1/schedules", [], schedule, "schedules"],
-  ["PATCH", `v1/schedules/${id}`, [], schedule, "schedules"],
-  ["DELETE", `v1/schedules/${id}`, [], [], "schedules"],
-  ["POST", `v1/schedules/${id}/(?:pause|resume|run)`, [], [], "schedules"],
-  ["GET", `v1/schedules/${id}/runs`, []],
-  ["GET", "trust/kill-switch", []],
-  ["POST", "trust/kill-switch/(?:pause|resume)", [], ["scope", "reason"]],
-].map(([method, path, query, fields, sync]) => ({ method, pattern: new RegExp(`^${path}$`), query, fields, sync }));
+// blasto/coding.blasto owns the forwarded routes, access rules, limits and error codes.
+const { body: maxBody, detail: maxDetail, details: maxDetails, batch: detailBatch, retry: retryDelay, runs: maxRuns, open } =
+  catalog("codingPolicy");
+const reserved = catalog("reservedFields");
 
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
 class CodingError extends Error {
-  constructor(status, code) {
+  constructor(code) {
     super(code);
-    Object.assign(this, { status, code });
+    Object.assign(this, { status: Number(plain("codingStatus", code)), code });
   }
 }
 
@@ -96,7 +45,7 @@ const canonical = value => JSON.stringify(value, (key, item) => key === "lease_e
 function split({ events, patch, report, tasks, ...summary }) {
   return { summary, detail: { events, patch, report, tasks } };
 }
-const settled = job => !["waiting", "running", "needs_human"].includes(job.status);
+const settled = job => !open.includes(job.status);
 
 const paths = {
   projects: () => "projects",
@@ -176,7 +125,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
     if (run) {
       Object.assign(run, counts, { finished_at: time() });
-      previous.runs = [...previous.runs, run].slice(-20);
+      previous.runs = [...previous.runs, run].slice(-maxRuns);
       if (!run.errors.length) previous.migration = { version: migrationVersion, completed_at: run.finished_at };
     }
     if (!changed && !run) return;
@@ -205,20 +154,22 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   function credentials(user) {
-    if (!coreUrl(env)) throw new CodingError(503, "core_not_connected");
     let token, bot;
+    let readable = true;
     try {
       token = JSON.parse(env.VIBE_CORE_USER_TOKENS || "{}")[user.email];
       bot = JSON.parse(env.VIBE_CORE_BOTS || "{}")[user.email];
-    } catch { throw new CodingError(503, "core_not_connected"); }
-    if (typeof token !== "string" || !token.trim()) throw new CodingError(403, "core_token_missing");
+    } catch { readable = false; }
+    const problem = ask("codingCredentials", { connected: !!coreUrl(env), readable,
+      token: typeof token === "string" && !!token.trim() });
+    if (problem) throw new CodingError(problem);
     return { token, bot };
   }
 
   async function call(token, path, { method = "GET", body, surface } = {}) {
     const write = method !== "GET";
-    const lost = () => new CodingError(502, write ? "unconfirmed" : "core_unavailable");
-    const suspended = data => Object.assign(new CodingError(402, "LICENSE_SUSPENDED"), { license: suspension(data) });
+    const lost = () => new CodingError(write ? "unconfirmed" : "core_unavailable");
+    const suspended = data => Object.assign(new CodingError("LICENSE_SUSPENDED"), { license: suspension(data) });
     const response = await coreRequest({ env, send }, "/api/" + path,
       { token, body, origin: surface, method, timeout: write ? 30000 : 15000 })
       .catch(error => { throw error.status === 402 ? suspended(error) : lost(); });
@@ -228,11 +179,11 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (data === null) throw lost();
       return data;
     }
-    // A Core 401 is about the server's token, not the Vibe session.
-    if (response.status === 401) throw new CodingError(403, "core_token_rejected");
-    if (data?.api_version === "v1" && data.ok === false && data.code) throw new TrustError(response.status, data.code, data);
-    const code = { 400: "invalid_request", 403: "forbidden", 404: "not_found", 409: "conflict", 429: "rate_limited" }[response.status];
-    throw code ? new CodingError(response.status, code) : lost();
+    const code = ask("codingFailure", { status: String(response.status), write });
+    if (code !== "core_token_rejected" && data?.api_version === "v1" && data.ok === false && data.code) {
+      throw new TrustError(response.status, data.code, data);
+    }
+    throw new CodingError(code);
   }
 
   async function listing(token, kind, scope) {
@@ -380,19 +331,18 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const name = query.get("job");
     if (name === null) return { ...result, projects, jobs: visible ? codingJobs(rows("jobs/" + scope + "/")) : [], schedules: rows("schedules/") };
     const key = "jobs/" + scope + "/" + name;
-    if (!visible || !Object.hasOwn(records, key) || ledger[key].missing_since) throw new CodingError(404, "not_found");
+    if (!visible || !Object.hasOwn(records, key) || ledger[key].missing_since) throw new CodingError("not_found");
     const detail = saved.accounts[user.email]?.[key];
     return { ...result, job: { ...records[key], ...detail?.data }, detail_saved: !!detail?.data };
   }
 
   function checkWrite(request) {
     const { headers } = request;
-    const site = headers.get("sec-fetch-site");
     const origin = headers.get("origin");
-    const hosts = [headers.get("host"), URL.parse(env.VIBE_URL || "")?.host].filter(Boolean);
-    if ((site && !["same-origin", "none"].includes(site)) ||
-        (origin && hosts.length && !hosts.includes(URL.parse(origin)?.host))) throw new CodingError(403, "cross_site");
-    if (headers.get("content-type")?.split(";")[0].trim() !== "application/json") throw new CodingError(400, "invalid_request");
+    const expected = [headers.get("host"), URL.parse(env.VIBE_URL || "")?.host].filter(Boolean);
+    if (!holds("sameOrigin", { site: headers.get("sec-fetch-site"), expected,
+      origin: origin ? URL.parse(origin)?.host ?? "invalid origin" : undefined })) throw new CodingError("cross_site");
+    if (headers.get("content-type")?.split(";")[0].trim() !== "application/json") throw new CodingError("invalid_request");
   }
 
   async function dispatch(request) {
@@ -400,10 +350,9 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const path = url.pathname.slice(base.length);
     const { method, headers } = request;
     const user = await sessionUser(headers, database, env, send);
-    if (!user) throw new CodingError(401, "sign_in");
-    if (!user.verified) throw new CodingError(403, "unverified");
-    const viewer = readOnly(user, env);
-    if (viewer && method !== "GET") throw new CodingError(403, "read_only");
+    const viewer = !!user && readOnly(user, env);
+    const refusal = ask("codingAccess", { signed_in: !!user, verified: !!user?.verified, viewer, method });
+    if (refusal) throw new CodingError(refusal);
     const ok = data => ({ ok: true, api_version, ...data });
 
     if (method === "GET" && path === "status") {
@@ -414,28 +363,28 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
     if (method === "POST" && path === "migrate") {
       checkWrite(request);
-      if (user.role !== "owner") throw new CodingError(403, "owner_only");
-      if (!coreUrl(env)) throw new CodingError(503, "core_not_connected");
+      if (user.role !== "owner") throw new CodingError("owner_only");
+      if (!coreUrl(env)) throw new CodingError("core_not_connected");
       return ok(await migrate());
     }
 
     const { token, bot } = credentials(user);
     if (method === "GET" && path === "copy") return ok(await copy(user, token, url.searchParams));
-    const route = routes.find(row => row.method === method && row.pattern.test(path));
-    if (!route) throw new CodingError(404, "not_found");
-    for (const key of url.searchParams.keys()) if (!route.query.includes(key)) throw new CodingError(400, "invalid_request");
+    const route = verdict("codingRoute", { method, path });
+    if (!route.found) throw new CodingError("not_found");
     const scope = url.searchParams.get("project") ?? "default";
-    if (!new RegExp(`^${id}$`).test(scope)) throw new CodingError(400, "invalid_request");
+    if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: route.query, scope })) throw new CodingError("invalid_request");
     let body;
     if (method !== "GET") {
       checkWrite(request);
       // Bots submit work through Core with their own leases.
-      if (bot) throw new CodingError(403, "bot_account");
+      if (bot) throw new CodingError("bot_account");
       body = await request.json().catch(() => null);
       const tasks = Array.isArray(body?.tasks) ? body.tasks : [];
-      if (!object(body) || Object.keys(body).some(key => key !== "approval_id" && !route.fields.includes(key)) ||
-          [...tasks, body.task].some(task => object(task) && reserved.some(key => Object.hasOwn(task, key))) ||
-          (path.startsWith("trust/") && !["tenant", "user"].includes(body.scope))) throw new CodingError(400, "invalid_request");
+      if (!holds("codingBody", { path, record: object(body), names: Object.keys(body ?? {}), allowed: route.fields, scope: body?.scope,
+        reserved: [...tasks, body?.task].some(task => object(task) && reserved.some(key => Object.hasOwn(task, key))) })) {
+        throw new CodingError("invalid_request");
+      }
     }
     if (now() >= nextRun) migrate().catch(report);
     const order = ++clock;
@@ -453,7 +402,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   // The coding page needs the GitHub account names only.
   function githubAccounts(data, scope) {
     return (data.connections ?? [])
-      .filter(row => row.provider === "github" && (!row.projects || row.projects.includes("*") || row.projects.includes(scope)))
+      .filter(row => holds("codingAccount", { provider: row.provider, limited: !!row.projects, projects: row.projects, scope }))
       .map(row => ({ id: row.id, account_label: row.account_label, is_default: row.is_default === true }));
   }
 

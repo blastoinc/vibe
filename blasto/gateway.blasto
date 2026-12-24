@@ -1,0 +1,145 @@
+// Request routing and access rules for both Cloudflare Workers and the Docker launcher.
+// Only verified license facts cross the boundary. No keys, tokens or request bodies.
+export function gate(valid: boolean, status: string, gateway: boolean, path: string): string {
+    if (!valid) {
+        if (status === "unavailable") return "unavailable";
+        return status === "suspended_unpaid" ? "unpaid" : "denied";
+    }
+    if (gateway) return "origin";
+    return path === "/api/app-switcher" ? "switcher" : "durable";
+}
+
+export function account(path: string, view: string, asset: boolean): boolean {
+    if (path === "/api/capabilities" && view === "workspace") return false;
+    if (asset) return true;
+    const pages = ["/api/app-switcher", "/", "/settings.js", "/settings.css",
+        "/api/profile/theme", "/vibe/theme-head.js", "/vibe/blasto-ui.js", "/vibe/blasto-ui.css",
+        "/vibe/ui.mjs", "/vibe/ui.css", "/vibe/onboarding.mjs",
+        "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css", "/vibe/help.css",
+        "/vibe/help.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs",
+        "/vibe/languages.mjs", "/vibe/datetime.mjs", "/vibe/auth-alert.mjs",
+        "/vibe/locales/en.json", "/vibe/locales/es.json"];
+    if (pages.includes(path)) return true;
+    const prefixes = ["/api/capabilities", "/api/help/", "/api/trust", "/api/auth/",
+        "/api/setup/", "/api/email/", "/api/notifications/", "/api/invites", "/api/v1/waitlist"];
+    return prefixes.some(prefix => path.startsWith(prefix));
+}
+
+export function publicBase(protocol: string, hostname: string): string {
+    if (protocol === "https:" || protocol === "http:") return "configured";
+    return hostname === "localhost" || hostname === "127.0.0.1" ? "local" : "https";
+}
+
+export function route(path: string, view: string, asset: boolean, method: string, sso: boolean, moved: boolean): string {
+    if (sso && method === "GET" && path === "/api/auth/sso/login" && moved) return "canonical";
+    return account(path, view, asset) ? "account" : "session";
+}
+
+// Rewrite only the visitor's own Origin for the account server. Preserve
+// foreign origins so the server can enforce its existing write restrictions.
+export function accountOrigin(origin: string, host: string): string {
+    return origin !== "" && origin === host ? "canonical" : "preserve";
+}
+
+export function session(sso: boolean, status: u32): string {
+    if (sso && status === 503) return "unavailable";
+    return status >= 200 && status < 300 ? "read" : "anonymous";
+}
+
+export function workspace(signedIn: boolean, method: string, path: string, accept: string, sso: boolean,
+                   site: string, origin: string, host: string): string {
+    if (!signedIn) {
+        if (method === "GET" && accept.includes("text/html") && !path.startsWith("/api/")) {
+            return "/";
+        }
+        return "unauthorized";
+    }
+    if (method !== "GET" && method !== "HEAD") {
+        if (site === "cross-site" || (origin !== "" && origin !== host)) return "forbidden";
+    }
+    return "workspace";
+}
+
+export function csp(kind: string): string {
+    if (kind === "workspace") return "img-src 'self' data:";
+    const base = "default-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+    if (kind !== "turnstile") return base;
+    return base + "; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com";
+}
+
+// The host parses HTTP quality parameters using the shared catalog rules.
+export interface Preference { tag: string; weight: float; }
+export function locale(entries: Preference[]): string {
+    let best = "en";
+    let weight = 0.0;
+    for (const entry of entries) {
+        const primary = entry.tag.trim().toLowerCase().split("-")[0] ?? "";
+        if ((primary === "en" || primary === "es") && entry.weight > weight && entry.weight <= 1.0) {
+            best = primary;
+            weight = entry.weight;
+        }
+    }
+    return best;
+}
+
+export interface Denial { status: u32; code: string; key: string; }
+export function denial(reason: string): Denial {
+    if (reason === "database") return { status: 503, code: "DATABASE_UNAVAILABLE", key: "database.unavailable" };
+    if (reason === "unauthorized") return { status: 401, code: "", key: "worker.signIn" };
+    if (reason === "forbidden") return { status: 403, code: "", key: "worker.crossSite" };
+    if (reason === "unavailable") return { status: 503, code: "LICENSE_REQUIRED", key: "license.denied" };
+    return { status: 402, code: "LICENSE_SUSPENDED", key: reason === "unpaid" ? "license.unpaid" : "license.denied" };
+}
+
+export interface License { valid: boolean; status: string; gateway: boolean; path: string; }
+export interface Base { protocol: string; hostname: string; }
+export interface Route { path: string; view: string; asset: boolean; method: string; sso: boolean; moved: boolean; }
+export interface Hosts { origin: string; host: string; }
+export interface Session { sso: boolean; status: u32; }
+export interface Workspace {
+    signedIn: boolean; method: string; path: string; accept: string; sso: boolean;
+    site: string; origin: string; host: string;
+}
+
+export function legacyOwner(role: string): string {
+    return role === "owner" ? "chris" : "";
+}
+
+export function gateOp(input: string): string {
+    const g: License = JSON.parse(input);
+    return gate(g.valid, g.status, g.gateway, g.path);
+}
+export function baseOp(input: string): string {
+    const b: Base = JSON.parse(input);
+    return publicBase(b.protocol, b.hostname);
+}
+export function routeOp(input: string): string {
+    const r: Route = JSON.parse(input);
+    return route(r.path, r.view, r.asset, r.method, r.sso, r.moved);
+}
+export function accountOriginOp(input: string): string {
+    const hosts: Hosts = JSON.parse(input);
+    return accountOrigin(hosts.origin, hosts.host);
+}
+export function sessionOp(input: string): string {
+    const s: Session = JSON.parse(input);
+    return session(s.sso, s.status);
+}
+export function workspaceOp(input: string): string {
+    const w: Workspace = JSON.parse(input);
+    return workspace(w.signedIn, w.method, w.path, w.accept, w.sso, w.site, w.origin, w.host);
+}
+export function localeOp(input: string): string {
+    const entries: Preference[] = JSON.parse(input);
+    return locale(entries);
+}
+export function denialOp(reason: string): string { return JSON.stringify(denial(reason)); }
+
+export function identity(): string {
+    return `{"strip":["user_id","workspace_id"],"user":"x-blasto-user-id","workspace":"x-blasto-workspace-id","id":"default","redirect":"manual"}`;
+}
+
+/// The status, code and message of a refused license, by its verified status.
+export function licenseDenial(status: string): string {
+    return JSON.stringify(denial(gate(false, status, false, "")));
+}

@@ -164,7 +164,7 @@ test("workspace projects can be archived, restored and deleted with confirmation
   assert.equal(t("workspace.archivedBlocked", "en"), "This project is archived.");
   assert.equal(t("workspace.archivedBlocked", "es"), "Este proyecto está archivado.");
   const server = readFileSync(new URL("./vibe-server.mjs", import.meta.url), "utf8");
-  const policy = readFileSync(new URL("../blasto/main.blasto", import.meta.url), "utf8");
+  const policy = readFileSync(new URL("../blasto/workspaces.blasto", import.meta.url), "utf8");
   assert.match(policy, /function projectLifecycle/);
   assert.match(server, /from "\.\.\/blasto\/projects\.mjs"/);
   assert.doesNotMatch(server, /Project is archived/);

@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { signupService, inviteCode } from "./signup.mjs";
 import { createVibe } from "./server.mjs";
 import { createMailer, renderEmail } from "./email.mjs";
-import { day, minute } from "./accounts.mjs";
+const minute = 60000;
+const day = 1440 * minute;
 
 const email = "owner@example.org";
 let redemption = { ok: true, api_version: "1", data: { redeemed: true } };

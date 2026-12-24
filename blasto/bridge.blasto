@@ -1,0 +1,40 @@
+// Shared projects between Vibe and Bots: routes, sources and chat actions.
+import { parsed, text, is, choice, part, partCount, quoted } from "./facts.blasto";
+import { routeStep } from "./system_context.blasto";
+
+export function bridgeRoute(input: string): string {
+    const m = parsed(input);
+    const path = text(m, "/path");
+    const method = text(m, "/method");
+    const known = match (method + " " + path) {
+        "GET /api/storage/config" => "config",
+        "PUT /api/storage/config" => "save",
+        "POST /api/storage/test" => "test",
+        "GET /api/vibe/projects" => "list",
+        "POST /api/vibe/projects" => "create",
+        _ => ""
+    };
+    if (known !== "") { return routeStep(known, ""); }
+    const count = partCount(path, "/");
+    const id = part(path, "/", 4);
+    if (!path.startsWith("/api/vibe/projects/") || id === "" || count < 5 || count > 6) { return routeStep("", ""); }
+    const kind = match (method + " " + (count === 6 ? part(path, "/", 5) : "project")) {
+        "PATCH project" => "update",
+        "GET context" => "context",
+        "POST context" => "append",
+        "POST actions" => "queue",
+        _ => ""
+    };
+    return routeStep(kind, id);
+}
+
+export function bridgeOrigin(value: string): boolean { return value === "bots" || value === "vibe"; }
+
+/// What a chat action does at once: queued work waits for a person, the others complete.
+export function bridgeAction(type: string): string {
+    return match (type) {
+        "create_subproject" | "update_status" => "completed",
+        "create_task" | "create_artifact" => "queued",
+        _ => ""
+    };
+}

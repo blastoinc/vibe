@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { join, extname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import interview from "../website/public/vibe/interview.js";
+import { ask, plain, verdict } from "../blasto/facts.mjs";
 import { api_version, check, required, SystemContextStore, handleSystemContext } from "./system-context.mjs";
 
 const capabilities = ["idea_generator", "system_context"];
@@ -29,14 +30,16 @@ export class IdeaGenerator {
     check(session, "Interview not found.", 404, "not_found");
     if (!action) return { session };
     if (action === "answer") {
-      check(session.next_question && (body.question_id === undefined || body.question_id === session.next_question.id),
-        "Answer the current question.", 409, "question_mismatch");
+      const gate = ask("ideaGate", { action, question: !!session.next_question, question_id: body.question_id,
+        same: body.question_id === session.next_question?.id });
+      check(!gate, "Answer the current question.", 409, gate);
       const answer = required(interview.normalizeAnswer(body), "answer");
       check(/[^;\s]/.test(answer), "Provide an answer.");
       const { next_question, progress, ready_to_generate } = interview.answer(session, answer);
       return { session, next_question, progress, ready_to_generate };
     }
-    check(session.ready_to_generate, "Finish the interview first.", 409, "interview_incomplete");
+    const gate = ask("ideaGate", { action, ready: !!session.ready_to_generate });
+    check(!gate, "Finish the interview first.", 409, gate);
     if (action === "generate") return { session, ideas: interview.generate(session) };
     const ideaId = action === "refine" ? required(body.idea_id, "idea_id") : body.idea_id ?? session.selected;
     const idea = session.ideas.find(item => item.id === ideaId);
@@ -50,10 +53,9 @@ export class IdeaGenerator {
 }
 
 export function handleIdeaGenerator(generator, method, url, body) {
-  const path = url.pathname.slice("/api/idea-generator/sessions".length);
-  if (!path && method === "POST") return { session: generator.start(), capabilities };
-  const match = path.match(/^\/([^/]+)(?:\/(answer|generate|refine|create-project))?$/);
-  if (match && method === (match[2] ? "POST" : "GET")) return generator.run(match[1], match[2], body);
+  const { kind, id } = verdict("ideaRoute", { method, path: url.pathname });
+  if (kind === "start") return { session: generator.start(), capabilities };
+  if (kind) return generator.run(id, kind === "read" ? undefined : kind, body);
 }
 
 async function readBody(req) {
@@ -89,12 +91,11 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
       let result;
       if (path.startsWith("/api/")) {
         const body = await readBody(req);
-        if (path === "/api/capabilities" && method === "GET") result = { service: "vibe", capabilities };
-        if (/^\/api\/context\/system(\/|$)/.test(path)) result = handleSystemContext(store, method, url, body);
-        if (/^\/api\/idea-generator\/sessions(\/|$)/.test(path)) result = handleIdeaGenerator(generator, method, url, body);
-        if (/^\/api\/worksheets(\/|$)/.test(path)) {
-          result = handleWorksheets(worksheets, generator, store, method, url, body);
-        }
+        const area = plain("ideaArea", path);
+        if (area === "capabilities" && method === "GET") result = { service: "vibe", capabilities };
+        if (area === "context/system") result = handleSystemContext(store, method, url, body);
+        if (area === "idea-generator/sessions") result = handleIdeaGenerator(generator, method, url, body);
+        if (area === "worksheets") result = handleWorksheets(worksheets, generator, store, method, url, body);
         if (result) return send(200, result);
       } else if (method === "GET" || method === "HEAD") {
         const file = path === "/" ? "idea-generator.html" : path.replace(/^\/(website\/public\/vibe\/|vibe\/)?/, "");

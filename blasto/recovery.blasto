@@ -1,0 +1,57 @@
+// Startup recovery rules for local state: snapshots, crash loops and schema versions.
+import { parsed, given, yes, text, amount, isText, isFlag, isNull, isWhole, isNumber, isList, isRecord, units, item, truthy, madeOf, digits } from "./facts.blasto";
+
+/// Three crashes within a minute stop automatic startup.
+export function recoveryPolicy(): string { return `{"threshold":3,"window_ms":60000}`; }
+
+export function snapshotId(value: string): boolean { return value.chars() === 64 && madeOf(value, digits() + "abcdef"); }
+
+/// The journal has a known shape. Anything else needs a person to look at it.
+export function journalValid(input: string): boolean {
+    const m = parsed(input);
+    if (!isFlag(m, "/safe_mode") || !isText(m, "/recovery_status") || !yes(m, "/crashes")) { return false; }
+    if (truthy(m, "/boot") && (!isWhole(m, "/boot/pid") || amount(m, "/boot/pid", 0.0) <= 0.0 || !isNumber(m, "/boot/time"))) { return false; }
+    return isNull(m, "/last_known_good_snapshot") || snapshotId(text(m, "/last_known_good_snapshot"));
+}
+
+/// How the saved schema compares with this version. An older program never replaces newer state.
+export function migrationStatus(input: string): string {
+    const m = parsed(input);
+    if (!isNumber(m, "/version")) { return "invalid"; }
+    const saved = amount(m, "/version", 0.0);
+    const target = amount(m, "/target", 0.0);
+    if (saved > target) { return "unsupported"; }
+    if (truthy(m, "/pending")) { return "interrupted"; }
+    return saved === target ? "current" : "pending";
+}
+
+/// What startup does: unsupported, interrupted, crash_loop, safe or migrate.
+export function recoveryBoot(input: string): string {
+    const m = parsed(input);
+    if (yes(m, "/unsupported")) { return "unsupported"; }
+    if (truthy(m, "/pending")) { return "interrupted"; }
+    if (amount(m, "/crashes", 0.0) >= 3.0) { return "crash_loop"; }
+    return yes(m, "/safe_mode") ? "safe" : "migrate";
+}
+
+/// Why saved state cannot be used, or nothing. State with a version or a checksum must match its checksum.
+export function stateProblem(input: string): string {
+    const m = parsed(input);
+    const version = amount(m, "/version", -1.0);
+    if (!yes(m, "/record") || !isWhole(m, "/version") || version < 0.0) { return "Invalid state"; }
+    return (version > 0.0 || yes(m, "/signed")) && !yes(m, "/matches") ? "State checksum mismatch" : "";
+}
+
+/// Why a migration cannot continue, or nothing. A step keeps every earlier field as it was. It may drop
+/// only a field it contracts and an earlier release retired. Changed lists the fields that differ.
+export function migrationProblem(input: string): string {
+    const m = parsed(input);
+    if (!isWhole(m, "/version") || amount(m, "/version", 0.0) > amount(m, "/target", -1.0)) { return "Unsupported newer schema"; }
+    if (!yes(m, "/settings")) { return "Invalid settings"; }
+    if (!isList(m, "/changed")) { return "Incompatible migration"; }
+    for (let i: i64 = 0; i < units(m, "/changed"); i++) {
+        const field = item("/changed", i);
+        if (!yes(m, field + "/removed") || !yes(m, field + "/contracted") || !yes(m, field + "/retired")) { return "Incompatible migration"; }
+    }
+    return "";
+}

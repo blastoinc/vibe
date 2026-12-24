@@ -1,11 +1,12 @@
+import { allows, holds, verdict } from "../blasto/facts.mjs";
 import { checkWrite, coreRequest, discoverCore, guarded, TrustError } from "./trust.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 
 const base = "/api/v1/schedules";
 const pageSize = 10;
+// blasto/schedules.blasto owns the routes, ownership checks and plans.
 const record = value => value && typeof value === "object" && !Array.isArray(value);
-const validId = id => typeof id === "string" && /^[\w-][\w.-]*$/.test(id);
 const success = fields => ({ ok: true, api_version: "v1", ...fields });
 
 function requireInput(valid) {
@@ -13,38 +14,34 @@ function requireInput(valid) {
 }
 
 export function repository(value) {
-  requireInput(typeof value === "string" && /^[\w.-]+\/[\w.-]+$/.test(value.trim()) &&
-    !value.includes("..") && !value.trim().split("/").includes("."));
+  requireInput(holds("repositoryName", { value }));
   return value.trim();
 }
 
 function scheduleInput(body, project, previous, lang) {
   const { preset, name, trigger } = body;
-  if (preset !== undefined) requireInput(!previous && preset === "daily_bug_review");
-  if (name !== undefined) requireInput(typeof name === "string" && name.trim());
-  if (trigger !== undefined) requireInput(record(trigger));
+  const plan = verdict("schedulePlan", { editing: !!previous, preset, name, trigger: record(trigger) ? {} : trigger,
+    task: record(body.task) ? {} : body.task, touches_task: ["prompt", "task", "repo"].some(key => key in body) });
+  requireInput(plan.ok);
   const input = {};
-  if (name !== undefined || preset) input.name = name ?? t("schedules.bugs", lang);
-  if (trigger !== undefined || preset) {
+  if (plan.name) input.name = name ?? t("schedules.bugs", lang);
+  if (plan.trigger) {
     input.trigger = trigger ?? { kind: "daily", time: "09:00", timezone: body.timezone ?? "UTC" };
   }
-  if (!previous || ["prompt", "task", "repo"].some(key => key in body)) {
+  if (plan.task) {
     const task = typeof body.task === "string" ? { prompt: body.task } : body.task;
-    requireInput(task === undefined || record(task));
     // Core replaces the whole task on PATCH. Keep existing routing when editing the prompt.
     const saved = preset ? { kind: "research", prompt: t("schedules.bugPrompt", lang) } : { ...previous?.task };
     for (const key of ["prompt", "title", "kind", "repo", "provider", "model", "labels"]) {
       if (task && key in task) saved[key] = task[key];
     }
     if ("prompt" in body) saved.prompt = body.prompt;
-    requireInput(typeof saved.prompt === "string" && saved.prompt.trim());
     const repo = ("repo" in body ? body.repo : saved.repo) ?? project.repo;
-    requireInput(!preset || repo);
+    requireInput(holds("scheduleTask", { prompt: saved.prompt, preset: plan.preset, repo: !!repo }));
     input.task = { ...saved, repo: repo == null ? null : repository(repo) };
     input.source = { kind: "vibe", vibe_project_id: project.id };
     if (input.task.repo) input.source.repo = input.task.repo;
   }
-  requireInput(previous ? Object.keys(input).length : record(input.trigger));
   return input;
 }
 
@@ -64,17 +61,17 @@ function coreClient(options, userId) {
     return data;
   }
   async function withFindings(schedule, run) {
-    if (!validId(run.job_id)) return run;
+    if (!allows("scheduleId", run.job_id)) return run;
     // Job reports are read on demand. Never expose the raw job, prompt, logs or patch.
     const query = new URLSearchParams({ project: schedule.project });
     const job = await request("/api/jobs/" + run.job_id + "?" + query).catch(error => {
       if (error.status === 402) throw error;
       return null;
     });
-    if (!job || job.task_id !== run.job_id || job.schedule_id !== schedule.id ||
-        job.schedule_run_id !== run.run_id || job.source_context?.kind !== "vibe" ||
-        job.source_context.vibe_project_id !== schedule.source.vibe_project_id ||
-        (job.owner_user_id != null && job.owner_user_id !== userId)) {
+    if (!job || !holds("scheduleReport", { user: userId,
+      wanted: { job: run.job_id, schedule: schedule.id, run: run.run_id, project: schedule.source.vibe_project_id },
+      job: { job: job.task_id, schedule: job.schedule_id, run: job.schedule_run_id, kind: job.source_context?.kind,
+        project: job.source_context?.vibe_project_id, owner: job.owner_user_id } })) {
       return { ...run, job_status: "unavailable" };
     }
     const findings = [job.report, job.findings, job.summary, job.result].find(value => typeof value === "string" && value.trim());
@@ -88,10 +85,7 @@ export async function handleSchedules(request, url, body, options, user, project
   const { method } = request;
   const headers = new Headers(request.headers);
   if (!user) throw new TrustError(401, "unauthorized");
-  if (!user.verified || typeof user.email !== "string" ||
-      !/^[!-~]{1,128}$/.test(user.email) || /[/\\]|\.\./.test(user.email)) {
-    throw new TrustError(403, "forbidden");
-  }
+  if (!holds("scheduleUser", { verified: !!user.verified, email: user.email })) throw new TrustError(403, "forbidden");
   const get = method === "GET";
   if (!get) {
     checkWrite(headers, options.env ?? process.env);
@@ -99,33 +93,27 @@ export async function handleSchedules(request, url, body, options, user, project
       throw new TrustError(403, "carplay_forbidden");
     }
   }
-  const global = url.pathname === "/api/schedules";
-  const match = /^\/api\/projects\/([^/]+)\/schedules(?:\/([^/]+)(?:\/(pause|resume|run|runs))?)?$/.exec(url.pathname);
-  const [, projectKey, id, action] = match ?? [];
-  const methods = global ? ["GET"] : !id ? ["GET", "POST"] :
-    !action ? ["PATCH", "DELETE"] : [action === "runs" ? "GET" : "POST"];
-  if ((!global && !match) || (id && !validId(id)) || !methods.includes(method)) {
-    throw new TrustError(404, "not_found");
-  }
+  const { ok, global, project: projectKey, id, action } = verdict("scheduleRoute", { method, path: url.pathname });
+  if (!ok) throw new TrustError(404, "not_found");
   const projectId = global ? url.searchParams.get("project_id") : decodeURIComponent(projectKey);
   function projectAccess() {
     const project = projects().find(p => p.id === projectId);
     if (!project) throw new TrustError(404, "not_found");
-    if (!get && !["editor", "admin"].includes(project.role)) throw new TrustError(403, "forbidden");
+    if (!get && !holds("roleAllows", { role: project.role, minimum: "editor" })) throw new TrustError(403, "forbidden");
     return project;
   }
   if (projectId) projectAccess();
   const discovery = await discoverCore(options);
   if (!discovery.schedules) throw new TrustError(503);
   const { schedules, withFindings } = coreClient(options, user.email);
-  const owned = row => row?.owner_user_id === user.email && row.source?.kind === "vibe" &&
-    (!projectId || row.source.vibe_project_id === projectId) && validId(row.id);
+  const owned = row => holds("scheduleOwned", { user: user.email, owner: row?.owner_user_id, kind: row?.source?.kind,
+    id: row?.id, project: row?.source?.vibe_project_id, wanted: projectId });
   if (get && !id) {
     const query = new URLSearchParams({ source_kind: "vibe" });
     if (projectId) query.set("vibe_project_id", projectId);
     const status = url.searchParams.get("status");
     if (status) {
-      requireInput(["active", "paused"].includes(status));
+      requireInput(allows("scheduleStatus", status));
       query.set("status", status);
     }
     const result = await schedules("?" + query);
@@ -147,7 +135,7 @@ export async function handleSchedules(request, url, body, options, user, project
   if (get) {
     projectAccess();
     const offset = Number(url.searchParams.get("offset") ?? 0);
-    requireInput(Number.isSafeInteger(offset) && offset >= 0);
+    requireInput(holds("scheduleOffset", { offset }));
     const { runs } = await schedules(path + "/runs");
     if (!Array.isArray(runs)) throw new TrustError();
     const history = runs.filter(run => run?.schedule_id === id);

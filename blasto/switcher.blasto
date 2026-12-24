@@ -1,0 +1,104 @@
+// App switcher rules: which Blasto apps a license and account include and which addresses are real.
+import { parsed, given, yes, text, is, isList, listHas, choice, truthy, madeOf, alnum, lower, digits, part, partCount, units } from "./facts.blasto";
+
+export function appRow(id: string, name: string, scheme: string, host: string): string {
+    return `{"id":"${id}","name":"${name}","uri_scheme":${scheme === "" ? "null" : JSON.stringify(scheme)},"host":"${host}"}`;
+}
+export function appIds(): string { return "command-center core vibe pulse bots admin"; }
+
+export function switcherCatalog(): string {
+    return "[" + [
+        appRow("command-center", "Command Center", "blasto-command-center://", "command"),
+        appRow("core", "Blasto Core", "", "core"),
+        appRow("vibe", "Blasto Vibe", "blasto-vibe://", "vibe"),
+        appRow("pulse", "Blasto Pulse", "blasto-pulse://", "pulse"),
+        appRow("bots", "Blasto Bots", "blasto-bots://", "bots"),
+        appRow("admin", "Blasto Admin", "", "admin"),
+    ].join(",") + "]";
+}
+
+export function hostLabel(label: string): boolean {
+    return madeOf(label, lower() + digits() + "-") && label.chars() <= 63 && !label.startsWith("-") && !label.endsWith("-");
+}
+
+/// Hosts from examples and unfinished settings.
+export function placeholderHost(host: string): boolean {
+    for (const name of ["example", "example.com", "example.net", "example.org", "invalid", "localhost.localdomain", "0.0.0.0"]) {
+        if (host === name || host.endsWith("." + name)) { return true; }
+    }
+    for (const word of ["placeholder", "changeme", "change-me", "customer-domain", "yourdomain", "your-domain", "your.domain",
+        "yourhost", "your-host", "your.host"]) {
+        if (host.includes(word)) { return true; }
+    }
+    return false;
+}
+
+/// The setting is a bare address: scheme, host, optional port and at most one closing slash.
+export function bareAddress(value: string): boolean {
+    const small = value.toLowerCase();
+    const web = small.startsWith("https://") ? small.stripPrefix("https://") : small.startsWith("http://") ? small.stripPrefix("http://") : "";
+    const address = web.stripSuffix("/");
+    if (address.startsWith("[")) {
+        if (partCount(address, "]") !== 2 || !madeOf(part(address, "]", 0).stripPrefix("["), "abcdef0123456789:.")) { return false; }
+        const rest = part(address, "]", 1);
+        return rest === "" || (rest.startsWith(":") && madeOf(rest.stripPrefix(":"), digits()));
+    }
+    if (partCount(address, ":") > 2 || (address.includes(":") && !madeOf(part(address, ":", 1), digits()))) { return false; }
+    return madeOf(part(address, ":", 0), lower() + digits() + ".-");
+}
+
+/// Judges an address the host has parsed. Plain HTTP is only for this computer in local mode.
+export function switcherOrigin(input: string): boolean {
+    const m = parsed(input);
+    const value = text(m, "/value");
+    if (!bareAddress(value) || is(m, "/port", "0")) { return false; }
+    if (is(m, "/protocol", "http:")) {
+        const host = part(value.stripPrefix("http://").stripSuffix("/"), ":", 0);
+        if (!yes(m, "/local") || !value.startsWith("http://") || (host !== "localhost" && host !== "127.0.0.1")) { return false; }
+    }
+    const host = text(m, "/hostname");
+    if (host === "[::]" || host === "undefined" || host === "null") { return false; }
+    if (!host.startsWith("[")) {
+        if (host.chars() > 253 || partCount(host, ".") === 0) { return false; }
+        const labels: string[] = host.split(".");
+        if (!labels.every(hostLabel)) { return false; }
+    }
+    return !placeholderHost(host);
+}
+
+/// The Blasto domain that a public host belongs to, or nothing.
+export function siblingDomain(host: string): string {
+    const name = part(host, ":", 0).toLowerCase();
+    if (name === "dev.blasto.dev" || name.endsWith(".dev.blasto.dev")) { return "dev.blasto.dev"; }
+    return name === "blasto.dev" || name.endsWith(".blasto.dev") ? "blasto.dev" : "";
+}
+
+/// The apps a live license includes. Admin is offered to every licensee and checked per account.
+export function licensedApps(input: string): string {
+    const m = parsed(input);
+    let out: string[] = [];
+    if (!truthy(m, "/valid") || is(m, "/mode", "offline") || !choice(m, "/status", "active grace") || is(m, "/code", "LICENSE_SUSPENDED")) {
+        return JSON.stringify(out);
+    }
+    const all = listHas(m, "/products", "*");
+    if (!all && !listHas(m, "/products", "vibe")) { return JSON.stringify(out); }
+    for (const id of appIds().split(" ")) {
+        if (id === "admin" || all || listHas(m, "/products", id)) { out.push(id); }
+    }
+    return JSON.stringify(out);
+}
+
+export function inScope(m: Map<string,string>, key: string, id: string): boolean {
+    return !given(m, key) || listHas(m, key, id);
+}
+
+/// The apps an account may open. Each scope that is present must include the app.
+export function entitledApps(input: string): string {
+    const m = parsed(input);
+    let out: string[] = [];
+    for (const id of appIds().split(" ")) {
+        const open = id === "admin" ? yes(m, "/operator") : inScope(m, "/user", id) && inScope(m, "/session", id) && inScope(m, "/core", id);
+        if (open) { out.push(id); }
+    }
+    return JSON.stringify(out);
+}

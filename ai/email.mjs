@@ -1,17 +1,10 @@
-const templates = {
-  welcome_signup: ["Welcome to Blasto Vibe", "Your workspace is ready. Open settings to explore setup."],
-  email_verification: ["Verify your email", "Confirm your Blasto Vibe address within 24 hours."],
-  password_reset: ["Reset your password", "Choose a new password within 30 minutes. If you didn't request this, ignore this email."],
-  security_alert: ["Security alert", "Your password changed and all sessions ended. Contact your workspace owner if this wasn't you."],
-  invite: ["Join Blasto Vibe", "Create your workspace account within 24 hours."],
-  notification: ["Workspace update", "Open Blasto Vibe to review this update."],
-};
+import { ask, plain } from "../blasto/facts.mjs";
 
 const escape = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
   .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 export function renderEmail(type, { message, url } = {}) {
-  const [title, body] = templates[type];
+  const { title, body } = JSON.parse(plain("emailCopy", type));
   const lines = [body, message].filter(Boolean);
   if (url && !/^https?:\/\//.test(url)) throw new Error("Invalid email URL");
   return {
@@ -26,7 +19,7 @@ export function renderEmail(type, { message, url } = {}) {
 export function createMailer(env = process.env, request = fetch, onPreview = () => {}) {
   const { EMAIL, CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_EMAIL_API_TOKEN: token,
     EMAIL_FROM: address, EMAIL_FROM_NAME: name = "Blasto Vibe", EMAIL_REPLY_TO = address } = env;
-  const mode = address && EMAIL?.send ? "binding" : address && account && token ? "rest" : "outbox";
+  const mode = ask("emailMode", { address: !!address, binding: !!EMAIL?.send, account: !!account, token: !!token });
   const outbox = [];
   async function send(to, type, options) {
     const mail = { to, ...renderEmail(type, options) };

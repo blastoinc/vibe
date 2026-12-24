@@ -1,0 +1,61 @@
+// Push registration and notification rules. Nothing is sent from here.
+import { parsed, given, yes, text, units, amount, is, isText, isWhole, trimmed, hasControl, madeOf, alnum, digits } from "./facts.blasto";
+import { exactly, shortId, lineName } from "./projects.blasto";
+
+export function registrationKind(kind: string): boolean { return kind === "web" || kind === "apns" || kind === "fcm"; }
+
+export function base64url(value: string, length: i64): boolean {
+    return value.chars() === length && madeOf(value, alnum() + "_-");
+}
+
+/// An uncompressed P-256 public key is 65 bytes starting with 4. The auth secret is 16 bytes.
+/// The host keeps the auth secret and reports only whether it is 22 base64url characters.
+export function browserKeys(key: string, auth: boolean): boolean {
+    return base64url(key, 87) && key.charAt(0) === "B" && "ABCDEFGHIJKLMNOP".includes(key.charAt(1)) && auth;
+}
+
+/// The first problem of a registration, or nothing. The host reports whether the endpoint is spelled canonically.
+/// Device tokens and the web-push auth secret stay on the host. It sends their UTF-16 length and
+/// whether they use only hex digits (apns), only letters, digits, underscore, colon or hyphen (fcm),
+/// or exactly 22 base64url characters (auth).
+export function registrationProblem(input: string): string {
+    const m = parsed(input);
+    const kind = text(m, "/row/kind");
+    if (!registrationKind(kind)) { return "Use a listed registration kind."; }
+    if (!exactly(m, "/row", kind === "web" ? "id kind endpoint keys" : "id kind token")) {
+        return "Use registrations with only an id, kind, and an endpoint and keys (web) or a token (apns, fcm).";
+    }
+    if (!shortId(text(m, "/row/id"))) { return "Use a short scenario ID."; }
+    if (kind === "web") {
+        const endpoint = text(m, "/row/endpoint");
+        if (!yes(m, "/canonical") || !endpoint.startsWith("https://") || endpoint.chars() > 2048) {
+            return "Use an https endpoint URL without credentials or a fragment.";
+        }
+        if (!exactly(m, "/row/keys", "p256dh auth")) { return "Use only the public p256dh and auth keys."; }
+        return browserKeys(text(m, "/row/keys/p256dh"), yes(m, "/auth")) ? "" :
+            "Use unpadded base64url p256dh and auth keys from the browser subscription.";
+    }
+    if (kind === "apns") {
+        // Usually 32 bytes, but Apple does not fix the length.
+        const size = i64(amount(m, "/token/length", 0.0));
+        return size >= 64 && size <= 200 && size % 2 === 0 && yes(m, "/token/hex") ? "" : "Use a hex APNs device token.";
+    }
+    const size = i64(amount(m, "/token/length", 0.0));
+    return size >= 100 && size <= 4096 && yes(m, "/token/fcm") ? "" : "Use an FCM registration token.";
+}
+
+/// The first problem of a notification, or nothing.
+export function notificationProblem(input: string): string {
+    const m = parsed(input);
+    if (!exactly(m, "/row", "id projectId title")) {
+        return "Use notifications with only an id, projectId, title and optional body and createdAt, and unique IDs.";
+    }
+    if (!shortId(text(m, "/row/id")) || !shortId(text(m, "/row/projectId"))) { return "Use a short scenario ID."; }
+    if (!lineName(text(m, "/row/title"))) { return "Use a title of up to 100 characters."; }
+    const body = text(m, "/body");
+    if (given(m, "/body") && (trimmed(body) === "" || body.chars() > 1000 || hasControl(body, true))) { return "Use a body of up to 1000 characters."; }
+    if (given(m, "/createdAt") && (!isWhole(m, "/createdAt") || amount(m, "/createdAt", -1.0) < 0.0)) {
+        return "Use createdAt in whole milliseconds since 1970.";
+    }
+    return "";
+}

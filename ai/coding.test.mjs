@@ -121,7 +121,7 @@ test("Bots chat jobs stay out of coding lists and counters", async () => {
   const named = { id: "named", task_id: "named", status: "needs_human", kind: "code", title: "Chat" };
   const attributed = { id: "botchat", task_id: "botchat", status: "waiting", kind: "code", title: "Chat", bot_id: "chief" };
   const review = { id: "a", task_id: "a", status: "review", prompt: "A", review: { version: 1, folder: "", labels: [] } };
-  const policy = readFileSync(new URL("../blasto/main.blasto", import.meta.url), "utf8");
+  const policy = readFileSync(new URL("../blasto/coding.blasto", import.meta.url), "utf8");
   const server = readFileSync(new URL("./coding.mjs", import.meta.url), "utf8");
   assert.match(policy, /function botsChatJob/);
   assert.match(policy, /function codingView/);

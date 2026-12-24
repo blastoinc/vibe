@@ -1,288 +1,246 @@
-// Only verified license facts cross the boundary. No keys, tokens or request bodies.
-function gate(valid: boolean, status: string, gateway: boolean, path: string): string {
-    if (!valid) {
-        if (status === "unavailable") return "unavailable";
-        return status === "suspended_unpaid" ? "unpaid" : "denied";
-    }
-    if (gateway) return "origin";
-    return path === "/api/app-switcher" ? "switcher" : "durable";
-}
-
-function account(path: string, view: string, asset: boolean): boolean {
-    if (path === "/api/capabilities" && view === "workspace") return false;
-    if (asset) return true;
-    const pages = ["/api/app-switcher", "/", "/settings.js", "/settings.css",
-        "/api/profile/theme", "/vibe/theme-head.js", "/vibe/blasto-ui.js", "/vibe/blasto-ui.css",
-        "/vibe/ui.mjs", "/vibe/ui.css", "/vibe/onboarding.mjs",
-        "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css", "/vibe/help.css",
-        "/vibe/help.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs",
-        "/vibe/languages.mjs", "/vibe/datetime.mjs", "/vibe/auth-alert.mjs",
-        "/vibe/locales/en.json", "/vibe/locales/es.json"];
-    if (pages.includes(path)) return true;
-    const prefixes = ["/api/capabilities", "/api/help/", "/api/trust", "/api/auth/",
-        "/api/setup/", "/api/email/", "/api/notifications/", "/api/invites", "/api/v1/waitlist"];
-    return prefixes.some(prefix => path.startsWith(prefix));
-}
-
-function publicBase(protocol: string, hostname: string): string {
-    if (protocol === "https:" || protocol === "http:") return "configured";
-    return hostname === "localhost" || hostname === "127.0.0.1" ? "local" : "https";
-}
-
-function route(path: string, view: string, asset: boolean, method: string, sso: boolean, moved: boolean): string {
-    if (sso && method === "GET" && path === "/api/auth/sso/login" && moved) return "canonical";
-    return account(path, view, asset) ? "account" : "session";
-}
-
-// Rewrite only the visitor's own Origin for the account server. Preserve
-// foreign origins so the server can enforce its existing write restrictions.
-function accountOrigin(origin: string, host: string): string {
-    return origin !== "" && origin === host ? "canonical" : "preserve";
-}
-
-function session(sso: boolean, status: u32): string {
-    if (sso && status === 503) return "unavailable";
-    return status >= 200 && status < 300 ? "read" : "anonymous";
-}
-
-function workspace(signedIn: boolean, method: string, path: string, accept: string, sso: boolean,
-                   site: string, origin: string, host: string): string {
-    if (!signedIn) {
-        if (method === "GET" && accept.includes("text/html") && !path.startsWith("/api/")) {
-            return "/";
-        }
-        return "unauthorized";
-    }
-    if (method !== "GET" && method !== "HEAD") {
-        if (site === "cross-site" || (origin !== "" && origin !== host)) return "forbidden";
-    }
-    return "workspace";
-}
-
-function csp(kind: string): string {
-    if (kind === "workspace") return "img-src 'self' data:";
-    const base = "default-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'";
-    if (kind !== "turnstile") return base;
-    return base + "; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com";
-}
-
-// The host parses HTTP quality parameters using the shared catalog rules.
-interface Preference { tag: string; weight: float; }
-function locale(entries: Preference[]): string {
-    let best = "en";
-    let weight = 0.0;
-    for (const entry of entries) {
-        const primary = entry.tag.trim().toLowerCase().split("-")[0] ?? "";
-        if ((primary === "en" || primary === "es") && entry.weight > weight && entry.weight <= 1.0) {
-            best = primary;
-            weight = entry.weight;
-        }
-    }
-    return best;
-}
-
-interface Denial { status: u32; code: string; key: string; }
-function denial(reason: string): Denial {
-    if (reason === "database") return { status: 503, code: "DATABASE_UNAVAILABLE", key: "database.unavailable" };
-    if (reason === "unauthorized") return { status: 401, code: "", key: "worker.signIn" };
-    if (reason === "forbidden") return { status: 403, code: "", key: "worker.crossSite" };
-    if (reason === "unavailable") return { status: 503, code: "LICENSE_REQUIRED", key: "license.denied" };
-    return { status: 402, code: "LICENSE_SUSPENDED", key: reason === "unpaid" ? "license.unpaid" : "license.denied" };
-}
-
-interface License { valid: boolean; status: string; gateway: boolean; path: string; }
-interface Base { protocol: string; hostname: string; }
-interface Route { path: string; view: string; asset: boolean; method: string; sso: boolean; moved: boolean; }
-interface Hosts { origin: string; host: string; }
-interface Session { sso: boolean; status: u32; }
-interface Workspace {
-    signedIn: boolean; method: string; path: string; accept: string; sso: boolean;
-    site: string; origin: string; host: string;
-}
-
-function legacyOwner(role: string): string {
-    return role === "owner" ? "chris" : "";
-}
-
-// Compact job facts from the runtime bridge. Classification stays in Blasto.
-interface JobFact {
-    title: string;
-    prompt: string;
-    kind: string;
-    work_type: string;
-    mode: string;
-    bot_id: string;
-    source: string;
-    labels: string[];
-    status: string;
-}
-
-interface Count { status: string; count: u32; }
-interface CodingView { keep: boolean[]; counts: Count[]; }
-
-function botsChatTitle(title: string): boolean {
-    const value = title.trim();
-    return value.endsWith(" · Chat") || value.endsWith(" · chat");
-}
-
-function chatTag(tag: string): boolean {
-    const value = tag.trim().toLowerCase().replaceAll("_", "-").replaceAll(" ", "-");
-    return value === "bot-chat" || value === "bots-chat";
-}
-
-function looseTag(tag: string): boolean {
-    const value = tag.trim().toLowerCase();
-    return value === "bot" || value === "bots" || value === "chat";
-}
-
-function botsSource(source: string): boolean {
-    const value = source.trim().toLowerCase();
-    return value === "bot" || value === "bots" || value === "blasto-bots" || value === "blasto_bots";
-}
-
-function botsAttributed(job: JobFact): boolean {
-    if (job.bot_id.trim() !== "") return true;
-    if (botsSource(job.source)) return true;
-    return job.labels.some(chatTag);
-}
-
-function botPrompt(prompt: string): boolean {
-    return prompt.startsWith("You are ") && prompt.includes(". Role:");
-}
-
-function botsChatJob(job: JobFact): boolean {
-    const attributed = botsAttributed(job);
-    const chatWork = job.kind === "chat" || job.work_type === "chat" || job.work_type === "voice" || job.mode === "voice";
-    if (botsChatTitle(job.title)) return true;
-    if (job.labels.some(chatTag)) return true;
-    if (job.title.trim() === "Chat" && attributed) return true;
-    if (job.kind === "chat" && attributed) return true;
-    if (job.labels.some(looseTag) && attributed) return true;
-    if (attributed && (chatWork || botPrompt(job.prompt))) return true;
-    return false;
-}
-
-function codingView(jobs: JobFact[]): CodingView {
-    let keep: boolean[] = [];
-    let counts: Count[] = [];
-    for (const job of jobs) {
-        const visible = !botsChatJob(job);
-        keep.push(visible);
-        if (!visible || job.status === "") continue;
-        let found = false;
-        let next: Count[] = [];
-        for (const row of counts) {
-            if (row.status === job.status) {
-                next.push({ status: row.status, count: row.count + 1 });
-                found = true;
-            } else {
-                next.push(row);
-            }
-        }
-        if (!found) next.push({ status: job.status, count: 1 });
-        counts = next;
-    }
-    return { keep: keep, counts: counts };
-}
-
-// Archive, restore, delete and list visibility for workspace projects.
-interface ProjectFacts {
-    role: string;
-    method: string;
-    section: string;
-    archived: boolean;
-    includeArchived: boolean;
-}
-
-interface ProjectDecision {
-    allow: boolean;
-    status: u32;
-    reason: string;
-    archive: string;
-    listed: boolean;
-}
-
-function projectAdmin(role: string): boolean {
-    return role === "admin";
-}
-
-function projectListed(archived: boolean, includeArchived: boolean): boolean {
-    return includeArchived || !archived;
-}
-
-function projectLifecycle(facts: ProjectFacts): ProjectDecision {
-    const listed = projectListed(facts.archived, facts.includeArchived);
-    if (facts.method === "POST" && (facts.section === "archive" || facts.section === "unarchive")) {
-        if (!projectAdmin(facts.role)) {
-            return { allow: false, status: 403, reason: "forbidden", archive: "keep", listed: listed };
-        }
-        if (facts.section === "archive") {
-            return { allow: true, status: 200, reason: "ok", archive: facts.archived ? "keep" : "set", listed: listed };
-        }
-        return { allow: true, status: 200, reason: "ok", archive: "clear", listed: listed };
-    }
-    if (facts.archived && facts.method !== "GET" && !(facts.method === "DELETE" && facts.section === "")) {
-        return { allow: false, status: 409, reason: "archived", archive: "keep", listed: listed };
-    }
-    if (facts.method === "DELETE" && facts.section === "") {
-        if (!projectAdmin(facts.role)) {
-            return { allow: false, status: 403, reason: "forbidden", archive: "keep", listed: listed };
-        }
-    }
-    return { allow: true, status: 200, reason: "ok", archive: "keep", listed: listed };
-}
+// Entry point of the Vibe rules. Every operation takes one JSON or text argument and prints one line.
+// blasto/facts.mjs and blasto/policy.mjs call it from Node and both Cloudflare Workers.
+// The rules live in the modules below. Add an operation here only together with its bridge call and tests.
+import {
+    parsed, text, units, amount, truthy, trimmed, filled, plainId, hasControl, byteText, partCount, sample,
+} from "./facts.blasto";
+import {
+    gate, account, publicBase, route, accountOrigin, session, workspace, csp, locale, denial, legacyOwner, gateOp,
+    baseOp, routeOp, accountOriginOp, sessionOp, workspaceOp, localeOp, denialOp, identity, licenseDenial, Preference,
+} from "./gateway.blasto";
+import {
+    ProjectFacts, projectListed, projectLifecycle, projectLifecycleOp, projectAccess, roleAllows, choiceError,
+    authorError, markError, recipientError, step, workspaceRoute,
+} from "./workspaces.blasto";
+import {
+    botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
+    codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, codingAccount, JobFact,
+} from "./coding.blasto";
+import {
+    accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
+    setupSteps, notificationSubject, preferenceChanges, themeName, themeRefusal,
+} from "./accounts.blasto";
+import { emailCopy, emailMode } from "./email.blasto";
+import { waitlistPath, signupStatus, signupReply, waitlistRequest, emailAddress } from "./signup.blasto";
+import { turnstileMode, turnstileInput, turnstileVerdict } from "./turnstile.blasto";
+import {
+    licenseRoute, credentialShape, checkInReady, serviceUrl, renewable, licenseReply, verdictOf, licenseManifest,
+    licenseAnswer,
+} from "./licensing.blasto";
+import {
+    ssoStatus, ssoPolicy, ssoRoute, ssoIssuer, ssoCookie, ssoOutage, ssoExchange, ssoCallback, ssoClaims,
+    ssoAccessToken, ssoAccess, readOnly, ssoIdentity, ssoPassword, ssoSession, ssoLogoutToken,
+} from "./sso.blasto";
+import {
+    trustCatalog, trustCode, sameOrigin, trustDiscovery, trustCredential, trustStep, trustRoute, trustReason,
+    stopScope, trustOutcome, trustAttribution, trustSignal, trustUsage, trustRisk,
+} from "./trust.blasto";
+import {
+    repositoryName, scheduleId, scheduleStatus, scheduleStep, scheduleRoute, scheduleUser, scheduleOwned,
+    scheduleReport, scheduleOffset, schedulePlan, scheduleTask,
+} from "./schedules.blasto";
+import { switcherCatalog, switcherOrigin, siblingDomain, licensedApps, entitledApps } from "./switcher.blasto";
+import { helpArticles, helpRoute, helpQuestion, helpReply, ln, helpRank } from "./help.blasto";
+import { shortId, lineName, safePath, invalidAsset, invalidProject, assetProblem, projectProblem } from "./projects.blasto";
+import { registrationKind, registrationProblem, notificationProblem } from "./notifications.blasto";
+import {
+    vcsCatalog, vcsHost, vcsRemote, vcsPath, vcsSegment, vcsProvider, vcsWebHost, vcsStep, vcsRoute, vcsPlan,
+    pullNumber, runId, reviewEvent, vcsMerge, vcsMergeable, vcsApproved, vcsBinding,
+} from "./vcs.blasto";
+import { contextCatalog, contextPriority, contextAsk, withinRange } from "./context.blasto";
+import { utcShape, contextEntry, contextNewer, contextPeer, routeStep, systemContextRoute } from "./system_context.blasto";
+import { ideaArea, ideaRoute, ideaGate, worksheetRoute } from "./ideas.blasto";
+import { bridgeRoute, bridgeOrigin, bridgeAction } from "./bridge.blasto";
+import {
+    recoveryPolicy, snapshotId, journalValid, migrationStatus, recoveryBoot, stateProblem, migrationProblem,
+} from "./recovery.blasto";
+import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseChoice, databaseProblem } from "./storage.blasto";
+import { modelPick, reviewTopics } from "./models.blasto";
 
 function main(op: string, input: string): void {
-    if (op === "legacyOwner") console.log(legacyOwner(input));
-    if (op === "denial") console.log(JSON.stringify(denial(input)));
-    if (op === "gate") {
-        const g: License = JSON.parse(input);
-        console.log(gate(g.valid, g.status, g.gateway, g.path));
-    }
-    if (op === "base") {
-        const b: Base = JSON.parse(input);
-        console.log(publicBase(b.protocol, b.hostname));
-    }
-    if (op === "route") {
-        const r: Route = JSON.parse(input);
-        console.log(route(r.path, r.view, r.asset, r.method, r.sso, r.moved));
-    }
-    if (op === "accountOrigin") {
-        const hosts: Hosts = JSON.parse(input);
-        console.log(accountOrigin(hosts.origin, hosts.host));
-    }
-    if (op === "session") {
-        const s: Session = JSON.parse(input);
-        console.log(session(s.sso, s.status));
-    }
-    if (op === "workspace") {
-        const w: Workspace = JSON.parse(input);
-        console.log(workspace(w.signedIn, w.method, w.path, w.accept, w.sso, w.site, w.origin, w.host));
-    }
-    if (op === "locale") {
-        const entries: Preference[] = JSON.parse(input);
-        console.log(locale(entries));
-    }
-    if (op === "csp") console.log(csp(input));
+    // Gateway, sessions and headers
     if (op === "sessionHeaders") console.log("cookie,authorization,accept-language");
-    if (op === "identity") console.log(`{"strip":["user_id","workspace_id"],"user":"x-blasto-user-id","workspace":"x-blasto-workspace-id","id":"default","redirect":"manual"}`);
     if (op === "cache") console.log("no-store");
-    if (op === "botsChatJob") {
-        const job: JobFact = JSON.parse(input);
-        console.log(botsChatJob(job) ? "true" : "false");
-    }
-    if (op === "codingView") {
-        const jobs: JobFact[] = JSON.parse(input);
-        console.log(JSON.stringify(codingView(jobs)));
-    }
-    if (op === "projectLifecycle") {
-        const facts: ProjectFacts = JSON.parse(input);
-        console.log(JSON.stringify(projectLifecycle(facts)));
-    }
+    if (op === "legacyOwner") console.log(legacyOwner(input));
+    if (op === "denial") console.log(denialOp(input));
+    if (op === "gate") console.log(gateOp(input));
+    if (op === "base") console.log(baseOp(input));
+    if (op === "route") console.log(routeOp(input));
+    if (op === "accountOrigin") console.log(accountOriginOp(input));
+    if (op === "session") console.log(sessionOp(input));
+    if (op === "workspace") console.log(workspaceOp(input));
+    if (op === "locale") console.log(localeOp(input));
+    if (op === "csp") console.log(csp(input));
+    if (op === "identity") console.log(identity());
+    if (op === "licenseDenial") console.log(licenseDenial(input));
+    // Workspaces
+    if (op === "projectLifecycle") console.log(projectLifecycleOp(input));
     if (op === "projectListed") {
         const facts: ProjectFacts = JSON.parse(input);
-        console.log(projectListed(facts.archived, facts.includeArchived) ? "true" : "false");
+        console.log(`${projectListed(facts.archived, facts.includeArchived)}`);
     }
+    if (op === "projectAccess") console.log(projectAccess(input));
+    if (op === "roleAllows") console.log(`${roleAllows(input)}`);
+    if (op === "choiceError") console.log(choiceError(input));
+    if (op === "authorError") console.log(authorError(input));
+    if (op === "markError") console.log(markError(input));
+    if (op === "recipientError") console.log(recipientError(input));
+    if (op === "workspaceRoute") console.log(workspaceRoute(input));
+    // Coding
+    if (op === "botsChatJob") console.log(`${botsChatJobOp(input)}`);
+    if (op === "codingView") console.log(codingViewOp(input));
+    if (op === "codingRoute") console.log(codingRoute(input));
+    if (op === "reservedFields") console.log(reservedFields());
+    if (op === "codingQuery") console.log(`${codingQuery(input)}`);
+    if (op === "codingBody") console.log(`${codingBody(input)}`);
+    if (op === "codingAccess") console.log(codingAccess(input));
+    if (op === "codingCredentials") console.log(codingCredentials(input));
+    if (op === "codingStatus") console.log(`${codingStatus(input)}`);
+    if (op === "codingFailure") console.log(codingFailure(input));
+    if (op === "codingPolicy") console.log(codingPolicy());
+    if (op === "codingAccount") console.log(`${codingAccount(input)}`);
+    // Accounts and email
+    if (op === "accountPolicy") console.log(accountPolicy());
+    if (op === "accountRoute") console.log(accountRoute(input));
+    if (op === "accountAdmin") console.log(`${accountAdmin(input)}`);
+    if (op === "attemptAllowed") console.log(`${attemptAllowed(input)}`);
+    if (op === "passwordAllowed") console.log(`${passwordAllowed(input)}`);
+    if (op === "signupRefusal") console.log(`${signupRefusal(input)}`);
+    if (op === "heartbeatService") console.log(`${heartbeatService(input)}`);
+    if (op === "setupSteps") console.log(setupSteps(input));
+    if (op === "notificationSubject") console.log(notificationSubject(input));
+    if (op === "preferenceChanges") console.log(preferenceChanges(input));
+    if (op === "themeName") console.log(`${themeName(input)}`);
+    if (op === "themeRefusal") console.log(`${themeRefusal(input)}`);
+    if (op === "emailCopy") console.log(emailCopy(input));
+    if (op === "emailMode") console.log(emailMode(input));
+    // Sign-up and Turnstile
+    if (op === "waitlistPath") console.log(`${waitlistPath(input)}`);
+    if (op === "signupStatus") console.log(`${signupStatus(input)}`);
+    if (op === "signupReply") console.log(signupReply(input));
+    if (op === "waitlistRequest") console.log(waitlistRequest(input));
+    if (op === "emailAddress") console.log(`${emailAddress(input)}`);
+    if (op === "turnstileMode") console.log(turnstileMode(input));
+    if (op === "turnstileInput") console.log(turnstileInput(input));
+    if (op === "turnstileVerdict") console.log(`${turnstileVerdict(input)}`);
+    // Licensing
+    if (op === "licenseRoute") console.log(licenseRoute(input));
+    if (op === "credentialShape") console.log(`${credentialShape(input)}`);
+    if (op === "checkInReady") console.log(checkInReady(input));
+    if (op === "serviceUrl") console.log(`${serviceUrl(input)}`);
+    if (op === "renewable") console.log(`${renewable(input)}`);
+    if (op === "licenseReply") console.log(licenseReply(input));
+    if (op === "licenseManifest") console.log(licenseManifest(input));
+    if (op === "licenseAnswer") console.log(`${licenseAnswer(input)}`);
+    // Core sign-in
+    if (op === "ssoStatus") console.log(`${ssoStatus(input)}`);
+    if (op === "ssoPolicy") console.log(ssoPolicy());
+    if (op === "ssoRoute") console.log(ssoRoute(input));
+    if (op === "ssoIssuer") console.log(`${ssoIssuer(input)}`);
+    if (op === "ssoCookie") console.log(ssoCookie(input));
+    if (op === "ssoOutage") console.log(`${ssoOutage(input)}`);
+    if (op === "ssoExchange") console.log(ssoExchange(input));
+    if (op === "ssoCallback") console.log(ssoCallback(input));
+    if (op === "ssoClaims") console.log(`${ssoClaims(input)}`);
+    if (op === "ssoAccessToken") console.log(`${ssoAccessToken(input)}`);
+    if (op === "ssoAccess") console.log(ssoAccess(input));
+    if (op === "readOnly") console.log(`${readOnly(input)}`);
+    if (op === "ssoIdentity") console.log(ssoIdentity(input));
+    if (op === "ssoPassword") console.log(`${ssoPassword(input)}`);
+    if (op === "ssoSession") console.log(ssoSession(input));
+    if (op === "ssoLogoutToken") console.log(`${ssoLogoutToken(input)}`);
+    // Trust & Guardrails
+    if (op === "trustCatalog") console.log(trustCatalog());
+    if (op === "trustCode") console.log(trustCode(input));
+    if (op === "sameOrigin") console.log(`${sameOrigin(input)}`);
+    if (op === "trustDiscovery") console.log(trustDiscovery(input));
+    if (op === "trustCredential") console.log(trustCredential(input));
+    if (op === "trustRoute") console.log(trustRoute(input));
+    if (op === "trustReason") console.log(`${trustReason(input)}`);
+    if (op === "stopScope") console.log(`${stopScope(input)}`);
+    if (op === "trustOutcome") console.log(trustOutcome(input));
+    if (op === "trustAttribution") console.log(`${trustAttribution(input)}`);
+    if (op === "trustSignal") console.log(trustSignal(input));
+    if (op === "trustUsage") console.log(trustUsage(input));
+    if (op === "trustRisk") console.log(trustRisk(input));
+    // Schedules
+    if (op === "repositoryName") console.log(`${repositoryName(input)}`);
+    if (op === "scheduleRoute") console.log(scheduleRoute(input));
+    if (op === "scheduleUser") console.log(`${scheduleUser(input)}`);
+    if (op === "scheduleOwned") console.log(`${scheduleOwned(input)}`);
+    if (op === "scheduleReport") console.log(`${scheduleReport(input)}`);
+    if (op === "scheduleOffset") console.log(`${scheduleOffset(input)}`);
+    if (op === "schedulePlan") console.log(schedulePlan(input));
+    if (op === "scheduleTask") console.log(`${scheduleTask(input)}`);
+    if (op === "scheduleId") console.log(`${scheduleId(input)}`);
+    if (op === "scheduleStatus") console.log(`${scheduleStatus(input)}`);
+    // App switcher
+    if (op === "switcherCatalog") console.log(switcherCatalog());
+    if (op === "switcherOrigin") console.log(`${switcherOrigin(input)}`);
+    if (op === "siblingDomain") console.log(siblingDomain(input));
+    if (op === "licensedApps") console.log(licensedApps(input));
+    if (op === "entitledApps") console.log(entitledApps(input));
+    // Help
+    if (op === "helpArticles") console.log(helpArticles());
+    if (op === "helpRoute") console.log(helpRoute(input));
+    if (op === "helpQuestion") console.log(`${helpQuestion(input)}`);
+    if (op === "helpReply") console.log(helpReply(input));
+    if (op === "helpRank") console.log(helpRank(input));
+    // Project trees and notifications
+    if (op === "shortId") console.log(`${shortId(input)}`);
+    if (op === "assetProblem") console.log(assetProblem(input));
+    if (op === "projectProblem") console.log(projectProblem(input));
+    if (op === "registrationKind") console.log(`${registrationKind(input)}`);
+    if (op === "registrationProblem") console.log(registrationProblem(input));
+    if (op === "notificationProblem") console.log(notificationProblem(input));
+    // Source control
+    if (op === "vcsCatalog") console.log(vcsCatalog());
+    if (op === "vcsHost") console.log(vcsHost(input));
+    if (op === "vcsRemote") console.log(`${vcsRemote(input)}`);
+    if (op === "vcsPath") console.log(vcsPath(input));
+    if (op === "vcsSegment") console.log(`${vcsSegment(input)}`);
+    if (op === "vcsProvider") console.log(`${vcsProvider(input)}`);
+    if (op === "vcsWebHost") console.log(vcsWebHost(input));
+    if (op === "vcsRoute") console.log(vcsRoute(input));
+    if (op === "vcsPlan") console.log(vcsPlan(input));
+    if (op === "pullNumber") console.log(`${pullNumber(input)}`);
+    if (op === "runId") console.log(`${runId(input)}`);
+    if (op === "reviewEvent") console.log(`${reviewEvent(input)}`);
+    if (op === "vcsMerge") console.log(vcsMerge(input));
+    if (op === "vcsMergeable") console.log(vcsMergeable(input));
+    if (op === "vcsApproved") console.log(`${vcsApproved(input)}`);
+    if (op === "vcsBinding") console.log(vcsBinding(input));
+    // Context, ideas and the project bridge
+    if (op === "contextCatalog") console.log(contextCatalog());
+    if (op === "contextPriority") console.log(`${contextPriority(input)}`);
+    if (op === "contextAsk") console.log(contextAsk(input));
+    if (op === "withinRange") console.log(`${withinRange(input)}`);
+    if (op === "contextEntry") console.log(contextEntry(input));
+    if (op === "contextNewer") console.log(`${contextNewer(input)}`);
+    if (op === "contextPeer") console.log(`${contextPeer(input)}`);
+    if (op === "systemContextRoute") console.log(systemContextRoute(input));
+    if (op === "ideaArea") console.log(ideaArea(input));
+    if (op === "ideaRoute") console.log(ideaRoute(input));
+    if (op === "ideaGate") console.log(ideaGate(input));
+    if (op === "worksheetRoute") console.log(worksheetRoute(input));
+    if (op === "bridgeRoute") console.log(bridgeRoute(input));
+    if (op === "bridgeOrigin") console.log(`${bridgeOrigin(input)}`);
+    if (op === "bridgeAction") console.log(bridgeAction(input));
+    // Recovery, storage and sample models
+    if (op === "recoveryPolicy") console.log(recoveryPolicy());
+    if (op === "snapshotId") console.log(`${snapshotId(input)}`);
+    if (op === "journalValid") console.log(`${journalValid(input)}`);
+    if (op === "migrationStatus") console.log(migrationStatus(input));
+    if (op === "recoveryBoot") console.log(recoveryBoot(input));
+    if (op === "storageCatalog") console.log(storageCatalog());
+    if (op === "storageChecks") console.log(storageChecks(input));
+    if (op === "databaseCatalog") console.log(databaseCatalog());
+    if (op === "databaseChoice") console.log(databaseChoice(input));
+    if (op === "databaseProblem") console.log(databaseProblem(input));
+    if (op === "modelPick") console.log(modelPick(input));
+    if (op === "reviewTopics") console.log(reviewTopics(input));
+    if (op === "stateProblem") console.log(stateProblem(input));
+    if (op === "migrationProblem") console.log(migrationProblem(input));
 }
 
 test(legacyOwner("member") === "");
@@ -371,3 +329,339 @@ test(projectLifecycle({role: "admin", method: "PATCH", section: "", archived: tr
 test(projectLifecycle({role: "admin", method: "DELETE", section: "", archived: true, includeArchived: false}).allow === true);
 test(projectLifecycle({role: "editor", method: "DELETE", section: "", archived: false, includeArchived: false}).status === 403);
 test(projectLifecycle({role: "viewer", method: "GET", section: "", archived: true, includeArchived: false}).allow === true);
+
+// Typed evidence. sample() builds the map that blasto/facts.mjs sends.
+test(text(parsed(`{"/a":"s3:x:y"}`), "/a") === "x:y");
+test(text(parsed(`{"/a":"l90000:"}`), "/a") === "");
+test(filled(parsed(`{"/a":"l90000:"}`), "/a") === true);
+test(units(parsed(`{"/a":"l90000:"}`), "/a") === 90000);
+test(truthy(parsed(`{"/a":"i0"}`), "/a") === false);
+test(truthy(parsed(`{"/a":"s0:"}`), "/a") === false);
+test(truthy(parsed(`{"/a":"o0"}`), "/a") === true);
+test(amount(parsed(`{"/a":"x"}`), "/a", 7.0) === 7.0);
+test(trimmed(byteText("c2a0") + " a b " + byteText("e280a8")) === "a b");
+test(hasControl("a" + byteText("c285"), false) === true);
+test(hasControl("a\nb", true) === false);
+test(hasControl("a\nb", false) === true);
+test(plainId("a.b-c_1") === true);
+test(plainId(".a") === false);
+test(partCount("a/b/", "/") === 3);
+
+// Workspaces
+test(roleAllows(`{}`) === false);
+test(projectAccess(`[{"owner":true,"here":true,"share":"","archived":false,"includeArchived":false},{"owner":false,"here":true,"share":"editor","archived":true,"includeArchived":false}]`) === `[{"role":"admin","listed":true},{"role":"editor","listed":false}]`);
+test(projectAccess(`[{"owner":true,"here":false,"share":"","archived":false,"includeArchived":false}]`) === `[{"role":"","listed":true}]`);
+test(roleAllows(sample("role=editor|minimum=collaborator")) === true);
+test(roleAllows(sample("role=viewer|minimum=collaborator")) === false);
+test(roleAllows(sample("role=stranger|minimum=viewer")) === false);
+test(choiceError(sample("list=roles|value=admin")) === "");
+test(choiceError(sample("list=roles|value=owner")) === "Expected one of viewer, collaborator, editor, admin");
+test(authorError(sample("kind=human|id=b@example.com|user=a@example.com")) === "Author must match the active user");
+test(authorError(sample("kind=bot|bot_id=scout|user=a@example.com")) === "");
+test(authorError(sample("kind=robot|user=a@example.com")) === "Expected one of human, bot");
+test(markError(sample("marked=1")) === "Expected a boolean for marked");
+test(markError(sample("marked=true|tags=true|tags_list=true|tags_filled=false")) === "Expected non-empty text");
+test(recipientError(sample("recipient=..|owner=a")) === "Invalid recipient");
+test(recipientError(sample("recipient=a|owner=a")) === "The owner already has access");
+test(workspaceRoute(sample("method=GET|resource=projects|id=|section=")) === step("list", "", 200));
+test(workspaceRoute(sample("method=POST|resource=projects|id=p|section=shares")) === step("share", "admin", 200));
+test(workspaceRoute(sample("method=PATCH|resource=projects|id=p|section=activity|item=e|action=mark")) === step("mark", "collaborator", 200));
+test(workspaceRoute(sample("method=PUT|resource=projects|id=p|section=")) === step("", "", 405));
+test(workspaceRoute(sample("method=GET|resource=projects|id=p|section=|extra=true")) === step("", "", 404));
+
+// Coding
+test(codingRoute(sample("method=POST|path=jobs/t1/pause")) === `{"found":true,"query":["project"],"fields":[],"sync":"jobs"}`);
+test(codingRoute(sample("method=GET|path=jobs/../secrets")) === `{"found":false,"query":[],"fields":[],"sync":""}`);
+test(codingRoute(sample("method=GET|path=jobs/.hidden")).includes(`"found":false`) === true);
+test(codingRoute(sample("method=DELETE|path=projects/p")).includes(`"found":false`) === true);
+test(codingQuery(sample("names=[1]|names/0=project|allowed=[1]|allowed/0=project|scope=default")) === true);
+test(codingQuery(sample("names=[1]|names/0=token|allowed=[1]|allowed/0=project|scope=default")) === false);
+test(codingQuery(sample("names=[0]|allowed=[0]|scope=../x")) === false);
+test(codingBody(sample("record=true|names=[2]|names/0=action|names/1=approval_id|allowed=[1]|allowed/0=action|path=control")) === true);
+test(codingBody(sample("record=true|reserved=true|names=[0]|allowed=[0]|path=tasks/submit")) === false);
+test(codingBody(sample("record=true|names=[0]|allowed=[0]|path=trust/kill-switch/pause|scope=org")) === false);
+test(codingAccess(sample("signed_in=true|verified=true|viewer=true|method=POST")) === "read_only");
+test(codingAccess(sample("signed_in=true|verified=true|viewer=true|method=GET")) === "");
+test(codingAccess(sample("signed_in=true|verified=false|method=GET")) === "unverified");
+test(codingCredentials(sample("connected=true|readable=true|token=false")) === "core_token_missing");
+test(codingStatus("core_token_rejected") === 403);
+test(codingStatus("anything else") === 500);
+test(codingFailure(sample("status=500|write=true")) === "unconfirmed");
+test(codingFailure(`{"/status":"s3:401","/write":"t"}`) === "core_token_rejected");
+test(codingAccount(sample("provider=github|limited=true|projects=[1]|projects/0=other|scope=default")) === false);
+test(codingAccount(sample("provider=github|limited=true|projects=[1]|projects/0=*|scope=default")) === true);
+
+// Accounts and email
+test(accountRoute("POST /api/auth/signup") === `{"action":"signup","access":"public","managed":true}`);
+test(accountRoute("POST /api/invites") === `{"action":"invite","access":"admin","managed":false}`);
+test(accountRoute("DELETE /api/invites") === `{"action":"","access":"admin","managed":false}`);
+test(accountAdmin(sample("role=admin|sso=false")) === false);
+test(accountAdmin(sample("role=admin|sso=true")) === true);
+test(attemptAllowed(sample("action=login|live=20|matching=9")) === true);
+test(attemptAllowed(sample("action=login|live=20|matching=10")) === false);
+test(attemptAllowed(sample("action=reset|live=20|matching=3")) === false);
+test(attemptAllowed(sample("action=reset|live=4096|matching=0")) === false);
+test(passwordAllowed(sample("text=true|length=11")) === false);
+test(passwordAllowed(sample("text=true|length=12")) === true);
+test(signupRefusal(sample("stage=admit|owner=true|key=false")) === 403);
+test(signupRefusal(sample("stage=claim|owner=true|empty=true|exists=false|pending=true")) === 409);
+test(signupRefusal(sample("stage=store|owner=false|invited=false|exists=false")) === 400);
+test(signupRefusal(sample("stage=store|owner=false|invited=true|exists=false")) === 0);
+test(setupSteps(sample("owner=true|tokens/worker=true|seen/worker=900000|now=1000000")).includes(`"id":"worker","label":"Worker or provider connection","status":"complete"`) === true);
+test(setupSteps(sample("tokens/worker=true|seen/worker=700000|now=1000000")).includes(`"id":"worker","label":"Worker or provider connection","status":"pending"`) === true);
+test(notificationSubject(sample("event=worker_health|detail=")) === "Worker health alert");
+test(notificationSubject(sample("event=other|detail=x")) === "");
+test(preferenceChanges(sample("human_needed=false|bot_activity=1")) === `{"human_needed":false}`);
+test(themeRefusal(sample("verified=true|write=true|site=cross-site|theme=dark")) === 403);
+test(themeRefusal(sample("verified=true|write=true|theme=blue")) === 400);
+test(emailMode(sample("address=true|binding=false|account=true|token=true")) === "rest");
+test(emailMode(sample("address=false|binding=true")) === "outbox");
+test(emailCopy("unknown") === "");
+
+// Sign-up and Turnstile
+test(signupStatus("INVITE_EXHAUSTED") === 410);
+test(signupStatus("ADMIN_UNAVAILABLE") === 503);
+test(signupReply(sample("path=invites/redeem|status=s")) === "ADMIN_UNAVAILABLE");
+test(signupReply(`{"/path":"s14:invites/redeem","/status":"s3:401"}`) === "INVITE_SERVICE_UNAVAILABLE");
+test(signupReply(`{"/path":"s8:waitlist","/status":"s3:400"}`) === "Invalid input");
+test(signupReply(`{"/path":"s14:invites/redeem","/status":"s3:200","/ok":"t","/api_version":"s1:1"}`) === "");
+test(signupReply(`{"/path":"s14:invites/redeem","/status":"s3:404","/error":"s14:INVITE_INVALID"}`) === "INVITE_INVALID");
+test(waitlistRequest(sample("name=Ada|language=es-MX")) === `{"language":"es","source":false}`);
+test(waitlistRequest(sample("name= ")) === "");
+test(waitlistRequest(sample("name=Ada|company=7")) === "");
+test(emailAddress(sample("value=a@b.co")) === true);
+test(emailAddress(sample("value=a@b.")) === false);
+test(emailAddress(sample("value=a@.b")) === false);
+test(emailAddress(sample("value=a@b@c.d")) === false);
+test(turnstileMode(sample("site=true|secret=false|required=")) === "unavailable");
+test(turnstileMode(sample("site=false|secret=false|required=")) === "off");
+test(turnstileInput(sample("mode=ready|length=2049")) === "TURNSTILE_FAILED");
+test(turnstileInput(sample("mode=ready|length=0")) === "TURNSTILE_REQUIRED");
+test(turnstileVerdict(sample("success=true|hostname=Vibe.test|hosts=[1]|hosts/0=vibe.test|expected=login|action=login")) === true);
+test(turnstileVerdict(sample("success=true|hostname=evil.test|hosts=[1]|hosts/0=vibe.test|expected=login|action=login")) === false);
+test(turnstileVerdict(sample("success=true|hostname=vibe.test|hosts=[1]|hosts/0=vibe.test|expected=login|action=signup")) === false);
+
+// Licensing. There is no grace beyond the signed hours.
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("active", true, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=*|hours=1|now=3000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("grace", true, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=*|hours=0|now=2000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("suspended", false, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=86401000|state=active|access=active|trial=true")) === verdictOf("active", true, "1"));
+test(licenseManifest(sample("tenant=t1|tenant_id=t2|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("invalid", false, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=bots|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("invalid", false, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1000|state=active|access=active")) === verdictOf("expired", false, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=suspended_unpaid|access=active")) === verdictOf("suspended_unpaid", false, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active|blocked=true")) === verdictOf("suspended", false, "null"));
+test(licenseReply(sample("action=checkin|status=402")) === "blocked");
+test(licenseReply(sample("action=checkin|status=200|ok=false")) === "invalid");
+test(licenseReply(sample("action=redeem|status=200|code=LICENSE_SUSPENDED|record=true")) === "suspended");
+test(licenseReply(sample("action=redeem|status=503")) === "unavailable");
+test(serviceUrl(sample("protocol=http:|hostname=localhost|local=false")) === false);
+test(serviceUrl(sample("protocol=http:|hostname=localhost|local=true")) === true);
+test(serviceUrl(sample("protocol=http:|hostname=example.com|local=true")) === false);
+test(serviceUrl(sample("protocol=https:|hostname=example.com|credentials=true")) === false);
+test(checkInReady(sample("key=true|admin=true|public_key=false")) === "invalid");
+test(credentialShape(sample("filled=true|length=8193")) === false);
+test(licenseAnswer(sample("requested=200|status=missing_key")) === 402);
+test(licenseAnswer(sample("status=unavailable")) === 503);
+test(licenseDenial("unavailable") === `{"status":503,"code":"LICENSE_REQUIRED","key":"license.denied"}`);
+test(licenseDenial("suspended_unpaid") === `{"status":402,"code":"LICENSE_SUSPENDED","key":"license.unpaid"}`);
+
+// Core sign-in
+test(ssoStatus("ACCOUNT_CONFLICT") === 409);
+test(ssoIssuer("https://core.test") === true);
+test(ssoIssuer("http://core.test") === false);
+test(ssoIssuer("http://localhost.evil.test") === false);
+test(ssoIssuer("http://a.localhost:8787") === true);
+test(ssoCookie(sample("kind=session|set=false|secure=true")) === "; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure");
+test(ssoCookie(sample("kind=local|set=true|secure=false")) === "; Path=/; HttpOnly; SameSite=Strict");
+test(ssoClaims(sample("three=true|alg=RS256|typ=JWT|wanted=JWT|iss=https://c.test|issuer=https://c.test|aud=vibe|client=vibe|exp=1000|iat=900|now=1000")) === true);
+test(ssoClaims(sample("three=true|alg=none|typ=JWT|wanted=JWT|iss=https://c.test|issuer=https://c.test|aud=vibe|client=vibe|exp=1000|iat=900|now=1000")) === false);
+test(ssoClaims(sample("three=true|alg=RS256|typ=JWT|wanted=JWT|iss=https://c.test|issuer=https://c.test|aud=bots|client=vibe|exp=1000|iat=900|now=1000")) === false);
+test(ssoClaims(sample("three=true|alg=RS256|typ=JWT|wanted=JWT|iss=https://c.test|issuer=https://c.test|aud=vibe|client=vibe|exp=970|iat=900|now=1000")) === false);
+test(ssoClaims(sample("three=true|alg=RS256|typ=JWT|wanted=JWT|iss=https://c.test|issuer=https://c.test|aud=vibe|client=vibe|exp=2000|iat=1030|now=1000")) === false);
+test(ssoAccess(sample("core_role=member|app_role=none|permissions=[1]|permissions/0=bots:chat")) === `{"allowed":false,"role":"viewer"}`);
+test(ssoAccess(sample("core_role=member|app_role=none|permissions=[1]|permissions/0=vibe:code")) === `{"allowed":true,"role":"member"}`);
+test(ssoAccess(sample("core_role=owner|permissions=[0]")) === `{"allowed":true,"role":"owner"}`);
+test(readOnly(sample("sso=false|role=viewer")) === false);
+test(readOnly(sample("sso=true|role=viewer")) === true);
+test(ssoIdentity(sample("email=not an email|username=ada|sub=u1")) === "username");
+test(ssoIdentity(sample("email=a@b.co|username=ada|sub=u1")) === "email");
+test(ssoIdentity(sample("username=ada@b.co|sub=u1")) === "sub");
+test(ssoSession(sample("sid=true|revoked=false|age=14999")) === "current");
+test(ssoSession(sample("sid=true|revoked=false|age=15000")) === "check");
+test(ssoSession(sample("sid=true|revoked=true|age=1")) === "ended");
+test(ssoSession(sample("sid=false")) === "none");
+test(ssoOutage(sample("status=400|error=invalid_client")) === true);
+test(ssoExchange(sample("error=mfa_required|refused=INVALID_LOGIN")) === "MFA_REQUIRED");
+test(ssoCallback(sample("state=false|code=true")) === "SIGN_IN_FAILED");
+test(ssoLogoutToken(sample("sid=s1|nonce=true|event=true")) === false);
+test(ssoLogoutToken(sample("sid=s1|nonce=false|event=true")) === true);
+
+// Trust & Guardrails
+test(sameOrigin(sample("site=cross-site|expected=[0]")) === false);
+test(sameOrigin(sample("origin=https://evil.test|expected=[1]|expected/0=https://vibe.test")) === false);
+test(sameOrigin(sample("site=same-origin|origin=https://vibe.test|expected=[1]|expected/0=https://vibe.test")) === true);
+test(trustCode("carplay_forbidden") === "carplay_forbidden");
+test(trustCode("<script>") === "unavailable");
+test(trustDiscovery(sample("block={}|block/api_version=v1|block/base=/api/trust|block/audit=true|block/undo=1")) === `{"schedules":false,"valid":true,"flags":["audit"]}`);
+test(trustDiscovery(sample("block={}|block/api_version=v2|block/base=/api/trust|block/audit=true")) === `{"schedules":false,"valid":false,"flags":[]}`);
+test(trustCredential(sample("token=true|role=member")) === "personal");
+test(trustCredential(sample("token=false|role=member|connected=true|service=true")) === "forbidden");
+test(trustCredential(sample("token=false|role=owner|connected=true|service=true")) === "service");
+test(trustCredential(sample("bot= |token=true|role=owner")) === "forbidden");
+test(trustRoute(sample("method=GET|path=usage")) === trustStep("read", "hard_caps", "bot_id", false));
+test(trustRoute(sample("method=GET|path=leases")) === trustStep("missing", "", "", false));
+test(trustRoute(sample("method=POST|path=leases")) === trustStep("missing", "", "", false));
+test(trustRoute(sample("method=POST|path=actions/commit")) === trustStep("missing", "", "", false));
+test(trustRoute(sample("method=POST|path=breakers/b1/reset")) === trustStep("record", "circuit_breakers", "", true));
+test(trustRoute(sample("method=POST|path=kill-switch/resume")) === trustStep("stop", "kill_switch", "", true));
+test(stopScope(sample("scope=bot")) === false);
+test(stopScope(sample("scope=user")) === true);
+test(trustOutcome(sample("decision=allow|commit=true")) === `{"status":502,"code":"unavailable"}`);
+test(trustOutcome(sample("decision=allow|commit=true|audit_id=a1")) === `{"status":0,"code":""}`);
+test(trustOutcome(sample("decision=deny|code=cap_exceeded")) === `{"status":429,"code":"cap_exceeded"}`);
+test(trustOutcome(sample("decision=approval_required")) === `{"status":409,"code":"approval_required"}`);
+test(trustAttribution(sample("bot=scout|bot_id=other")) === false);
+test(trustAttribution(sample("bot=scout|author_bot=scout")) === true);
+test(trustAttribution(sample("bot=|origin=bots")) === false);
+test(trustAttribution(sample("bot=scout|lease=true")) === false);
+test(trustSignal(sample("status=429|running=true")) === "error");
+test(trustSignal(sample("status=429|running=false")) === "invariant");
+test(trustUsage(sample("method=POST|local=false|calls=2|action=github.merge")) === `{"tool_calls":2,"outbound_actions":1}`);
+test(trustRisk(sample("local=true|bridge=false|section=shares|risk_tier=low_risk")) === "high_risk");
+
+// Schedules
+test(repositoryName(sample("value= blasto/vibe ")) === true);
+test(repositoryName(sample("value=blasto/../vibe")) === false);
+test(repositoryName(sample("value=./vibe")) === false);
+test(scheduleRoute(sample("method=POST|path=/api/projects/p1/schedules/s1/run")) === scheduleStep(true, false, "p1", "s1", "run"));
+test(scheduleRoute(sample("method=GET|path=/api/projects/p1/schedules/s1/run")) === scheduleStep(false, false, "", "", ""));
+test(scheduleRoute(sample("method=POST|path=/api/schedules")) === scheduleStep(false, true, "", "", ""));
+test(scheduleUser(sample("verified=true|email=a@example.com")) === true);
+test(scheduleUser(sample("verified=true|email=a/b@example.com")) === false);
+test(scheduleOwned(sample("user=a|owner=b|kind=vibe|id=s1")) === false);
+test(scheduleOwned(sample("user=a|owner=a|kind=vibe|id=s1|project=p1|wanted=p1")) === true);
+test(schedulePlan(sample("editing=true|preset=daily_bug_review")).includes(`"ok":false`) === true);
+test(schedulePlan(sample("editing=false|preset=daily_bug_review")) === `{"ok":true,"name":true,"trigger":true,"task":true,"preset":true}`);
+test(schedulePlan(sample("editing=true|touches_task=false")).includes(`"ok":false`) === true);
+test(scheduleStatus("deleted") === false);
+test(scheduleId("-run.1") === true);
+test(scheduleTask(sample("prompt=Review|preset=true")) === false);
+
+// App switcher
+test(switcherOrigin(sample("value=https://core.blasto.dev/|protocol=https:|hostname=core.blasto.dev|port=")) === true);
+test(switcherOrigin(sample("value=https://core.example.com|protocol=https:|hostname=core.example.com|port=")) === false);
+test(switcherOrigin(sample("value=https://core.blasto.dev/path|protocol=https:|hostname=core.blasto.dev|port=")) === false);
+test(switcherOrigin(sample("value=http://localhost:3000|protocol=http:|hostname=localhost|port=x|local=false")) === false);
+test(switcherOrigin(sample("value=http://localhost:3000|protocol=http:|hostname=localhost|port=x|local=true")) === true);
+test(siblingDomain("vibe.dev.blasto.dev:443") === "dev.blasto.dev");
+test(siblingDomain("notblasto.dev") === "");
+test(licensedApps(sample("valid=true|status=active|products=[2]|products/0=vibe|products/1=core")) === `["core","vibe","admin"]`);
+test(licensedApps(sample("valid=true|status=active|mode=offline|products=[1]|products/0=*")) === "[]");
+test(entitledApps(sample("operator=false|user=[1]|user/0=vibe")) === `["vibe"]`);
+
+// Help
+test(helpRoute(sample("method=POST|path=/api/help/ask")) === "ask");
+test(helpQuestion(sample("messages=[1]|messages/0/role=user|messages/0/length=5|platform=web|page=true")) === true);
+test(helpQuestion(sample("messages=[1]|messages/0/role=assistant|messages/0/length=5|platform=web|page=true")) === false);
+test(helpQuestion(sample("messages=[1]|messages/0/role=user|messages/0/length=4001|platform=web|page=true")) === false);
+test(helpReply(sample("status=200|ok=true|ai_configured=true|answer=true")) === "answer");
+test(helpReply(sample("status=403|api_version=v1|refused=true")) === "refused");
+test(helpReply(sample("status=500")) === "none");
+test(helpRank("10 10 10 10\n0 2 0 0") === "[1]");
+test(helpRank("10 10 10 10") === "[0,1,2]");
+test((Math.abs(ln(10.0) - 2.302585092994046) < 0.000000000001) === true);
+
+// Project trees and notifications
+test(shortId("room-1") === true);
+test(shortId("Room") === false);
+test(safePath("art/logo.png") === true);
+test(safePath("art/../logo.png") === false);
+test(safePath("c:logo.png") === false);
+test(safePath("/logo.png") === false);
+test(lineName(" ") === false);
+test(assetProblem(sample("asset={}")) === invalidAsset());
+test(projectProblem(`{"/project":"o5","/project/id":"s1:a","/project/name":"s1:A","/project/subprojects":"a0","/project/assets":"a0","/project/references":"a0","/seen":"f"}`) === "");
+test(projectProblem(`{"/project":"o5","/project/id":"s1:a","/project/name":"s1:A","/project/subprojects":"a0","/project/assets":"a0","/project/references":"a0","/seen":"t"}`) === invalidProject());
+test(registrationProblem(sample("row/kind=sms")) === "Use a listed registration kind.");
+test(notificationProblem(`{"/row":"o3","/row/id":"s1:n","/row/projectId":"s1:p","/row/title":"s2:Hi"}`) === "");
+test(notificationProblem(`{"/row":"o3","/row/id":"s1:n","/row/projectId":"s1:p","/row/title":"s2:Hi","/createdAt":"n1.5"}`) === "Use createdAt in whole milliseconds since 1970.");
+
+// Source control
+test(vcsHost(sample("host=github.com|api=api.cursor.com")) === "github");
+test(vcsHost(sample("host=evil.test|api=api.cursor.com")) === "");
+test(vcsHost(sample("api=api.cursor.com")) === "");
+test(vcsRemote(sample("protocol=https:|username=git|password=true")) === false);
+test(vcsPath(sample("provider=origin|path=/codebase/acme/app.git")) === `["acme","app"]`);
+test(vcsPath(sample("provider=github|path=/acme/app/tree")) === "");
+test(vcsSegment("..") === false);
+test(vcsRoute(sample("method=POST|path=/api/vcs/pulls/7/merge")) === vcsStep(200, "merge", "7"));
+test(vcsRoute(sample("method=GET|path=/api/vcs/pulls/7/merge")) === vcsStep(405, "late", "7"));
+test(vcsRoute(sample("method=GET|path=/api/vcs/secrets")) === vcsStep(404, "", ""));
+test(vcsPlan(sample("kind=merge|repo=github:a/b")) === `{"action":"github.merge","calls":2}`);
+test(vcsPlan(sample("kind=review|repo=bitbucket:a/b|body=x|event=approve")) === `{"action":"vcs.review","calls":2}`);
+test(pullNumber("07") === false);
+test(runId("{ab-12}") === true);
+test(runId("a/b") === false);
+test(vcsMerge(sample("provider=origin|gateway=false|strategy=rebase")).includes("422") === true);
+test(vcsMerge(sample("provider=bitbucket|strategy=rebase")).includes("rebase_fast_forward") === true);
+test(vcsMergeable(sample("state=open|detail=dirty|mergeable=true")) === "false");
+test(vcsMergeable(sample("state=open|mergeable=null")) === "null");
+test(vcsApproved(sample("mergeable=true|sha=a|wanted_sha=b|base=main|wanted_base=main")) === false);
+test(vcsApproved(sample("mergeable=true|sha=a|wanted_sha=a|base=main|wanted_base=main")) === true);
+test(vcsBinding(sample("product=core|workspace=w|protocol=http:")) === "Expected HTTPS workspace URL");
+
+// Context, ideas and the project bridge
+test(contextPriority(sample("operation=shop.price.v1|cents=999|pct=15")) === 2);
+test(contextPriority(sample("operation=shop.price.v1|cents=4294967295|pct=100")) === 3);
+test(contextAsk(sample("operation=shop.price.v1|cents=50|pct=1")) === "How should the shop round half a cent when a 50-cent order is 1% off?");
+test(contextAsk(sample("operation=room.seats.v1|guests=1")) === "What should the app show for 1 guest?");
+test(withinRange(sample("value=6|min=0|max=5")) === false);
+test(utcShape("2026-12-22T10:00:00Z") === true);
+test(utcShape("2026-12-22") === false);
+test(contextNewer(sample("new/version=2|old/version=1")) === true);
+test(contextNewer(sample("new/version=1|old/version=1|new/time=5|old/time=5|new/active=false|old/active=true")) === true);
+test(contextNewer(sample("new/version=1|old/version=1|new/time=5|old/time=5|new/active=true|old/active=true")) === false);
+test(contextPeer(sample("value=https://core.test?x|parses=true")) === false);
+test(systemContextRoute(sample("method=DELETE|path=/api/context/system/e1")) === routeStep("forget", "e1"));
+test(systemContextRoute(sample("method=GET|path=/api/context/system")) === routeStep("list", ""));
+test(ideaArea("/api/worksheets-old") === "");
+test(ideaRoute(sample("method=POST|path=/api/idea-generator/sessions/i1/refine")) === routeStep("refine", "i1"));
+test(ideaGate(sample("action=answer|question=true|question_id=q1|same=false")) === "question_mismatch");
+test(worksheetRoute(sample("method=POST|path=/api/worksheets/w1/submit")) === routeStep("submit", "w1"));
+test(bridgeRoute(sample("method=POST|path=/api/vibe/projects/p1/actions")) === routeStep("queue", "p1"));
+test(bridgeRoute(sample("method=DELETE|path=/api/vibe/projects/p1")) === routeStep("", "p1"));
+test(bridgeAction("delete_everything") === "");
+
+// Recovery, storage and sample models
+test(stateProblem(sample("record=true|version=0")) === "");
+test(stateProblem(sample("record=true|version=0|signed=true")) === "State checksum mismatch");
+test(stateProblem(sample("record=true|version=1")) === "State checksum mismatch");
+test(stateProblem(sample("record=true|version=1|signed=true|matches=true")) === "");
+test(stateProblem(sample("record=true|version=-1")) === "Invalid state");
+test(stateProblem(`{}`) === "Invalid state");
+test(migrationProblem(`{"/version":"i2","/target":"i1","/settings":"t","/changed":"a0"}`) === "Unsupported newer schema");
+test(migrationProblem(`{"/version":"i0","/target":"i1","/settings":"f","/changed":"a0"}`) === "Invalid settings");
+test(migrationProblem(`{"/version":"i0","/target":"i1","/settings":"t","/changed":"a0"}`) === "");
+test(migrationProblem(`{"/version":"i1","/target":"i2","/settings":"t","/changed":"a1","/changed/0":"o3","/changed/0/removed":"t","/changed/0/contracted":"t","/changed/0/retired":"t"}`) === "");
+test(migrationProblem(`{"/version":"i1","/target":"i2","/settings":"t","/changed":"a1","/changed/0":"o3","/changed/0/removed":"t","/changed/0/contracted":"t","/changed/0/retired":"f"}`) === "Incompatible migration");
+test(migrationProblem(`{"/version":"i0","/target":"i1","/settings":"t","/changed":"A"}`) === "Incompatible migration");
+test(snapshotId("abc") === false);
+test(migrationStatus(sample("version=2|target=1")) === "unsupported");
+test(migrationStatus(sample("version=null|target=1")) === "invalid");
+test(recoveryBoot(sample("crashes=3")) === "crash_loop");
+test(recoveryBoot(sample("crashes=2")) === "migrate");
+test(journalValid(sample("safe_mode=false|recovery_status=ready|crashes=true|last_known_good_snapshot=null")) === true);
+test(journalValid(sample("safe_mode=false|recovery_status=ready|crashes=true|last_known_good_snapshot=x")) === false);
+test(storageValue("connection_env", "DB_URL", false) === true);
+test(storageValue("connection_env", "mysql://user:secret@host", false) === false);
+test(storageValue("endpoint", "https://user@host", true) === false);
+test(storageChecks(`{"/config/record":"t","/config/count":"i1","/config/database":"o3","/config/database/record":"t","/config/database/count":"i1","/config/database/provider":"s5:local"}`) === `[{"field":"config","ok":true},{"field":"database.provider","ok":true},{"field":"database.fields","ok":true},{"field":"object_storage.provider","ok":false}]`);
+test(databaseChoice(sample("vibe=|shared=d1|worker=false")) === "ignored");
+test(databaseChoice(sample("vibe=mysql|shared=d1")) === "mysql");
+test(databaseChoice(sample("vibe=|shared=postgres")) === "refused");
+test(databaseProblem(sample("provider=mysql|mysql_url=true")) === "");
+test(modelPick(sample("flow=code|model=auto|voice=auto")).includes(`"id":"claude/sonnet","family":"claude","speed":"standard","flow":"code"`) === true);
+test(modelPick(sample("flow=code|model=claude/unknown|voice=auto")) === "");
+test(reviewTopics(`{"/replies":"a1","/replies/0":"o1","/replies/0/topic":"s8:existing"}`) === "existing");
+test(reviewTopics(`{"/replies":"a0"}`) === "invalid");

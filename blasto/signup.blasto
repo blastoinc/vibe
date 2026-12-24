@@ -1,0 +1,55 @@
+// Invite-only sign-up and waitlist rules. Invite codes and the service secret stay in the host.
+import { parsed, given, yes, text, units, is, isText, choice, filled, trimmed, spaces, hasAny, partCount, part } from "./facts.blasto";
+
+export function waitlistPath(path: string): boolean { return path === "/api/waitlist" || path === "/api/v1/waitlist"; }
+
+export function inviteErrors(): string { return "INVITE_REQUIRED INVITE_INVALID INVITE_REVOKED INVITE_EXPIRED INVITE_EXHAUSTED"; }
+
+/// The HTTP status of a sign-up error.
+export function signupStatus(code: string): u32 {
+    return match (code) {
+        "INVITE_REQUIRED" | "Invalid input" => 400,
+        "INVITE_INVALID" => 404,
+        "INVITE_REVOKED" | "INVITE_EXPIRED" | "INVITE_EXHAUSTED" => 410,
+        "RATE_LIMITED" => 429,
+        _ => 503
+    };
+}
+
+/// The error in a reply from Blasto Admin, or nothing when it succeeded.
+export function signupReply(input: string): string {
+    const m = parsed(input);
+    const redeem = is(m, "/path", "invites/redeem");
+    const status = text(m, "/status");
+    if (status === "429") { return "RATE_LIMITED"; }
+    if (redeem && (status === "401" || status === "503")) { return "INVITE_SERVICE_UNAVAILABLE"; }
+    if (status === "200" && yes(m, "/ok") && is(m, "/api_version", "1")) { return ""; }
+    if (choice(m, "/error", inviteErrors())) { return text(m, "/error"); }
+    return !redeem && status === "400" ? "Invalid input" : "ADMIN_UNAVAILABLE";
+}
+
+/// English or Spanish from a language tag, or nothing for any other language.
+export function language(tag: string): string {
+    const primary = part(trimmed(tag).toLowerCase(), "-", 0);
+    return primary === "en" || primary === "es" ? primary : "";
+}
+
+/// Checks a waitlist request and fills in its language and source. An empty answer refuses it.
+export function waitlistRequest(input: string): string {
+    const m = parsed(input);
+    for (const key of ["name", "company", "use_case", "language", "source"]) {
+        if (given(m, "/" + key) && !isText(m, "/" + key)) { return ""; }
+    }
+    if (!filled(m, "/name")) { return ""; }
+    const known = language(text(m, "/language"));
+    return `{"language":"${known === "" ? "en" : known}","source":${filled(m, "/source")}}`;
+}
+
+/// One plain address with a dot in its domain, up to 254 characters.
+export function emailAddress(input: string): boolean {
+    const m = parsed(input);
+    const value = text(m, "/value");
+    if (units(m, "/value") > 254 || hasAny(value, spaces() + "<>;,") || partCount(value, "@") !== 2) { return false; }
+    const domain = part(value, "@", 1);
+    return part(value, "@", 0) !== "" && domain.chars() >= 3 && domain.slice(1, domain.chars() - 1).includes(".");
+}

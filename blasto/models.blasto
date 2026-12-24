@@ -1,0 +1,57 @@
+// Model choices for the offline sample reviewer and the topics it may raise.
+import { parsed, text, units, amount, item, choice, isList, quoted } from "./facts.blasto";
+import { exactly } from "./projects.blasto";
+
+/// Family, model and speed. Speeds match the low, medium and high tiers in the Blasto Core presets.
+export function chatModels(): string {
+    return "claude/haiku fast,claude/sonnet standard,claude/opus deep,codex/gpt-6-luna fast,codex/gpt-6.2-sol deep," +
+        "gemini/flash-lite fast,gemini/flash standard,gemini/pro deep";
+}
+
+/// Core has no voice model defaults yet, so these are Vibe's own.
+export function voiceModels(): string {
+    return "openai/gpt-realtime-mini fast,openai/gpt-realtime standard,gemini/gemini-live-2.5-flash-native-audio fast," +
+        "elevenlabs/eleven_flash_v2_5 fast,elevenlabs/eleven_multilingual_v2 standard,elevenlabs/eleven_v3 deep";
+}
+
+/// What auto means. Chat and voice favor a fast reply, code a standard model.
+export function autoModel(flow: string): string {
+    return match (flow) { "chat" | "voice" => "claude/haiku", "code" => "claude/sonnet", _ => "" };
+}
+
+export function modelRow(list: string, selection: string, auto: string, flow: string): string {
+    const wanted = selection === "auto" ? auto : selection;
+    for (const row of list.split(",")) {
+        const cells: string[] = row.split(" ");
+        if (cells[0] !== wanted) { continue; }
+        const family: string[] = wanted.split("/");
+        const extra = flow === "" ? "" : `,"flow":"${flow}"`;
+        return `{"selection":${quoted(selection)},"id":"${wanted}","family":"${family[0]}","speed":"${cells[1]}"${extra}}`;
+    }
+    return "";
+}
+
+/// The chat and voice models for a selection, or nothing when one is unknown.
+export function modelPick(input: string): string {
+    const m = parsed(input);
+    const flow = text(m, "/flow");
+    const auto = autoModel(flow);
+    if (auto === "") { return ""; }
+    const model = modelRow(chatModels(), text(m, "/model"), auto, flow);
+    const voice = modelRow(voiceModels(), text(m, "/voice"), "openai/gpt-realtime-mini", "");
+    return model === "" || voice === "" ? "" : `{"model":${model},"voice":${voice}}`;
+}
+
+/// Saved replies hold 1 to 8 known topics: invalid, existing when one names a connected account, or quiet.
+export function reviewTopics(input: string): string {
+    const m = parsed(input);
+    const count = units(m, "/replies");
+    if (!isList(m, "/replies") || count < 1 || count > 8) { return "invalid"; }
+    let answer = "quiet";
+    for (let i: i64 = 0; i < count; i++) {
+        const row = item("/replies", i);
+        if (!exactly(m, row, "topic") || !choice(m, row + "/topic", "existing schedule none")) { return "invalid"; }
+        if (text(m, row + "/topic") === "existing") { answer = "existing"; }
+    }
+    return answer;
+}

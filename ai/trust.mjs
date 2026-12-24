@@ -1,15 +1,14 @@
 import { denial, suspension } from "./check-in.mjs";
 import { digest, sessionUser } from "./accounts.mjs";
 import { readOnly } from "./core-sso.mjs";
+import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 
 const base = "/api/trust";
-const flags = ["risk_tiers", "approvals", "hard_caps", "audit", "undo", "scoped_leases",
-  "secret_redaction", "kill_switch", "dry_run", "circuit_breakers"];
-const codes = ["invalid_request", "unauthorized", "forbidden", "carplay_forbidden", "invalid_lease",
-  "not_found", "approval_required", "approval_invalid", "paused", "breaker_open", "undo_unavailable", "cap_exceeded"];
-const pick = (data, names) => Object.fromEntries(names.filter(k => Object.hasOwn(data, k)).map(k => [k, data[k]]));
+// blasto/trust.blasto owns the flags, codes, routes and decisions. Leases and tokens stay here.
+const names = catalog("trustCatalog");
+const pick = (data, keys) => Object.fromEntries(keys.filter(k => Object.hasOwn(data, k)).map(k => [k, data[k]]));
 const object = value => value && typeof value === "object" && !Array.isArray(value);
 const text = value => typeof value === "string" && value.trim();
 const surface = "vibe";
@@ -21,8 +20,8 @@ export class TrustError extends Error {
   constructor(status = 502, code, details = {}) {
     super();
     this.status = status;
-    this.code = codes.includes(code) ? code : "unavailable";
-    this.details = pick(details, ["approval", "alerts", "headroom", "frozen", "metric", "mfa"]);
+    this.code = typeof code === "string" ? plain("trustCode", code) : "unavailable";
+    this.details = pick(details, names.details);
   }
 }
 
@@ -36,11 +35,9 @@ export function trustFailure(error, headers) {
 }
 
 export function checkWrite(headers, env) {
-  const origin = headers.get("origin");
-  const site = headers.get("sec-fetch-site");
   const expected = env.VIBE_URL ? [new URL(env.VIBE_URL).origin] :
     ["https://", "http://"].map(protocol => protocol + headers.get("host"));
-  if ((site && !["same-origin", "none"].includes(site)) || (origin && !expected.includes(origin))) {
+  if (!holds("sameOrigin", { site: headers.get("sec-fetch-site"), origin: headers.get("origin") || undefined, expected })) {
     throw new TrustError(403, "forbidden");
   }
 }
@@ -51,8 +48,8 @@ export async function coreRequest({ env = process.env, send = fetch }, path,
   { token, body, origin = surface, method = body ? "POST" : "GET", userId, timeout = 10000 } = {}) {
   try {
     const url = new URL(coreUrl(env).replace(/\/+$/, "") + path);
-    if (url.username || url.password || (url.protocol !== "https:" && !(url.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) throw new TrustError();
+    if (!holds("serviceUrl", { protocol: url.protocol, hostname: url.hostname, local: true,
+      credentials: !!(url.username || url.password) })) throw new TrustError();
     const headers = { "X-Blasto-Surface": origin };
     if (userId) headers["X-Blasto-User-Id"] = userId;
     if (token) headers.Authorization = "Bearer " + token;
@@ -73,13 +70,12 @@ export async function discoverCore(options) {
   if (response.status === 404) return {};
   const info = await response.json().catch(() => null);
   if (!response.ok || !object(info) || info.ok === false) throw new TrustError();
-  const block = info.capabilities?.trust_guardrails;
-  const schedules = info.capabilities?.schedules === true && info.capabilities.schedules_api_version === "v1";
+  const { trust_guardrails: block, schedules: scheduled, schedules_api_version: schedules_version } = info.capabilities ?? {};
+  const { schedules, valid, flags } = verdict("trustDiscovery", { schedules: scheduled, schedules_version,
+    block: block && pick(Object(block), ["api_version", "base", ...names.flags]) });
+  if (!valid) throw new TrustError();
   if (!block) return { schedules };
-  if (block.api_version !== "v1" || block.base !== base) throw new TrustError();
-  const result = { api_version: "v1", base };
-  for (const key of flags) if (block[key] === true) result[key] = true;
-  return { schedules, trust_guardrails: result };
+  return { schedules, trust_guardrails: { api_version: "v1", base, ...Object.fromEntries(flags.map(key => [key, true])) } };
 }
 
 export async function discoveryWithTrust(data, options = {}) {
@@ -102,12 +98,11 @@ async function client(headers, options) {
     token = JSON.parse(env.VIBE_CORE_USER_TOKENS || "{}")[user.email];
     bot = JSON.parse(env.VIBE_CORE_BOTS || "{}")[user.email];
   } catch { throw new TrustError(); }
-  if (bot !== undefined && !text(bot)) throw new TrustError(403, "forbidden");
-  if (!text(token)) {
-    const service = env.CORE_API_TOKEN || env.VIBE_CORE_TOKEN;
-    if (!["owner", "admin"].includes(user.role) || !coreUrl(env) || !text(service)) {
-      throw new TrustError(403, "forbidden");
-    }
+  const service = env.CORE_API_TOKEN || env.VIBE_CORE_TOKEN;
+  const credential = ask("trustCredential", { bot, token: !!text(token), role: user.role, connected: !!coreUrl(env),
+    service: !!text(service) });
+  if (credential === "forbidden") throw new TrustError(403, "forbidden");
+  if (credential === "service") {
     token = service;
     userId = user.email;
   }
@@ -131,24 +126,16 @@ async function client(headers, options) {
 }
 
 // No general Core proxy. Lease and commit endpoints are only reachable by the executor below.
-const reads = {
-  approvals: ["approvals", "status", "bot", "user", "risk_tier"],
-  caps: ["hard_caps"], usage: ["hard_caps", "bot_id"], breakers: ["circuit_breakers"],
-  "kill-switch": ["kill_switch"],
-  audit: ["audit", "actor", "bot", "tenant", "action", "risk_tier", "surface", "from", "to", "q", "limit"],
-};
-reads["audit/export"] = [...reads.audit, "format"];
-
 async function management(req, options, features) {
   const url = new URL(req.url);
   let path = url.pathname.slice(base.length + 1);
   const { call, user } = await client(req.headers, options);
-  const enabled = key => {
-    if (!features?.[key]) throw new TrustError(404, "not_found");
-  };
-  if (req.method === "GET" && Object.hasOwn(reads, path)) {
-    const [flag, ...keys] = reads[path];
-    enabled(flag);
+  const { kind, flag, keys, reason } = verdict("trustRoute", { method: req.method, path });
+  function enabled() {
+    if (kind === "missing" || !features?.[flag]) throw new TrustError(404, "not_found");
+  }
+  if (kind === "read") {
+    enabled();
     const query = new URLSearchParams(pick(Object.fromEntries(url.searchParams), keys));
     return call(path + (query.size ? "?" + query : ""));
   }
@@ -158,34 +145,24 @@ async function management(req, options, features) {
   const body = await req.json().catch(() => null);
   if (!object(body)) throw new TrustError(400, "invalid_request");
   const surface = requestSurface(req.headers, body);
-  if (path === "dry-run") {
-    enabled("dry_run");
-    return call(path, { ...pick(body, ["action", "payload", "bot_id", "task_id", "store_id", "org_id",
-      "usage", "risk_tier"]), surface });
+  if (kind === "dry") {
+    enabled();
+    return call(path, { ...pick(body, names.dry_run), surface });
   }
   if (readOnly(user, options.env ?? process.env)) throw new TrustError(403, "forbidden");
   const input = { surface };
-  if (body.reason !== undefined) {
-    if (typeof body.reason !== "string" || body.reason.length > 1000) throw new TrustError(400, "invalid_request");
-    input.reason = body.reason.trim();
-  }
-  if (path === "kill-switch/pause" || path === "kill-switch/resume") {
-    enabled("kill_switch");
-    if (!["bot", "user", "store", "org"].includes(body.scope)) throw new TrustError(400, "invalid_request");
+  if (!holds("trustReason", { reason: body.reason })) throw new TrustError(400, "invalid_request");
+  if (body.reason !== undefined) input.reason = body.reason.trim();
+  enabled();
+  if (kind === "stop") {
+    if (!holds("stopScope", { scope: body.scope, scope_id: body.scope_id })) throw new TrustError(400, "invalid_request");
     input.scope = body.scope;
-    if (body.scope !== "user") {
-      if (!text(body.scope_id)) throw new TrustError(400, "invalid_request");
-      input.scope_id = body.scope_id;
-    }
+    if (body.scope !== "user") input.scope_id = body.scope_id;
   } else {
-    const match = /^(approvals|breakers|audit)\/([^/]+)\/(approve|deny|reset|undo)$/.exec(path);
-    if (!match) throw new TrustError(404, "not_found");
-    const [, group, encoded, verb] = match;
-    enabled({ "approvals/approve": "approvals", "approvals/deny": "approvals",
-      "breakers/reset": "circuit_breakers", "audit/undo": "undo" }[group + "/" + verb]);
+    const [group, encoded, verb] = path.split("/");
     path = group + "/" + encodeURIComponent(decodeURIComponent(encoded)) + "/" + verb;
   }
-  if (/\/(reset|resume)$/.test(path) && !input.reason) throw new TrustError(400, "invalid_request");
+  if (reason && !input.reason) throw new TrustError(400, "invalid_request");
   return call(path, input);
 }
 
@@ -215,10 +192,9 @@ export async function serveTrust(req, res, url, options) {
 }
 
 function allowed(result, commit = false) {
-  if (result.decision === "allow" && (!commit || text(result.audit_id))) return;
-  const code = result.code || result.decision;
-  if (!codes.includes(code)) throw new TrustError();
-  throw new TrustError(code === "cap_exceeded" ? 429 : code === "forbidden" ? 403 : 409, code, result);
+  const { decision, audit_id, code } = result;
+  const outcome = verdict("trustOutcome", { decision, audit_id, code, commit });
+  if (outcome.status) throw new TrustError(outcome.status, outcome.code, outcome.code === "unavailable" ? {} : result);
 }
 
 async function reserve(call, features, action, approval_id, execute) {
@@ -232,7 +208,7 @@ async function reserve(call, features, action, approval_id, execute) {
   }
   if (!action.bot_id) return dispatch();
   if (!features.scoped_leases) throw new TrustError(403, "invalid_lease");
-  const context = { ...pick(action, ["bot_id", "task_id", "store_id", "org_id", "surface"]),
+  const context = { ...pick(action, names.lease),
     scopes: [action.action.replace(".", ":")] };
   const { lease, lease_token } = await call("leases", { ...context, ttl_seconds: 60 });
   if (!text(lease_token) || !text(lease?.id)) throw new TrustError(403, "invalid_lease");
@@ -258,8 +234,9 @@ export async function guarded(req, options, { action, input, validate, calls = 1
   const headers = new Headers(req.headers);
   checkWrite(headers, options.env ?? process.env);
   const { call, bot, user } = await client(headers, options);
-  const signal = async signal => {
+  const signal = async (status, running) => {
     if (bot && features.circuit_breakers) {
+      const signal = ask("trustSignal", { status, running });
       await call("breakers/signals", { bot_id: bot, service: "vibe", signal, source: surface }).catch(() => {});
     }
   };
@@ -267,10 +244,9 @@ export async function guarded(req, options, { action, input, validate, calls = 1
   const { approval_id, task_id, store_id, org_id, risk_tier, ...body } = input;
   const bridge = url.pathname.startsWith("/api/vibe/");
   try {
-    if ((body.bot_id && body.bot_id !== bot) || (body.author?.bot_id && body.author.bot_id !== bot) ||
-        (!bot && (body.origin === "bots" || body.author?.kind === "bot" || body.context?.bot_id ||
-          body.context?.origin === "bots")) ||
-        Object.hasOwn(body, "lease_token")) throw new TrustError(403, "forbidden");
+    if (!holds("trustAttribution", { bot: bot ?? "", lease: Object.hasOwn(body, "lease_token"), bot_id: body.bot_id,
+      origin: body.origin, author_bot: body.author?.bot_id, author_kind: body.author?.kind,
+      context_bot: body.context?.bot_id, context_origin: body.context?.origin })) throw new TrustError(403, "forbidden");
     if (bridge) {
       const source = { origin: bot ? "bots" : "vibe", author: bot || user.email, bot_id: bot ?? null };
       Object.assign(body, source);
@@ -285,28 +261,26 @@ export async function guarded(req, options, { action, input, validate, calls = 1
     if (validate) {
       const result = validate(body, user);
       if (result instanceof Response && !result.ok) {
-        await signal("invariant");
+        await signal(400);
         return result;
       }
     }
   } catch (error) {
-    await signal(error.status < 500 ? "invariant" : "error");
+    await signal(error.status);
     throw error;
   }
   const effective = bot && features.secret_redaction && req.method !== "GET"
     ? (await call("redact", { value: body })).value : body;
   if (!object(effective)) throw new TrustError();
   const payload = { method: req.method, path: url.pathname, body: effective };
-  const usage = { tool_calls: calls };
-  if (req.method !== "GET" && !validate) usage.outbound_actions = action === "github.merge" ? 1 : calls;
+  const usage = verdict("trustUsage", { method: req.method, local: !!validate, action, calls });
   const request = { action, payload, surface: requestSurface(headers, body), usage };
   if (bot) {
     request.bot_id = bot;
     request.task_id = text(task_id) ? task_id : digest(JSON.stringify(payload));
   }
-  if (validate && !bridge && decodeURIComponent(url.pathname.split("/")[4] || "") === "shares") {
-    request.risk_tier = "high_risk";
-  } else if (text(risk_tier)) request.risk_tier = risk_tier;
+  const risk = ask("trustRisk", { local: !!validate, bridge, section: decodeURIComponent(url.pathname.split("/")[4] || ""), risk_tier });
+  if (risk) request.risk_tier = risk;
   if (text(store_id)) request.store_id = store_id;
   if (text(org_id)) request.org_id = org_id;
   return reserve(call, features, request, approval_id, async () => {
@@ -314,10 +288,10 @@ export async function guarded(req, options, { action, input, validate, calls = 1
     try {
       result = await execute(effective, user);
     } catch (error) {
-      await signal(error.status < 500 && error.status !== 429 ? "invariant" : "error");
+      await signal(error.status, true);
       throw error;
     }
-    if (result instanceof Response && !result.ok) await signal(result.status < 500 ? "invariant" : "error");
+    if (result instanceof Response && !result.ok) await signal(result.status);
     if (bot && features.secret_redaction && !validate) return (await call("redact", { value: result })).value;
     return result;
   });

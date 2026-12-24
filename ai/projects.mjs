@@ -1,34 +1,32 @@
 // Pure functions over plain JSON project trees. Each edit returns a new tree.
 // A project is { id, name, subprojects, assets, references }. Project IDs and
 // asset IDs are each unique across the tree. references lists the IDs of assets
-// stored on other projects in the same tree.
-import { checkId, exact, requireThat } from "./context.mjs";
+// stored on other projects in the same tree. blasto/projects.blasto owns the field rules.
+import { ask } from "../blasto/facts.mjs";
+import { requireThat } from "./context.mjs";
 
-const assetTypes = ["image", "audio", "video", "file"];
-const invalidProject = "Use projects with only an id, name, subprojects, assets and references, and unique IDs.";
-const invalidAsset = "Use assets with only an id, name, type, mime, size, path and optional metadata, and unique IDs.";
 const invalidReference = "Reference an existing asset once, from a project that does not store it.";
 const unknownProject = "Use a project ID from this tree.";
 const unknownAsset = "Use an asset ID from this project.";
 
-export const matches = (value, pattern) => typeof value === "string" && pattern.test(value);
-const checkName = name => requireThat(matches(name, /^(?=.*\S)\P{Cc}{1,100}$/u), "Use a name of up to 100 characters.");
-
-function checkAsset(asset) {
-  const { metadata = {}, ...fields } = asset ?? {};
-  exact(fields, ["id", "name", "type", "mime", "size", "path"], invalidAsset);
-  const { id, name, type, mime, size, path } = fields;
-  checkId(id);
-  checkName(name);
-  requireThat(assetTypes.includes(type), "Use a listed asset type.");
-  requireThat(matches(mime, /^[a-z0-9][a-z0-9.+-]{0,62}\/[a-z0-9][a-z0-9.+-]{0,62}$/), "Use a lowercase MIME type.");
-  requireThat(Number.isSafeInteger(size) && size >= 0, "Use a whole number of bytes.");
-  requireThat(matches(path, /^(?![a-z]:)[^\\\p{Cc}]{1,255}$/iu) &&
-    path.split("/").every(part => !["", ".", ".."].includes(part)), "Use a relative path inside the project.");
-  requireThat(metadata && [Object.prototype, null].includes(Object.getPrototypeOf(metadata)) &&
-    Object.values(metadata).every(value => typeof value === "string") &&
-    JSON.stringify(metadata).length <= 2048, "Use metadata with string values, up to 2048 characters of JSON.");
+// Throws the first problem a rule reports.
+export function accept(op, evidence) {
+  const problem = ask(op, evidence);
+  requireThat(!problem, problem);
 }
+
+function checkAsset(asset, seen) {
+  const { metadata = {}, ...fields } = asset ?? {};
+  const plain = metadata && [Object.prototype, null].includes(Object.getPrototypeOf(metadata));
+  accept("assetProblem", { asset: fields, seen: seen.has(fields.id), metadata: {
+    strings: !!plain && Object.values(metadata).every(value => typeof value === "string"),
+    length: plain ? JSON.stringify(metadata).length : 0,
+  } });
+}
+
+// Lists cross the bridge by length only. Each entry is checked on its own.
+const outline = value => value && typeof value === "object" && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, Array.isArray(item) ? [] : item])) : value;
 
 export const flatten = project => [project, ...project.subprojects.flatMap(flatten)];
 
@@ -36,16 +34,12 @@ function checkTree(root) {
   const projectIds = new Set();
   const assetIds = new Set();
   function visit(project) {
-    exact(project, ["id", "name", "subprojects", "assets", "references"], invalidProject);
-    const { id, name, subprojects, assets, references } = project;
-    checkId(id);
-    checkName(name);
     // A cycle repeats an ID, so this also stops the walk.
-    requireThat(!projectIds.has(id) && [subprojects, assets, references].every(Array.isArray), invalidProject);
+    accept("projectProblem", { project: outline(project), seen: projectIds.has(project?.id) });
+    const { id, subprojects, assets } = project;
     projectIds.add(id);
     for (const asset of assets) {
-      checkAsset(asset);
-      requireThat(!assetIds.has(asset.id), invalidAsset);
+      checkAsset(asset, assetIds);
       assetIds.add(asset.id);
     }
     for (const child of subprojects) visit(child);

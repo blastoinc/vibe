@@ -1,0 +1,253 @@
+// Coding rules: which Core routes Vibe forwards, what a caller may send and which jobs belong to Coding.
+import { parsed, given, yes, text, units, is, isList, isRecord, isText, listHas, choice, item, part, partCount, plainId, wordsJson } from "./facts.blasto";
+
+// Compact job facts from the runtime bridge. Classification stays in Blasto.
+export interface JobFact {
+    title: string;
+    prompt: string;
+    kind: string;
+    work_type: string;
+    mode: string;
+    bot_id: string;
+    source: string;
+    labels: string[];
+    status: string;
+}
+
+export interface Count { status: string; count: u32; }
+export interface CodingView { keep: boolean[]; counts: Count[]; }
+
+export function botsChatTitle(title: string): boolean {
+    const value = title.trim();
+    return value.endsWith(" · Chat") || value.endsWith(" · chat");
+}
+
+export function chatTag(tag: string): boolean {
+    const value = tag.trim().toLowerCase().replaceAll("_", "-").replaceAll(" ", "-");
+    return value === "bot-chat" || value === "bots-chat";
+}
+
+export function looseTag(tag: string): boolean {
+    const value = tag.trim().toLowerCase();
+    return value === "bot" || value === "bots" || value === "chat";
+}
+
+export function botsSource(source: string): boolean {
+    const value = source.trim().toLowerCase();
+    return value === "bot" || value === "bots" || value === "blasto-bots" || value === "blasto_bots";
+}
+
+export function botsAttributed(job: JobFact): boolean {
+    if (job.bot_id.trim() !== "") return true;
+    if (botsSource(job.source)) return true;
+    return job.labels.some(chatTag);
+}
+
+export function botPrompt(prompt: string): boolean {
+    return prompt.startsWith("You are ") && prompt.includes(". Role:");
+}
+
+export function botsChatJob(job: JobFact): boolean {
+    const attributed = botsAttributed(job);
+    const chatWork = job.kind === "chat" || job.work_type === "chat" || job.work_type === "voice" || job.mode === "voice";
+    if (botsChatTitle(job.title)) return true;
+    if (job.labels.some(chatTag)) return true;
+    if (job.title.trim() === "Chat" && attributed) return true;
+    if (job.kind === "chat" && attributed) return true;
+    if (job.labels.some(looseTag) && attributed) return true;
+    if (attributed && (chatWork || botPrompt(job.prompt))) return true;
+    return false;
+}
+
+export function codingView(jobs: JobFact[]): CodingView {
+    let keep: boolean[] = [];
+    let counts: Count[] = [];
+    for (const job of jobs) {
+        const visible = !botsChatJob(job);
+        keep.push(visible);
+        if (!visible || job.status === "") continue;
+        let found = false;
+        let next: Count[] = [];
+        for (const row of counts) {
+            if (row.status === job.status) {
+                next.push({ status: row.status, count: row.count + 1 });
+                found = true;
+            } else {
+                next.push(row);
+            }
+        }
+        if (!found) next.push({ status: job.status, count: 1 });
+        counts = next;
+    }
+    return { keep: keep, counts: counts };
+}
+
+export function botsChatJobOp(input: string): boolean {
+    const job: JobFact = JSON.parse(input);
+    return botsChatJob(job);
+}
+export function codingViewOp(input: string): string {
+    const jobs: JobFact[] = JSON.parse(input);
+    return JSON.stringify(codingView(jobs));
+}
+
+export function requirementFields(): string {
+    return "required_capabilities required_features required_toolchains needs_browser preferred_worker_id workspace_affinity min_disk_free_bytes";
+}
+export function taskFields(): string {
+    return "title kind difficulty work_type repo provider model depends_on labels risk_tier usage org_id store_id " + requirementFields();
+}
+export function projectFields(): string { return "name repos primary_repo tasks_url max_active_tasks provider model"; }
+export function scheduleFields(): string { return "name task trigger project"; }
+
+/// Every forwarded route: method, path, query names, body fields and the records to read again after a write.
+/// A star stands for one plain ID and commas separate the last words a path may end with.
+export function codingRoutes(): string {
+    const project = projectFields();
+    const schedule = scheduleFields();
+    return [
+        "GET;projects;project;;",
+        `POST;projects;;id ${project};projects`,
+        `PUT;projects/*;;${project};projects`,
+        "GET;state;project;;",
+        "POST;control;project;action;jobs",
+        `POST;tasks/submit;project;spec spec_url prompt tasks id serial ${taskFields()};jobs`,
+        "GET;jobs/*;project;;",
+        "POST;jobs/*/pause,resume,stop,delete;project;;jobs",
+        "POST;jobs/*/answer;project;answer;jobs",
+        "POST;jobs/*/append;project;text;jobs",
+        "POST;review;project;action items value;jobs",
+        "GET;connections;project;;",
+        "GET;github/repos;project account_id;;",
+        "GET;github/pulls;project repo account_id;;",
+        "POST;github/pulls/link;project;task_id repo number account_id;jobs",
+        "POST;github/pulls/merge;project;repo number sha account_id;jobs",
+        "POST;nodes/tokens;project;role;",
+        "POST;nodes/model-server;project;node_id backend endpoint_url max_concurrency labels models;",
+        "POST;nodes/container;project;name labels max_concurrency providers;",
+        "POST;nodes/*/revoke;project;;jobs",
+        "POST;nodes/*/pause,resume,delete;project;;jobs",
+        "DELETE;nodes/*;project;;",
+        "POST;workers/*/recover;project;;jobs",
+        "GET;browser/sessions;project status;;",
+        "GET;browser/sessions/*/stream;project;;",
+        "POST;browser/sessions/*/control;project;controller actor;",
+        "POST;browser/sessions/*/action;project;action x y text key actor;",
+        "GET;workspaces;project project_id;;",
+        "DELETE;workspaces/*;project;;",
+        "GET;v1/schedules;;;",
+        `POST;v1/schedules;;${schedule};schedules`,
+        `PATCH;v1/schedules/*;;${schedule};schedules`,
+        "DELETE;v1/schedules/*;;;schedules",
+        "POST;v1/schedules/*/pause,resume,run;;;schedules",
+        "GET;v1/schedules/*/runs;;;",
+        "GET;trust/kill-switch;;;",
+        "POST;trust/kill-switch/pause,resume;;scope reason;",
+    ].join("\n");
+}
+
+export function pathMatches(pattern: string, path: string): boolean {
+    const count = partCount(pattern, "/");
+    if (partCount(path, "/") !== count) { return false; }
+    for (let i: i64 = 0; i < count; i++) {
+        const wanted = part(pattern, "/", i);
+        const actual = part(path, "/", i);
+        const words: string[] = wanted.split(",");
+        if (wanted === "*" ? !plainId(actual) : !words.includes(actual)) { return false; }
+    }
+    return true;
+}
+
+export function codingRow(method: string, path: string): string {
+    const rows: string[] = codingRoutes().split("\n");
+    for (const row of rows) {
+        if (part(row, ";", 0) === method && pathMatches(part(row, ";", 1), path)) { return row; }
+    }
+    return "";
+}
+
+/// The route of a request, or found false when Vibe does not forward it.
+export function codingRoute(input: string): string {
+    const m = parsed(input);
+    const row = codingRow(text(m, "/method"), text(m, "/path"));
+    return `{"found":${row !== ""},"query":${wordsJson(part(row, ";", 2))},"fields":${wordsJson(part(row, ";", 3))},"sync":"${part(row, ";", 4)}"}`;
+}
+
+/// Set only by the server or by Core.
+export function reservedFields(): string { return `["bot_id","lease_token","owner_user_id","surface"]`; }
+
+/// The query names and project scope of a forwarded request.
+export function codingQuery(input: string): boolean {
+    const m = parsed(input);
+    if (!isList(m, "/names")) { return false; }
+    for (let i: i64 = 0; i < units(m, "/names"); i++) {
+        if (!listHas(m, "/allowed", text(m, item("/names", i)))) { return false; }
+    }
+    return plainId(text(m, "/scope"));
+}
+
+/// A body with only the fields of its route. The host reports whether a task sets a reserved field.
+export function codingBody(input: string): boolean {
+    const m = parsed(input);
+    if (!yes(m, "/record") || yes(m, "/reserved") || !isList(m, "/names")) { return false; }
+    for (let i: i64 = 0; i < units(m, "/names"); i++) {
+        const name = text(m, item("/names", i));
+        if (name !== "approval_id" && !listHas(m, "/allowed", name)) { return false; }
+    }
+    return !text(m, "/path").startsWith("trust/") || choice(m, "/scope", "tenant user");
+}
+
+/// Why an account may not send this request, or nothing.
+export function codingAccess(input: string): string {
+    const m = parsed(input);
+    if (!yes(m, "/signed_in")) { return "sign_in"; }
+    if (!yes(m, "/verified")) { return "unverified"; }
+    return yes(m, "/viewer") && !is(m, "/method", "GET") ? "read_only" : "";
+}
+
+/// Why the Core credentials cannot be used, or nothing.
+export function codingCredentials(input: string): string {
+    const m = parsed(input);
+    if (!yes(m, "/connected") || !yes(m, "/readable")) { return "core_not_connected"; }
+    return yes(m, "/token") ? "" : "core_token_missing";
+}
+
+export function codingStatus(code: string): u32 {
+    if (code === "invalid_request") { return 400; }
+    if (code === "sign_in") { return 401; }
+    if (code === "LICENSE_SUSPENDED") { return 402; }
+    if (code === "not_found") { return 404; }
+    if (code === "conflict") { return 409; }
+    if (code === "too_large") { return 413; }
+    if (code === "rate_limited") { return 429; }
+    if (code === "unconfirmed" || code === "core_unavailable") { return 502; }
+    if (code === "core_not_connected") { return 503; }
+    const refused: string[] = ["unverified", "read_only", "owner_only", "bot_account", "forbidden", "cross_site",
+        "core_token_missing", "core_token_rejected"];
+    return refused.includes(code) ? 403 : 500;
+}
+
+/// The code for a refusal from Core. A Core 401 is about the server's token, not the Vibe session.
+export function codingFailure(input: string): string {
+    const m = parsed(input);
+    const status = text(m, "/status");
+    if (status === "401") { return "core_token_rejected"; }
+    if (status === "400") { return "invalid_request"; }
+    if (status === "403") { return "forbidden"; }
+    if (status === "404") { return "not_found"; }
+    if (status === "409") { return "conflict"; }
+    if (status === "429") { return "rate_limited"; }
+    return yes(m, "/write") ? "unconfirmed" : "core_unavailable";
+}
+
+/// Sizes in characters or bytes, times in milliseconds. Jobs with an open status still change.
+export function codingPolicy(): string {
+    return `{"body":1048576,"detail":1048576,"details":8388608,"batch":40,"retry":300000,"runs":20,"open":["waiting","running","needs_human"]}`;
+}
+
+/// The coding page shows GitHub accounts that are shared with the project.
+export function codingAccount(input: string): boolean {
+    const m = parsed(input);
+    if (!is(m, "/provider", "github")) { return false; }
+    return !yes(m, "/limited") || listHas(m, "/projects", "*") || listHas(m, "/projects", text(m, "/scope"));
+}

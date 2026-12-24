@@ -11,8 +11,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { timingSafeEqual } from "node:crypto";
-import { accounts, day, digest, minute, passwordHash, preferences, secret } from "./accounts.mjs";
-import { handleBackchannelLogout, handleCallback, logoutUrl, passwordLogin, readOnly, revokeAndLogout, sessionCookie,
+import { accounts, digest, lifetimes, passwordHash, preferences, secret } from "./accounts.mjs";
+import { allows, ask, holds, plain, verdict } from "../blasto/facts.mjs";
+import { handleBackchannelLogout, handleCallback, localCookie, logoutUrl, passwordLogin, readOnly, revokeAndLogout, sessionCookie,
   ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath, ssoSetupError, ssoUser, startLogin, stateCookie,
   tokenSession } from "./core-sso.mjs";
 import { databaseSetup, openDatabase } from "./database.mjs";
@@ -84,13 +85,6 @@ const setupAssets = new Map([
 const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities,
   capabilities: [...Object.keys(helpCapabilities), "setup_walkthrough", "database_setup_choice", "email_preferences",
   "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions", ...Object.keys(signupCapabilities)] };
-// Core creates accounts and changes passwords while it handles sign-in.
-const managedByCore = ["POST /api/auth/signup", "POST /api/auth/forgot-password", "POST /api/auth/reset-password"];
-const events = {
-  human_needed: "Planning Worksheet awaiting your input",
-  bot_activity: "Bot activity or milestone in Blasto Vibe",
-  worker_health: "Worker health alert",
-};
 
 export { candidates, switcherAssets } from "./app-switcher.mjs";
 
@@ -108,8 +102,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
   const { state, save, issue, lookup, consume, limited } = database;
   const find = email => state.users.find(user => user.email === email);
   const sso = ssoEnabled(env);
-  // Only Core assigns the admin role.
-  const admin = user => user?.role === "owner" || (sso && user?.role === "admin");
+  const admin = user => holds("accountAdmin", { role: user?.role, sso });
   const publicUser = user => ({ email: user.email, role: user.role, verified: user.verified,
     ...(sso && { app_role: user.app_role, permissions: user.permissions, read_only: readOnly(user, env) }) });
   const config = digest([mail.mode, env.EMAIL_FROM, env.EMAIL_REPLY_TO, env.CLOUDFLARE_ACCOUNT_ID].join("|"));
@@ -122,19 +115,14 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
     return env["VIBE_" + service.toUpperCase() + "_TOKEN"];
   }
   function walkthrough(user) {
-    const active = service => !!heartbeatToken(service) && state[service] > now() - 5 * minute;
-    const paired = state.sessions.some(s => s.mobile && s.email === user.email && s.expires > now());
-    const step = (id, label, ready, fallback = "pending") =>
-      ({ id, label, status: ready ? "complete" : fallback });
+    const { worker, core, bots } = state;
+    const linked = service => !!heartbeatToken(service);
     return { ...discovery, dismissed: !!user.dismissed,
-      database: { provider: document?.provider ?? "local", ...databaseSetup }, steps: [
-      step("owner", "Owner account and authentication", state.users.some(admin)),
-      step("storage", "Persistent account database", !!(document ?? file)),
-      step("email", "Cloudflare Email Sending and test", status().tested, status().configured ? "pending" : "optional"),
-      step("worker", "Worker or provider connection", active("worker")),
-      step("services", "Blasto Core and Blasto Bots linked to Vibe", active("core") && active("bots"), "optional"),
-      step("mobile", "Mobile app paired", paired, "optional"),
-    ] };
+      database: { provider: document?.provider ?? "local", ...databaseSetup }, steps: verdict("setupSteps", {
+        now: now(), owner: state.users.some(admin), storage: !!(document ?? file), email: status(),
+        tokens: { worker: linked("worker"), core: linked("core"), bots: linked("bots") }, seen: { worker, core, bots },
+        paired: state.sessions.some(s => s.mobile && s.email === user.email && s.expires > now()),
+      }) };
   }
   async function send(email, type, options) {
     // A link must never reach an inbox before its token is stored.
@@ -153,27 +141,28 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
     return send(email, type, { url: base + "/#" + type + "=" + token });
   }
   async function notify(email, event, detail, base) {
-    check(Object.hasOwn(events, event) && typeof detail === "string" && detail.length <= 1000);
+    const subject = ask("notificationSubject", { event, detail });
+    check(subject);
     const target = find(email);
     check(target, 404);
     if (target.verified && target.preferences[event]) {
-      await send(email, "notification", { message: [events[event], detail].filter(Boolean).join("\n"), url: base });
+      await send(email, "notification", { message: [subject, detail].filter(Boolean).join("\n"), url: base });
     }
   }
   // Browser redirects and the signed notice from Core. Returns nothing once it has answered.
   async function ssoRoute(req, res, pathname) {
     const base = emailOrigin(req);
     let target;
-    switch (req.method + " " + pathname.slice(ssoPath.length)) {
-      case "GET login":
+    switch (plain("ssoRoute", req.method + " " + pathname.slice(ssoPath.length))) {
+      case "login":
         target = await startLogin(req, env, base);
         break;
-      case "GET callback":
+      case "callback":
         // The state works once, also when sign-in fails.
         res.setHeader("Set-Cookie", stateCookie(base));
         target = await handleCallback(req, database, env, base, sendCore);
         break;
-      case "POST backchannel-logout": return handleBackchannelLogout(req, database, env, sendCore);
+      case "logout": return handleBackchannelLogout(req, database, env, sendCore);
       default: check(false, 404);
     }
     if (document) await document.flush();
@@ -181,7 +170,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
     res.end();
   }
   async function route(req, res) {
-    const path = req.method + " " + req.url;
+    const { action, managed } = JSON.parse(plain("accountRoute", req.method + " " + req.url));
     const body = await input(req);
     const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     const cookie = req.headers.cookie?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
@@ -189,8 +178,8 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
     const signedIn = async () => sso ? ssoUser(database, { bearer, cookie }, env, sendCore) : session && find(session.email);
     const ok = { ok: true };
     const base = emailOrigin(req);
-    if (path === "GET /api/capabilities") return discoveryWithTrust({ ...discovery, ...ssoDiscovery(env) }, options);
-    if (path === "GET /api/auth/me" || path === "GET /api/auth/session") {
+    if (action === "capabilities") return discoveryWithTrust({ ...discovery, ...ssoDiscovery(env) }, options);
+    if (action === "me") {
       const user = await signedIn();
       if (user) void acknowledgeSignedIn({ env, send: sendCore }, user.email);
       return { ...discovery, ...ssoDiscovery(env), help_scope: user ? helpScope(user) : null,
@@ -199,15 +188,16 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
         ...(sso && { sso_logout_url: logoutUrl(env, base) }),
         user: user ? publicUser(user) : null };
     }
-    if (sso && managedByCore.includes(path)) throw ssoError("MANAGED_BY_CORE");
-    if (path === "POST /api/setup/heartbeat") {
-      check(["worker", "core", "bots"].includes(body.service));
+    // Core creates accounts and changes passwords while it handles sign-in.
+    if (sso && managed) throw ssoError("MANAGED_BY_CORE");
+    if (action === "heartbeat") {
+      check(allows("heartbeatService", body.service));
       check(bearer && bearer === heartbeatToken(body.service), 403);
       state[body.service] = now();
       save();
       return ok;
     }
-    if (path === "POST /api/auth/forgot-password") {
+    if (action === "forgot") {
       await guardTurnstile(req, body, env, "forgot-password", { send: sendTurnstile });
       const email = typeof body.email === "string" ? body.email.toLowerCase() : "";
       if (!limited(email, "reset")) {
@@ -217,14 +207,14 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
       }
       return ok;
     }
-    if (path === "POST /api/auth/verify-email/confirm") {
+    if (action === "confirm") {
       const row = consume(body.token, "email_verification");
       check(row);
       find(row.email).verified = true;
       save();
       return ok;
     }
-    if (path === "POST /api/auth/reset-password") {
+    if (action === "reset") {
       await guardTurnstile(req, body, env, "reset-password", { send: sendTurnstile });
       check(lookup(state.tokens, body.token, "password_reset"));
       const credentials = await newPassword(body.password);
@@ -236,8 +226,8 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
       background(send(row.email, "security_alert"));
       return ok;
     }
-    if (sso && path === "POST /api/auth/login") {
-      check(!limited(String(body.email ?? body.username).toLowerCase(), "login", 10), 429, "Try again in 15 minutes");
+    if (sso && action === "login") {
+      check(!limited(String(body.email ?? body.username).toLowerCase(), "login"), 429, "Try again in 15 minutes");
       const { user, token } = await passwordLogin(body, database, env, sendCore);
       const language = normalizeLanguage(body.preferred_language) ?? normalizeLanguage(body.locale);
       if (language && language !== user.preferred_language) {
@@ -248,13 +238,13 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
       return { ...ok, user: publicUser(user), token };
     }
     // Works without asking Core, so that people can always sign out.
-    if (sso && path === "POST /api/auth/logout") {
+    if (sso && action === "logout") {
       res.setHeader("Set-Cookie", sessionCookie(base));
       return revokeAndLogout(database, session ?? tokenSession(bearer, env), env, base, sendCore);
     }
-    if (path === "POST /api/auth/signup" || path === "POST /api/auth/login") {
+    if (action === "signup" || action === "login") {
       const email = address(body.email);
-      const signup = path.endsWith("signup");
+      const signup = action === "signup";
       // Native apps keep password login with mobile: true. Browser forms send a Turnstile token.
       if (signup || body.mobile !== true) {
         await guardTurnstile(req, body, env, signup ? "signup" : "login", { send: sendTurnstile });
@@ -263,20 +253,27 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
       if (signup) {
         const code = inviteCode(body);
         const owner = !state.users.length;
-        if (owner) check(env.VIBE_OWNER_KEY && body.token === env.VIBE_OWNER_KEY, 403);
-        else check(lookup(state.tokens, body.token, "invite")?.email === email, 403);
-        const credentials = await newPassword(body.password);
+        const admit = (stage, findInvite) => {
+          const exists = !!find(email);
+          const refusal = Number(ask("signupRefusal", { stage, owner, exists, empty: !state.users.length, pending: pending.has(key),
+            key: owner && !!env.VIBE_OWNER_KEY && body.token === env.VIBE_OWNER_KEY,
+            invited: !owner && !(exists && stage === "store") && findInvite(body.token, "invite")?.email === email }));
+          check(!refusal, refusal);
+        };
+        const invited = (token, type) => lookup(state.tokens, token, type);
         const key = owner ? "owner" : email;
-        check(!pending.has(key) && !find(email) && (owner ? !state.users.length : lookup(state.tokens, body.token, "invite")?.email === email), 409);
+        admit("admit", invited);
+        const credentials = await newPassword(body.password);
+        admit("claim", invited);
         pending.add(key);
         try { await redeem(code, email, body.username); }
         finally { pending.delete(key); }
-        check(!find(email) && (owner ? !state.users.length : consume(body.token, "invite")?.email === email));
+        admit("store", consume);
         account = { email, ...credentials, role: owner ? "owner" : "member",
           preferences: { ...preferences }, verified: !owner };
         state.users.push(account);
       } else {
-        check(!limited(email, "login", 10), 429, "Try again in 15 minutes");
+        check(!limited(email, "login"), 429, "Try again in 15 minutes");
         check(typeof body.password === "string");
         const hash = await passwordHash(body.password, account?.salt || secret());
         check(account && timingSafeEqual(Buffer.from(hash), Buffer.from(account.hash)), 401, "Invalid login");
@@ -285,7 +282,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
       if (language) account.preferred_language = language;
       const token = secret();
       const mobile = body.mobile === true;
-      state.sessions.push({ hash: digest(token), email, mobile, expires: now() + 7 * day });
+      state.sessions.push({ hash: digest(token), email, mobile, expires: now() + lifetimes.session });
       save();
       if (signup) {
         background(send(email, "welcome_signup", { url: base }));
@@ -293,26 +290,22 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
       }
       void acknowledgeSignedIn({ env, send: sendCore }, email);
       if (mobile) return { ...ok, token };
-      res.setHeader("Set-Cookie", "vibe=" + token + "; Path=/; HttpOnly; SameSite=Strict" +
-        (origin.startsWith("https:") ? "; Secure" : ""));
+      res.setHeader("Set-Cookie", localCookie(origin, token));
       return ok;
     }
-    if (path === "POST /api/notifications/email" && bearer && bearer === env.VIBE_WORKER_TOKEN) {
+    if (action === "notify" && bearer && bearer === env.VIBE_WORKER_TOKEN) {
       await notify(address(body.email), body.event, body.message ?? "", base);
       return ok;
     }
     const user = await signedIn();
     check(user, 401, "Sign in first");
-    switch (path) {
-      case "GET /api/profile/theme":
-      case "PUT /api/profile/theme": {
-        check(user.verified, 403);
-        const write = req.method === "PUT";
-        const valid = value => ["system", "light", "dark"].includes(value);
-        if (write) {
-          check(!["same-site", "cross-site"].includes(req.headers["sec-fetch-site"]), 403);
-          check(valid(body.theme_preference));
-        }
+    switch (action) {
+      case "theme":
+      case "saveTheme": {
+        const write = action === "saveTheme";
+        const refusal = Number(ask("themeRefusal", { verified: !!user.verified, write, site: req.headers["sec-fetch-site"],
+          theme: body.theme_preference }));
+        check(!refusal, refusal);
         // Only Core's verified SSO subject can select a delegated profile.
         const personal = personalCoreToken(env, user.email);
         const userId = !personal && sso && user.core_sub;
@@ -325,50 +318,49 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
           token, userId, method: req.method, body: write ? { theme_preference: body.theme_preference } : undefined,
         });
         const data = await response.json().catch(() => null);
-        check(response.ok && valid(data?.theme_preference), 502);
+        check(response.ok && allows("themeName", data?.theme_preference), 502);
         return { theme_preference: data.theme_preference };
       }
-      case "POST /api/auth/logout":
+      case "logout":
         state.sessions = state.sessions.filter(row => row !== session);
         save();
         return ok;
-      case "POST /api/auth/verify-email/request":
+      case "verify":
         check(!limited(user.email, "verify"), 429, "Try again in 15 minutes");
         await link(user.email, "email_verification", base);
         return ok;
-      case "POST /api/setup/walkthrough/progress":
+      case "progress":
         check(typeof body.dismissed === "boolean");
         user.dismissed = body.dismissed;
         save();
         return walkthrough(user);
-      case "GET /api/setup/walkthrough": return walkthrough(user);
-      case "PUT /api/notifications/email/preferences":
-        for (const key of Object.keys(preferences)) {
-          if (typeof body[key] === "boolean") user.preferences[key] = body[key];
-        }
+      case "walkthrough": return walkthrough(user);
+      case "savePreferences":
+        Object.assign(user.preferences, verdict("preferenceChanges",
+          Object.fromEntries(Object.keys(preferences).map(key => [key, body[key]]))));
         save();
         // Fall through to return the effective preferences.
-      case "GET /api/notifications/email/preferences":
+      case "preferences":
         return { ...user.preferences, security_alert: true, password_reset: true };
     }
     check(admin(user), 403, "Owner access required");
-    switch (path) {
-      case "GET /api/email/status": return status();
-      case "POST /api/email/test":
+    switch (action) {
+      case "emailStatus": return status();
+      case "emailTest":
         state.test = null;
         save();
         await send(user.email, "notification", { message: "Cloudflare Email Sending test" });
         state.test = config;
         save();
         return status();
-      case "POST /api/invites": {
+      case "invite": {
         if (sso) throw ssoError("MANAGED_BY_CORE");
         const email = address(body.email);
         check(!find(email));
         await link(email, "invite", base);
         return ok;
       }
-      case "POST /api/notifications/email":
+      case "notify":
         await notify(address(body.email), body.event, body.message ?? "", base);
         return ok;
       default: check(false, 404);
@@ -431,7 +423,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
 }
 
 async function newPassword(password) {
-  check(typeof password === "string" && password.length >= 12, 400, "Use at least 12 characters");
+  check(holds("passwordAllowed", { text: typeof password === "string", length: password?.length }), 400, "Use at least 12 characters");
   const salt = secret();
   return { salt, hash: await passwordHash(password, salt) };
 }

@@ -13,6 +13,7 @@ export { API_VERSION, capabilities, createVibeStore, handleVibeRequest } from ".
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
 import { exact, read, requireThat } from "./context.mjs";
+import { allows, ask } from "../blasto/facts.mjs";
 
 import { localizeReview } from "../website/public/vibe/review.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
@@ -56,35 +57,6 @@ const samples = new Map([
   }],
 ]);
 
-// Each row is family, model, speed. Speeds match the low, medium and high tiers
-// in the Blasto Core presets.
-const catalog = rows => new Map(rows.map(([family, model, speed]) => {
-  const id = `${family}/${model}`;
-  return [id, { id, family, speed }];
-}));
-const models = catalog([
-  ["claude", "haiku", "fast"],
-  ["claude", "sonnet", "standard"],
-  ["claude", "opus", "deep"],
-  ["codex", "gpt-6-luna", "fast"],
-  ["codex", "gpt-6.2-sol", "deep"],
-  ["gemini", "flash-lite", "fast"],
-  ["gemini", "flash", "standard"],
-  ["gemini", "pro", "deep"],
-]);
-// Core has no voice model defaults yet, so these are Vibe's own.
-const voiceModels = catalog([
-  ["openai", "gpt-realtime-mini", "fast"],
-  ["openai", "gpt-realtime", "standard"],
-  ["gemini", "gemini-live-2.5-flash-native-audio", "fast"],
-  ["elevenlabs", "eleven_flash_v2_5", "fast"],
-  ["elevenlabs", "eleven_multilingual_v2", "standard"],
-  ["elevenlabs", "eleven_v3", "deep"],
-]);
-// What "auto" means. Chat and voice favor a fast reply, code a standard model.
-const autoModels = new Map([["chat", "claude/haiku"], ["code", "claude/sonnet"], ["voice", "claude/haiku"]]);
-const autoVoiceModel = "openai/gpt-realtime-mini";
-
 const invalid = t("invalid");
 const invalidPick = t("invalidPick");
 const local = file => read(new URL(file, import.meta.url));
@@ -125,30 +97,17 @@ function buildPrompt(status) {
 
 function reviewBuild(sample, saved) {
   checkSample(sample, saved, ["stage", "replies"]);
-  requireThat(saved.stage === "build" &&
-    Array.isArray(saved.replies) && saved.replies.length >= 1 && saved.replies.length <= 8, invalid);
-  let existing = false;
-  for (const reply of saved.replies) {
-    exact(reply, ["topic"]);
-    requireThat(["existing", "schedule", "none"].includes(reply.topic), invalid);
-    if (reply.topic === "existing") existing = true;
-  }
-  return existing && sample.buildStatus === "recommended"
+  const topics = ask("reviewTopics", { replies: saved.replies });
+  requireThat(saved.stage === "build" && topics !== "invalid", invalid);
+  return topics === "existing" && sample.buildStatus === "recommended"
     ? [t("account", "en", { service: sample.tasks.build.service })] : [];
 }
 
-function pick(choices, selection, auto) {
-  const choice = choices.get(selection === "auto" ? auto : selection);
-  requireThat(choice, invalidPick);
-  return { selection, ...choice };
-}
-
+// blasto/models.blasto owns the model catalog and what "auto" means.
 function pickModels({ flow = "chat", model = "auto", voiceModel = "auto", ...unknown }) {
-  requireThat(autoModels.has(flow) && !Object.keys(unknown).length, invalidPick);
-  return {
-    model: { ...pick(models, model, autoModels.get(flow)), flow },
-    voice: pick(voiceModels, voiceModel, autoVoiceModel),
-  };
+  const picked = ask("modelPick", { flow, model, voice: voiceModel });
+  requireThat(picked && !Object.keys(unknown).length, invalidPick);
+  return JSON.parse(picked);
 }
 
 // picks may set flow, model and voiceModel. The default is chat with auto models.
@@ -191,7 +150,7 @@ async function options(req, field) {
   if (!object(input) || Object.keys(input).some(key => key !== field)) throw Error();
   if (field === "dry_run" && field in input && typeof input[field] !== "boolean") throw Error();
   if (field === "snapshot_id" && field in input &&
-      (typeof input[field] !== "string" || !/^[a-f0-9]{64}$/.test(input[field]))) throw Error();
+      !allows("snapshotId", input[field])) throw Error();
   return input[field];
 }
 

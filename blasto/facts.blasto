@@ -1,0 +1,183 @@
+// Typed evidence shared by every rule module. blasto/facts.mjs flattens one JSON value into
+// this map. The key is a JSON Pointer. The first character of the value is its kind:
+//   s<units>:<text>  text with its UTF-16 length   l<units>:  text too long to inspect
+//   i whole number   n other number   t f z  true, false, null
+//   a<count> o<count>  list, object   A O  too large to inspect, so checks refuse them
+//   x  anything else, such as NaN
+// Keys, tokens and passwords never enter this map. The host sends only whether they exist or match.
+
+export function parsed(value: string): Map<string,string> {
+    const m: Map<string,string> = JSON.parse(value);
+    return m;
+}
+
+export function kindOf(m: Map<string,string>, key: string): string {
+    return (m.get(key) ?? "?").charAt(0);
+}
+
+export function bodyOf(m: Map<string,string>, key: string): string {
+    const value = m.get(key) ?? "?";
+    return value.slice(1, value.chars());
+}
+
+export function given(m: Map<string,string>, key: string): boolean { return m.has(key); }
+export function yes(m: Map<string,string>, key: string): boolean { return kindOf(m, key) === "t"; }
+export function isNull(m: Map<string,string>, key: string): boolean { return kindOf(m, key) === "z"; }
+export function isList(m: Map<string,string>, key: string): boolean { return kindOf(m, key) === "a"; }
+export function isWhole(m: Map<string,string>, key: string): boolean { return kindOf(m, key) === "i"; }
+export function isFlag(m: Map<string,string>, key: string): boolean { return "tf".includes(kindOf(m, key)); }
+export function isText(m: Map<string,string>, key: string): boolean { return "sl".includes(kindOf(m, key)); }
+export function isNumber(m: Map<string,string>, key: string): boolean { return "in".includes(kindOf(m, key)); }
+export function isRecord(m: Map<string,string>, key: string): boolean { return "oO".includes(kindOf(m, key)); }
+
+/// The text of a field, or nothing when it is not text or too long to inspect.
+export function text(m: Map<string,string>, key: string): string {
+    if (kindOf(m, key) !== "s") { return ""; }
+    const value = m.get(key) ?? "";
+    return value.slice(i64(value.indexOf(":") ?? 0) + 1, value.chars());
+}
+
+/// UTF-16 length of text, or the number of entries in a list.
+export function units(m: Map<string,string>, key: string): i64 {
+    const body = bodyOf(m, key);
+    if (isText(m, key)) { return i64(body.slice(0, i64(body.indexOf(":") ?? 0))); }
+    if (isList(m, key)) { return i64(body); }
+    return 0;
+}
+
+/// A number, or the fallback when the field is not one.
+export function amount(m: Map<string,string>, key: string, fallback: float): float {
+    if (!isNumber(m, key)) { return fallback; }
+    return float(bodyOf(m, key)) ?? fallback;
+}
+
+/// JavaScript truthiness of a field.
+export function truthy(m: Map<string,string>, key: string): boolean {
+    if (!m.has(key) || "fz".includes(kindOf(m, key))) { return false; }
+    if (isText(m, key)) { return units(m, key) > 0; }
+    if (isNumber(m, key)) { return amount(m, key, 1.0) !== 0.0; }
+    return true;
+}
+
+export function is(m: Map<string,string>, key: string, wanted: string): boolean {
+    return kindOf(m, key) === "s" && text(m, key) === wanted;
+}
+
+/// The field is one of the words in a space-separated list.
+export function choice(m: Map<string,string>, key: string, words: string): boolean {
+    const known: string[] = words.split(" ");
+    return kindOf(m, key) === "s" && known.includes(text(m, key));
+}
+
+export function item(key: string, index: i64): string { return key + "/" + index.toString(); }
+
+export function listHas(m: Map<string,string>, key: string, wanted: string): boolean {
+    for (let i: i64 = 0; i < units(m, key); i++) {
+        if (is(m, item(key, i), wanted)) { return true; }
+    }
+    return false;
+}
+
+/// The characters JavaScript trims, not only the ASCII ones.
+export function spaces(): string {
+    return Bytes.toString(Bytes.fromHex("090a0b0c0d20c2a0e19a80e28080e28081e28082e28083e28084e28085e28086e28087e28088e28089e2808ae280a8e280a9e280afe2819fe38080efbbbf")) ?? " ";
+}
+
+export function trimmed(value: string): string {
+    const blank = spaces();
+    let start: i64 = 0;
+    let end: i64 = value.chars();
+    while (start < end && blank.includes(value.charAt(u32(start)))) { start += 1; }
+    while (end > start && blank.includes(value.charAt(u32(end - 1)))) { end -= 1; }
+    return value.slice(start, end);
+}
+
+/// Text that is more than white space. Text too long to inspect counts as filled.
+export function filled(m: Map<string,string>, key: string): boolean {
+    return kindOf(m, key) === "l" || trimmed(text(m, key)) !== "";
+}
+
+export function lower(): string { return "abcdefghijklmnopqrstuvwxyz"; }
+export function digits(): string { return "0123456789"; }
+export function alnum(): string { return lower() + lower().toUpperCase() + digits(); }
+
+/// Text made only of these characters. Empty text fails.
+export function madeOf(value: string, alphabet: string): boolean {
+    let left = value;
+    for (let i = 0; i < alphabet.length; i++) { left = left.replaceAll(alphabet.charAt(i), ""); }
+    return value !== "" && left === "";
+}
+
+export function hasAny(value: string, characters: string): boolean {
+    for (let i = 0; i < characters.length; i++) {
+        if (value.includes(characters.charAt(i))) { return true; }
+    }
+    return false;
+}
+
+export function wordy(value: string): boolean { return madeOf(value, alnum() + "_.-"); }
+
+/// An ID that starts with a letter or digit and continues with those, underscore, dot or hyphen.
+export function plainId(value: string): boolean {
+    return wordy(value) && alnum().includes(value.charAt(0));
+}
+
+/// Unicode control characters, the category Cc. A line break is allowed when lines is true.
+export function hasControl(value: string, lines: boolean): boolean {
+    for (let i = 0; i < 32; i++) {
+        if (lines && i === 10) { continue; }
+        if (value.includes(byteText(digits16(i)))) { return true; }
+    }
+    if (value.includes(byteText("7f"))) { return true; }
+    for (let i = 128; i < 160; i++) {
+        if (value.includes(byteText("c2" + digits16(i)))) { return true; }
+    }
+    return false;
+}
+
+export function digits16(value: u32): string {
+    const hex = "0123456789abcdef";
+    return hex.charAt(value / 16) + hex.charAt(value % 16);
+}
+
+export function byteText(hex: string): string { return Bytes.toString(Bytes.fromHex(hex)) ?? ""; }
+
+/// How many parts a separator makes. Zero means more than the language can split.
+export function partCount(value: string, separator: string): i64 {
+    const cuts = (value.chars() - value.replaceAll(separator, "").chars()) / separator.chars();
+    return cuts > 1000 ? 0 : cuts + 1;
+}
+
+export function part(value: string, separator: string, index: i64): string {
+    if (index < 0 || index >= partCount(value, separator)) { return ""; }
+    const all: string[] = value.split(separator);
+    return all[u32(index)] ?? "";
+}
+
+export function quoted(value: string): string { return JSON.stringify(value); }
+
+/// A space-separated list as a JSON list.
+export function wordsJson(words: string): string {
+    if (words === "") { return "[]"; }
+    const all: string[] = words.split(" ");
+    return JSON.stringify(all);
+}
+
+/// Evidence for the examples in main.blasto, such as "method=GET|sso=true|now=5|list=[1]|list/0=a|none=null".
+export function sample(line: string): string {
+    const m = new Map<string,string>();
+    const fields: string[] = line.split("|");
+    for (const field of fields) {
+        const at = i64(field.indexOf("=") ?? 0);
+        const key = "/" + field.slice(0, at);
+        const value = field.slice(at + 1, field.chars());
+        if (value === "true") { m.set(key, "t"); }
+        else if (value === "false") { m.set(key, "f"); }
+        else if (value === "null") { m.set(key, "z"); }
+        else if (value === "{}") { m.set(key, "o0"); }
+        else if (value.startsWith("[")) { m.set(key, "a" + value.stripPrefix("[").stripSuffix("]")); }
+        else if (madeOf(value.stripPrefix("-"), digits())) { m.set(key, "i" + value); }
+        else { m.set(key, `s${value.chars()}:${value}`); }
+    }
+    return JSON.stringify(m);
+}

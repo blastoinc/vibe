@@ -1,7 +1,8 @@
 import { uiAssets } from "./app-switcher.mjs";
 import { denial, suspension } from "./check-in.mjs";
 import { coreUrl, TrustError, trustFailure } from "./trust.mjs";
-import { accounts, sessionUser, digest } from "./accounts.mjs";
+import { sessionUser, digest } from "./accounts.mjs";
+import { ask, catalog, holds, plain } from "../blasto/facts.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { normalizeLanguage, resolveLanguage } from "../website/public/vibe/languages.mjs";
 
@@ -16,7 +17,8 @@ export const helpAssets = new Map([
 ]);
 export const helpScope = user => digest("vibe.help." + user.email);
 const release = "2026-12-24";
-const ids = ["start", "core", "planning", "git", "apps", "support"];
+// blasto/help.blasto owns the article IDs, question checks and ranking.
+const ids = catalog("helpArticles");
 
 export function articlesFor(language) {
   return ids.map(id => {
@@ -43,21 +45,12 @@ export function retrieve(articles, query) {
     for (const word of words) {
       if (terms.has(word)) counts.set(word, (counts.get(word) || 0) + 1);
     }
-    return { article, counts, length: words.length, score: 0 };
+    return { counts, length: words.length };
   });
-  const average = rows.reduce((sum, row) => sum + row.length, 0) / rows.length || 1;
-  for (const word of terms) {
-    const frequency = rows.filter(row => row.counts.has(word)).length;
-    const weight = Math.log((rows.length + 1) / (frequency + 0.5));
-    for (const row of rows) {
-      const count = row.counts.get(word) || 0;
-      const k = 1.2 * (0.25 + 0.75 * row.length / average);
-      row.score += weight * 2.2 * count / (count + k);
-    }
-  }
-  rows.sort((a, b) => b.score - a.score);
-  const hits = rows.filter(row => row.score >= 0.3).slice(0, 6);
-  return (hits.length ? hits : rows.slice(0, 3)).map(row => row.article);
+  // Words in no article score nothing.
+  const found = [...terms].filter(word => rows.some(row => row.counts.has(word)));
+  const lines = [rows.map(row => row.length), ...found.map(word => rows.map(row => row.counts.get(word) || 0))];
+  return JSON.parse(plain("helpRank", lines.map(line => line.join(" ")).join("\n"))).map(index => articles[index]);
 }
 
 // Only the server maps a signed-in account to its private Core credential.
@@ -68,24 +61,19 @@ async function askCore(env, email, payload, send) {
     const token = JSON.parse(env.VIBE_CORE_USER_TOKENS)[email];
     if (typeof token !== "string" || !token.trim()) return;
     const url = new URL(base.replace(/\/+$/, "") + "/api/help/ask");
-    if (url.protocol !== "https:" && !(url.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) return;
+    if (!holds("serviceUrl", { protocol: url.protocol, hostname: url.hostname, local: true })) return;
     const response = await send(url, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(30000),
       headers: { "X-Blasto-Surface": payload.surface || "vibe", Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    if (response.status === 402) return suspension(await response.json().catch(() => ({})));
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      if (result?.api_version === "v1" && result.ok === false) {
-        return new TrustError(response.status, result.code, result);
-      }
-      return;
-    }
-    if (result.status === "suspended_unpaid" || result.code === "LICENSE_SUSPENDED") return suspension(result);
-    if (result.ok && result.ai_configured === true && typeof result.answer === "string" &&
-        result.answer.trim()) return result;
+    const reply = ask("helpReply", { status: response.status, api_version: result?.api_version, refused: result?.ok === false,
+      state: result?.status, code: result?.code, ok: !!result?.ok, ai_configured: result?.ai_configured,
+      answer: typeof result?.answer === "string" && !!result.answer.trim() });
+    if (reply === "suspended") return suspension(result);
+    if (reply === "refused") return new TrustError(response.status, result.code, result);
+    if (reply === "answer") return result;
   } catch { /* A missing connection or provider must leave local help available. */ }
 }
 
@@ -103,11 +91,12 @@ export async function handleHelp(req, { database, env = process.env, send = fetc
   const scope = helpScope(user);
   headers["X-Vibe-Help-User"] = scope;
   const success = data => Response.json({ ok: true, ...service, language, ...data }, { headers });
-  if (req.method === "GET" && url.pathname === "/api/help/docs") {
+  const route = ask("helpRoute", { method: req.method, path: url.pathname });
+  if (route === "docs") {
     const articles = articlesFor(language);
     return success({ app_version: release, categories: [...new Set(articles.map(a => a.category))], articles });
   }
-  if (req.method !== "POST" || url.pathname !== "/api/help/ask") return fail(405, "help.invalid");
+  if (route !== "ask") return fail(405, "help.invalid");
   if (req.headers.get("sec-fetch-site") === "cross-site" ||
       (req.headers.has("x-vibe-help-user") && req.headers.get("x-vibe-help-user") !== scope)) {
     return fail(403, "help.signin");
@@ -115,18 +104,12 @@ export async function handleHelp(req, { database, env = process.env, send = fetc
   const body = await req.json().catch(() => null);
   const invalid = () => fail(400, "help.invalid");
   language = normalizeLanguage(body?.language) ?? language;
-  if (!Array.isArray(body?.messages) || !body.messages.length || body.messages.length > 24 ||
-      body.messages.at(-1)?.role !== "user") return invalid();
-  const { platform = "web", page = "" } = body;
-  if (!["web", "mobile", "desktop"].includes(platform) || typeof page !== "string" ||
-      (body.language !== undefined && !["en", "es"].includes(body.language))) return invalid();
-  const messages = [];
-  for (const item of body.messages) {
-    if (!["user", "assistant"].includes(item?.role) || typeof item.content !== "string") return invalid();
-    const content = item.content.trim();
-    if (!content || content.length > 4000) return invalid();
-    messages.push({ role: item.role, content });
-  }
+  const { platform = "web", page = "" } = body ?? {};
+  const content = item => typeof item?.content === "string" ? item.content.trim() : "";
+  const asked = Array.isArray(body?.messages) ? body.messages : [];
+  if (!holds("helpQuestion", { platform, page: typeof page === "string", language: body?.language,
+    messages: asked.map(item => ({ role: item?.role, length: content(item).length })) })) return invalid();
+  const messages = asked.map(item => ({ role: item.role, content: content(item) }));
   const docs = retrieve(articlesFor(language), messages.at(-1).content);
   const product = "vibe";
   const payload = { product, messages, language, platform, page, docs };

@@ -1,4 +1,4 @@
-// Runtime bridge for Blasto coding-job classification. Policy lives in main.blasto.
+// Runtime bridge for Blasto coding-job classification. Policy lives in coding.blasto.
 import { invoke } from "./blasto-runtime.mjs";
 
 const text = value => typeof value === "string" ? value : "";

@@ -2,21 +2,19 @@
 // CORE_SSO_URL is set. store is the result of accounts() and send replaces fetch in tests.
 import { createHash, randomBytes } from "node:crypto";
 import { digest, preferences, secret } from "./accounts.mjs";
+import { allows, ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 
 export const ssoPath = "/api/auth/sso/";
-const checkEvery = 15000;
+// blasto/sso.blasto owns the claims, access, session and cookie rules. Tokens and passwords stay here.
 // accounts.mjs imports this module, so nothing here may use its exports while loading.
-const day = 86400000;
-const sessionLife = 7 * day;
+const { check: checkEvery, session: sessionLife, remember: rememberFor } = catalog("ssoPolicy");
 const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
 const logoutEvent = "http://schemas.openid.net/event/backchannel-logout";
-const statuses = { INVALID_LOGIN: 401, SIGN_IN_REQUIRED: 401, MFA_REQUIRED: 403, ACCESS_DENIED: 403, READ_ONLY: 403,
-  MANAGED_BY_CORE: 403, ACCOUNT_CONFLICT: 409, SIGN_IN_FAILED: 400, CORE_UNAVAILABLE: 503 };
 
 export function ssoError(code) {
-  return Object.assign(new Error(code), { ssoError: true, code, status: statuses[code] });
+  return Object.assign(new Error(code), { ssoError: true, code, status: Number(plain("ssoStatus", code)) });
 }
 export function ssoFailure({ code }, headers) {
   const locale = resolveLanguage({ acceptLanguage: new Headers(headers).get("accept-language") });
@@ -36,19 +34,18 @@ const clientId = env => env.CORE_SSO_CLIENT_ID || "vibe";
 function coreUrl(env) {
   const url = URL.parse(env.CORE_SSO_URL.trim());
   // A bad setting must not fall back to local sign-in.
-  if (!url || (url.protocol !== "https:" &&
-    !/^http:\/\/(?:127\.0\.0\.1|(?:[a-z0-9-]+\.)*localhost)(?::\d+)?$/.test(url.origin))) throw ssoError("CORE_UNAVAILABLE");
+  if (!url || !allows("ssoIssuer", url.origin)) throw ssoError("CORE_UNAVAILABLE");
   return (url.origin + url.pathname).replace(/\/+$/, "");
 }
 const issuer = env => new URL(coreUrl(env)).origin;
 export const logoutUrl = (env, publicOrigin) =>
   coreUrl(env) + "/logout?post_logout_redirect_uri=" + encodeURIComponent(publicOrigin + "/");
 
-const cookie = (name, value, seconds, origin) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}` +
-  (origin.startsWith("https:") ? "; Secure" : "");
-// Lax, because the browser arrives from Core's site right after sign-in.
-export const sessionCookie = (origin, token = "") => cookie("vibe", token, token ? sessionLife / 1000 : 0, origin);
-export const stateCookie = (origin, value = "") => cookie("blasto_sso_state", value, value ? 300 : 0, origin);
+const cookie = (kind, name, value, origin) => name + "=" + value +
+  ask("ssoCookie", { kind, set: !!value, secure: origin.startsWith("https:") });
+export const sessionCookie = (origin, token = "") => cookie("session", "vibe", token, origin);
+export const stateCookie = (origin, value = "") => cookie("state", "blasto_sso_state", value, origin);
+export const localCookie = (origin, token) => cookie("local", "vibe", token, origin);
 
 // Passing fields makes an authenticated form POST.
 async function call(env, send = fetch, path, fields) {
@@ -64,7 +61,7 @@ async function call(env, send = fetch, path, fields) {
     response = await (env.CORE?.fetch ? env.CORE.fetch(new Request(url, init)) : send(url, init));
     data = await response.json();
   } catch { throw ssoError("CORE_UNAVAILABLE"); }
-  if (response.status >= 500 || ["invalid_client", "unauthorized_client"].includes(data?.error)) {
+  if (holds("ssoOutage", { status: response.status, error: data?.error })) {
     console.error("Blasto Core sign-in:", path, response.status);
     throw ssoError("CORE_UNAVAILABLE");
   }
@@ -74,7 +71,7 @@ async function call(env, send = fetch, path, fields) {
 async function exchange(env, send, fields, refused) {
   const { ok, data } = await call(env, send, "/token", fields);
   if (ok) return data;
-  throw ssoError({ access_denied: "ACCESS_DENIED", mfa_required: "MFA_REQUIRED" }[data.error] ?? refused);
+  throw ssoError(ask("ssoExchange", { error: data.error, refused }));
 }
 
 const decode = part => JSON.parse(Buffer.from(part, "base64url").toString());
@@ -85,9 +82,8 @@ async function verify(env, send, now, token, typ) {
   try {
     const parts = String(token).split(".");
     const [header, claims] = parts.slice(0, 2).map(decode);
-    const seconds = now() / 1000;
-    if (parts.length !== 3 || header.alg !== "RS256" || header.typ !== typ || claims.iss !== issuer(env) ||
-        claims.aud !== clientId(env) || !(claims.exp > seconds - 30) || !(claims.iat < seconds + 30)) throw invalid();
+    if (!holds("ssoClaims", { three: parts.length === 3, alg: header.alg, typ: header.typ, wanted: typ, iss: claims.iss,
+      issuer: issuer(env), aud: claims.aud, client: clientId(env), exp: claims.exp, iat: claims.iat, now: now() / 1000 })) throw invalid();
     const { data } = await call(env, send, "/.well-known/jwks.json");
     const { kty, n, e } = data.keys.find(key => key.kid === header.kid);
     const key = await crypto.subtle.importKey("jwk", { kty, n, e }, algorithm, false, ["verify"]);
@@ -97,8 +93,7 @@ async function verify(env, send, now, token, typ) {
   } catch (error) { throw error.ssoError ? error : invalid(); }
 }
 
-const allowed = ({ core_role, app_role, permissions }) => core_role === "owner" ||
-  (!!app_role && app_role !== "none") || permissions.some(name => name.startsWith("vibe:"));
+const access = ({ core_role, app_role, permissions }) => verdict("ssoAccess", { core_role, app_role, permissions });
 
 // Core's answers by session ID or access token. Requests that arrive together share one check, and so do
 // callers that hold a read-only copy of the accounts.
@@ -116,7 +111,7 @@ function introspect(env, send, now, token) {
     if (!data.active || !data.sub || !data.sid) return null;
     const permissions = Array.isArray(data.permissions) ? data.permissions.filter(name => typeof name === "string") : [];
     const found = { ...data, permissions, checked_at: at };
-    return allowed(found) ? found : null;
+    return access(found).allowed ? found : null;
   })();
   recent.set(key, { at, claims });
   // An outage is not an answer.
@@ -124,12 +119,7 @@ function introspect(env, send, now, token) {
   return claims;
 }
 
-function vibeRole({ core_role, permissions }) {
-  if (core_role === "owner") return "owner";
-  if (permissions.includes("vibe:admin")) return "admin";
-  return permissions.some(name => ["vibe:chat", "vibe:code"].includes(name)) ? "member" : "viewer";
-}
-export const readOnly = (user, env) => ssoEnabled(env) && user.role === "viewer";
+export const readOnly = (user, env) => holds("readOnly", { sso: ssoEnabled(env), role: user.role });
 
 // Finds or creates the local account of a Core user and applies their current access.
 // Returns the account and whether it changed.
@@ -138,8 +128,9 @@ function provision({ state }, claims) {
   let user = state.users.find(row => row.core_sub === sub);
   if (!user) {
     // The name identifies the account in projects and headers. Only a real email may look like one.
-    const name = [claims.email, claims.username, sub].find((value, index) => typeof value === "string" &&
-      (index ? /^\w[\w.-]*$/ : /^[^@\s<>;,]+@[^@\s<>;,]+\.[^@\s<>;,]+$/u).test(value)).toLowerCase();
+    const field = ask("ssoIdentity", { email: claims.email, username: claims.username, sub });
+    if (!field) throw ssoError("CORE_UNAVAILABLE");
+    const name = claims[field].toLowerCase();
     user = state.users.find(row => row.email === name);
     if (user?.core_sub) throw ssoError("ACCOUNT_CONFLICT");
     if (!user) {
@@ -148,9 +139,9 @@ function provision({ state }, claims) {
       state.users.push(user);
     }
   }
-  const access = { core_sub: sub, role: vibeRole(claims), app_role: app_role ?? "none", permissions, verified: true };
-  const changed = Object.keys(access).some(key => JSON.stringify(user[key]) !== JSON.stringify(access[key]));
-  return { user: Object.assign(user, access), changed };
+  const current = { core_sub: sub, role: access(claims).role, app_role: app_role ?? "none", permissions, verified: true };
+  const changed = Object.keys(current).some(key => JSON.stringify(user[key]) !== JSON.stringify(current[key]));
+  return { user: Object.assign(user, current), changed };
 }
 
 const save = store => { if (!store.readOnly) store.save(); };
@@ -159,7 +150,7 @@ function endSessions(store, sid, remember) {
   const { state, now } = store;
   state.sessions = state.sessions.filter(row => row.core_sid !== sid);
   // Every local session of this Core session has expired by then.
-  if (remember && !revoked(store, sid)) (state.revoked_sids ??= []).push({ sid, expires: now() + sessionLife + day });
+  if (remember && !revoked(store, sid)) (state.revoked_sids ??= []).push({ sid, expires: now() + rememberFor });
   save(store);
 }
 
@@ -189,9 +180,9 @@ export async function handleCallback(req, store, env, publicOrigin, send) {
   const query = new URL(req.url, publicOrigin).searchParams;
   const [, state, nonce, verifier] =
     req.headers.cookie?.match(/(?:^|; *)blasto_sso_state=([\w-]+)\.([\w-]+)\.([\w-]+)(?:;|$)/) ?? [];
-  if (!state || query.get("state") !== state) throw ssoError("SIGN_IN_FAILED");
-  if (query.get("error") === "access_denied") throw ssoError("ACCESS_DENIED");
-  if (!query.get("code")) throw ssoError("SIGN_IN_FAILED");
+  const refusal = ask("ssoCallback", { state: !!state && query.get("state") === state, error: query.get("error"),
+    code: !!query.get("code") });
+  if (refusal) throw ssoError(refusal);
   const tokens = await exchange(env, send, { grant_type: "authorization_code", code: query.get("code"),
     redirect_uri: publicOrigin + ssoPath + "callback", code_verifier: verifier }, "SIGN_IN_FAILED");
   const claims = await verify(env, send, store.now, tokens.id_token, "JWT");
@@ -203,8 +194,9 @@ export async function handleCallback(req, store, env, publicOrigin, send) {
 // Older apps send a password to Vibe. Core checks it.
 export async function passwordLogin(body, store, env, send) {
   const username = body.email ?? body.username;
-  if (typeof username !== "string" || !username.trim() || username.length > 254 ||
-      typeof body.password !== "string" || !body.password) throw ssoError("INVALID_LOGIN");
+  if (!holds("ssoPassword", { username, password: typeof body.password === "string" && !!body.password })) {
+    throw ssoError("INVALID_LOGIN");
+  }
   const { sid } = await exchange(env, send, { grant_type: "password", username: username.trim(), password: body.password,
     scope: "openid profile email", ...(typeof body.mfa_code === "string" && { mfa_code: body.mfa_code }) }, "INVALID_LOGIN");
   if (typeof sid !== "string") throw ssoError("CORE_UNAVAILABLE");
@@ -215,12 +207,9 @@ export async function passwordLogin(body, store, env, send) {
 export async function validateSession(store, session, env, send) {
   const { state, now } = store;
   const sid = session.core_sid;
-  if (!sid) return false;
-  if (revoked(store, sid)) {
-    endSessions(store, sid);
-    return false;
-  }
-  if (now() - session.checked_at < checkEvery) return true;
+  const known = ask("ssoSession", { sid: !!sid, revoked: !!sid && revoked(store, sid), age: now() - session.checked_at });
+  if (known === "ended") endSessions(store, sid);
+  if (known !== "check") return known === "current";
   const claims = await introspect(env, send, now, sid);
   if (!claims) {
     endSessions(store, sid);
@@ -240,8 +229,8 @@ function accessToken(token, env) {
   if (token?.split(".").length !== 3) return;
   let claims;
   try { claims = decode(token.split(".")[1]); } catch { return; }
-  if (claims?.iss === issuer(env) && claims.app === "vibe" && claims.token_use === "access" &&
-      typeof claims.sid === "string") return claims;
+  if (holds("ssoAccessToken", { iss: claims?.iss, issuer: issuer(env), app: claims?.app, token_use: claims?.token_use,
+    sid: claims?.sid })) return claims;
 }
 // Enough of a session to sign out an app that holds a Core access token.
 export function tokenSession(bearer, env) {
@@ -272,7 +261,7 @@ export async function handleBackchannelLogout(req, store, env, send) {
     if (text.length > 16384) throw ssoError("SIGN_IN_FAILED");
   }
   const claims = await verify(env, send, store.now, new URLSearchParams(text).get("logout_token"), "logout+jwt");
-  if (typeof claims.sid !== "string" || !claims.sid || claims.nonce !== undefined || !claims.events?.[logoutEvent]) {
+  if (!holds("ssoLogoutToken", { sid: claims.sid, nonce: claims.nonce !== undefined, event: !!claims.events?.[logoutEvent] })) {
     throw ssoError("SIGN_IN_FAILED");
   }
   endSessions(store, claims.sid, true);

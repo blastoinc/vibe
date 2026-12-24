@@ -1,14 +1,9 @@
+import { ask, catalog } from "../blasto/facts.mjs";
+
 // Selects where Vibe keeps its state. VIBE_DATABASE is hyperdrive, d1, mysql or local.
 // "local" is the built-in storage: a file on Node, Durable Object storage on Workers.
-// Without it, Core's shared BLASTO_DATABASE applies: hyperdrive_mysql or d1.
-export const databaseSetup = {
-  recommended: "hyperdrive",
-  choices: [
-    { provider: "hyperdrive", settings: ["VIBE_DATABASE=hyperdrive", "HYPERDRIVE"] },
-    { provider: "d1", settings: ["VIBE_DATABASE=d1", "DB"] },
-    { provider: "mysql", settings: ["VIBE_DATABASE=mysql", "VIBE_DATABASE_URL"] },
-  ],
-};
+// Without it, Core's shared BLASTO_DATABASE applies: hyperdrive_mysql or d1. blasto/storage.blasto decides.
+export const databaseSetup = catalog("databaseCatalog");
 
 // D1 limits the size of a value, so a snapshot spans several rows.
 const partSize = 500000;
@@ -57,54 +52,32 @@ function mysql(options) {
   } };
 }
 
+const hasD1 = env => typeof env.DB?.prepare === "function";
+
 // VIBE_DATABASE and VIBE_DATABASE_URL win over the shared names. Compose passes unset values as "".
 function selectProvider(env) {
-  if (env.VIBE_DATABASE) return env.VIBE_DATABASE;
-  switch (env.BLASTO_DATABASE || "") {
-    case "": return "local";
-    case "d1":
-      if (typeof env.DB?.prepare === "function" || globalThis.navigator?.userAgent === "Cloudflare-Workers") return "d1";
-      // Core's older Compose file passes its own choice to Vibe. Refusing it would stop existing installs.
-      console.warn("Blasto Vibe: BLASTO_DATABASE=d1 works only on a Cloudflare Worker. Using built-in storage. " +
-        "Set VIBE_DATABASE=mysql and VIBE_DATABASE_URL to use MySQL.");
-      return "local";
-    // Hyperdrive exists only as a Worker binding. A server connects to MySQL directly.
-    case "hyperdrive_mysql": return env.HYPERDRIVE ? "hyperdrive" : "mysql";
-    default: throw new Error("BLASTO_DATABASE must be hyperdrive_mysql or d1.");
-  }
+  const provider = ask("databaseChoice", { vibe: env.VIBE_DATABASE || "", shared: env.BLASTO_DATABASE || "", d1: hasD1(env),
+    worker: globalThis.navigator?.userAgent === "Cloudflare-Workers", hyperdrive: !!env.HYPERDRIVE });
+  if (provider !== "ignored") return provider;
+  console.warn("Blasto Vibe: BLASTO_DATABASE=d1 works only on a Cloudflare Worker. Using built-in storage. " +
+    "Set VIBE_DATABASE=mysql and VIBE_DATABASE_URL to use MySQL.");
+  return "local";
 }
 
 function connect(provider, env) {
-  if (provider === "d1") {
-    if (typeof env.DB?.prepare !== "function") {
-      throw new Error("D1 needs a D1 binding named DB on a Cloudflare Worker. " +
-        "On your own server, set VIBE_DATABASE=mysql and VIBE_DATABASE_URL.");
-    }
-    return d1(env.DB);
-  }
+  const uri = env.VIBE_DATABASE_URL || env.MYSQL_URL;
+  const problem = ask("databaseProblem", { provider, d1: hasD1(env), host: !!env.HYPERDRIVE?.host,
+    postgres: !!env.HYPERDRIVE?.connectionString?.startsWith("postgres"), mysql_url: !!uri?.startsWith("mysql://") });
+  if (problem) throw new Error(problem);
+  if (provider === "d1") return d1(env.DB);
   if (provider === "hyperdrive") {
-    if (!env.HYPERDRIVE?.host) {
-      throw new Error("VIBE_DATABASE=hyperdrive needs a Hyperdrive binding named HYPERDRIVE on a Cloudflare Worker. " +
-        "On your own server, set VIBE_DATABASE=mysql and VIBE_DATABASE_URL.");
-    }
-    if (env.HYPERDRIVE.connectionString?.startsWith("postgres")) {
-      throw new Error("The HYPERDRIVE binding must point to a MySQL database.");
-    }
     const { host, port, user, password, database } = env.HYPERDRIVE;
     return mysql({ host, port: Number(port), user, password, database });
   }
-  if (provider === "mysql") {
-    const uri = env.VIBE_DATABASE_URL || env.MYSQL_URL;
-    if (!uri?.startsWith("mysql://")) {
-      throw new Error("MySQL needs VIBE_DATABASE_URL or MYSQL_URL, for example mysql://user:password@host:3306/vibe. " +
-        "On a Cloudflare Worker, add a Hyperdrive binding named HYPERDRIVE.");
-    }
-    // Core's older installer writes this exact URL form for its bundled server, which only the private Compose
-    // network can reach. Without TLS the driver needs this option to sign in to MySQL 8.
-    const bundled = /^mysql:\/\/[^@/?#]*@mysql:3306\/\w+$/.test(uri);
-    return mysql({ uri, ...(bundled && { allowPublicKeyRetrieval: true }) });
-  }
-  throw new Error("VIBE_DATABASE must be hyperdrive, d1, mysql or local.");
+  // Core's older installer writes this exact URL form for its bundled server, which only the private Compose
+  // network can reach. Without TLS the driver needs this option to sign in to MySQL 8.
+  const bundled = /^mysql:\/\/[^@/?#]*@mysql:3306\/\w+$/.test(uri);
+  return mysql({ uri, ...(bundled && { allowPublicKeyRetrieval: true }) });
 }
 
 const unavailable = () => Object.assign(new Error("Database unavailable"), { status: 503, code: "DATABASE_UNAVAILABLE" });
