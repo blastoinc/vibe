@@ -210,7 +210,6 @@ test("workspace header sign-out appears for a signed-in user and follows logout_
   Object.defineProperty(sessionStorage, "removeItem", { value(key) { delete this[key]; } });
   for (const [name, value] of Object.entries({
     location: { search: "?preferred_language=en", assign: url => assigned.push(url) },
-    navigator: { languages: ["en"], language: "en" },
     sessionStorage,
     document: { documentElement: { lang: "en" }, createElement: node,
       getElementById: () => null, querySelector: selector => selector === ".app-actions" ? actions : null },
@@ -253,7 +252,6 @@ test("workspace header sign-out stays hidden when signed out", async t => {
   const actions = node("div");
   for (const [name, value] of Object.entries({
     location: { search: "?preferred_language=es" },
-    navigator: { languages: ["es"], language: "es" },
     document: { documentElement: { lang: "es" }, createElement: node,
       getElementById: () => null, querySelector: selector => selector === ".app-actions" ? actions : null },
     window: { addEventListener() {} },
