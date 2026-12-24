@@ -126,8 +126,9 @@ export async function checkIn(settings, key = settings.env.BLASTO_LICENSE_KEY?.t
   const cached = manifests.get(id);
   if (!cached) return result;
   const offline = verifyOffline(cached.signed, spki, tenant);
-  if (!offline.valid) manifests.delete(id);
-  return offline;
+  if (offline.valid) return offline;
+  manifests.delete(id);
+  return result;
 }
 
 export function denial(result, acceptLanguage) {

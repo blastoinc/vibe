@@ -1,3 +1,4 @@
+import { licensed } from "../blasto/policy.mjs";
 import worker from "./worker.mjs";
 import { checkIn } from "./check-in.mjs";
 import test from "node:test";
@@ -63,8 +64,25 @@ test("a live check shares the request but never accepts fallback or extends expi
   assert.equal(live.status, "unavailable");
   assert.equal(poll.mode, "offline");
   now += 1000;
-  assert.equal((await checkIn({ env, fetch })).status, "expired");
   assert.equal((await checkIn({ env, fetch })).status, "unavailable");
+  assert.equal(fetch.mock.callCount(), 3);
+  assert.equal((await checkIn({ env, fetch })).status, "unavailable");
+});
+
+test("both Worker gates return 503 on the first Admin outage after signed grace ends", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const request = new Request("https://vibe.example/api/projects");
+  for (const gateway of [true, false]) {
+    const env = { ...config, BLASTO_LICENSE_KEY: "grace-" + gateway,
+      ADMIN: { fetch: async () => reply({ nextCheckInAt: time(0), offlineGraceHours: 1 }) } };
+    assert.equal((await checkIn({ env })).valid, true);
+    env.ADMIN.fetch = async () => new Response(null, { status: 503 });
+    now += hour + 1;
+    const response = gateway ? await worker.fetch(request, env) : (await licensed(request, env, false)).response;
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).status, "unavailable");
+  }
 });
 
 test("HTTP 403 clears a warm approval inside the 60-second cache window and prevents offline reuse", async t => {
