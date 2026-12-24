@@ -24,20 +24,21 @@ The Flutter clients live in [blastoinc/vibe-mobile](https://github.com/blastoinc
 
 ## Build and run the Blasto Workers
 
-Both the gateway (`wrangler.jsonc`) and origin (`worker/wrangler.jsonc`) run
-`blasto/main.blasto` through an ESM WASI bridge. With Node 22, run the
-following from the repository root. CI and local development can use the
+The gateway (`wrangler.jsonc`), the origin (`worker/wrangler.jsonc`) and the Node
+servers take their business rules from the `blasto/*.blasto` modules, compiled
+into one WebAssembly program. JavaScript is only the runtime bridge. With Node 22,
+run the following from the repository root. CI and local development can use the
 committed WebAssembly module without Rust.
 
 ```sh
 npm ci
 node scripts/build-blasto.mjs --check
-node --test worker/test-policy.mjs
+node --test worker/test-policy.mjs worker/test-blasto.mjs
 node worker/build.mjs
 node worker/test-worker.mjs local
 ```
 
-To change Worker logic, install the Blasto compiler with support for
+To change Worker or server logic, install the Blasto compiler with support for
 `wasm32-wasip1`. Set `BLASTO_BIN` to the executable if `blasto` is outside
 your PATH. Run `node scripts/build-blasto.mjs --test-only` and then
 `node scripts/build-blasto.mjs` before repeating the checks above. Commit

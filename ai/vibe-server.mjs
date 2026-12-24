@@ -1,4 +1,5 @@
-import { projectLifecycle, projectListed } from "../blasto/projects.mjs";
+import { projectAccess, projectLifecycle } from "../blasto/projects.mjs";
+import { ask, holds, verdict } from "../blasto/facts.mjs";
 import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
 import { accounts, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
@@ -21,8 +22,6 @@ import { pathToFileURL } from "node:url";
 // The Worker uses the same bundled copy.
 export { accounts };
 const api_version = "2026-12-22";
-const roles = ["viewer", "collaborator", "editor", "admin"];
-const kinds = ["update", "milestone", "review", "alert", "decision"];
 const files = new Map([
   ["/vibe/index.html", "text/html"],
   ["/vibe/workspace.css", "text/css"],
@@ -51,49 +50,44 @@ function object(value) {
   return value;
 }
 
-function choice(value, options) {
-  check(options.includes(value), "Expected one of " + options.join(", "));
+// blasto/workspaces.blasto owns the choices, routes, roles and author rules. A rule answers with its message.
+function accept(op, evidence) {
+  const problem = ask(op, evidence);
+  check(!problem, problem);
+}
+
+function choice(value, list) {
+  accept("choiceError", { list, value });
   return value;
 }
 
 function marking({ marked, tags, mark_label }) {
-  check(typeof marked === "boolean", "Expected a boolean for marked");
+  accept("markError", { marked, tags: tags !== undefined, tags_list: Array.isArray(tags),
+    tags_filled: Array.isArray(tags) && tags.every(tag => typeof tag === "string" && tag.trim()), label: mark_label });
   const fields = { marked };
-  if (tags !== undefined) {
-    check(Array.isArray(tags), "Expected a list of tags");
-    fields.tags = tags.map(string);
-  }
-  if (mark_label !== undefined) check(typeof mark_label === "string", "Expected a mark label");
+  if (tags !== undefined) fields.tags = tags.map(string);
   if (!marked || mark_label !== undefined) fields.mark_label = marked ? mark_label.trim() || undefined : undefined;
   return fields;
 }
 
 function authorFor(author = {}, user) {
   object(author);
-  const kind = choice(author.kind ?? "human", ["human", "bot"]);
-  if (kind === "human") {
-    check(author.id === undefined || author.id === user, "Author must match the active user");
-    return { kind, id: user, name: string(author.name ?? user) };
-  }
+  accept("authorError", { kind: author.kind, id: author.id, bot_id: author.bot_id, name: author.name, user });
+  const kind = author.kind ?? "human";
+  if (kind === "human") return { kind, id: user, name: string(author.name ?? user) };
   const id = string(author.id ?? author.bot_id);
   return { kind, id, name: string(author.name ?? id), bot_id: string(author.bot_id ?? id) };
-}
-
-function projectRole(project, user, workspace) {
-  if (project.owner_user_id === user && (!workspace || project.workspace_id === workspace)) return "admin";
-  return project.shares.find(share => share.user_id === user)?.role;
 }
 
 function route(state, { headers, method }, url, body) {
   const query = url.searchParams;
   const locale = resolveLanguage({ acceptLanguage: headers["accept-language"] });
-  const [, , resource, id, section, item, action, ...extra] = url.pathname.split("/").map(decodeURIComponent);
-  const get = method === "GET";
-  const post = method === "POST";
-  const patch = method === "PATCH";
-  const remove = method === "DELETE";
-  check(!extra.length, "Not found", 404);
-  if (get && resource === "capabilities" && !id) {
+  const [, , resource, id, section, item, mark, ...extra] = url.pathname.split("/").map(decodeURIComponent);
+  const { action, role: minimum, status } = verdict("workspaceRoute", { method, resource, id, section, item, action: mark,
+    extra: extra.length > 0 });
+  const nothing = () => check(false, status === 405 ? "Method not allowed" : "Not found", status);
+  if (extra.length) nothing();
+  if (action === "capabilities") {
     return { capabilities: { ...helpCapabilities, ...signupCapabilities, multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
   }
 
@@ -104,32 +98,33 @@ function route(state, { headers, method }, url, body) {
     body.workspace_id ?? "default");
   const owned = row => row.owner_user_id === user_id && row.workspace_id === workspace_id;
 
-  if (["context", "settings"].includes(resource) && !id) {
+  if (action === "settings" || action === "saveSettings") {
     let workspace = state.workspaces.find(owned);
-    if (post || patch || method === "PUT") {
+    if (action === "saveSettings") {
       if (!workspace) {
         workspace = { owner_user_id: user_id, workspace_id };
         state.workspaces.push(workspace);
       }
       const value = object(body[resource]);
-      workspace[resource] = patch ? { ...workspace[resource], ...value } : value;
-    } else check(get, "Method not allowed", 405);
+      workspace[resource] = method === "PATCH" ? { ...workspace[resource], ...value } : value;
+    }
     return { workspace_id, [resource]: workspace?.[resource] ?? {} };
   }
+  if (resource !== "projects") nothing();
 
-  check(resource === "projects", "Not found", 404);
-  const roleFor = project => projectRole(project, user_id, workspace_id);
-  function summary(project) {
+  function summary(project, role = projectAccess([project], user_id, workspace_id)[0].role) {
     const { shares, activity, ...fields } = project;
-    return { ...fields, role: roleFor(project) };
+    return { ...fields, role };
   }
-  if (get && (!id || id === "shared") && !section) {
+  if (action === "list") {
     const includeArchived = ["1", "true"].includes(query.get("include_archived") ?? "");
-    const visible = state.projects.filter(p => roleFor(p) && (id !== "shared" || !owned(p)) &&
-      projectListed(Boolean(p.archived_at), includeArchived));
-    return { user_id, workspace_id, projects: visible.map(summary) };
+    const access = projectAccess(state.projects, user_id, workspace_id, includeArchived);
+    return { user_id, workspace_id, projects: state.projects.flatMap((project, index) => {
+      const { role, listed } = access[index];
+      return role && listed && (id !== "shared" || !owned(project)) ? [summary(project, role)] : [];
+    }) };
   }
-  if (post && !id && !section) {
+  if (action === "create") {
     const project = { id: randomUUID(), name: string(body.name), owner_user_id: user_id,
       workspace_id, shares: [], activity: [], archived_at: null };
     if (body.repo) project.repo = repository(body.repo);
@@ -138,89 +133,78 @@ function route(state, { headers, method }, url, body) {
   }
 
   const project = state.projects.find(p => p.id === id);
-  const role = project && roleFor(project);
+  const role = project && projectAccess([project], user_id, workspace_id)[0].role;
   check(role, "Project not found", 404);
-  function requireRole(minimum) {
-    check(roles.indexOf(role) >= roles.indexOf(minimum), "Insufficient project permissions", 403);
-  }
   const { shares, activity } = project;
   const lifecycle = projectLifecycle({
     role, method, section, archived: Boolean(project.archived_at),
   });
-  if (post && (section === "archive" || section === "unarchive") && item === undefined) {
+  if (action === "archive" || action === "remove") {
     check(lifecycle.allow, "Insufficient project permissions", lifecycle.status);
-    if (lifecycle.archive === "set") project.archived_at = new Date().toISOString();
-    if (lifecycle.archive === "clear") project.archived_at = null;
-    return { project: summary(project) };
-  }
-  if (!lifecycle.allow && lifecycle.reason === "archived") {
+  } else if (!lifecycle.allow && lifecycle.reason === "archived") {
     check(false, t("workspace.archivedBlocked", locale), lifecycle.status);
   }
-  if (!section && item === undefined) {
-    if (patch) {
-      requireRole("editor");
+  if (minimum) check(holds("roleAllows", { role, minimum }), "Insufficient project permissions", 403);
+  switch (action) {
+    case "archive":
+      if (lifecycle.archive === "set") project.archived_at = new Date().toISOString();
+      if (lifecycle.archive === "clear") project.archived_at = null;
+      return { project: summary(project) };
+    case "update":
       if (body.name !== undefined || body.repo === undefined) project.name = string(body.name);
       if (body.repo !== undefined) project.repo = repository(body.repo);
-    } else if (remove) {
-      check(lifecycle.allow, "Insufficient project permissions", lifecycle.status);
+      return { project: summary(project) };
+    case "remove":
       state.projects.splice(state.projects.indexOf(project), 1);
       return { ok: true, project_id: id };
-    } else check(get, "Method not allowed", 405);
-    return { project: summary(project) };
-  }
-  if (section === "shares" && action === undefined) {
-    requireRole("admin");
-    if (get && !item) return { project_id: id, owner_user_id: project.owner_user_id,
+    case "read": return { project: summary(project) };
+    case "shares": return { project_id: id, owner_user_id: project.owner_user_id,
       workspace_id: project.workspace_id, shares };
-    if (post && !item) {
+    case "share": {
       const email = body.email === undefined ? undefined : string(body.email);
       const recipient = string(body.user_id ?? email);
-      check(![".", ".."].includes(recipient), "Invalid recipient");
-      check(recipient !== project.owner_user_id, "The owner already has access");
-      const share = { user_id: recipient, email, role: choice(body.role, roles) };
+      accept("recipientError", { recipient, owner: project.owner_user_id });
+      const share = { user_id: recipient, email, role: choice(body.role, "roles") };
       if (body.display_name !== undefined) share.display_name = string(body.display_name);
       const existing = shares.find(s => s.user_id === recipient);
       if (existing) Object.assign(existing, share);
       else shares.push(share);
       return { share: existing ?? share, shares };
     }
-    if (remove && item) {
+    case "unshare": {
       const index = shares.findIndex(s => s.user_id === item);
       check(index !== -1, "Share not found", 404);
       shares.splice(index, 1);
       return { ok: true, project_id: id, user_id: item, shares };
     }
-  }
-  if (section === "activity") {
-    if (get && !item && action === undefined) {
+    case "activity": {
       const marked = query.get("marked");
       const kind = query.get("kind");
       const author = query.get("author_kind");
-      if (marked !== null) choice(marked, ["true", "false"]);
-      if (kind !== null) choice(kind, kinds);
-      if (author !== null) choice(author, ["human", "bot"]);
+      if (marked !== null) choice(marked, "flags");
+      if (kind !== null) choice(kind, "kinds");
+      if (author !== null) choice(author, "authors");
       const entries = activity.filter(e => (!kind || kind === e.kind) && (!author || author === e.author.kind));
       return { project_id: id, marked_count: entries.filter(e => e.marked).length,
         activity: entries.filter(e => marked === null || e.marked === (marked === "true")) };
     }
-    requireRole("collaborator");
-    if (post && !item && action === undefined) {
+    case "record": {
       const entry = { id: randomUUID(), project_id: id, workspace_id: project.workspace_id,
-        kind: choice(body.kind ?? "update", kinds), author: authorFor(body.author, user_id),
+        kind: choice(body.kind ?? "update", "kinds"), author: authorFor(body.author, user_id),
         message: string(body.message), ...marking({ marked: false, tags: [], ...body }),
         created_at: new Date().toISOString() };
       if (body.target_ref !== undefined) entry.target_ref = string(body.target_ref);
       activity.unshift(entry);
       return { entry };
     }
-    if (patch && item && action === "mark") {
+    case "mark": {
       const entry = activity.find(e => e.id === item);
       check(entry, "Activity not found", 404);
       Object.assign(entry, marking(body));
       return { entry };
     }
+    default: nothing();
   }
-  check(false, "Not found", 404);
 }
 
 async function readBody(request) {
@@ -327,9 +311,11 @@ export function createVibeHandler(file, options = {}) {
       response.setHeader("Content-Type", "application/json");
       if (schedules) {
         const workspace = request.headers["x-blasto-workspace-id"] ?? url.searchParams.get("workspace_id");
-        const visible = () => state.projects.map(p => ({
-          id: p.id, repo: p.repo, role: projectRole(p, account.email, workspace), archived_at: p.archived_at,
-        })).filter(p => p.role && projectListed(Boolean(p.archived_at)));
+        const visible = () => {
+          const access = projectAccess(state.projects, account.email, workspace);
+          return state.projects.map(({ id, repo, archived_at }, index) => ({ id, repo, role: access[index].role, archived_at }))
+            .filter((project, index) => project.role && access[index].listed);
+        };
         result = await handleSchedules(request, url, body, options, account, visible);
         if (request.method === "POST" && url.pathname.endsWith("/schedules")) response.writeHead(201);
       } else if (write && projects) {

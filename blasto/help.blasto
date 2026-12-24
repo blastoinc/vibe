@@ -1,0 +1,94 @@
+// In-app help rules: who may ask, what a question holds and which articles answer it best.
+import { parsed, given, yes, text, units, amount, is, isText, truthy, choice, item, isNumber, filled, partCount, part } from "./facts.blasto";
+
+export function helpArticles(): string { return `["start","core","planning","git","apps","support"]`; }
+
+export function helpRoute(input: string): string {
+    const m = parsed(input);
+    if (is(m, "/method", "GET") && is(m, "/path", "/api/help/docs")) { return "docs"; }
+    return is(m, "/method", "POST") && is(m, "/path", "/api/help/ask") ? "ask" : "";
+}
+
+/// A question about the current page: 1 to 24 messages that end with the user. The host reports text lengths.
+export function helpQuestion(input: string): boolean {
+    const m = parsed(input);
+    const count = units(m, "/messages");
+    if (count < 1 || count > 24 || !is(m, item("/messages", count - 1) + "/role", "user")) { return false; }
+    if (!choice(m, "/platform", "web mobile desktop") || !yes(m, "/page")) { return false; }
+    if (given(m, "/language") && !choice(m, "/language", "en es")) { return false; }
+    for (let i: i64 = 0; i < count; i++) {
+        const length = amount(m, item("/messages", i) + "/length", 0.0);
+        if (!choice(m, item("/messages", i) + "/role", "user assistant") || length < 1.0 || length > 4000.0) { return false; }
+    }
+    return true;
+}
+
+/// What a help reply from Core means: answer, suspended, refused or none, which keeps local help.
+export function helpReply(input: string): string {
+    const m = parsed(input);
+    const status = amount(m, "/status", 0.0);
+    if (status === 402.0) { return "suspended"; }
+    if (status < 200.0 || status >= 300.0) { return is(m, "/api_version", "v1") && yes(m, "/refused") ? "refused" : "none"; }
+    if (is(m, "/state", "suspended_unpaid") || is(m, "/code", "LICENSE_SUSPENDED")) { return "suspended"; }
+    return yes(m, "/ok") && yes(m, "/ai_configured") && yes(m, "/answer") ? "answer" : "none";
+}
+
+/// Natural logarithm of a positive number.
+export function ln(value: float): float {
+    let y = value;
+    let halves = 0.0;
+    while (y > 1.5) { y = y / 2.0; halves = halves + 1.0; }
+    while (y < 0.75) { y = y * 2.0; halves = halves - 1.0; }
+    const z = (y - 1.0) / (y + 1.0);
+    let power = z;
+    let total = 0.0;
+    for (let i = 0; i < 20; i++) {
+        total = total + power / float(2 * i + 1);
+        power = power * z * z;
+    }
+    return 2.0 * total + halves * 0.6931471805599453;
+}
+
+export function numberAt(line: string, index: i64): float { return float(part(line, " ", index)) ?? 0.0; }
+
+/// BM25 relevance of one article. Line 0 holds the word count of every article. Each later line is
+/// one question word with its count in every article.
+export function relevance(lines: string[], index: i64, count: i64): float {
+    let words = 0.0;
+    for (let i: i64 = 0; i < count; i++) { words = words + numberAt(lines[0], i); }
+    const average = words === 0.0 ? 1.0 : words / float(count);
+    const length = numberAt(lines[0], index);
+    let score = 0.0;
+    for (let row = 1; row < lines.length; row++) {
+        let frequency = 0.0;
+        for (let i: i64 = 0; i < count; i++) {
+            if (numberAt(lines[row], i) > 0.0) { frequency = frequency + 1.0; }
+        }
+        const found = numberAt(lines[row], index);
+        const k = 1.2 * (0.25 + 0.75 * length / average);
+        score = score + ln((float(count) + 1.0) / (frequency + 0.5)) * 2.2 * found / (found + k);
+    }
+    return score;
+}
+
+/// The positions of up to six relevant articles, best first, or of the best three when none stands out.
+export function helpRank(input: string): string {
+    const lines: string[] = input.split("\n");
+    const count = partCount(lines[0], " ");
+    let scores: float[] = [];
+    for (let i: i64 = 0; i < count; i++) { scores.push(relevance(lines, i, count)); }
+    let order: u32[] = [];
+    let hits = 0;
+    for (const score of scores) { if (score >= 0.3) { hits += 1; } }
+    const most = hits === 0 ? 3 : hits > 6 ? 6 : hits;
+    while (order.length < most && order.length < scores.length) {
+        let best = 0;
+        let found = false;
+        for (let i = 0; i < scores.length; i++) {
+            if (order.includes(i)) { continue; }
+            if (!found || scores[i] > scores[best]) { best = i; found = true; }
+        }
+        order.push(best);
+    }
+    return JSON.stringify(order);
+}

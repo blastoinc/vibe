@@ -9,26 +9,20 @@ import { accounts, createVibeServer } from "./vibe-server.mjs";
 import { fileDocument } from "./coding.mjs";
 import { openDatabase } from "./database.mjs";
 import { ssoEnabled } from "./core-sso.mjs";
-import { switcherAssets, uiAssets } from "./app-switcher.mjs";
+import { switcherAssets } from "./app-switcher.mjs";
+import { catalog } from "../blasto/facts.mjs";
+import { decide } from "../blasto/policy.mjs";
 
-const ACCOUNT_API = ["/api/capabilities", "/api/help/", "/api/trust", "/api/auth/", "/api/setup/", "/api/email/",
-  "/api/notifications/", "/api/invites", "/api/v1/waitlist"];
-const ACCOUNT_PAGES = new Set(["/api/app-switcher", "/api/profile/theme", "/vibe/onboarding.mjs",
-  ...Array.from([...switcherAssets.keys(), ...uiAssets.keys()], name => "/vibe/" + name),
-  ...Array.from(switcherAssets.keys()).filter(name => name.startsWith("repo-icons/")).map(name => "/" + name),
-  "/", "/settings.js", "/settings.css", "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css",
-  "/vibe/help.css", "/vibe/help.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs", "/vibe/languages.mjs",
-  "/vibe/datetime.mjs", "/vibe/auth-alert.mjs", "/vibe/locales/en.json", "/vibe/locales/es.json"]);
-
-const isAccountPath = pathname => ACCOUNT_PAGES.has(pathname) || ACCOUNT_API.some(path => pathname === path || pathname.startsWith(path));
+const SWITCHER_PAGES = new Set([...Array.from(switcherAssets.keys(), name => "/vibe/" + name),
+  ...Array.from(switcherAssets.keys()).filter(name => name.startsWith("repo-icons/")).map(name => "/" + name)]);
 const hostName = () => process.env.BLASTO_LOCAL_MODE === "true" ? "127.0.0.1" : process.env.VIBE_HOST || "127.0.0.1";
 
 function publicOrigin(req, env) {
   const configured = URL.parse(env.VIBE_URL || "");
-  if (configured && /^https?:$/.test(configured.protocol)) return configured.origin;
   const host = req.headers.host || "127.0.0.1";
-  const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
-  return (local ? "http://" : "https://") + host;
+  const base = decide("base", { protocol: configured?.protocol ?? "", hostname: host.split(":")[0] });
+  if (base === "configured") return configured.origin;
+  return (base === "local" ? "http://" : "https://") + host;
 }
 
 async function listen(server) {
@@ -104,43 +98,45 @@ async function withCoreSignIn() {
     try {
       const url = new URL(req.url, "http://" + (req.headers.host || "localhost"));
       const origin = publicOrigin(req, env);
-      if (req.method === "GET" && url.pathname === "/api/auth/sso/login" && new URL(origin).host !== url.host) {
+      const route = decide("route", { path: url.pathname, method: req.method, sso: true, asset: SWITCHER_PAGES.has(url.pathname),
+        view: url.searchParams.get("view") ?? "", moved: new URL(origin).host !== url.host });
+      if (route === "canonical") {
         res.writeHead(302, { Location: origin + url.pathname, "Cache-Control": "no-store" });
         return res.end();
       }
       const extra = { "x-blasto-public-origin": origin };
       const site = req.headers.origin && URL.parse(req.headers.origin);
-      if (site?.host === url.host) extra.origin = new URL(canonical).origin;
-      const workspaceInfo = url.pathname === "/api/capabilities" && url.searchParams.get("view") === "workspace";
-      if (isAccountPath(url.pathname) && !workspaceInfo) return await proxy(req, res, accountPort, extra);
+      if (decide("accountOrigin", { origin: site?.host ?? "", host: url.host }) === "canonical") extra.origin = new URL(canonical).origin;
+      if (route === "account") return await proxy(req, res, accountPort, extra);
 
       const me = await fetch("http://127.0.0.1:" + accountPort + "/api/auth/me", { headers: {
         cookie: req.headers.cookie || "", authorization: req.headers.authorization || "",
         "accept-language": req.headers["accept-language"] || "",
       } });
-      if (me.status === 503) {
+      const session = decide("session", { sso: true, status: me.status });
+      if (session === "unavailable") {
         res.writeHead(503, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(await me.text());
       }
-      const user = me.ok ? (await me.json().catch(() => null))?.user : null;
-      if (!user) {
-        const wantsHtml = req.method === "GET" && (req.headers.accept || "").includes("text/html") && !url.pathname.startsWith("/api/");
-        if (wantsHtml) {
-          res.writeHead(302, { Location: "/", "Cache-Control": "no-store" });
-          return res.end();
-        }
+      const user = session === "read" ? (await me.json().catch(() => null))?.user : null;
+      const action = decide("workspace", { signedIn: !!user, method: req.method, path: url.pathname, sso: true,
+        accept: req.headers.accept ?? "", site: req.headers["sec-fetch-site"] ?? "", host: url.host,
+        origin: site ? site.host || "invalid origin" : "" });
+      if (action.startsWith("/")) {
+        res.writeHead(302, { Location: action, "Cache-Control": "no-store" });
+        return res.end();
+      }
+      if (action === "unauthorized") {
         res.writeHead(401, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: false, error: "Sign in required" }));
       }
-      if (req.method !== "GET" && req.method !== "HEAD") {
-        const fetchSite = req.headers["sec-fetch-site"];
-        if (fetchSite === "cross-site" || (site && site.host !== url.host)) {
-          res.writeHead(403, { "Content-Type": "application/json" });
-          return res.end(JSON.stringify({ ok: false, error: "Cross-site write denied" }));
-        }
+      if (action === "forbidden") {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ ok: false, error: "Cross-site write denied" }));
       }
-      extra["x-blasto-user-id"] = user.email;
-      extra["x-blasto-workspace-id"] = "default";
+      const identity = catalog("identity");
+      extra[identity.user] = user.email;
+      extra[identity.workspace] = identity.id;
       extra["x-blasto-public-origin"] = "";
       await proxy(req, res, workspacePort, extra);
     } catch {

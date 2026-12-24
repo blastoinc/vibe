@@ -1,0 +1,119 @@
+// Storage and database choices. Only setting names are reported, because values may hold credentials.
+import { parsed, given, yes, text, is, isRecord, bodyOf, trimmed, madeOf, alnum, digits, hasAny, spaces, wordy, wordsJson, quoted } from "./facts.blasto";
+
+export function storageGroups(): string { return "database object_storage"; }
+
+export function storageProviders(group: string): string {
+    return group === "database" ? "hyperdrive d1 mysql local" : "local r2 s3 azure_blob gcs";
+}
+
+/// The settings of a provider. A setting that ends in ? may be omitted.
+export function storageFields(group: string, provider: string): string {
+    return match (group + "/" + provider) {
+        "database/hyperdrive" => "binding hyperdrive_id connection_env?",
+        "database/d1" => "binding database_id",
+        "database/mysql" => "connection_env",
+        "database/local" | "object_storage/local" => "path?",
+        "object_storage/r2" => "binding bucket endpoint? prefix?",
+        "object_storage/s3" => "bucket region endpoint? prefix? access_key_env secret_key_env",
+        "object_storage/azure_blob" => "account container endpoint? prefix? credential_env",
+        "object_storage/gcs" => "bucket project_id endpoint? prefix? credential_env",
+        _ => ""
+    };
+}
+
+export function storageCatalog(): string {
+    let groups: string[] = [];
+    for (const group of storageGroups().split(" ")) {
+        let rows: string[] = [];
+        for (const provider of storageProviders(group).split(" ")) {
+            rows.push(`"${provider}":${wordsJson(storageFields(group, provider))}`);
+        }
+        groups.push(`"${group}":{${rows.join(",")}}`);
+    }
+    return "{" + groups.join(",") + "}";
+}
+
+/// Checks one setting. Addresses must also parse, which the host reports.
+export function storageValue(key: string, value: string, parses: boolean): boolean {
+    if (value === "" || trimmed(value) !== value) { return false; }
+    if (key === "binding" || key.endsWith("_env")) {
+        return madeOf(value, alnum() + "_") && !digits().includes(value.charAt(0));
+    }
+    if (key === "endpoint") {
+        const small = value.toLowerCase();
+        const host = small.startsWith("https://") ? small.stripPrefix("https://") : small.startsWith("http://") ? small.stripPrefix("http://") : "";
+        return host !== "" && !host.startsWith("/") && !hasAny(value, "?#@\\" + spaces()) && parses;
+    }
+    if (key === "path" || key === "prefix") {
+        return !hasAny(value, "?&#=\n" + (Bytes.toString(Bytes.fromHex("0d")) ?? "")) && !value.includes("://");
+    }
+    return wordy(value);
+}
+
+export function storageRow(field: string, ok: boolean): string { return `{"field":"${field}","ok":${ok}}`; }
+
+/// Every check of a storage configuration, in a fixed order.
+export function storageChecks(input: string): string {
+    const m = parsed(input);
+    let rows: string[] = [];
+    let groups = 0;
+    for (const group of storageGroups().split(" ")) { if (given(m, "/config/" + group)) { groups += 1; } }
+    rows.push(storageRow("config", isRecord(m, "/config") && bodyOf(m, "/config") === groups.toString()));
+    for (const group of storageGroups().split(" ")) {
+        const section = "/config/" + group;
+        const provider = text(m, section + "/provider");
+        const specs = storageFields(group, provider);
+        const supported = isRecord(m, section) && specs !== "";
+        rows.push(storageRow(group + ".provider", supported));
+        if (!supported) { continue; }
+        let known = 1;
+        for (const spec of specs.split(" ")) {
+            const key = spec.stripSuffix("?");
+            const present = given(m, section + "/" + key);
+            if (present) { known += 1; }
+            if (spec.endsWith("?") && !present) { continue; }
+            rows.push(storageRow(group + "." + key, storageValue(key, text(m, section + "/" + key), yes(m, "/parses/" + group))));
+        }
+        rows.push(storageRow(group + ".fields", bodyOf(m, section) === known.toString()));
+    }
+    return "[" + rows.join(",") + "]";
+}
+
+export function databaseCatalog(): string {
+    return `{"recommended":"hyperdrive","choices":[` + [
+        `{"provider":"hyperdrive","settings":["VIBE_DATABASE=hyperdrive","HYPERDRIVE"]}`,
+        `{"provider":"d1","settings":["VIBE_DATABASE=d1","DB"]}`,
+        `{"provider":"mysql","settings":["VIBE_DATABASE=mysql","VIBE_DATABASE_URL"]}`,
+    ].join(",") + "]}";
+}
+
+/// Where Vibe keeps its state. VIBE_DATABASE wins over the shared BLASTO_DATABASE.
+/// The answer ignored keeps built-in storage and warns, because older Compose files of Core pass d1 to a server.
+export function databaseChoice(input: string): string {
+    const m = parsed(input);
+    if (given(m, "/vibe") && !is(m, "/vibe", "")) { return text(m, "/vibe"); }
+    return match (text(m, "/shared")) {
+        "" => "local",
+        "d1" => yes(m, "/d1") || yes(m, "/worker") ? "d1" : "ignored",
+        "hyperdrive_mysql" => yes(m, "/hyperdrive") ? "hyperdrive" : "mysql",
+        _ => "refused"
+    };
+}
+
+/// Why the chosen database cannot connect, or nothing. The host reports facts, never the connection string.
+export function databaseProblem(input: string): string {
+    const m = parsed(input);
+    const server = "On your own server, set VIBE_DATABASE=mysql and VIBE_DATABASE_URL.";
+    if (is(m, "/provider", "refused")) { return "BLASTO_DATABASE must be hyperdrive_mysql or d1."; }
+    if (is(m, "/provider", "d1")) { return yes(m, "/d1") ? "" : "D1 needs a D1 binding named DB on a Cloudflare Worker. " + server; }
+    if (is(m, "/provider", "hyperdrive")) {
+        if (!yes(m, "/host")) { return "VIBE_DATABASE=hyperdrive needs a Hyperdrive binding named HYPERDRIVE on a Cloudflare Worker. " + server; }
+        return yes(m, "/postgres") ? "The HYPERDRIVE binding must point to a MySQL database." : "";
+    }
+    if (is(m, "/provider", "mysql")) {
+        return yes(m, "/mysql_url") ? "" : "MySQL needs VIBE_DATABASE_URL or MYSQL_URL, for example mysql://user:password@host:3306/vibe. " +
+            "On a Cloudflare Worker, add a Hyperdrive binding named HYPERDRIVE.";
+    }
+    return "VIBE_DATABASE must be hyperdrive, d1, mysql or local.";
+}

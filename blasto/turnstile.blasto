@@ -1,0 +1,28 @@
+// When Cloudflare Turnstile protects a form and which verification results count.
+import { parsed, yes, text, is, truthy, filled, listHas, trimmed, amount } from "./facts.blasto";
+
+/// Off only when neither key is set and Turnstile is not required. The secret key stays in the host.
+export function turnstileMode(input: string): string {
+    const m = parsed(input);
+    const site = yes(m, "/site");
+    const secret = yes(m, "/secret");
+    if (site && secret) { return "ready"; }
+    return site || secret || is(m, "/required", "true") ? "unavailable" : "off";
+}
+
+/// The error for a token before it is verified, or nothing.
+export function turnstileInput(input: string): string {
+    const m = parsed(input);
+    if (is(m, "/mode", "unavailable")) { return "TURNSTILE_UNAVAILABLE"; }
+    const length = amount(m, "/length", 0.0);
+    if (length < 1.0) { return "TURNSTILE_REQUIRED"; }
+    return length > 2048.0 ? "TURNSTILE_FAILED" : "";
+}
+
+/// Cloudflare confirmed the token for one of our hosts and for this form.
+export function turnstileVerdict(input: string): boolean {
+    const m = parsed(input);
+    const host = trimmed(text(m, "/hostname")).toLowerCase();
+    if (!yes(m, "/success") || host === "" || !listHas(m, "/hosts", host)) { return false; }
+    return !truthy(m, "/expected") || is(m, "/action", text(m, "/expected"));
+}

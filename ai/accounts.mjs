@@ -2,11 +2,12 @@ import { createHash, randomBytes, scrypt } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { ssoEnabled, ssoUser } from "./core-sso.mjs";
+import { catalog, holds } from "../blasto/facts.mjs";
 
 export const digest = value => createHash("sha256").update(value).digest("hex");
 export const secret = () => randomBytes(32).toString("hex");
-export const minute = 60000;
-export const day = 1440 * minute;
+// Lifetimes in milliseconds. blasto/accounts.blasto owns them and the account rules.
+export const lifetimes = catalog("accountPolicy");
 export const preferences = { human_needed: true, bot_activity: true, worker_health: true };
 
 const derive = promisify(scrypt);
@@ -46,7 +47,7 @@ export function accounts(source, now, readOnly = false) {
   }
   function issue(email, type) {
     const token = secret();
-    const expires = now() + (type === "password_reset" ? 30 * minute : day);
+    const expires = now() + (type === "password_reset" ? lifetimes.password_reset : lifetimes.token);
     state.tokens = state.tokens.filter(row => row.email !== email || row.type !== type);
     state.tokens.push({ email, type, hash: digest(token), expires });
     save();
@@ -62,14 +63,14 @@ export function accounts(source, now, readOnly = false) {
     if (row) state.tokens.splice(state.tokens.indexOf(row), 1);
     return row;
   }
-  function limited(email, action, max = 3) {
+  function limited(email, action) {
     const key = digest(action + email);
     if (state.attempts.length >= 4096) {
       state.attempts = state.attempts.filter(row => row.expires > now());
-      if (state.attempts.length >= 4096) return true;
     }
-    if (state.attempts.filter(row => row.key === key && row.expires > now()).length >= max) return true;
-    state.attempts.push({ key, expires: now() + 15 * minute });
+    const matching = state.attempts.filter(row => row.key === key && row.expires > now()).length;
+    if (!holds("attemptAllowed", { action, live: state.attempts.length, matching })) return true;
+    state.attempts.push({ key, expires: now() + lifetimes.attempt });
     save();
     return false;
   }

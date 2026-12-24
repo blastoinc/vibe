@@ -1,0 +1,47 @@
+// Idea generator and planning worksheet rules.
+import { parsed, given, yes, text, is, isText, part, partCount, quoted } from "./facts.blasto";
+import { routeStep } from "./system_context.blasto";
+
+/// The part of the idea service that owns an API path.
+export function ideaArea(path: string): string {
+    if (path === "/api/capabilities") { return "capabilities"; }
+    for (const area of ["context/system", "idea-generator/sessions", "worksheets"]) {
+        const root = "/api/" + area;
+        if (path === root || path.startsWith(root + "/")) { return area; }
+    }
+    return "";
+}
+
+export function ideaRoute(input: string): string {
+    const m = parsed(input);
+    const path = text(m, "/path").stripPrefix("/api/idea-generator/sessions");
+    if (path === "") { return routeStep(is(m, "/method", "POST") ? "start" : "", ""); }
+    const count = partCount(path, "/");
+    const id = part(path, "/", 1);
+    if (!path.startsWith("/") || id === "" || (count !== 2 && count !== 3)) { return routeStep("", ""); }
+    if (count === 2) { return routeStep(is(m, "/method", "GET") ? "read" : "", id); }
+    const action = part(path, "/", 2);
+    const known = ["answer", "generate", "refine", "create-project"].includes(action) && is(m, "/method", "POST");
+    return routeStep(known ? action : "", id);
+}
+
+/// Why an interview step must wait, or nothing.
+export function ideaGate(input: string): string {
+    const m = parsed(input);
+    if (is(m, "/action", "answer")) {
+        const current = yes(m, "/question") && (!given(m, "/question_id") || yes(m, "/same"));
+        return current ? "" : "question_mismatch";
+    }
+    return yes(m, "/ready") ? "" : "interview_incomplete";
+}
+
+export function worksheetRoute(input: string): string {
+    const m = parsed(input);
+    const path = text(m, "/path").stripPrefix("/api/worksheets");
+    if (path === "") { return routeStep(is(m, "/method", "POST") ? "create" : is(m, "/method", "GET") ? "list" : "", ""); }
+    const count = partCount(path, "/");
+    const id = part(path, "/", 1);
+    if (!path.startsWith("/") || id === "" || count > 3 || count < 2 || (count === 3 && part(path, "/", 2) !== "submit")) { return routeStep("", ""); }
+    if (count === 3) { return routeStep(is(m, "/method", "POST") ? "submit" : "other", id); }
+    return routeStep(is(m, "/method", "GET") ? "read" : is(m, "/method", "PATCH") ? "update" : "other", id);
+}

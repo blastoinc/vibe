@@ -1,46 +1,27 @@
 // Pure functions over plain JSON state. Each edit returns a new state. Nothing is sent.
 // State is { registrations, notifications }, both starting as []. Registrations are
 // app-wide. Notifications belong to one project in a tree from projects.mjs.
-import { checkId, exact, requireThat } from "./context.mjs";
-import { findProject, flatten, matches } from "./projects.mjs";
+// blasto/notifications.blasto owns the field rules.
+import { allows } from "../blasto/facts.mjs";
+import { exact, requireThat } from "./context.mjs";
+import { accept, findProject, flatten } from "./projects.mjs";
 
-const fields = new Map([
-  ["web", ["id", "kind", "endpoint", "keys"]],
-  ["apns", ["id", "kind", "token"]],
-  ["fcm", ["id", "kind", "token"]],
-]);
 const invalidState = "Use state with only registrations and notifications, without duplicates.";
-const invalidRegistration = "Use registrations with only an id, kind, and an endpoint and keys (web) or a token (apns, fcm).";
 const invalidNotification = "Use notifications with only an id, projectId, title and optional body and createdAt, and unique IDs.";
 const unknownRegistration = "Use an ID from the registrations.";
 const unknownNotification = "Use an ID from the notifications.";
 
-const checkKind = kind => requireThat(fields.has(kind), "Use a listed registration kind.");
+const checkKind = kind => requireThat(allows("registrationKind", kind), "Use a listed registration kind.");
 
 // Only the canonical spelling is allowed, so equal endpoints are equal strings.
 function isEndpoint(value) {
-  if (!matches(value, /^https:\/\/.{1,2040}$/) || !URL.canParse(value)) return false;
+  if (typeof value !== "string" || !URL.canParse(value)) return false;
   const { href, username, password, hash } = new URL(value);
   return href === value && !username && !password && !hash;
 }
 
 function checkRegistration(registration) {
-  const { id, kind, endpoint, keys, token } = registration ?? {};
-  checkKind(kind);
-  exact(registration, fields.get(kind), invalidRegistration);
-  checkId(id);
-  if (kind === "web") {
-    requireThat(isEndpoint(endpoint), "Use an https endpoint URL without credentials or a fragment.");
-    exact(keys, ["p256dh", "auth"], "Use only the public p256dh and auth keys.");
-    // An uncompressed P-256 public key is 65 bytes starting with 4. The auth secret is 16 bytes.
-    requireThat(matches(keys.p256dh, /^B[A-P][\w-]{85}$/) && matches(keys.auth, /^[\w-]{22}$/),
-      "Use unpadded base64url p256dh and auth keys from the browser subscription.");
-  } else if (kind === "apns") {
-    // Usually 32 bytes, but Apple does not fix the length.
-    requireThat(matches(token, /^(?:[0-9a-f]{2}){32,100}$/i), "Use a hex APNs device token.");
-  } else {
-    requireThat(matches(token, /^[\w:-]{100,4096}$/), "Use an FCM registration token.");
-  }
+  accept("registrationProblem", { row: registration, canonical: isEndpoint(registration?.endpoint) });
 }
 
 // Hex case does not change an APNs token.
@@ -48,14 +29,8 @@ const address = ({ kind, endpoint, token }) =>
   kind + " " + (kind === "web" ? endpoint : kind === "apns" ? token.toLowerCase() : token);
 
 function checkNotification(notification) {
-  const { body, createdAt, ...required } = notification ?? {};
-  exact(required, ["id", "projectId", "title"], invalidNotification);
-  checkId(required.id);
-  checkId(required.projectId);
-  requireThat(matches(required.title, /^(?=.*\S)\P{Cc}{1,100}$/u), "Use a title of up to 100 characters.");
-  requireThat(body === undefined || matches(body, /^(?=[^]*\S)[\P{Cc}\n]{1,1000}$/u), "Use a body of up to 1000 characters.");
-  requireThat(createdAt === undefined || Number.isSafeInteger(createdAt) && createdAt >= 0,
-    "Use createdAt in whole milliseconds since 1970.");
+  const { body, createdAt, ...row } = notification ?? {};
+  accept("notificationProblem", { row, body, createdAt });
 }
 
 const unique = values => new Set(values).size === values.length;

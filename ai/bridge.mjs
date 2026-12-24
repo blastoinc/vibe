@@ -4,6 +4,7 @@ import { helpAssets, helpCapabilities, serveHelp, handleHelp } from "./help.mjs"
 import { createServer } from "node:http";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { databaseSetup } from "./database.mjs";
+import { allows, plain, verdict } from "../blasto/facts.mjs";
 import { checkStorage, fields, localConfig, providers } from "./storage.mjs";
 
 export const API_VERSION = "2026-12-22";
@@ -44,7 +45,7 @@ function required(value, field) {
 
 function source(data, fallback = "vibe") {
   const { origin = fallback, bot_id = null, thread_id = null } = data;
-  validate(["bots", "vibe"].includes(origin), "Invalid origin");
+  validate(allows("bridgeOrigin", origin), "Invalid origin");
   return { origin, bot_id: bot_id === null ? null : required(bot_id, "bot_id"),
     thread_id: thread_id === null ? null : required(thread_id, "thread_id") };
 }
@@ -100,26 +101,22 @@ function append(project, data, now) {
 
 function queue(projects, project, data, now) {
   const type = data.type;
-  validate(["create_subproject", "create_task", "create_artifact", "update_status"].includes(type),
-    "Unsupported action");
+  const status = typeof type === "string" && plain("bridgeAction", type);
+  validate(status, "Unsupported action");
   const payload = data.payload ?? data;
   validate(typeof payload === "object" && !Array.isArray(payload), "Invalid payload");
   const author = required(data.author ?? data.origin ?? "bots", "author");
   const title = type === "update_status" ? required(payload.status, "status")
     : required(payload.name ?? payload.title ?? data.summary, "title");
   const action = { id: crypto.randomUUID(), type, title, ...source(data, "bots"),
-    details: payload.details ?? data.payload ?? "", created_at: now, status: "queued" };
+    details: payload.details ?? data.payload ?? "", created_at: now, status };
   let subproject;
   if (type === "create_subproject") {
     subproject = createProject(projects, { ...source(action), name: title,
       description: payload.description ?? "", parent_id: project.id }, now);
     action.project_id = subproject.id;
-    action.status = "completed";
   }
-  if (type === "update_status") {
-    project.status = title;
-    action.status = "completed";
-  }
+  if (type === "update_status") project.status = title;
   project.actions.push(action);
   const entry = append(project, { ...source(action), author, kind: type,
     summary: type.replaceAll("_", " ") + " · " + title, details: action }, now);
@@ -182,48 +179,35 @@ function route(req, store, data) {
   const { pathname, searchParams } = new URL(req.url);
   const { method } = req;
   const { projects } = store;
-  const config = pathname === "/api/storage/config";
-  if (config && method === "GET") return success({ config: store.config, providers, fields,
+  const { kind, id } = verdict("bridgeRoute", { method, path: pathname });
+  if (kind === "config") return success({ config: store.config, providers, fields,
     recommended: { database: databaseSetup.recommended } });
-  const match = /^\/api\/vibe\/projects(?:\/([^/]+)(?:\/(context|actions))?)?$/.exec(pathname);
-  const missing = () => failure(404, "not_found", "Route or project not found");
-  const test = pathname === "/api/storage/test" && method === "POST";
-  if (test || (config && method === "PUT")) {
-    const candidate = test && !req.body ? store.config : data;
+  if (kind === "test" || kind === "save") {
+    const candidate = kind === "test" && !req.body ? store.config : data;
     const checks = checkStorage(candidate);
     if (checks.some(check => !check.ok)) {
       return failure(400, "invalid_storage", "Check storage fields", { checks });
     }
-    if (!test) store.config = candidate;
+    if (kind === "save") store.config = candidate;
     return success({ checks, config: candidate, providers });
   }
-  if (!match) return missing();
-  const [, id, part] = match;
   const now = new Date().toISOString();
   try {
-    if (!id) {
-      if (method === "GET") return success({ projects: list(projects, searchParams) });
-      if (method === "POST") return success({ project: createProject(projects, data, now) }, 201);
-      return missing();
+    if (kind === "list") return success({ projects: list(projects, searchParams) });
+    if (kind === "create") return success({ project: createProject(projects, data, now) }, 201);
+    const project = kind && projects.find(row => row.id === id);
+    if (!project) return failure(404, "not_found", "Route or project not found");
+    if (kind === "context") return success({ context_entries: project.context_entries });
+    if (kind === "append") return success({ entry: append(project, data, now), project });
+    if (kind === "queue") return queue(projects, project, data, now);
+    const changes = metadata(data);
+    if ("context" in data) {
+      const context = typeof data.context === "string" ? { summary: data.context } : data.context;
+      validate(context && typeof context === "object", "Invalid context");
+      append(project, { ...source(data), ...context }, now);
     }
-    const project = projects.find(row => row.id === id);
-    if (!project) return missing();
-    if (part === "context") {
-      if (method === "GET") return success({ context_entries: project.context_entries });
-      if (method === "POST") return success({ entry: append(project, data, now), project });
-    }
-    if (part === "actions" && method === "POST") return queue(projects, project, data, now);
-    if (!part && method === "PATCH") {
-      const changes = metadata(data);
-      if ("context" in data) {
-        const context = typeof data.context === "string" ? { summary: data.context } : data.context;
-        validate(context && typeof context === "object", "Invalid context");
-        append(project, { ...source(data), ...context }, now);
-      }
-      Object.assign(project, changes, { updated_at: now });
-      return success({ project });
-    }
-    return missing();
+    Object.assign(project, changes, { updated_at: now });
+    return success({ project });
   } catch (error) {
     if (!(error instanceof InvalidRequest)) throw error;
     return failure(400, "invalid_request", error.message);

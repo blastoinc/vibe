@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { ask, holds, verdict } from "../blasto/facts.mjs";
 
 export const api_version = "2026-12-22";
-const categories = ["background", "interest", "preference", "convention", "project_learning", "goal"];
-const services = ["core", "vibe", "bots", "vibe-mobile", "bots-mobile", "vibe-app", "bots-app"];
 const peers = { core_url: "", vibe_url: "", bots_url: "" };
 const service = "vibe";
 
@@ -16,19 +15,16 @@ export function required(value, field) {
   return value.trim();
 }
 
+// blasto/system_context.blasto owns the entry rules, the merge order and the routes.
 function validate(entry) {
-  required(entry.id, "id");
-  required(entry.content, "content");
-  check(categories.includes(entry.category), "Unknown context category.");
-  check(services.includes(entry.source_service) && typeof entry.source_ref === "string", "Invalid source.");
-  check(Number.isFinite(entry.confidence) && entry.confidence >= 0 && entry.confidence <= 1,
-    "Confidence must be between 0 and 1.");
-  check(typeof entry.pinned === "boolean" && typeof entry.active === "boolean", "Use boolean flags.");
-  check(Number.isSafeInteger(entry.version) && entry.version >= 1, "Invalid entry version.");
-  check(typeof entry.updated_at === "string" && /^\d{4}-\d\d-\d\dT.*Z$/.test(entry.updated_at) &&
-    Number.isFinite(Date.parse(entry.updated_at)), "Use a UTC timestamp.");
+  const { id, content, category, source_service, source_ref, confidence, pinned, active, version, updated_at } = entry;
+  const problem = ask("contextEntry", { id, content, category, source_service, source_ref, confidence, pinned, active,
+    version, updated_at, dated: Number.isFinite(Date.parse(updated_at)) });
+  check(!problem, problem);
   return entry;
 }
+
+const clock = ({ version, updated_at, active, pinned }) => ({ version, time: Date.parse(updated_at), active, pinned });
 
 function normalized(text) {
   return text.trim().toLowerCase().replace(/\s+/g, " ");
@@ -84,9 +80,9 @@ export class SystemContextStore {
     for (const key of Object.keys(peers)) {
       const value = Object.hasOwn(body, key) ? body[key] : body.peers?.[key];
       if (value === undefined) continue;
-      check(value === "" || (typeof value === "string" && URL.canParse(value) &&
-        /^https?:\/\//i.test(value) && !/[?#]/.test(value) && !new URL(value).username &&
-        !new URL(value).password), "Use an HTTP or HTTPS peer URL.");
+      const url = typeof value === "string" && URL.canParse(value) && new URL(value);
+      check(holds("contextPeer", { value, parses: !!url, credentials: !!(url.username || url.password) }),
+        "Use an HTTP or HTTPS peer URL.");
       next[key] = value.replace(/\/+$/, "");
     }
     const revision = this.save({ auto_learn, peers: next });
@@ -141,10 +137,7 @@ export class SystemContextStore {
       const row = validate(pick(input, fields));
       const old = match(rows, row);
       if (old) {
-        // Version orders edits. At equal clocks a forget wins, then a pin.
-        const order = row.version - old.version || Date.parse(row.updated_at) - Date.parse(old.updated_at) ||
-          Number(old.active) - Number(row.active) || Number(row.pinned) - Number(old.pinned);
-        if (order <= 0) continue;
+        if (!holds("contextNewer", { new: clock(row), old: clock(old) })) continue;
         row.id = old.id;
         rows[rows.indexOf(old)] = row;
       } else rows.push(row);
@@ -173,12 +166,10 @@ export class SystemContextStore {
 }
 
 export function handleSystemContext(store, method, url, body) {
-  const path = url.pathname.slice("/api/context/system".length);
-  if (!path && method === "GET") return store.list(Object.fromEntries(url.searchParams));
-  if (path === "/learn" && method === "POST") return store.learn(body);
-  if (path === "/settings" && method === "PUT") return store.settings(body);
-  if (path === "/sync" && method === "POST") return store.sync(body);
-  if (/^\/[^/]+$/.test(path) && ["PATCH", "DELETE"].includes(method)) {
-    return store.update(decodeURIComponent(path.slice(1)), body, method === "DELETE");
-  }
+  const { kind, id } = verdict("systemContextRoute", { method, path: url.pathname });
+  if (kind === "list") return store.list(Object.fromEntries(url.searchParams));
+  if (kind === "learn") return store.learn(body);
+  if (kind === "settings") return store.settings(body);
+  if (kind === "sync") return store.sync(body);
+  if (kind) return store.update(decodeURIComponent(id), body, kind === "forget");
 }

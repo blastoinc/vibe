@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import planning from "../website/public/vibe/worksheet.js";
 import { check, required } from "./system-context.mjs";
+import { verdict } from "../blasto/facts.mjs";
 
 export const exportWorksheetMarkdown = planning.markdown;
 
@@ -53,23 +54,22 @@ function update(sheet, changes = {}, submit) {
 }
 
 export function handleWorksheets(records, generator, store, method, url, body) {
-  const path = url.pathname.slice("/api/worksheets".length);
-  if (!path && method === "POST") {
+  const { kind, id } = verdict("worksheetRoute", { method, path: url.pathname });
+  if (!kind) return;
+  if (kind === "create") {
     const record = create(generator, body);
     records.set(record.worksheet.id, record);
     return { worksheet: record.worksheet };
   }
-  if (!path && method === "GET") return { worksheets: Array.from(records.values(), row => row.worksheet) };
-  const match = path.match(/^\/([^/]+)(\/submit)?$/);
-  if (!match) return;
-  const record = records.get(match[1]);
+  if (kind === "list") return { worksheets: Array.from(records.values(), row => row.worksheet) };
+  const record = records.get(id);
   check(record, "Worksheet not found.", 404, "not_found");
-  const submit = Boolean(match[2]);
-  if (!submit && method === "GET") {
+  if (kind === "read") {
     const { worksheet } = record;
     return url.searchParams.get("format") === "markdown" ? { markdown: exportWorksheetMarkdown(worksheet) } : { worksheet };
   }
-  if (method !== (submit ? "POST" : "PATCH")) return;
+  if (kind === "other") return;
+  const submit = kind === "submit";
   const worksheet = update(record.worksheet, body.answers === undefined ? body.decisions : body.answers, submit);
   if (!submit) {
     record.worksheet = worksheet;

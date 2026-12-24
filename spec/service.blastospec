@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 25,
+  "revision": 26,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -23,7 +23,9 @@
   },
   "architecture": {
     "boundaries": [
-      "Both Workers run routing and access policy from blasto/main.blasto compiled to generated/blasto/program.wasm through an ESM WASI bridge for Cloudflare bindings.",
+      "Worker and server business logic stays in the Blasto language: the blasto/*.blasto modules, dispatched by blasto/main.blasto and compiled to generated/blasto/program.wasm. It covers routing, validation, access rules, limits, statuses and plans for both Workers and the Node servers.",
+      "TypeScript and JavaScript are only the runtime bridge: requests and responses, Cloudflare and Node bindings, databases, HTTP calls, cryptography, static files and the browser UI. Business logic never moves back to them. Passwords, tokens and keys never enter the program.",
+      "generated/blasto/SHA256SUMS lists the hash of every module and of the program. CI checks it and requires each operation to match a bridge call.",
       "Vibe owns the workspace UI and its /api surface.",
       "Vibe owns projects and coding for users: the Coding screens, the /api/coding surface and Vibe's own copy of coding projects, jobs, review records, schedules and shares. Core stays the job engine and the place for overall system configuration.",
       "Core owns job routing and execution, voice presets, access control, tenancy, email delivery and preferences, onboarding state and canonical learned context; Vibe reaches them only through the declared core.* interfaces.",

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { checkIn, credential, denial, failure, post } from "./check-in.mjs";
 export { verifyOffline } from "./check-in.mjs";
+import { ask, plain } from "../blasto/facts.mjs";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -81,34 +82,30 @@ async function readBody(req) {
 
 // Mount behind the host's admin authorization. Return false for unrelated routes.
 export async function handleLicenseRequest(req, res, options) {
-  const route = req.url.split("?")[0];
-  const status = route === "/api/license/status";
-  const activate = route === "/api/license/activate";
-  if (!status && !activate && route !== "/api/license/redeem") return false;
-  function send(code, result) {
-    if (result.code === "LICENSE_SUSPENDED" || ["missing_key", "invalid", "admin_required"].includes(result.status)) {
-      code = 402;
-      result = denial(result, req.headers["accept-language"]).body;
-    }
+  const { action, method } = JSON.parse(plain("licenseRoute", req.url.split("?")[0]));
+  if (!action) return false;
+  function send(requested, result) {
+    const code = Number(ask("licenseAnswer", { requested: requested && String(requested),
+      code: result.code, status: result.status, valid: result.valid }));
+    if (code === 402) result = denial(result, req.headers["accept-language"]).body;
     res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     res.end(JSON.stringify(result));
     return true;
   }
   try {
-    const method = status ? "GET" : "POST";
     if (req.method !== method) {
       res.setHeader("Allow", method);
       return send(405, failure("method_not_allowed"));
     }
-    if (status) return send(200, await getLicenseStatus(options));
+    if (action === "status") return send(200, await getLicenseStatus(options));
     if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? "")) {
       return send(415, failure("json_required"));
     }
     const body = await readBody(req);
     if (!body) return send(400, failure("invalid_json"));
-    const result = activate ? await activateLicense(body?.license_key, options)
+    const result = action === "activate" ? await activateLicense(body?.license_key, options)
       : await redeemCode(body?.code, options);
-    return send(result.valid ? 200 : result.status === "unavailable" ? 503 : 400, result);
+    return send(undefined, result);
   } catch {
     return send(500, failure("internal_error"));
   }

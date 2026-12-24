@@ -1,0 +1,90 @@
+// Scheduled task rules. Blasto Core owns timing and submission. Vibe checks the request and every returned row.
+import { parsed, given, yes, text, units, is, isRecord, isText, isWhole, amount, truthy, filled, choice, trimmed, wordy, madeOf, alnum, part, partCount, quoted } from "./facts.blasto";
+
+/// An owner/repository name without relative parts.
+export function repositoryName(input: string): boolean {
+    const m = parsed(input);
+    const value = trimmed(text(m, "/value"));
+    if (partCount(value, "/") !== 2 || value.includes("..")) { return false; }
+    const owner = part(value, "/", 0);
+    const name = part(value, "/", 1);
+    return wordy(owner) && wordy(name) && owner !== "." && name !== ".";
+}
+
+export function scheduleId(value: string): boolean { return wordy(value) && !value.startsWith("."); }
+
+export function scheduleStatus(value: string): boolean { return value === "active" || value === "paused"; }
+
+export function scheduleStep(ok: boolean, global: boolean, project: string, id: string, action: string): string {
+    return `{"ok":${ok},"global":${global},"project":${quoted(project)},"id":${quoted(id)},"action":"${action}"}`;
+}
+
+/// The schedule route of a request. The project is still percent-encoded.
+export function scheduleRoute(input: string): string {
+    const m = parsed(input);
+    const path = text(m, "/path");
+    const method = text(m, "/method");
+    if (path === "/api/schedules") { return scheduleStep(method === "GET", true, "", "", ""); }
+    const count = partCount(path, "/");
+    const project = part(path, "/", 3);
+    const shaped = path.startsWith("/api/projects/") && project !== "" && part(path, "/", 4) === "schedules" && count >= 5 && count <= 7;
+    if (!shaped) { return scheduleStep(false, false, "", "", ""); }
+    if (count === 5) { return scheduleStep(method === "GET" || method === "POST", false, project, "", ""); }
+    const id = part(path, "/", 5);
+    if (!scheduleId(id)) { return scheduleStep(false, false, "", "", ""); }
+    if (count === 6) { return scheduleStep(method === "PATCH" || method === "DELETE", false, project, id, ""); }
+    const action = part(path, "/", 6);
+    const allowed = action === "runs" ? method === "GET" : ["pause", "resume", "run"].includes(action) && method === "POST";
+    return allowed ? scheduleStep(true, false, project, id, action) : scheduleStep(false, false, "", "", "");
+}
+
+/// A verified account whose address is safe in a Core header.
+export function scheduleUser(input: string): boolean {
+    const m = parsed(input);
+    const email = text(m, "/email");
+    if (!yes(m, "/verified") || email === "" || units(m, "/email") > 128) { return false; }
+    return madeOf(email, alnum() + "!\"#$%&'()*+,-.:;<=>?@[]^_`{|}~") && !email.includes("..");
+}
+
+/// A schedule row of this account, made by Vibe and for the wanted project.
+export function scheduleOwned(input: string): boolean {
+    const m = parsed(input);
+    return isText(m, "/owner") && is(m, "/user", text(m, "/owner")) && is(m, "/kind", "vibe") && scheduleId(text(m, "/id")) &&
+        (!truthy(m, "/wanted") || is(m, "/project", text(m, "/wanted")));
+}
+
+/// A job report that belongs to this run, schedule, project and account.
+export function scheduleReport(input: string): boolean {
+    const m = parsed(input);
+    for (const key of ["job", "schedule", "run", "project"]) {
+        const wanted = "/wanted/" + key;
+        if (!isText(m, wanted) || !isText(m, "/job/" + key) || text(m, "/job/" + key) !== text(m, wanted)) { return false; }
+    }
+    return is(m, "/job/kind", "vibe") && (!truthy(m, "/job/owner") || is(m, "/job/owner", text(m, "/user")));
+}
+
+export function scheduleOffset(input: string): boolean {
+    const m = parsed(input);
+    return isWhole(m, "/offset") && amount(m, "/offset", -1.0) >= 0.0;
+}
+
+/// Plans a new or changed schedule, or refuses it with ok false. Core replaces the whole task, so the host
+/// keeps the saved routing whenever the task is written.
+export function schedulePlan(input: string): string {
+    const m = parsed(input);
+    const editing = yes(m, "/editing");
+    const preset = is(m, "/preset", "daily_bug_review");
+    const refused = (given(m, "/preset") && (editing || !preset)) || (given(m, "/name") && !filled(m, "/name")) ||
+        (given(m, "/trigger") && !isRecord(m, "/trigger")) || (given(m, "/task") && !isRecord(m, "/task") && !isText(m, "/task"));
+    const name = given(m, "/name") || preset;
+    const trigger = given(m, "/trigger") || preset;
+    const task = !editing || yes(m, "/touches_task");
+    const ok = !refused && (editing ? name || trigger || task : trigger);
+    return `{"ok":${ok},"name":${name},"trigger":${trigger},"task":${task},"preset":${preset}}`;
+}
+
+/// Every task needs a prompt, and the daily bug review also needs a repository.
+export function scheduleTask(input: string): boolean {
+    const m = parsed(input);
+    return filled(m, "/prompt") && (!yes(m, "/preset") || truthy(m, "/repo"));
+}

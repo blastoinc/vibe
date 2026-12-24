@@ -1,11 +1,14 @@
 import { guarded, TrustError, trustFailure } from "./trust.mjs";
+import { allows, ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 
-export const providers = Object.freeze(["github", "bitbucket", "origin"]);
-export const products = Object.freeze(["core", "vibe", "bots", "blasto"]);
+// blasto/vcs.blasto owns hosts, routes, merge rules and guarded actions. This file calls the providers.
+const known = catalog("vcsCatalog");
+export const providers = Object.freeze(known.providers);
+export const products = Object.freeze(known.products);
 const originApi = "https://api.cursor.com/v1/origin";
 
 const metadata = {
-  api_version: "2026-12",
+  api_version: known.api_version,
   capabilities: {
     vcs_providers: providers,
     actions: true,
@@ -35,17 +38,15 @@ function required(value, field) {
 }
 
 function segment(value) {
-  check(typeof value === "string" && /^[\w.-]+$/.test(value) && !/^\.+$/.test(value), "Invalid path component");
+  check(allows("vcsSegment", value), "Invalid path component");
   return value;
 }
 
 export function detectProvider(url, api = process.env.ORIGIN_API_URL || originApi) {
   const host = parseUrl(url.replace(/^git@([^:]+):/, "ssh://git@$1/"))?.hostname;
-  if (host === "github.com") return "github";
-  if (host === "bitbucket.org") return "bitbucket";
-  if (["origin.cursor.com", "origin.grok.com", "cursor.com", "grok.com", parseUrl(api)?.hostname].includes(host) && host)
-    return "origin";
-  throw Object.assign(new Error("Unknown repository host"), { status: 400 });
+  const provider = ask("vcsHost", { host, api: parseUrl(api)?.hostname });
+  check(provider, "Unknown repository host");
+  return provider;
 }
 
 export function normalizeRepo(input, api) {
@@ -53,19 +54,18 @@ export function normalizeRepo(input, api) {
   let { provider, owner, name, url } = input;
   if (url) {
     const remote = parseUrl(required(url, "url").replace(/^git@([^:]+):/, "ssh://git@$1/"));
-    check(remote && ["https:", "ssh:"].includes(remote.protocol) && !remote.password &&
-      (!remote.username || remote.username === "git") && !remote.search && !remote.hash, "Invalid repository URL");
+    check(remote && holds("vcsRemote", { protocol: remote.protocol, username: remote.username,
+      password: !!remote.password, search: !!remote.search, hash: !!remote.hash }), "Invalid repository URL");
     const detected = detectProvider(remote.href, api);
     check(!provider || provider === detected, "Provider and URL disagree");
     provider = detected;
-    const parts = remote.pathname.slice(1).replace(/\/$/, "").replace(/\.git$/, "").split("/");
-    if (provider === "origin" && parts.length === 3 && ["git", "codebase"].includes(parts[0])) parts.shift();
-    check(parts.length === 2, "Expected owner/repository");
-    [owner, name] = parts;
+    const parts = ask("vcsPath", { provider, path: remote.pathname });
+    check(parts, "Expected owner/repository");
+    [owner, name] = JSON.parse(parts);
   }
-  check(providers.includes(provider), "Unknown provider");
+  check(allows("vcsProvider", provider), "Unknown provider");
   const fullName = segment(owner) + "/" + segment(name);
-  const host = { github: "github.com", bitbucket: "bitbucket.org", origin: "cursor.com/codebase" }[provider];
+  const host = plain("vcsWebHost", provider);
   return { id: provider + ":" + fullName, provider, owner, name, fullName, url: "https://" + host + "/" + fullName };
 }
 
@@ -124,7 +124,7 @@ export function createVcs({ fetch = globalThis.fetch, env = process.env } = {}) 
 
     const post = (path, data) => request(path, "POST", data);
     function pathFor(number) {
-      check(/^[1-9]\d*$/.test(String(number)), "Invalid pull number");
+      check(allows("pullNumber", String(number)), "Invalid pull number");
       return pulls + "/" + number;
     }
     const comments = number => (bb || origin ? pathFor(number) : "/issues/" + number) + "/comments";
@@ -160,7 +160,7 @@ export function createVcs({ fetch = globalThis.fetch, env = process.env } = {}) 
       },
       async submitReview(number, { event = "comment", body = "" }) {
         const path = pathFor(number);
-        check(["approve", "request_changes", "comment"].includes(event), "Invalid review event");
+        check(allows("reviewEvent", event), "Invalid review event");
         if (event === "comment") {
           required(body, "comment");
           return review(await post(comments(number), bb ? { content: { raw: body } } : { body }));
@@ -193,7 +193,7 @@ export function createVcs({ fetch = globalThis.fetch, env = process.env } = {}) 
         return { requested: true };
       },
       async cancelAction(run) {
-        check(typeof run === "string" && /^(?:[\w-]+|\{[\da-f-]+\})$/i.test(run), "Invalid run ID");
+        check(allows("runId", run), "Invalid run ID");
         await post(actionsPath() + (bb ? "" : "/") + encodeURIComponent(run) + (bb ? "/stopPipeline" : "/cancel"));
         return { requested: true };
       },
@@ -201,26 +201,25 @@ export function createVcs({ fetch = globalThis.fetch, env = process.env } = {}) 
         const row = await request(pathFor(number));
         const pr = pull(row);
         const state = row.version?.potentialMergeCommit?.state ?? row.mergeable_state;
-        const blocked = pr.state !== "open" || row.draft || ["blocked", "dirty", "merge_conflict"].includes(state) ||
-          row.participants?.some(p => p.state === "changes_requested");
-        return { ...pr, mergeable: blocked ? false : row.mergeable ?? (state === "prepared" ? true : null),
-          detail: state ?? "unknown" };
+        const mergeable = verdict("vcsMergeable", { state: pr.state, draft: row.draft, detail: state, mergeable: row.mergeable,
+          changes_requested: !!row.participants?.some(p => p.state === "changes_requested") });
+        return { ...pr, mergeable, detail: state ?? "unknown" };
       },
       async merge(number, { strategy, sha }) {
-        check(["merge", "squash", "rebase"].includes(strategy), "Choose a merge strategy");
-        check(!(origin && api === originApi && strategy === "rebase"), "Origin does not support rebase", 422);
+        const plan = verdict("vcsMerge", { provider, strategy, gateway: api !== originApi });
+        check(plan.status === 200, plan.message, plan.status);
         const path = pathFor(number) + "/merge";
-        const result = bb ? await post(path, { merge_strategy: { merge: "merge_commit", rebase: "rebase_fast_forward", squash: "squash" }[strategy] }) :
-          origin ? await post(path, { mergeMethod: strategy, expectedHeadSha: sha }) :
-          await request(path, "PUT", { merge_method: strategy, sha });
+        const result = bb ? await post(path, { merge_strategy: plan.strategy }) :
+          origin ? await post(path, { mergeMethod: plan.strategy, expectedHeadSha: sha }) :
+          await request(path, "PUT", { merge_method: plan.strategy, sha });
         return { merged: result.merged ?? (result.pullRequest ?? result).state?.toLowerCase() === "merged" };
       },
       listLinks: () => [...links.values()].filter(link => link.repo === id),
       bind({ product, workspace, url }) {
-        check(products.includes(product), "Unknown product");
-        required(workspace, "workspace");
         const target = parseUrl(url);
-        check(target?.protocol === "https:" && !target.username && !target.password, "Expected HTTPS workspace URL");
+        const problem = ask("vcsBinding", { product, workspace, protocol: target?.protocol,
+          credentials: !!(target?.username || target?.password) });
+        check(!problem, problem);
         const link = { repo: id, provider, product, workspace, url: target.href };
         links.set(JSON.stringify([id, product, workspace]), link);
         return link;
@@ -232,43 +231,36 @@ export function createVcs({ fetch = globalThis.fetch, env = process.env } = {}) 
 }
 
 async function route(request, vcs, { pathname, searchParams }, options) {
-  const match = /^\/api\/vcs\/(providers|repos|pulls|actions|cross-links)(?:\/([^/]+)(?:\/(reviews|merge-status|merge|cancel))?)?$/.exec(pathname);
-  check(match, "Unknown endpoint", 404);
-  const [, resource, id, operation] = match;
+  const { status, kind, id } = verdict("vcsRoute", { method: request.method, path: pathname });
+  check(status !== 404, "Unknown endpoint", 404);
+  check(status !== 405 || kind, "Method not allowed", 405);
   const post = request.method === "POST";
-  check(post || request.method === "GET", "Method not allowed", 405);
   const input = post ? await request.json().catch(() => null) : Object.fromEntries(searchParams);
   check(input && typeof input === "object" && !Array.isArray(input), "Expected a JSON object");
-  if (!id && resource === "providers" && !post) return providers;
-  if (!id && resource === "repos") return post ? vcs.connectRepo(input) : vcs.listRepos();
+  if (kind === "providers") return providers;
+  if (kind === "connect") return vcs.connectRepo(input);
+  if (kind === "repos") return vcs.listRepos();
   const client = vcs.repository(input.repo);
-  const run = (action, execute, calls = 1) =>
-    guarded(request, options, { action, input, calls }, execute);
-  const read = (execute, calls) => run("connector.read", execute, calls);
-  if (!id) {
-    if (resource === "pulls") return post ? run("connector.invoke", client.createPull) : read(client.listPulls);
-    if (resource === "actions") return post ? run("connector.invoke", client.triggerAction) : read(client.listActions);
-    if (resource === "cross-links") return post ? client.bind(input) : client.listLinks();
-  }
-  if (resource === "pulls" && id) {
-    if (!operation && !post) return read(() => client.getPull(id));
-    if (operation === "reviews") return post ? run("vcs.review", body => client.submitReview(id, body),
-      input.repo.startsWith("bitbucket:") && input.body && input.event && input.event !== "comment" ? 2 : 1)
-      : read(() => client.listReviews(id), 2);
-    if (operation === "merge-status" && !post) return read(() => client.mergeStatus(id));
-    if (operation === "merge" && post) return run(input.repo.startsWith("github:") ? "github.merge" : "connector.invoke",
-      async (body, user) => {
-        if (user) {
-          const current = await client.mergeStatus(id);
-          if (!current.mergeable || !current.sha || current.sha !== body.sha || current.base !== body.base)
-            throw new TrustError(409, "approval_invalid");
+  if (kind === "bind") return client.bind(input);
+  if (kind === "links") return client.listLinks();
+  const execute = {
+    pulls: client.listPulls, open: client.createPull, pull: () => client.getPull(id),
+    reviews: () => client.listReviews(id), review: body => client.submitReview(id, body),
+    status: () => client.mergeStatus(id), actions: client.listActions, trigger: client.triggerAction,
+    cancel: () => client.cancelAction(decodeURIComponent(id)),
+    async merge(body, user) {
+      if (user) {
+        const { mergeable, sha, base } = await client.mergeStatus(id);
+        if (!holds("vcsApproved", { mergeable, sha, base, wanted_sha: body.sha, wanted_base: body.base })) {
+          throw new TrustError(409, "approval_invalid");
         }
-        return client.merge(id, body);
-      }, 2);
-  }
-  if (resource === "actions" && operation === "cancel" && post)
-    return run("connector.invoke", () => client.cancelAction(decodeURIComponent(id)));
-  check(false, "Method not allowed", 405);
+      }
+      return client.merge(id, body);
+    },
+  }[kind];
+  check(execute, "Method not allowed", 405);
+  const { action, calls } = verdict("vcsPlan", { kind, repo: input.repo, body: input.body, event: input.event });
+  return guarded(request, options, { action, input, calls }, execute);
 }
 
 export async function handleVcsRequest(request, vcs, options = {}) {

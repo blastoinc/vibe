@@ -1,0 +1,55 @@
+// Scenario context for spec interviews: supported operations, their questions and valid inputs.
+import { parsed, given, text, units, amount, is, isWhole, choice } from "./facts.blasto";
+
+/// The supported operations. Discounts keep whole cents exact, because cents fit 32 bits and pct is at most 100.
+export function contextCatalog(): string {
+    const money = `{"min":0,"max":4294967295}`;
+    const seats = `{"min":0,"max":5}`;
+    return "[" + [
+        `["room.seats.v1",{"version":1,"purpose":"Show how many seats are left in a five-seat class.","inputs":{"guests":${seats}},"output":${seats}}]`,
+        `["shop.price.v1",{"version":1,"purpose":"Calculate the discounted price in whole cents.","inputs":{"cents":${money},"pct":{"min":0,"max":100}},"output":${money}}]`,
+        `["catalog.price.v1",{"version":3,"purpose":"Look up an item's price in cents.","inputs":{"item":{"min":1,"max":3,"unit":"item-id"}},"output":{"min":0,"max":4294967295,"unit":"cents","allowMissing":true}}]`,
+    ].join(",") + "]";
+}
+
+/// The remainder that needs a rounding decision. Never assume a rounding rule.
+export function centFraction(m: Map<string,string>): i64 {
+    return i64(amount(m, "/cents", 0.0)) * i64(amount(m, "/pct", 0.0)) % 100;
+}
+
+/// How much an example teaches. The interview asks the highest first.
+export function contextPriority(input: string): u32 {
+    const m = parsed(input);
+    if (is(m, "/operation", "room.seats.v1")) {
+        const guests = amount(m, "/guests", -1.0);
+        return guests === 5.0 ? 2 : guests === 0.0 ? 1 : 0;
+    }
+    if (!is(m, "/operation", "shop.price.v1")) { return 1; }
+    if (amount(m, "/cents", 0.0) === 0.0) { return 0; }
+    if (amount(m, "/pct", 0.0) === 100.0) { return 3; }
+    if (centFraction(m) !== 0) { return 2; }
+    return amount(m, "/pct", 0.0) === 0.0 ? 1 : 0;
+}
+
+export function contextAsk(input: string): string {
+    const m = parsed(input);
+    if (is(m, "/operation", "room.seats.v1")) {
+        const guests = i64(amount(m, "/guests", 0.0));
+        if (guests === 5) { return "What should the app show when all five seats are taken?"; }
+        return `What should the app show for ${guests}${guests === 1 ? " guest?" : " guests?"}`;
+    }
+    if (!is(m, "/operation", "shop.price.v1")) { return `What should the catalog show for item ${i64(amount(m, "/item", 0.0))}?`; }
+    const order = `${i64(amount(m, "/cents", 0.0))}-cent order`;
+    const discount = `${i64(amount(m, "/pct", 0.0))}% off?`;
+    const left = centFraction(m);
+    if (left === 50) { return `How should the shop round half a cent when a ${order} is ${discount}`; }
+    if (left !== 0) { return `How should the shop round the price of a ${order} with ${discount}`; }
+    return `What should a ${order} cost with ${discount}`;
+}
+
+/// A whole number inside its limits.
+export function withinRange(input: string): boolean {
+    const m = parsed(input);
+    const value = amount(m, "/value", 0.0);
+    return isWhole(m, "/value") && value >= amount(m, "/min", 0.0) && value <= amount(m, "/max", 0.0);
+}

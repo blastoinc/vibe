@@ -1,0 +1,141 @@
+// Core sign-in rules. The host makes the OpenID Connect calls, verifies signatures and keeps every token.
+import { parsed, given, yes, text, units, is, isText, truthy, amount, isNumber, item, choice, filled, listHas, plainId, wordy, spaces, hasAny, partCount, part, madeOf, digits, lower, quoted } from "./facts.blasto";
+
+export function ssoStatus(code: string): u32 {
+    return match (code) {
+        "INVALID_LOGIN" | "SIGN_IN_REQUIRED" => 401,
+        "MFA_REQUIRED" | "ACCESS_DENIED" | "READ_ONLY" | "MANAGED_BY_CORE" => 403,
+        "ACCOUNT_CONFLICT" => 409,
+        "SIGN_IN_FAILED" => 400,
+        _ => 503
+    };
+}
+
+/// Times in milliseconds. Core confirms a session at most every 15 seconds. A signed-out session is
+/// remembered until every local session of it has expired.
+export function ssoPolicy(): string { return `{"check":15000,"session":604800000,"remember":691200000}`; }
+
+export function ssoRoute(request: string): string {
+    return match (request) {
+        "GET login" => "login",
+        "GET callback" => "callback",
+        "POST backchannel-logout" => "logout",
+        _ => ""
+    };
+}
+
+/// Core needs HTTPS. Plain HTTP is only for this computer. A bad setting never falls back to local sign-in.
+export function ssoIssuer(origin: string): boolean {
+    if (origin.startsWith("https://")) { return true; }
+    if (!origin.startsWith("http://")) { return false; }
+    const address = origin.stripPrefix("http://");
+    if (partCount(address, ":") > 2) { return false; }
+    if (address.includes(":") && !madeOf(part(address, ":", 1), digits())) { return false; }
+    const host = part(address, ":", 0);
+    if (host === "127.0.0.1" || host === "localhost") { return true; }
+    if (!host.endsWith(".localhost")) { return false; }
+    const labels: string[] = host.split(".");
+    return labels.every(label => madeOf(label, lower() + digits() + "-"));
+}
+
+export function ssoCookie(input: string): string {
+    const m = parsed(input);
+    const secure = yes(m, "/secure") ? "; Secure" : "";
+    if (is(m, "/kind", "local")) { return "; Path=/; HttpOnly; SameSite=Strict" + secure; }
+    // Lax, because the browser arrives from Core's site right after sign-in.
+    const age = !yes(m, "/set") ? "0" : is(m, "/kind", "state") ? "300" : "604800";
+    return "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + age + secure;
+}
+
+/// Core cannot confirm anything now, or this client is not set up there.
+export function ssoOutage(input: string): boolean {
+    const m = parsed(input);
+    return amount(m, "/status", 500.0) >= 500.0 || choice(m, "/error", "invalid_client unauthorized_client");
+}
+
+export function ssoExchange(input: string): string {
+    const m = parsed(input);
+    if (is(m, "/error", "access_denied")) { return "ACCESS_DENIED"; }
+    return is(m, "/error", "mfa_required") ? "MFA_REQUIRED" : text(m, "/refused");
+}
+
+/// The state of the browser and the answer of Core at the end of a redirect, or the error to show.
+export function ssoCallback(input: string): string {
+    const m = parsed(input);
+    if (!yes(m, "/state")) { return "SIGN_IN_FAILED"; }
+    if (is(m, "/error", "access_denied")) { return "ACCESS_DENIED"; }
+    return yes(m, "/code") ? "" : "SIGN_IN_FAILED";
+}
+
+/// Claims Core signed for this client, within 30 seconds of clock difference.
+export function ssoClaims(input: string): boolean {
+    const m = parsed(input);
+    const now = amount(m, "/now", 0.0);
+    return yes(m, "/three") && is(m, "/alg", "RS256") && given(m, "/wanted") && is(m, "/typ", text(m, "/wanted")) &&
+        filled(m, "/issuer") && is(m, "/iss", text(m, "/issuer")) && filled(m, "/client") && is(m, "/aud", text(m, "/client")) &&
+        isNumber(m, "/exp") && amount(m, "/exp", 0.0) > now - 30.0 && isNumber(m, "/iat") && amount(m, "/iat", 0.0) < now + 30.0;
+}
+
+/// Only an access token that Core issued to a Vibe app is worth asking Core about.
+export function ssoAccessToken(input: string): boolean {
+    const m = parsed(input);
+    return filled(m, "/issuer") && is(m, "/iss", text(m, "/issuer")) && is(m, "/app", "vibe") && is(m, "/token_use", "access") && isText(m, "/sid");
+}
+
+export function permitted(m: Map<string,string>, prefix: string): boolean {
+    for (let i: i64 = 0; i < units(m, "/permissions"); i++) {
+        if (text(m, item("/permissions", i)).startsWith(prefix)) { return true; }
+    }
+    return false;
+}
+
+/// Whether a Core user may open Vibe, and their role here.
+export function ssoAccess(input: string): string {
+    const m = parsed(input);
+    const owner = is(m, "/core_role", "owner");
+    const app = truthy(m, "/app_role") && !is(m, "/app_role", "none");
+    let role = "viewer";
+    if (listHas(m, "/permissions", "vibe:chat") || listHas(m, "/permissions", "vibe:code")) { role = "member"; }
+    if (listHas(m, "/permissions", "vibe:admin")) { role = "admin"; }
+    if (owner) { role = "owner"; }
+    return `{"allowed":${owner || app || permitted(m, "vibe:")},"role":"${role}"}`;
+}
+
+export function readOnly(input: string): boolean {
+    const m = parsed(input);
+    return yes(m, "/sso") && is(m, "/role", "viewer");
+}
+
+export function accountName(value: string): boolean { return wordy(value) && !value.startsWith("-") && !value.startsWith("."); }
+
+export function emailName(value: string): boolean {
+    if (hasAny(value, spaces() + "<>;,") || partCount(value, "@") !== 2) { return false; }
+    const domain = part(value, "@", 1);
+    return part(value, "@", 0) !== "" && domain.chars() >= 3 && domain.slice(1, domain.chars() - 1).includes(".");
+}
+
+/// The field that names the local account: email, username or sub. Only a real email may look like one.
+export function ssoIdentity(input: string): string {
+    const m = parsed(input);
+    if (emailName(text(m, "/email"))) { return "email"; }
+    if (accountName(text(m, "/username"))) { return "username"; }
+    return accountName(text(m, "/sub")) ? "sub" : "";
+}
+
+export function ssoPassword(input: string): boolean {
+    const m = parsed(input);
+    return filled(m, "/username") && units(m, "/username") <= 254 && yes(m, "/password");
+}
+
+/// How to treat a local session: none, ended, current, or check it with Core.
+export function ssoSession(input: string): string {
+    const m = parsed(input);
+    if (!yes(m, "/sid")) { return "none"; }
+    if (yes(m, "/revoked")) { return "ended"; }
+    return amount(m, "/age", 15000.0) < 15000.0 ? "current" : "check";
+}
+
+export function ssoLogoutToken(input: string): boolean {
+    const m = parsed(input);
+    return isText(m, "/sid") && units(m, "/sid") > 0 && !yes(m, "/nonce") && yes(m, "/event");
+}

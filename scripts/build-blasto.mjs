@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
@@ -16,8 +16,18 @@ function run(...args) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
+// The Blasto CLI for coding jobs is also named blasto. It cannot compile.
+function checkCompiler() {
+  const { stdout, error } = spawnSync(compiler, ["--help"], { encoding: "utf8" });
+  if (error || !stdout.includes("Blasto compiler")) {
+    console.error("Set BLASTO_BIN to the Blasto compiler from https://github.com/blastoinc/blasto");
+    process.exit(1);
+  }
+}
+
 const sums = "generated/blasto/SHA256SUMS";
-const checksum = () => [entry, output].map(path =>
+const sources = () => readdirSync("blasto").filter(name => name.endsWith(".blasto")).sort().map(name => "blasto/" + name);
+const checksum = () => [...sources(), output].map(path =>
   createHash("sha256").update(readFileSync(path)).digest("hex") + "  " + path + "\n").join("");
 
 if (process.argv.includes("--check")) {
@@ -25,9 +35,11 @@ if (process.argv.includes("--check")) {
   const { invoke } = await import("../blasto/blasto-runtime.mjs");
   if (invoke("cache") !== "no-store") throw new Error("Invalid Blasto Worker module");
 } else if (process.argv.includes("--test-only")) {
+  checkCompiler();
   run("test", entry);
   run("test", entry, ...target);
 } else {
+  checkCompiler();
   mkdirSync("generated/blasto", { recursive: true });
   run("build", entry, ...target, "--release", "-o", output);
   chmodSync(output, 0o644);

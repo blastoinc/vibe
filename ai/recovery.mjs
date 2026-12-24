@@ -1,13 +1,14 @@
 import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { allows, ask, catalog, holds } from "../blasto/facts.mjs";
 import {
   alive, atomicWrite, checksum, migrate, readJson, steps, verify, version, withLock,
 } from "./migrations.mjs";
 
-const windowMs = 60_000;
-const threshold = 3;
-const validId = id => typeof id === "string" && /^[a-f0-9]{64}$/.test(id);
+// blasto/recovery.blasto owns the crash limits, journal checks and startup decisions.
+const { threshold, window_ms: windowMs } = catalog("recoveryPolicy");
+const validId = id => allows("snapshotId", id);
 
 function optional(path, fallback) {
   try { return readJson(path); }
@@ -26,12 +27,9 @@ export function createRecovery(dir, { now = Date.now, plan = steps } = {}) {
   function meta() {
     const data = optional(journal, { crashes: [], safe_mode: false,
       recovery_status: "ready", last_known_good_snapshot: null });
-    if (typeof data.safe_mode !== "boolean" || typeof data.recovery_status !== "string" ||
-        (data.boot && (!Number.isSafeInteger(data.boot.pid) || data.boot.pid <= 0 ||
-          !Number.isFinite(data.boot.time))) ||
-        !Array.isArray(data.crashes) || !data.crashes.every(Number.isFinite) ||
-        (data.last_known_good_snapshot !== null && !validId(data.last_known_good_snapshot)))
-      throw Error("Invalid recovery journal");
+    const { safe_mode, recovery_status, boot, last_known_good_snapshot } = data;
+    if (!holds("journalValid", { safe_mode, recovery_status, boot, last_known_good_snapshot,
+      crashes: Array.isArray(data.crashes) && data.crashes.every(Number.isFinite) })) throw Error("Invalid recovery journal");
     return data;
   }
 
@@ -63,7 +61,7 @@ export function createRecovery(dir, { now = Date.now, plan = steps } = {}) {
   }
 
   function snapshots() {
-    return readdirSync(backups).filter(name => /^[a-f0-9]{64}\.json$/.test(name))
+    return readdirSync(backups).filter(name => name.endsWith(".json") && validId(name.slice(0, -5)))
       .map(name => {
         const id = name.slice(0, -5);
         try { return describe(id); }
@@ -108,9 +106,7 @@ export function createRecovery(dir, { now = Date.now, plan = steps } = {}) {
       const v = version(raw);
       schema_version = Number.isSafeInteger(v) && v > plan.length ? v : version(verify(raw));
     } catch {}
-    const migration_status = schema_version === null ? "invalid" :
-      schema_version > plan.length ? "unsupported" : m.pending ? "interrupted" :
-      schema_version === plan.length ? "current" : "pending";
+    const migration_status = ask("migrationStatus", { version: schema_version, target: plan.length, pending: !!m.pending });
     return { schema_version, target_version: plan.length, migration_status,
       safe_mode: m.safe_mode, recovery_status: m.recovery_status, reason: m.reason,
       last_known_good_snapshot: m.last_known_good_snapshot,
@@ -162,13 +158,14 @@ export function createRecovery(dir, { now = Date.now, plan = steps } = {}) {
       m.crashes = recent(m);
       m.boot = { pid: process.pid, time: now() };
       atomicWrite(journal, m);
-      if (status().migration_status === "unsupported") {
+      const next = ask("recoveryBoot", { unsupported: status().migration_status === "unsupported",
+        pending: !!m.pending, crashes: m.crashes.length, safe_mode: m.safe_mode });
+      if (next === "unsupported") {
         m.safe_mode = true;
         m.recovery_status = "unsupported";
         atomicWrite(journal, m);
-      } else if (m.pending) fail(m, "interrupted");
-      else if (m.crashes.length >= threshold) fail(m, "crash_loop");
-      else if (!m.safe_mode) {
+      } else if (next === "interrupted" || next === "crash_loop") fail(m, next);
+      else if (next === "migrate") {
         try { apply(m, false); }
         catch { fail(m, "startup_failed"); }
       }

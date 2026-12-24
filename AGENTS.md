@@ -43,10 +43,21 @@ Use only: Blasto, Blasto Core, Blasto Vibe, Blasto Bots, Blasto Inc, blastoinc, 
 
 ## Worker language rule
 
-Keep Worker and application logic in the Blasto language. Write it in
-`blasto/main.blasto` and compile it to `generated/blasto/program.wasm`.
-Restrict TypeScript and JavaScript to the minimal ESM WASI and Cloudflare
-Worker runtime bridge. Never move Worker logic back to TypeScript or JavaScript.
+All Worker and server business logic MUST stay in the Blasto language: routing,
+validation, access rules, limits, statuses and plans. Write it in the
+`blasto/*.blasto` modules, dispatch it from `blasto/main.blasto` and compile it
+to `generated/blasto/program.wasm`. It MUST NOT move back to TypeScript or
+JavaScript, and new rules MUST NOT start there.
+
+TypeScript and JavaScript are only the runtime bridge: requests and responses,
+Cloudflare and Node bindings, databases, HTTP calls, cryptography, static files
+and the browser UI. `ai/*.mjs` and `worker/entry.mjs` pass plain facts through
+`blasto/facts.mjs` or `blasto/policy.mjs` and act on the answer. Never pass
+passwords, tokens or keys into the program.
+
+Add each operation with its bridge call and Blasto tests in the same PR. Run
+`node scripts/build-blasto.mjs --test-only`, `node scripts/build-blasto.mjs` and
+`node --test worker/test-blasto.mjs`, then commit the program and `SHA256SUMS`.
 
 ## Standing rules
 

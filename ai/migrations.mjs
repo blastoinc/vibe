@@ -5,6 +5,13 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { ask } from "../blasto/facts.mjs";
+
+// blasto/recovery.blasto decides which state and migrations are safe. It answers with the problem, if any.
+function accept(op, evidence) {
+  const problem = ask(op, evidence);
+  if (problem) throw Error(problem);
+}
 
 export function checksum(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -82,11 +89,10 @@ export function version(state) {
 }
 
 export function verify(state) {
-  if (!object(state) || !Number.isSafeInteger(version(state)) || version(state) < 0)
-    throw Error("Invalid state");
-  const { _sha256, ...data } = state;
-  if ((version(state) || _sha256 !== undefined) && _sha256 !== checksum(data))
-    throw Error("State checksum mismatch");
+  const record = object(state);
+  const { _sha256, ...data } = record ? state : {};
+  accept("stateProblem", { record, version: record ? version(state) : undefined, signed: _sha256 !== undefined,
+    matches: _sha256 === checksum(data) });
   return state;
 }
 
@@ -102,22 +108,22 @@ export const steps = [
 
 export function migrate(state, plan = steps) {
   verify(state);
-  if (version(state) > plan.length) throw Error("Unsupported newer schema");
+  const target = plan.length;
+  accept("migrationProblem", { version: version(state), target, settings: true, changed: [] });
   while (version(state) < plan.length) {
     const index = version(state);
     const { _sha256, schema_version, ...old } = state;
     const step = plan[index];
     const next = step.expand(structuredClone(old));
-    if (!object(next) || !object(next.settings)) throw Error("Invalid settings");
-    for (const key of Object.keys(old)) {
-      const retired = plan.slice(0, index).some(s => s.retire?.includes(key));
-      if (step.contract?.includes(key) && retired && !Object.hasOwn(next, key)) continue;
-      if (!Object.hasOwn(next, key) || !isDeepStrictEqual(next[key], old[key]))
-        throw Error("Incompatible migration");
-    }
+    const settings = object(next) && object(next.settings);
+    const changed = !settings ? [] : Object.keys(old)
+      .filter(key => !Object.hasOwn(next, key) || !isDeepStrictEqual(next[key], old[key]))
+      .map(key => ({ removed: !Object.hasOwn(next, key), contracted: !!step.contract?.includes(key),
+        retired: plan.slice(0, index).some(s => s.retire?.includes(key)) }));
+    accept("migrationProblem", { version: index, target, settings, changed });
     const data = { ...next, schema_version: index + 1 };
     state = verify({ ...data, _sha256: checksum(data) });
   }
-  if (version(state) && !object(state.settings)) throw Error("Invalid settings");
+  accept("migrationProblem", { version: version(state), target, settings: !version(state) || object(state.settings), changed: [] });
   return state;
 }

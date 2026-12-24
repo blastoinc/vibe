@@ -36,6 +36,12 @@ test("closed v1 shape, canonical order, stable public revision and six local ico
   }
 });
 
+test("a Core access token without a local session gets the switcher, never the operator app", () => {
+  assert.deepEqual(payload([], {}, undefined).switcher.entitled_apps, []);
+  assert.deepEqual(visible({}, null), ids.filter(id => id !== "admin"));
+  assert.deepEqual(visible({ product_scopes: ["core"] }, null), ["core"]);
+});
+
 test("iconSrc uses the hosted /vibe/repo-icons path on / and /vibe routes", t => {
   const original = Object.getOwnPropertyDescriptor(globalThis, "location");
   t.after(() => {

@@ -1,0 +1,174 @@
+// Workspace rules: project roles, sharing, activity, marks and the archive lifecycle.
+import { parsed, given, text, is, isText, isFlag, isNull, yes, filled, choice, quoted } from "./facts.blasto";
+
+// Archive, restore, delete and list visibility for workspace projects.
+export interface ProjectFacts {
+    role: string;
+    method: string;
+    section: string;
+    archived: boolean;
+    includeArchived: boolean;
+}
+
+export interface ProjectDecision {
+    allow: boolean;
+    status: u32;
+    reason: string;
+    archive: string;
+    listed: boolean;
+}
+
+export function projectAdmin(role: string): boolean {
+    return role === "admin";
+}
+
+export function projectListed(archived: boolean, includeArchived: boolean): boolean {
+    return includeArchived || !archived;
+}
+
+export function projectLifecycle(facts: ProjectFacts): ProjectDecision {
+    const listed = projectListed(facts.archived, facts.includeArchived);
+    if (facts.method === "POST" && (facts.section === "archive" || facts.section === "unarchive")) {
+        if (!projectAdmin(facts.role)) {
+            return { allow: false, status: 403, reason: "forbidden", archive: "keep", listed: listed };
+        }
+        if (facts.section === "archive") {
+            return { allow: true, status: 200, reason: "ok", archive: facts.archived ? "keep" : "set", listed: listed };
+        }
+        return { allow: true, status: 200, reason: "ok", archive: "clear", listed: listed };
+    }
+    if (facts.archived && facts.method !== "GET" && !(facts.method === "DELETE" && facts.section === "")) {
+        return { allow: false, status: 409, reason: "archived", archive: "keep", listed: listed };
+    }
+    if (facts.method === "DELETE" && facts.section === "") {
+        if (!projectAdmin(facts.role)) {
+            return { allow: false, status: 403, reason: "forbidden", archive: "keep", listed: listed };
+        }
+    }
+    return { allow: true, status: 200, reason: "ok", archive: "keep", listed: listed };
+}
+
+export function projectLifecycleOp(input: string): string {
+    const facts: ProjectFacts = JSON.parse(input);
+    return JSON.stringify(projectLifecycle(facts));
+}
+
+/// One project as a caller sees it. The host compares the owner and the workspace. Share is the caller's role, if any.
+export interface AccessFact { owner: boolean; here: boolean; share: string; archived: boolean; includeArchived: boolean; }
+export interface Access { role: string; listed: boolean; }
+
+export function projectRole(row: AccessFact): string {
+    return row.owner && row.here ? "admin" : row.share;
+}
+export function projectAccess(input: string): string {
+    const rows: AccessFact[] = JSON.parse(input);
+    let out: Access[] = [];
+    for (const row of rows) {
+        out.push({ role: projectRole(row), listed: projectListed(row.archived, row.includeArchived) });
+    }
+    return JSON.stringify(out);
+}
+
+export function roles(): string { return "viewer collaborator editor admin"; }
+
+export function rank(role: string): i64 {
+    const all: string[] = roles().split(" ");
+    if (const at = all.indexOf(role)) { return i64(at); } else { return -1; }
+}
+
+export function roleAllows(input: string): boolean {
+    const m = parsed(input);
+    const role = rank(text(m, "/role"));
+    return role >= 0 && role >= rank(text(m, "/minimum"));
+}
+
+export function choices(list: string): string {
+    if (list === "roles") { return roles(); }
+    if (list === "kinds") { return "update milestone review alert decision"; }
+    if (list === "authors") { return "human bot"; }
+    return "true false";
+}
+
+/// The message for a value outside its list, or nothing.
+export function choiceError(input: string): string {
+    const m = parsed(input);
+    const words = choices(text(m, "/list"));
+    return choice(m, "/value", words) ? "" : "Expected one of " + words.replaceAll(" ", ", ");
+}
+
+/// Checks the author of an activity entry. People can only write as themselves.
+export function authorError(input: string): string {
+    const m = parsed(input);
+    const kind = given(m, "/kind") && !isNull(m, "/kind");
+    if (kind && !choice(m, "/kind", choices("authors"))) { return "Expected one of human, bot"; }
+    const bot = is(m, "/kind", "bot");
+    if (!bot && given(m, "/id") && !(isText(m, "/id") && text(m, "/id") === text(m, "/user"))) {
+        return "Author must match the active user";
+    }
+    const id = given(m, "/id") && !isNull(m, "/id");
+    const name = given(m, "/name") && !isNull(m, "/name");
+    const botId = given(m, "/bot_id") && !isNull(m, "/bot_id");
+    if ((bot && !filled(m, id ? "/id" : "/bot_id")) || (name && !filled(m, "/name")) || (bot && botId && !filled(m, "/bot_id"))) {
+        return "Expected non-empty text";
+    }
+    return !bot && !name && !filled(m, "/user") ? "Expected non-empty text" : "";
+}
+
+/// Checks a mark. The host reports whether every tag is filled text.
+export function markError(input: string): string {
+    const m = parsed(input);
+    if (!isFlag(m, "/marked")) { return "Expected a boolean for marked"; }
+    if (yes(m, "/tags") && !yes(m, "/tags_list")) { return "Expected a list of tags"; }
+    if (yes(m, "/tags") && !yes(m, "/tags_filled")) { return "Expected non-empty text"; }
+    return given(m, "/label") && !isText(m, "/label") ? "Expected a mark label" : "";
+}
+
+export function recipientError(input: string): string {
+    const m = parsed(input);
+    if (choice(m, "/recipient", ". ..")) { return "Invalid recipient"; }
+    return text(m, "/recipient") === text(m, "/owner") ? "The owner already has access" : "";
+}
+
+export function step(action: string, role: string, status: u32): string {
+    return `{"action":"${action}","role":"${role}","status":${status}}`;
+}
+
+/// What a workspace request does, the role it needs first and the status when there is nothing to do.
+export function workspaceRoute(input: string): string {
+    const m = parsed(input);
+    const method = text(m, "/method");
+    const resource = text(m, "/resource");
+    const id = text(m, "/id");
+    const section = text(m, "/section");
+    const entry = text(m, "/item");
+    const get = method === "GET";
+    const post = method === "POST";
+    if (yes(m, "/extra")) { return step("", "", 404); }
+    if (get && resource === "capabilities" && id === "") { return step("capabilities", "", 200); }
+    if ((resource === "context" || resource === "settings") && id === "") {
+        if (post || method === "PATCH" || method === "PUT") { return step("saveSettings", "", 200); }
+        return get ? step("settings", "", 200) : step("", "", 405);
+    }
+    if (resource !== "projects") { return step("", "", 404); }
+    if (get && (id === "" || id === "shared") && section === "") { return step("list", "", 200); }
+    if (post && id === "" && section === "") { return step("create", "", 200); }
+    if (post && (section === "archive" || section === "unarchive") && !given(m, "/item")) { return step("archive", "", 200); }
+    if (section === "" && !given(m, "/item")) {
+        if (method === "PATCH") { return step("update", "editor", 200); }
+        if (method === "DELETE") { return step("remove", "", 200); }
+        return get ? step("read", "", 200) : step("", "", 405);
+    }
+    if (section === "shares" && !given(m, "/action")) {
+        if (get && entry === "") { return step("shares", "admin", 200); }
+        if (post && entry === "") { return step("share", "admin", 200); }
+        if (method === "DELETE" && entry !== "") { return step("unshare", "admin", 200); }
+        return step("", "admin", 404);
+    }
+    if (section === "activity") {
+        if (get && entry === "" && !given(m, "/action")) { return step("activity", "", 200); }
+        if (post && entry === "" && !given(m, "/action")) { return step("record", "collaborator", 200); }
+        if (method === "PATCH" && entry !== "" && is(m, "/action", "mark")) { return step("mark", "collaborator", 200); }
+        return step("", "collaborator", 404);
+    }
+    return step("", "", 404);
+}
