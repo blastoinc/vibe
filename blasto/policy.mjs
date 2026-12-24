@@ -32,7 +32,7 @@ export function locale(request) {
 }
 
 export async function licensed(request, env, gateway) {
-  const result = await checkIn({ env, liveOnly: true });
+  const result = await checkIn({ env });
   const action = decide("gate", {
     valid: result.valid === true, status: result.status ?? "", gateway, path: new URL(request.url).pathname,
   });

@@ -24,7 +24,7 @@ import { emailCopy, emailMode } from "./email.blasto";
 import { waitlistPath, signupStatus, signupReply, waitlistRequest, emailAddress } from "./signup.blasto";
 import { turnstileMode, turnstileInput, turnstileVerdict } from "./turnstile.blasto";
 import {
-    licenseRoute, credentialShape, checkInReady, serviceUrl, renewable, licenseReply, verdictOf, licenseManifest,
+    licenseRoute, credentialShape, checkInReady, serviceUrl, renewable, licenseFresh, licenseReply, verdictOf, licenseManifest,
     licenseAnswer,
 } from "./licensing.blasto";
 import {
@@ -129,6 +129,7 @@ function main(op: string, input: string): void {
     if (op === "checkInReady") console.log(checkInReady(input));
     if (op === "serviceUrl") console.log(`${serviceUrl(input)}`);
     if (op === "renewable") console.log(`${renewable(input)}`);
+    if (op === "licenseFresh") console.log(`${licenseFresh(input)}`);
     if (op === "licenseReply") console.log(licenseReply(input));
     if (op === "licenseManifest") console.log(licenseManifest(input));
     if (op === "licenseAnswer") console.log(`${licenseAnswer(input)}`);
@@ -442,15 +443,26 @@ test(turnstileVerdict(sample("success=true|hostname=evil.test|hosts=[1]|hosts/0=
 test(turnstileVerdict(sample("success=true|hostname=vibe.test|hosts=[1]|hosts/0=vibe.test|expected=login|action=signup")) === false);
 
 // Licensing. There is no grace beyond the signed hours.
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("active", true, "null"));
-test(licenseManifest(sample("tenant=|products=[1]|products/0=*|hours=1|now=3000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("grace", true, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=1001|expires=null|state=active|access=active")) === `{"status":"active","valid":true,"days":null,"end":3602000}`);
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=61000|expires=null|state=active|access=active")) === `{"status":"active","valid":true,"days":null,"end":3602000}`);
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=301000|expires=null|state=active|access=active")) === `{"status":"active","valid":true,"days":null,"end":3602000}`);
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=301001|expires=null|state=active|access=active")) === verdictOf("suspended", false, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1500|state=active|access=active")) === `{"status":"active","valid":true,"days":null,"end":1500}`);
+test(licenseManifest(sample("tenant=|products=[1]|products/0=*|hours=1|now=3000|due=2000|issued=500|expires=null|state=active|access=active")) === `{"status":"grace","valid":true,"days":null,"end":3602000}`);
 test(licenseManifest(sample("tenant=|products=[1]|products/0=*|hours=0|now=2000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("suspended", false, "null"));
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=86401000|state=active|access=active|trial=true")) === verdictOf("active", true, "1"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=86401000|state=active|access=active|trial=true")) === `{"status":"active","valid":true,"days":1,"end":3602000}`);
 test(licenseManifest(sample("tenant=t1|tenant_id=t2|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("invalid", false, "null"));
 test(licenseManifest(sample("tenant=|products=[1]|products/0=bots|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("invalid", false, "null"));
 test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1000|state=active|access=active")) === verdictOf("expired", false, "null"));
 test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=suspended_unpaid|access=active")) === verdictOf("suspended_unpaid", false, "null"));
 test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active|blocked=true")) === verdictOf("suspended", false, "null"));
+test(licenseFresh(sample("now=60999|checkedAt=1000")) === true);
+test(licenseFresh(sample("now=61000|checkedAt=1000")) === false);
+test(licenseReply(sample("action=checkin|status=300")) === "unavailable");
+test(licenseReply(sample("action=checkin|status=399")) === "unavailable");
+test(licenseReply(sample("action=checkin|status=408")) === "unavailable");
+test(licenseReply(sample("action=checkin|status=429")) === "unavailable");
+test(licenseReply(sample("action=checkin|status=503")) === "unavailable");
 test(licenseReply(sample("action=checkin|status=402")) === "blocked");
 test(licenseReply(sample("action=checkin|status=200|ok=false")) === "invalid");
 test(licenseReply(sample("action=redeem|status=200|code=LICENSE_SUSPENDED|record=true")) === "suspended");
@@ -557,7 +569,7 @@ test(switcherOrigin(sample("value=http://localhost:3000|protocol=http:|hostname=
 test(siblingDomain("vibe.dev.blasto.dev:443") === "dev.blasto.dev");
 test(siblingDomain("notblasto.dev") === "");
 test(licensedApps(sample("valid=true|status=active|products=[2]|products/0=vibe|products/1=core")) === `["core","vibe","admin"]`);
-test(licensedApps(sample("valid=true|status=active|mode=offline|products=[1]|products/0=*")) === "[]");
+test(licensedApps(sample("valid=true|status=grace|mode=offline|products=[1]|products/0=vibe")) === `["vibe","admin"]`);
 test(entitledApps(sample("operator=false|user=[1]|user/0=vibe")) === `["vibe"]`);
 
 // Help

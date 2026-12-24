@@ -19,15 +19,18 @@ Provision these values through the host's secret manager before starting Vibe.
 | `BLASTO_ADMIN_URL` | Trusted HTTPS Admin base URL with no query or fragment |
 
 Vibe posts `license_key` and optional `tenant_id` to `/api/v1/licenses/checkin`
-on each request. Only Admin's signed manifest grants access to Vibe.
+and verifies the signed manifest on every request. Workers, Docker and
+Node share concurrent checks within each process or isolate and reuse a
+successful check for up to 60 seconds. Activation and redemption always
+require a live check. Only issuance allows five minutes of clock skew.
+
+During network failures, redirects or HTTP 408, 429 or 5xx, Vibe can reuse
+a verified manifest and its switcher entitlements. Access always ends at
+expiry or the signed grace deadline (default 72 hours after the next
+check-in), whichever comes first. Without a cached manifest an outage
+returns HTTP 503. An Admin 402 or a verified denial clears cached access.
 Missing, invalid, expired and suspended licenses return HTTP 402 with
-`LICENSE_SUSPENDED`. During outages a warm Node or Docker process can
-reuse a verified manifest until its expiry or the signed grace deadline
-(default 72 hours after the next check-in), whichever comes first.
-A rejection clears that cached manifest. Without a cached manifest an
-outage returns HTTP 503. The Cloudflare Workers never reuse a cached
-offline manifest: they check the license live on every request, so an
-Admin outage returns HTTP 503 from both Workers right away.
+`LICENSE_SUSPENDED`.
 
 On non-payment the server returns HTTP 402 Payment Required, for example
 
@@ -184,8 +187,8 @@ Use HTTPS origins without credentials, paths, queries or fragments.
 Only `BLASTO_LOCAL_MODE=true` permits HTTP on localhost or 127.0.0.1.
 The Admin check-in address is separate from the public Admin address.
 
-`GET /api/app-switcher` uses a verified Vibe account and a live license
-check. Optional server-side `product_scopes` arrays on the account, session
+`GET /api/app-switcher` uses a verified Vibe account and a verified license
+manifest. Optional server-side `product_scopes` arrays on the account, session
 and session's `core_sso` record each restrict product access. An empty
 array grants no tenant products. Only a trusted Core SSO integration can
 supply `session.core_sso.operator = true`. Local password sessions do not

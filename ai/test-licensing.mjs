@@ -1,3 +1,4 @@
+import { licensed } from "../blasto/policy.mjs";
 import worker from "./worker.mjs";
 import { checkIn } from "./check-in.mjs";
 import test from "node:test";
@@ -35,6 +36,70 @@ function reply(fields = {}, status = 200) {
     ...(status === 402 && { code: "LICENSE_SUSPENDED" }), signed: sign(manifest) }, { status });
 }
 
+test("only issuance tolerates five minutes of clock skew", t => {
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const at = ms => new Date(now + ms).toISOString();
+  for (const offset of [1, 60000, 300000]) {
+    const result = verifyOffline(sign({ ...trial, issuedAt: at(offset) }), spki);
+    assert.equal(result.valid, true);
+    assert.equal(result.grace_until, trial.expires_at);
+  }
+  for (const fields of [{ issuedAt: at(300001) }, { expires_at: at(0) },
+    { nextCheckInAt: at(-hour), offlineGraceHours: 1 }]) {
+    assert.equal(verifyOffline(sign({ ...trial, ...fields }), spki).valid, false);
+  }
+});
+
+test("a live check shares the request but never accepts fallback or extends expiry", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const env = { ...config, BLASTO_LICENSE_KEY: "short-lived" };
+  const expires_at = new Date(now + 1000).toISOString();
+  const fetch = t.mock.fn(async () => reply({ expires_at }));
+  assert.equal((await checkIn({ env, fetch })).valid, true);
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 429 }));
+  const [live, poll] = await Promise.all([checkIn({ env, fetch, liveOnly: true }), checkIn({ env, fetch })]);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(live.status, "unavailable");
+  assert.equal(poll.mode, "offline");
+  now += 1000;
+  assert.equal((await checkIn({ env, fetch })).status, "unavailable");
+  assert.equal(fetch.mock.callCount(), 3);
+  assert.equal((await checkIn({ env, fetch })).status, "unavailable");
+});
+
+test("both Worker gates return 503 on the first Admin outage after signed grace ends", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const request = new Request("https://vibe.example/api/projects");
+  for (const gateway of [true, false]) {
+    const env = { ...config, BLASTO_LICENSE_KEY: "grace-" + gateway,
+      ADMIN: { fetch: async () => reply({ nextCheckInAt: time(0), offlineGraceHours: 1 }) } };
+    assert.equal((await checkIn({ env })).valid, true);
+    env.ADMIN.fetch = async () => new Response(null, { status: 503 });
+    now += hour + 1;
+    const response = gateway ? await worker.fetch(request, env) : (await licensed(request, env, false)).response;
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).status, "unavailable");
+  }
+});
+
+test("HTTP 403 clears a warm approval inside the 60-second cache window and prevents offline reuse", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const options = { env: { ...config, BLASTO_LICENSE_KEY: "rejected-key" }, fetch: async () => reply() };
+  assert.equal((await checkIn(options)).valid, true);
+  options.fetch = async () => new Response(null, { status: 403 });
+  assert.equal((await checkIn(options)).valid, true);
+  assert.equal((await checkIn({ ...options, liveOnly: true })).status, "invalid");
+
+  options.fetch = async () => new Response(null, { status: 503 });
+  assert.equal((await checkIn(options)).status, "unavailable");
+  now += 60000;
+  assert.equal((await checkIn(options)).status, "unavailable");
+});
+
 test("check-in enforces tenant, product and signed grace during outages", async t => {
   const options = setup(t, { ...config, LICENSE_TENANT_ID: "tenant" });
   assert.equal((await getLicenseStatus(options)).status, "missing_key");
@@ -45,6 +110,8 @@ test("check-in enforces tenant, product and signed grace during outages", async 
     return reply({ nextCheckInAt: time(-1) });
   };
   assert.equal((await activateLicense(key, options)).trial_days_remaining, 2);
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 60000);
   options.fetch = async () => { throw Error("offline"); };
   assert.equal((await getLicenseStatus(options)).status, "grace");
   for (const fields of [{ tenant_id: "other" }, { entitlements: { products: ["core"] } },
@@ -100,6 +167,9 @@ test("redeem verifies and stores the returned key", async t => {
   assert.deepEqual(calls, [[admin + "/api/licenses/redeem", { code: "CODE" }],
     [admin + "/api/v1/licenses/checkin", { license_key: key }]]);
   options.fetch = async () => new Response(null, { status: 502 });
+  assert.equal((await activateLicense(key, options)).status, "unavailable");
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 60000);
   assert.equal((await getLicenseStatus(options)).mode, "offline");
 });
 
@@ -127,7 +197,7 @@ test("HTTP routes handle JSON, hide credentials and pass through other paths", a
   }
   const renewUrl = admin + "/renew";
   options.fetch = async () => reply({ access: "suspended_unpaid", state: "suspended_unpaid", renewUrl }, 402);
-  const blocked = await request("status");
+  const blocked = await request("status?refresh");
   assert.equal(blocked.status, 402);
   const result = await blocked.json();
   assert.equal(result.status, "suspended_unpaid");
@@ -142,7 +212,7 @@ test("Worker blocks unpaid requests before origin dispatch and resumes after ren
     headers: { "Accept-Language": "es" },
   });
   let dispatched = 0;
-  const env = { ...config, BLASTO_LICENSE_KEY: key,
+  const env = { ...config, BLASTO_LICENSE_KEY: "worker-unpaid",
     VIBE_ORIGIN: { fetch() { dispatched++; return Response.json({ projects: [] }); } } };
   const renewUrl = admin + "/renew";
   const check = t.mock.method(globalThis, "fetch", async () =>
@@ -158,6 +228,7 @@ test("Worker blocks unpaid requests before origin dispatch and resumes after ren
   assert.deepEqual(await (await worker.fetch(request, env)).json(), { projects: [] });
   assert.equal(dispatched, 1);
   check.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  env.BLASTO_LICENSE_KEY = "uncached";
   const outage = await worker.fetch(request, env);
   assert.equal(outage.status, 503);
   assert.equal((await outage.json()).code, "LICENSE_REQUIRED");
@@ -167,32 +238,36 @@ test("Worker blocks unpaid requests before origin dispatch and resumes after ren
 test("check-in uses the ADMIN service binding unless fetch is injected", async t => {
   const direct = t.mock.method(globalThis, "fetch", async () => reply());
   const ADMIN = { fetch: t.mock.fn(async () => reply()) };
-  const env = { ...config, BLASTO_LICENSE_KEY: key, ADMIN };
+  const env = { ...config, BLASTO_LICENSE_KEY: "binding", ADMIN };
   assert.equal((await checkIn({ env })).valid, true);
   const [url, init] = ADMIN.fetch.mock.calls[0].arguments;
   assert.equal(url, admin + "/api/v1/licenses/checkin");
   assert.equal(init.method, "POST");
   assert.equal(ADMIN.fetch.mock.calls[0].this, ADMIN);
   const injected = t.mock.fn(async () => reply());
-  assert.equal((await checkIn({ env, fetch: injected })).valid, true);
+  assert.equal((await checkIn({ env, fetch: injected, liveOnly: true })).valid, true);
   assert.equal(injected.mock.callCount(), 1);
   assert.equal(ADMIN.fetch.mock.callCount(), 1);
   assert.equal(direct.mock.callCount(), 0);
 });
 
-test("switcher consumes only signed tenant origins behind the live suspension gate", async t => {
+test("switcher consumes only signed tenant origins during grace and stops on suspension", async t => {
   const { createVibe } = await import("./server.mjs");
   const { digest } = await import("./accounts.mjs");
-  const env = { ...config, BLASTO_LICENSE_KEY: key };
+  const env = { ...config, BLASTO_LICENSE_KEY: "switcher" };
   const email = "verified@tenant.test";
   const document = { text: JSON.stringify({
     users: [{ email, verified: true }], tokens: [], attempts: [],
     sessions: [{ email, hash: digest("abcd"), expires: Date.now() + hour }],
   }), write() {}, async ready() {}, async flush() {} };
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  let offline = false;
   let blocked = false;
   const options = setup(t, env);
   options.fetch = async () => {
-    const manifest = { ...trial, tenant: { instance_urls: { vibe: "https://vibe.tenant.test" } },
+    if (offline) throw Error("offline");
+    const manifest = { ...trial, nextCheckInAt: time(-1), tenant: { instance_urls: { vibe: "https://vibe.tenant.test" } },
       state: blocked ? "suspended_unpaid" : "active" };
     return Response.json({ ok: !blocked, signed: sign(manifest), instance_urls: { vibe: "https://wrong.test" } },
       { status: blocked ? 402 : 200 });
@@ -210,6 +285,10 @@ test("switcher consumes only signed tenant origins behind the live suspension ga
   const active = await request();
   assert.equal(active.statusCode, 200);
   assert.equal(active.body.switcher.entitled_apps[0].web_url, "https://vibe.tenant.test");
+  now += 60000;
+  offline = true;
+  assert.deepEqual((await request()).body.switcher, active.body.switcher);
+  offline = false;
   blocked = true;
   const { statusCode, body } = await request();
   assert.equal(statusCode, 402);
