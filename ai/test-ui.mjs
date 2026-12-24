@@ -104,6 +104,30 @@ test("Blasto UI caches a choice on Blasto hosts, with a host-only cookie elsewhe
   }
 });
 
+test("workspace projects can be archived, restored and deleted with confirmation", () => {
+  const html = read("index.html");
+  const js = read("workspace.js");
+  assert.match(html, /id="showArchived"/);
+  assert.match(html, /data-copy="workspace.showArchived"/);
+  assert.match(html, /id="deleteDialog"/);
+  assert.match(html, /id="confirmDelete"/);
+  assert.match(js, /include_archived=1/);
+  assert.match(js, /\/archive/);
+  assert.match(js, /\/unarchive/);
+  assert.match(js, /"DELETE"/);
+  assert.match(js, /confirmDelete/);
+  assert.match(js, /workspace.confirmDelete/);
+  assert.match(js, /showModal/);
+  assert.equal(t("workspace.archive", "en"), "Archive");
+  assert.equal(t("workspace.unarchive", "en"), "Unarchive");
+  assert.equal(t("workspace.delete", "en"), "Delete");
+  assert.equal(t("workspace.confirmDelete", "en"), "Delete {{name}} permanently? This cannot be undone.");
+  assert.equal(t("workspace.archive", "es"), "Archivar");
+  assert.equal(t("workspace.unarchive", "es"), "Desarchivar");
+  assert.equal(t("workspace.delete", "es"), "Eliminar");
+  assert.equal(t("workspace.confirmDelete", "es"), "¿Desea eliminar {{name}} de forma permanente? Esta acción no se puede deshacer.");
+});
+
 test("coding machines can pause and resume, and Bots chat jobs stay filtered", () => {
   const js = read("coding.js");
   assert.doesNotMatch(js, /coding-jobs\.mjs|botsChatJob|codingView\(/);

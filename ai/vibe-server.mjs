@@ -119,12 +119,14 @@ function route(state, { headers, method }, url, body) {
     return { ...fields, role: roleFor(project) };
   }
   if (get && (!id || id === "shared") && !section) {
-    const visible = state.projects.filter(p => roleFor(p) && (id !== "shared" || !owned(p)));
+    const includeArchived = ["1", "true"].includes(query.get("include_archived") ?? "");
+    const visible = state.projects.filter(p => roleFor(p) && (id !== "shared" || !owned(p)) &&
+      (includeArchived || !p.archived_at));
     return { user_id, workspace_id, projects: visible.map(summary) };
   }
   if (post && !id && !section) {
     const project = { id: randomUUID(), name: string(body.name), owner_user_id: user_id,
-      workspace_id, shares: [], activity: [] };
+      workspace_id, shares: [], activity: [], archived_at: null };
     if (body.repo) project.repo = repository(body.repo);
     state.projects.push(project);
     return { project: summary(project) };
@@ -137,6 +139,15 @@ function route(state, { headers, method }, url, body) {
     check(roles.indexOf(role) >= roles.indexOf(minimum), "Insufficient project permissions", 403);
   }
   const { shares, activity } = project;
+  if (post && (section === "archive" || section === "unarchive") && item === undefined) {
+    requireRole("admin");
+    if (section === "archive") project.archived_at ??= new Date().toISOString();
+    else project.archived_at = null;
+    return { project: summary(project) };
+  }
+  if (project.archived_at && !get && !(remove && !section && item === undefined)) {
+    check(false, "Project is archived", 409);
+  }
   if (!section && item === undefined) {
     if (patch) {
       requireRole("editor");
@@ -231,6 +242,7 @@ export function createVibeHandler(file, options = {}) {
     for (const project of state.projects) {
       project.shares ??= [];
       project.activity ??= [];
+      if (typeof project.archived_at !== "string" || !project.archived_at) project.archived_at = null;
     }
     if (state.context || state.settings) {
       state.workspaces.push({ owner_user_id: "default", workspace_id: "default",
@@ -308,8 +320,8 @@ export function createVibeHandler(file, options = {}) {
       if (schedules) {
         const workspace = request.headers["x-blasto-workspace-id"] ?? url.searchParams.get("workspace_id");
         const visible = () => state.projects.map(p => ({
-          id: p.id, repo: p.repo, role: projectRole(p, account.email, workspace),
-        })).filter(p => p.role);
+          id: p.id, repo: p.repo, role: projectRole(p, account.email, workspace), archived_at: p.archived_at,
+        })).filter(p => p.role && !p.archived_at);
         result = await handleSchedules(request, url, body, options, account, visible);
         if (request.method === "POST" && url.pathname.endsWith("/schedules")) response.writeHead(201);
       } else if (write && projects) {

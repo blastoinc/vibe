@@ -91,6 +91,61 @@ test("sharing grants only the selected permissions and revocation is immediate",
   assert.deepEqual((await guest("projects/shared")).projects, []);
 });
 
+test("archive, unarchive, list filtering and delete keep authorization and stored records", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "vibe-archive-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = join(dir, "state.json");
+  writeFileSync(file, JSON.stringify({ projects: [{ id: "legacy", name: "Legacy" }] }));
+  const handler = createVibeHandler(file);
+  const owner = client(handler, "owner", "work");
+  const editor = client(handler, "editor", "personal");
+  const guest = client(handler, "guest", "personal");
+  const stranger = client(handler, "other", "work");
+  assert.equal((await client(handler)("projects/legacy")).project.archived_at, null);
+  assert.equal((await client(handler)("projects")).projects[0].id, "legacy");
+
+  const { project } = await owner("projects", "POST", { name: "Shop" });
+  const path = "projects/" + project.id;
+  assert.equal(project.archived_at, null);
+  await owner(path + "/shares", "POST", { user_id: "editor", role: "editor" });
+  await owner(path + "/shares", "POST", { user_id: "guest", role: "viewer" });
+  await editor(path + "/archive", "POST", {}, 403);
+  await guest(path + "/archive", "POST", {}, 403);
+  await stranger(path + "/archive", "POST", {}, 404);
+  await stranger(path, "DELETE", null, 404);
+
+  const archived = await owner(path + "/archive", "POST", {});
+  assert.equal(typeof archived.project.archived_at, "string");
+  assert.equal((await owner(path + "/archive", "POST", {})).project.archived_at, archived.project.archived_at);
+  assert.deepEqual((await owner("projects")).projects.map(row => row.id), []);
+  assert.deepEqual((await guest("projects/shared")).projects, []);
+  assert.equal((await owner("projects?include_archived=1")).projects[0].id, project.id);
+  assert.equal((await guest("projects/shared?include_archived=true")).projects[0].id, project.id);
+  assert.equal((await owner(path)).project.archived_at, archived.project.archived_at);
+  await owner(path, "PATCH", { name: "Nope" }, 409);
+  await owner(path + "/activity", "POST", { message: "Nope" }, 409);
+  await owner(path + "/shares", "POST", { user_id: "guest", role: "editor" }, 409);
+  await guest(path + "/unarchive", "POST", {}, 403);
+
+  const restored = await owner(path + "/unarchive", "POST", {});
+  assert.equal(restored.project.archived_at, null);
+  assert.equal((await owner(path + "/unarchive", "POST", {})).project.archived_at, null);
+  assert.equal((await owner("projects")).projects[0].id, project.id);
+  await owner(path, "PATCH", { name: "Market" });
+
+  await owner(path + "/archive", "POST", {});
+  await owner(path, "DELETE");
+  await owner(path, "GET", null, 404);
+  await guest(path, "GET", null, 404);
+  assert.deepEqual((await owner("projects?include_archived=1")).projects, []);
+  await owner("projects/missing", "DELETE", null, 404);
+  await owner("projects/missing/archive", "POST", {}, 404);
+
+  const again = createVibeHandler(file);
+  assert.equal((await client(again)("projects/legacy")).project.name, "Legacy");
+  assert.deepEqual((await client(again, "owner", "work")("projects")).projects, []);
+});
+
 test("bot attribution, project scope, filters, marking and validation", async () => {
   const handler = createVibeHandler();
   const api = client(handler);

@@ -17,6 +17,10 @@ aside [aria-current=true] { background: var(--blasto-module-soft); color: var(--
 .human { background: var(--blasto-success-bg); color: var(--blasto-success-text) }
 .bot, .human { padding: 3px 7px; border-radius: 6px; margin-right: 8px; font-size: 13px; font-weight: 650 }
 #create :is(input, button) { flex-basis: 100% }
+#manage { justify-content: flex-start }
+#archivedNote { color: var(--blasto-muted); margin: 8px 0 0 }
+dialog { border: 1px solid var(--blasto-line); border-radius: var(--blasto-radius-card); padding: 20px; max-width: 28rem }
+dialog::backdrop { background: rgb(15 23 42 / 0.45) }
 #schedules .row { justify-content: flex-start; gap: 8px }
 #schedules .row > div:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px }
 #schedules h2 { margin-right: auto }

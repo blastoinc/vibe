@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 24,
+  "revision": 25,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -695,12 +695,19 @@
           "method": "GET",
           "path": "/api/projects",
           "auth": "bearer_or_session",
+          "request_fields": {
+            "include_archived": {
+              "type": "string",
+              "required": false,
+              "description": "Set to 1 or true to include archived projects. Omitted or any other value lists active projects only."
+            }
+          },
           "response_fields": {
             "projects": {
               "type": "array"
             }
           },
-          "notes": "Owned and explicitly shared workspace projects may include repo."
+          "notes": "Owned and explicitly shared workspace projects may include repo and archived_at. Archived projects are omitted unless include_archived is 1 or true. Missing archived_at is treated as active."
         },
         {
           "method": "POST",
@@ -740,7 +747,27 @@
           "method": "PATCH", "path": "/api/projects/{projectId}", "auth": "bearer_or_session",
           "request_fields": {"name": {"type": "string"}, "repo": {"type": "string"}},
           "response_fields": {"project": {"type": "object"}},
-          "notes": "Editors and admins can set a default repository for project schedules."
+          "notes": "Editors and admins can set a default repository for project schedules. Archived projects reject writes other than unarchive and delete."
+        },
+        {
+          "method": "GET", "path": "/api/projects/{projectId}", "auth": "bearer_or_session",
+          "response_fields": {"project": {"type": "object"}},
+          "notes": "Returns an owned or shared project, including an archived project so it can be restored or deleted. The project includes archived_at, or null when active."
+        },
+        {
+          "method": "POST", "path": "/api/projects/{projectId}/archive", "auth": "bearer_or_session",
+          "response_fields": {"project": {"type": "object"}},
+          "notes": "Admins archive a project. Sets archived_at. Idempotent if the project is already archived. Archived projects stay retrievable and leave the default project list."
+        },
+        {
+          "method": "POST", "path": "/api/projects/{projectId}/unarchive", "auth": "bearer_or_session",
+          "response_fields": {"project": {"type": "object"}},
+          "notes": "Admins restore an archived project. Clears archived_at. Idempotent if the project is already active."
+        },
+        {
+          "method": "DELETE", "path": "/api/projects/{projectId}", "auth": "bearer_or_session",
+          "response_fields": {"ok": {"type": "boolean"}, "project_id": {"type": "string"}},
+          "notes": "Admins permanently delete a project and its shares and activity. Archived projects can be deleted. Other callers receive 403 or 404."
         },
         {
           "method": "POST",
@@ -828,7 +855,7 @@
         {"method": "GET", "path": "/api/vibe/projects", "auth": "bearer_or_session", "notes": "Implemented. Lists projects shared with the caller."},
         {"method": "GET", "path": "/api/vibe/projects/{id}/context", "auth": "bearer_or_session", "notes": "Implemented. Reads shared project context."},
         {"method": "POST", "path": "/api/vibe/projects/{id}/context", "auth": "bearer_or_session", "notes": "Implemented. Adds shared project context."},
-        {"method": "GET", "path": "/api/projects/shared", "auth": "bearer_or_session", "notes": "Implemented. Lists projects shared with the caller."}
+        {"method": "GET", "path": "/api/projects/shared", "auth": "bearer_or_session", "request_fields": {"include_archived": {"type": "string", "required": false}}, "notes": "Implemented. Lists projects shared with the caller. Archived shares are omitted unless include_archived is 1 or true."}
       ]
     },
     {
