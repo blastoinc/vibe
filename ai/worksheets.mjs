@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { t } from "../website/public/vibe/i18n.mjs";
 import planning from "../website/public/vibe/worksheet.js";
 import { check, required } from "./system-context.mjs";
 import { verdict } from "../blasto/facts.mjs";
 
 export const exportWorksheetMarkdown = planning.markdown;
 
-function create(generator, body) {
+function create(generator, body, language) {
   const sessionId = body.session_id ?? body.session?.id ?? body.session;
   const session = sessionId === undefined ? undefined : generator.run(sessionId).session;
   const ideaId = body.idea_id ?? (session && body.idea?.id) ?? (body.idea === undefined ? session?.selected : undefined);
@@ -22,7 +23,12 @@ function create(generator, body) {
   }
   const topic = required(body.topic ?? idea.title ?? session?.profile.interests ??
     (session && "New project"), "topic, idea or session");
-  return { worksheet: planning.create(randomUUID(), topic, idea, session?.profile), linked };
+  const questions = verdict("worksheetOptions", { existing_repo: body.existing_repo });
+  for (const q of questions) {
+    q.prompt = t("idea.question." + q.id, language);
+    for (const option of q.options ?? []) option.label = t("idea.choice." + option.value, language);
+  }
+  return { worksheet: planning.create(randomUUID(), topic, idea, session?.profile, questions), linked };
 }
 
 function update(sheet, changes = {}, submit) {
@@ -53,17 +59,21 @@ function update(sheet, changes = {}, submit) {
     updated_at: new Date(Math.max(Date.now(), Date.parse(sheet.updated_at) + 1)).toISOString() };
 }
 
-export function handleWorksheets(records, generator, store, method, url, body) {
-  const { kind, id } = verdict("worksheetRoute", { method, path: url.pathname });
+export function handleWorksheets(records, generator, store, method, url, body, language = "en") {
+  const { kind, id } = verdict("worksheetRoute", { method, path: url.pathname, format: url.searchParams.get("format") });
   if (!kind) return;
   if (kind === "create") {
-    const record = create(generator, body);
+    const record = create(generator, body, language);
     records.set(record.worksheet.id, record);
     return { worksheet: record.worksheet };
   }
   if (kind === "list") return { worksheets: Array.from(records.values(), row => row.worksheet) };
   const record = records.get(id);
   check(record, "Worksheet not found.", 404, "not_found");
+  if (kind === "export" || kind === "preview") {
+    const { title, summary, answers } = kind === "preview" ? update(record.worksheet, body.answers, false) : record.worksheet;
+    return { blastospec: verdict("worksheetSpec", { title, summary, answers }) };
+  }
   if (kind === "read") {
     const { worksheet } = record;
     return url.searchParams.get("format") === "markdown" ? { markdown: exportWorksheetMarkdown(worksheet) } : { worksheet };

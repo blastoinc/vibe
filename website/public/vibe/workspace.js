@@ -1,4 +1,4 @@
-import { action } from "./ui.mjs";
+import { action, starterChoices } from "./ui.mjs";
 import { mountSchedules } from "./schedules.mjs";
 import { showSuspension, t } from "./i18n.mjs";
 
@@ -75,8 +75,9 @@ function listQuery() {
 
 async function load(preferred) {
   const query = listQuery();
-  const [{ projects, user_id }, { projects: shared }] = await Promise.all([api(query), api("/shared" + query)]);
+  const [{ projects, user_id, starter_presets }, { projects: shared }] = await Promise.all([api(query), api("/shared" + query)]);
   byId("identity").textContent = user_id + " / " + workspace;
+  starterChoices(byId("create"), starter_presets, locale);
   const mine = projects.filter(p => p.owner_user_id === user_id && p.workspace_id === workspace);
   list("mine", mine);
   list("shared", shared);
@@ -140,6 +141,12 @@ async function select(project) {
     node.setAttribute("aria-current", node.dataset.id === project.id);
   }
   byId("title").textContent = project.name + " · " + roleName(project.role);
+  byId("starterBrief")?.remove();
+  if (project.starter_brief) {
+    const brief = element("p", project.starter_brief);
+    brief.id = "starterBrief";
+    byId("title").after(brief);
+  }
   manage(project);
   const archived = Boolean(project.archived_at);
   byId("activity").hidden = false;

@@ -42,3 +42,8 @@ dialog { background: var(--blasto-surface-raised); color: var(--blasto-ink) }
   .theme-segmented { width: 100% }
   .theme-segmented > button { padding-inline: 5px; overflow-wrap: anywhere }
 }
+
+form fieldset[data-starters] { display: grid; grid-template-columns: 1fr; gap: .5rem; min-width: 0; }
+form [data-starters] label { display: flex; align-items: center; gap: .5rem; }
+form [data-starters] label input[type=radio] { flex: none; width: auto; margin: 0; }
+#ruleExample pre, #vibe-help pre { white-space: pre-wrap; overflow-wrap: anywhere; }

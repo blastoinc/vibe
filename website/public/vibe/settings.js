@@ -1,4 +1,4 @@
-import { action } from "./ui.mjs";
+import { action, starterChoices } from "./ui.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { formatDate, formatDateTime } from "./datetime.mjs";
 import { t, translatedValue, showSuspension } from "./i18n.mjs";
@@ -124,7 +124,7 @@ async function coding(path, body, method = body ? "POST" : "GET") {
 }
 
 let currentProject = "default";
-let projects = [];
+let projects = [], starters = [];
 let workspaceProjects = [];
 
 function card(title, sub, extra) {
@@ -190,6 +190,7 @@ function openProjectForm(record) {
   const dialog = document.querySelector("#projectDialog");
   const form = dialog.querySelector("form");
   form.reset();
+  starterChoices(form, record ? [] : starters, locale);
   form.querySelector("[role=alert]").textContent = "";
   form.querySelector("h2").textContent = copy(record ? "coding.edit_project" : "coding.new_project");
   form.elements.id.disabled = !!record;
@@ -209,7 +210,15 @@ function openProjectForm(record) {
     };
     try {
       if (record) await coding("projects/" + record.id, body, "PUT");
-      else await coding("projects", { ...body, id: form.elements.id.value });
+      else {
+        const created = await coding("projects", { ...body, id: form.elements.id.value,
+          starter_preset: form.elements.starter_preset?.value });
+        if (created.starter_brief) {
+          sessionStorage.setItem("vibe.starter." + created.id, created.starter_brief);
+          location.assign("/vibe/?project=" + encodeURIComponent(created.id));
+          return;
+        }
+      }
       dialog.close();
       await loadCoding();
     } catch (error) {
@@ -261,6 +270,7 @@ document.querySelector("#resumeAll").onclick = async () => {
 
 async function loadCoding() {
   const data = await coding("projects");
+  starters = data.starter_presets ?? [];
   projects = data.projects || [];
   currentProject = data.active_project || projects[0]?.id || "default";
   renderProjects();

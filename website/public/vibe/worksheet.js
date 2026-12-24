@@ -7,7 +7,7 @@ const planning = (() => {
       allow_custom: true, default_value: multiple ? [options[0].value] : options[0].value };
   }
 
-  function create(id, topic, idea = {}, profile = {}) {
+  function create(id, topic, idea = {}, profile = {}, questions = []) {
     const sections = [
       { id: "direction", title: "Audience and outcome", questions: [
         choice("audience", "Who should try it first?", [idea.target_user || profile.target_users,
@@ -27,6 +27,7 @@ const planning = (() => {
           default_value: "Watch one participant complete the main task without help." },
       ] },
     ];
+    sections[1].questions.push(...questions);
     const answers = {};
     for (const section of sections) {
       for (const q of section.questions) answers[q.id] = { value: q.default_value };

@@ -222,6 +222,17 @@ async function refresh(dismissed) {
     }
     return item;
   }));
+  el("ruleExample")?.remove();
+  if (walk.rule_example) {
+    const example = document.createElement("details");
+    example.id = "ruleExample";
+    const title = document.createElement("summary");
+    title.textContent = copy("help.example");
+    const code = document.createElement("pre");
+    code.textContent = JSON.stringify(walk.rule_example.spec, null, 2) + "\n\n" + walk.rule_example.test;
+    example.append(title, copy("help.rule"), code);
+    el("steps").after(example);
+  }
   el("database").hidden = el("admin").hidden || !walk.database;
   if (!el("database").hidden) showDatabase(walk.database);
 }

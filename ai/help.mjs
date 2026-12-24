@@ -94,7 +94,7 @@ export async function handleHelp(req, { database, env = process.env, send = fetc
   const route = ask("helpRoute", { method: req.method, path: url.pathname });
   if (route === "docs") {
     const articles = articlesFor(language);
-    return success({ app_version: release, categories: [...new Set(articles.map(a => a.category))], articles });
+    return success({ app_version: release, rule_example: catalog("ruleExample"), categories: [...new Set(articles.map(a => a.category))], articles });
   }
   if (route !== "ask") return fail(405, "help.invalid");
   if (req.headers.get("sec-fetch-site") === "cross-site" ||

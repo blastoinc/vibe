@@ -41,7 +41,10 @@ export function worksheetRoute(input: string): string {
     if (path === "") { return routeStep(is(m, "/method", "POST") ? "create" : is(m, "/method", "GET") ? "list" : "", ""); }
     const count = partCount(path, "/");
     const id = part(path, "/", 1);
+    if (count === 3 && path.startsWith("/") && id !== "" && part(path, "/", 2) === "export") {
+        return routeStep(is(m, "/method", "POST") ? "preview" : "other", id);
+    }
     if (!path.startsWith("/") || id === "" || count > 3 || count < 2 || (count === 3 && part(path, "/", 2) !== "submit")) { return routeStep("", ""); }
     if (count === 3) { return routeStep(is(m, "/method", "POST") ? "submit" : "other", id); }
-    return routeStep(is(m, "/method", "GET") ? "read" : is(m, "/method", "PATCH") ? "update" : "other", id);
+    return routeStep(is(m, "/method", "GET") ? (is(m, "/format", "blastospec") ? "export" : "read") : is(m, "/method", "PATCH") ? "update" : "other", id);
 }

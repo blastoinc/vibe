@@ -18,8 +18,8 @@ function run(...args) {
 
 // The Blasto CLI for coding jobs is also named blasto. It cannot compile.
 function checkCompiler() {
-  const { stdout, error } = spawnSync(compiler, ["--help"], { encoding: "utf8" });
-  if (error || !stdout.includes("Blasto compiler")) {
+  const { stdout, status } = spawnSync(compiler, ["--help"], { encoding: "utf8" });
+  if (status !== 0 || !stdout.includes("Blasto compiler")) {
     console.error("Set BLASTO_BIN to the Blasto compiler from https://github.com/blastoinc/blasto");
     process.exit(1);
   }
