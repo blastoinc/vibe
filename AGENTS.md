@@ -41,6 +41,13 @@ When a feature or API changes, keep the Flutter app in step with its web counter
 
 Use only: Blasto, Blasto Core, Blasto Vibe, Blasto Bots, Blasto Inc, blastoinc, blasto.dev. Never use personal GitHub handles or legacy branding in UIs, docs, specs, agent guides or anything else users see.
 
+## Worker language rule
+
+Keep Worker and application logic in the Blasto language. Write it in
+`blasto/main.blasto` and compile it to `generated/blasto/program.wasm`.
+Restrict TypeScript and JavaScript to the minimal ESM WASI and Cloudflare
+Worker runtime bridge. Never move Worker logic back to TypeScript or JavaScript.
+
 ## Standing rules
 
 - Write clean, minimal code. No bloat and no unrequested refactoring.

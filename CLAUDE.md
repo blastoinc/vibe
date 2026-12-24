@@ -6,6 +6,13 @@ Read `spec/service.blastospec` before making any change.
 
 For tenancy, project sharing, bot activity and marking, guided setup or email work, follow the Collaboration rules in `AGENTS.md`.
 
+## Worker language rule
+
+Keep Worker and application logic in the Blasto language. Write it in
+`blasto/main.blasto` and compile it to `generated/blasto/program.wasm`.
+Restrict TypeScript and JavaScript to the minimal ESM WASI and Cloudflare
+Worker runtime bridge. Never move Worker logic back to TypeScript or JavaScript.
+
 ## Scheduled tasks
 
 Follow [spec/schedules.blasto.json](spec/schedules.blasto.json) for project schedules and findings. Blasto Core owns timing and submission.

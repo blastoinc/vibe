@@ -157,6 +157,11 @@ test("Worker blocks unpaid requests before origin dispatch and resumes after ren
   check.mock.mockImplementation(async () => reply());
   assert.deepEqual(await (await worker.fetch(request, env)).json(), { projects: [] });
   assert.equal(dispatched, 1);
+  check.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  const outage = await worker.fetch(request, env);
+  assert.equal(outage.status, 503);
+  assert.equal((await outage.json()).code, "LICENSE_REQUIRED");
+  assert.equal(dispatched, 1);
 });
 
 test("check-in uses the ADMIN service binding unless fetch is injected", async t => {

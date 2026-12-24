@@ -1,0 +1,204 @@
+// Only verified license facts cross the boundary. No keys, tokens or request bodies.
+function gate(valid: boolean, status: string, gateway: boolean, path: string): string {
+    if (!valid) {
+        if (status === "unavailable") return "unavailable";
+        return status === "suspended_unpaid" ? "unpaid" : "denied";
+    }
+    if (gateway) return "origin";
+    return path === "/api/app-switcher" ? "switcher" : "durable";
+}
+
+function account(path: string, view: string, asset: boolean): boolean {
+    if (path === "/api/capabilities" && view === "workspace") return false;
+    if (asset) return true;
+    const pages = ["/api/app-switcher", "/", "/settings.js", "/settings.css",
+        "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css", "/vibe/help.css",
+        "/vibe/help.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs",
+        "/vibe/languages.mjs", "/vibe/datetime.mjs", "/vibe/auth-alert.mjs",
+        "/vibe/locales/en.json", "/vibe/locales/es.json"];
+    if (pages.includes(path)) return true;
+    const prefixes = ["/api/capabilities", "/api/help/", "/api/trust", "/api/auth/",
+        "/api/setup/", "/api/email/", "/api/notifications/", "/api/invites", "/api/v1/waitlist"];
+    return prefixes.some(prefix => path.startsWith(prefix));
+}
+
+function publicBase(protocol: string, hostname: string): string {
+    if (protocol === "https:" || protocol === "http:") return "configured";
+    return hostname === "localhost" || hostname === "127.0.0.1" ? "local" : "https";
+}
+
+function route(path: string, view: string, asset: boolean, method: string, sso: boolean, moved: boolean): string {
+    if (sso && method === "GET" && path === "/api/auth/sso/login" && moved) return "canonical";
+    return account(path, view, asset) ? "account" : "session";
+}
+
+// Rewrite only the visitor's own Origin for the account server. Preserve
+// foreign origins so the server can enforce its existing write restrictions.
+function accountOrigin(origin: string, host: string): string {
+    return origin !== "" && origin === host ? "canonical" : "preserve";
+}
+
+function session(sso: boolean, status: u32): string {
+    if (sso && status === 503) return "unavailable";
+    return status >= 200 && status < 300 ? "read" : "anonymous";
+}
+
+function workspace(signedIn: boolean, method: string, path: string, accept: string, sso: boolean,
+                   site: string, origin: string, host: string): string {
+    if (!signedIn) {
+        if (method === "GET" && accept.includes("text/html") && !path.startsWith("/api/")) {
+            return sso ? "/api/auth/sso/login" : "/";
+        }
+        return "unauthorized";
+    }
+    if (method !== "GET" && method !== "HEAD") {
+        if (site === "cross-site" || (origin !== "" && origin !== host)) return "forbidden";
+    }
+    return "workspace";
+}
+
+function csp(kind: string): string {
+    if (kind === "workspace") return "img-src 'self' data:";
+    const base = "default-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+    if (kind !== "turnstile") return base;
+    return base + "; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com";
+}
+
+// The host parses HTTP quality parameters using the shared catalog rules.
+interface Preference { tag: string; weight: float; }
+function locale(entries: Preference[]): string {
+    let best = "en";
+    let weight = 0.0;
+    for (const entry of entries) {
+        const primary = entry.tag.trim().toLowerCase().split("-")[0] ?? "";
+        if ((primary === "en" || primary === "es") && entry.weight > weight && entry.weight <= 1.0) {
+            best = primary;
+            weight = entry.weight;
+        }
+    }
+    return best;
+}
+
+interface Denial { status: u32; code: string; key: string; }
+function denial(reason: string): Denial {
+    if (reason === "database") return { status: 503, code: "DATABASE_UNAVAILABLE", key: "database.unavailable" };
+    if (reason === "unauthorized") return { status: 401, code: "", key: "worker.signIn" };
+    if (reason === "forbidden") return { status: 403, code: "", key: "worker.crossSite" };
+    if (reason === "unavailable") return { status: 503, code: "LICENSE_REQUIRED", key: "license.denied" };
+    return { status: 402, code: "LICENSE_SUSPENDED", key: reason === "unpaid" ? "license.unpaid" : "license.denied" };
+}
+
+interface License { valid: boolean; status: string; gateway: boolean; path: string; }
+interface Base { protocol: string; hostname: string; }
+interface Route { path: string; view: string; asset: boolean; method: string; sso: boolean; moved: boolean; }
+interface Hosts { origin: string; host: string; }
+interface Session { sso: boolean; status: u32; }
+interface Workspace {
+    signedIn: boolean; method: string; path: string; accept: string; sso: boolean;
+    site: string; origin: string; host: string;
+}
+
+function legacyOwner(role: string): string {
+    return role === "owner" ? "chris" : "";
+}
+
+function main(op: string, input: string): void {
+    if (op === "legacyOwner") console.log(legacyOwner(input));
+    if (op === "denial") console.log(JSON.stringify(denial(input)));
+    if (op === "gate") {
+        const g: License = JSON.parse(input);
+        console.log(gate(g.valid, g.status, g.gateway, g.path));
+    }
+    if (op === "base") {
+        const b: Base = JSON.parse(input);
+        console.log(publicBase(b.protocol, b.hostname));
+    }
+    if (op === "route") {
+        const r: Route = JSON.parse(input);
+        console.log(route(r.path, r.view, r.asset, r.method, r.sso, r.moved));
+    }
+    if (op === "accountOrigin") {
+        const hosts: Hosts = JSON.parse(input);
+        console.log(accountOrigin(hosts.origin, hosts.host));
+    }
+    if (op === "session") {
+        const s: Session = JSON.parse(input);
+        console.log(session(s.sso, s.status));
+    }
+    if (op === "workspace") {
+        const w: Workspace = JSON.parse(input);
+        console.log(workspace(w.signedIn, w.method, w.path, w.accept, w.sso, w.site, w.origin, w.host));
+    }
+    if (op === "locale") {
+        const entries: Preference[] = JSON.parse(input);
+        console.log(locale(entries));
+    }
+    if (op === "csp") console.log(csp(input));
+    if (op === "sessionHeaders") console.log("cookie,authorization,accept-language");
+    if (op === "identity") console.log(`{"strip":["user_id","workspace_id"],"user":"x-blasto-user-id","workspace":"x-blasto-workspace-id","id":"default","redirect":"manual"}`);
+    if (op === "cache") console.log("no-store");
+}
+
+test(legacyOwner("member") === "");
+test(legacyOwner("owner") === "chris");
+test(denial("database").status === 503);
+test(denial("unauthorized").status === 401);
+test(denial("forbidden").status === 403);
+test(gate(false, "invalid", true, "/") === "denied");
+test(gate(false, "unavailable", false, "/") === "unavailable");
+test(gate(false, "suspended_unpaid", true, "/") === "unpaid");
+test(gate(true, "active", true, "/api/app-switcher") === "origin");
+test(gate(true, "active", false, "/api/app-switcher") === "switcher");
+test(gate(true, "active", false, "/api/app-switcher/") === "durable");
+test(account("/api/capabilities", "workspace", false) === false);
+test(account("/api/capabilities", "", false) === true);
+test(account("/api/auth", "", false) === false);
+test(account("/api/auth/me", "", false) === true);
+test(account("/api/invites/new", "", false) === true);
+test(account("/api/v1/waitlist", "", false) === true);
+test(account("/api/waitlist", "", false) === false);
+test(account("/vibe/locales/es.json", "", false) === true);
+test(account("/vibe/locales/en.json", "", false) === true);
+test(account("/vibe/locales/fr.json", "", false) === false);
+test(account("/vibe/icon.svg", "", true) === true);
+test(publicBase("http:", "test") === "configured");
+test(publicBase("ftp:", "test") === "https");
+test(publicBase("", "localhost") === "local");
+test(publicBase("", "127.0.0.1") === "local");
+test(route("/api/auth/sso/login", "", false, "GET", true, true) === "canonical");
+test(route("/api/auth/sso/login", "", false, "POST", true, true) === "account");
+test(route("/api/auth/sso/login", "", false, "GET", false, true) === "account");
+test(route("/api/projects", "", false, "GET", true, true) === "session");
+test(session(true, 503) === "unavailable");
+test(session(false, 503) === "anonymous");
+test(session(true, 401) === "anonymous");
+test(session(false, 200) === "read");
+test(workspace(false, "GET", "/vibe/", "text/html", true, "", "", "a") === "/api/auth/sso/login");
+test(workspace(false, "GET", "/vibe/", "text/html", false, "", "", "a") === "/");
+test(workspace(false, "GET", "/api/projects", "text/html", true, "", "", "a") === "unauthorized");
+test(workspace(false, "POST", "/", "text/html", false, "cross-site", "", "a") === "unauthorized");
+test(workspace(true, "POST", "/", "", false, "cross-site", "a", "a") === "forbidden");
+test(workspace(true, "DELETE", "/", "", false, "", "b", "a") === "forbidden");
+test(workspace(true, "HEAD", "/", "", false, "cross-site", "b", "a") === "workspace");
+test(workspace(true, "PUT", "/", "", false, "", "a", "a") === "workspace");
+test(csp("account").includes("frame-ancestors 'none'") === true);
+test(csp("turnstile").includes("challenges.cloudflare.com") === true);
+test(csp("workspace") === "img-src 'self' data:");
+test(locale([{tag: "ES-mx", weight: 0.8}, {tag: "en", weight: 0.2}]) === "es");
+test(locale([{tag: "es", weight: 0.0}]) === "en");
+test(denial("unavailable").status === 503);
+test(denial("unpaid").key === "license.unpaid");
+test(denial("denied").code === "LICENSE_SUSPENDED");
+test(accountOrigin("a:443", "a") === "preserve");
+test(accountOrigin("", "a") === "preserve");
+test(accountOrigin("a", "a") === "canonical");
+test(account("/api/email/verify", "", false) === true);
+test(account("/api/help/ask", "", false) === true);
+test(account("/api/trust", "", false) === true);
+test(account("/api/setup/walkthrough", "", false) === true);
+test(account("/api/notifications/email", "", false) === true);
+test(account("/vibe/setup.js", "", false) === true);
+test(account("/vibe/setup.js/extra", "", false) === false);
+test(account("/api/capabilities/public", "workspace", false) === true);
+test(locale([{tag: "es", weight: 0.4}, {tag: "en", weight: 0.4}]) === "es");
+test(locale([{tag: "es", weight: 1.1}, {tag: "fr", weight: 1.0}]) === "en");

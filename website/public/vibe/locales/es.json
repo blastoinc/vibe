@@ -1,4 +1,6 @@
 {
+  "worker.signIn": "Inicie sesión",
+  "worker.crossSite": "No se permite escribir desde otro sitio",
   "switcher_aria_label": "Cambiar de aplicación de Blasto",
   "switcher_menu_label": "Sus aplicaciones de Blasto",
   "switcher_sheet_title": "Cambiar de aplicación",

@@ -1,4 +1,6 @@
 {
+  "worker.signIn": "Sign in required",
+  "worker.crossSite": "Cross-site write denied",
   "switcher_aria_label": "Switch Blasto app",
   "switcher_menu_label": "Your Blasto apps",
   "switcher_sheet_title": "Switch app",

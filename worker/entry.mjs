@@ -5,10 +5,9 @@ import { accounts, createVibeServer } from "./vibe-bundle.mjs";
 import { createVibe, candidates, switcherAssets } from "./account-bundle.mjs";
 import { bindSql, loadFiles, seed, existsSync, readFileSync, writeFileSync } from "./fs-shim.mjs";
 import { assets } from "./assets.mjs";
-import { checkIn, denial } from "../ai/check-in.mjs";
+import { invoke } from "../blasto/blasto-runtime.mjs";
+import { decide, denied, licensed, noStore } from "../blasto/policy.mjs";
 import { openDatabase } from "../ai/database.mjs";
-import { t } from "../website/public/vibe/i18n.mjs";
-import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import settingsHtml from "../ai/settings.html";
 
 const STATE = "/data/vibe-state.json";
@@ -66,6 +65,7 @@ function workspace(env) {
       existsSync(ACCOUNTS) ? readFileSync(ACCOUNTS, "utf8") : undefined;
     const server = createVibeServer(STATE, {
       document: workspace,
+      workspaceCsp: invoke("csp", "workspace"),
       coding: { document: coding, details },
       // Same accounts as the sign-in server. VIBE_URL is for email links only, and fetch() below checks the origin.
       env: { ...env, VIBE_DB: ACCOUNTS, VIBE_URL: undefined },
@@ -83,6 +83,7 @@ function accountsApp(env) {
     // Keeps the bindings, including the optional CORE service binding for Core sign-in.
     const appEnv = { ...env, VIBE_URL: CANONICAL, VIBE_DB: ACCOUNTS };
     const { server } = createVibe({ env: appEnv, document: documents.accounts,
+      accountCsp: invoke("csp", env.TURNSTILE_SITE_KEY?.trim() ? "turnstile" : "account"),
       switcherApps: req => JSON.parse(req.headers[SWITCHER] || "[]"),
       publicOrigin: req => req.headers[PUBLIC_ORIGIN] });
     server.listen(3001);
@@ -91,22 +92,13 @@ function accountsApp(env) {
   return accountHandler;
 }
 
-const ACCOUNT_API = ["/api/capabilities", "/api/help/", "/api/trust","/api/auth/", "/api/setup/", "/api/email/", "/api/notifications/", "/api/invites", "/api/v1/waitlist"];
-const ACCOUNT_PAGES = new Set(["/api/app-switcher", ...Array.from(switcherAssets.keys(), name => "/vibe/" + name),
-  "/", "/settings.js", "/settings.css", "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css",
-  "/vibe/help.css", "/vibe/help.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs", "/vibe/languages.mjs", "/vibe/datetime.mjs",
-  "/vibe/auth-alert.mjs", "/vibe/locales/en.json", "/vibe/locales/es.json"]);
-
-function isAccountPath(pathname) {
-  return ACCOUNT_PAGES.has(pathname) || ACCOUNT_API.some(p => pathname === p || pathname.startsWith(p));
-}
-
+const switcherPaths = new Set(Array.from(switcherAssets.keys(), name => "/vibe/" + name));
 
 // Earlier builds let anyone pick an identity, and the owner's projects were saved under the
 // name "chris". Give those legacy projects to the signed-in owner account, once.
-const LEGACY_OWNERS = new Set(["chris"]);
 function adoptLegacyProjects(user) {
-  if (user.role !== "owner") return;
+  const legacy = invoke("legacyOwner", user.role ?? "");
+  if (!legacy) return;
   const document = documents.workspace;
   const text = document ? document.text : existsSync(STATE) && readFileSync(STATE, "utf8");
   if (!text) return;
@@ -114,8 +106,7 @@ function adoptLegacyProjects(user) {
   try { state = JSON.parse(text); } catch { return; }
   if (state.legacy_owner_adopted) return;
   const email = user.email;
-  let changed = false;
-  const rename = id => { if (LEGACY_OWNERS.has(id)) { changed = true; return email; } return id; };
+  const rename = id => id === legacy ? email : id;
   for (const row of [...(state.projects || []), ...(state.workspaces || [])]) {
     row.owner_user_id = rename(row.owner_user_id);
     for (const share of row.shares || []) share.user_id = rename(share.user_id);
@@ -124,19 +115,19 @@ function adoptLegacyProjects(user) {
   state.legacy_owner_adopted = email;
   if (document) document.write(JSON.stringify(state));
   else writeFileSync(STATE, JSON.stringify(state));
-  void changed;
 }
 
 // The signed-in user, null, or the response to pass on while Blasto Core cannot confirm the session.
 async function sessionUser(request, env) {
   const headers = new Headers();
-  for (const name of ["cookie", "authorization", "accept-language"]) {
+  for (const name of invoke("sessionHeaders").split(",")) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
   const res = await accountsApp(env).fetch(new Request(CANONICAL + "/api/auth/me", { headers }));
-  if (env.CORE_SSO_URL && res.status === 503) return res;
-  if (!res.ok) return null;
+  const action = decide("session", { sso: Boolean(env.CORE_SSO_URL), status: res.status });
+  if (action === "unavailable") return res;
+  if (action !== "read") return null;
   const data = await res.json().catch(() => null);
   return data && data.user ? data.user : null;
 }
@@ -144,31 +135,32 @@ async function sessionUser(request, env) {
 // The address for links in account emails: VIBE_URL, or the address this request came to.
 function publicOrigin(request, env) {
   const configured = URL.parse(env.VIBE_URL || "");
-  if (configured && /^https?:$/.test(configured.protocol)) return configured.origin;
   const url = new URL(request.url);
-  // Links carry one-time tokens, so only local development may use HTTP.
-  if (!["localhost", "127.0.0.1"].includes(url.hostname)) url.protocol = "https:";
+  const base = decide("base", { protocol: configured?.protocol ?? "", hostname: url.hostname });
+  if (base === "configured") return configured.origin;
+  if (base === "https") url.protocol = "https:";
   return url.origin;
 }
 
-function accountRequest(request, env) {
+function accountRequest(request, target, host) {
   const headers = new Headers(request.headers);
   // Always overwritten, so a visitor cannot choose where email links point.
-  headers.set(PUBLIC_ORIGIN, publicOrigin(request, env));
+  headers.set(PUBLIC_ORIGIN, target);
   const origin = headers.get("origin");
-  if (origin && URL.parse(origin)?.host === new URL(request.url).host) headers.set("origin", CANONICAL);
+  if (origin && decide("accountOrigin", { origin: URL.parse(origin)?.host ?? "", host }) === "canonical") {
+    headers.set("origin", CANONICAL);
+  }
   return new Request(request, { headers });
 }
 
 function asUser(request, user) {
   const url = new URL(request.url);
-  url.searchParams.delete("user_id");
-  url.searchParams.delete("workspace_id");
+  const policy = JSON.parse(invoke("identity"));
+  for (const key of policy.strip) url.searchParams.delete(key);
   const headers = new Headers(request.headers);
-  headers.delete("x-blasto-workspace-id");
-  headers.set("x-blasto-user-id", user.email);
-  headers.set("x-blasto-workspace-id", "default");
-  return new Request(url, { method: request.method, headers, body: request.body, redirect: "manual" });
+  headers.set(policy.user, user.email);
+  headers.set(policy.workspace, policy.id);
+  return new Request(url, { method: request.method, headers, body: request.body, redirect: policy.redirect });
 }
 
 export class VibeDO extends DurableObject {
@@ -185,41 +177,37 @@ export class VibeDO extends DurableObject {
         documents = await (this.opening ??= openDocuments(this.env, this.ctx.storage));
       } catch (error) {
         console.error("Blasto Vibe database:", error.message);
-        const locale = resolveLanguage({ acceptLanguage: request.headers.get("accept-language") });
-        return Response.json({ ok: false, error: t("database.unavailable", locale), code: "DATABASE_UNAVAILABLE" },
-          { status: 503, headers: { "Cache-Control": "no-store" } });
+        return denied(request, "database");
       } finally {
         this.opening = undefined;
       }
     }
     const url = new URL(request.url);
-    const p = url.pathname;
-    // The workspace page asks for its own capabilities. Other clients keep the account server's answer.
-    const workspaceInfo = p === "/api/capabilities" && url.searchParams.get("view") === "workspace";
-    // Core sends people back to one registered address, and the state cookie must be waiting there.
-    if (this.env.CORE_SSO_URL && request.method === "GET" && p === "/api/auth/sso/login") {
-      const target = publicOrigin(request, this.env);
-      if (new URL(target).host !== url.host) {
-        return new Response(null, { status: 302, headers: { Location: target + p, "Cache-Control": "no-store" } });
-      }
+    const target = publicOrigin(request, this.env);
+    const sso = Boolean(this.env.CORE_SSO_URL);
+    const { method, headers } = request;
+    const path = url.pathname;
+    const route = decide("route", {
+      path, method, sso, asset: switcherPaths.has(path), view: url.searchParams.get("view") ?? "",
+      moved: new URL(target).host !== url.host,
+    });
+    if (route === "canonical") {
+      return new Response(null, { status: 302, headers: { Location: target + path, ...noStore() } });
     }
-    if (isAccountPath(p) && !workspaceInfo) return accountsApp(this.env).fetch(accountRequest(request, this.env));
+    if (route === "account") return accountsApp(this.env).fetch(accountRequest(request, target, url.host));
 
     const user = await sessionUser(request, this.env);
     if (user instanceof Response) return user;
-    if (!user) {
-      const wantsHtml = request.method === "GET" && (request.headers.get("accept") || "").includes("text/html") && !p.startsWith("/api/");
-      if (wantsHtml) return new Response(null, { status: 302, headers: {
-        Location: this.env.CORE_SSO_URL ? "/api/auth/sso/login" : "/", "Cache-Control": "no-store" } });
-      return Response.json({ ok: false, error: "Sign in required" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    const origin = headers.get("origin");
+    const action = decide("workspace", {
+      signedIn: Boolean(user), method, path, sso, accept: headers.get("accept") ?? "",
+      site: headers.get("sec-fetch-site") ?? "", host: url.host,
+      origin: origin ? URL.parse(origin)?.host || "invalid origin" : "",
+    });
+    if (action.startsWith("/")) {
+      return new Response(null, { status: 302, headers: { Location: action, ...noStore() } });
     }
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      const site = request.headers.get("sec-fetch-site");
-      const origin = request.headers.get("origin");
-      if (site === "cross-site" || (origin && new URL(origin).host !== url.host)) {
-        return Response.json({ ok: false, error: "Cross-site write denied" }, { status: 403 });
-      }
-    }
+    if (action !== "workspace") return denied(request, action);
     if (!workspaceHandler) adoptLegacyProjects(user);
     // Shared discovery endpoints stay on the workspace server; everything else runs as the signed-in user.
     return workspace(this.env).fetch(asUser(request, user));
@@ -228,13 +216,10 @@ export class VibeDO extends DurableObject {
 
 export default {
   async fetch(request, env) {
-    const result = await checkIn({ env });
-    if (!result.valid) {
-      const { body, status } = denial(result, request.headers.get("accept-language"));
-      return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
-    }
+    const { action, response, result } = await licensed(request, env, false);
+    if (response) return response;
     // Replace any client header before dispatch to the private account handler.
-    const switching = new URL(request.url).pathname === "/api/app-switcher";
+    const switching = action === "switcher";
     if (switching || request.headers.has(SWITCHER)) {
       const headers = new Headers(request.headers);
       headers.delete(SWITCHER);
