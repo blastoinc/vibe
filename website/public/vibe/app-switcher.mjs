@@ -10,9 +10,17 @@ export const catalog = [
   ["admin", "Blasto Admin", "admin"],
 ];
 
+export const webCatalog = [
+  ["command-center", "Command Center", "command"],
+  ["vibe", "Blasto Vibe", "vibe"],
+  ["pulse", "Blasto Pulse", "pulse"],
+  ["bots", "Blasto Bots", "bots"],
+  ["admin", "Blasto Admin", "admin"],
+];
+
 export function matches(apps, query) {
   const term = query.trim().toLowerCase();
-  return apps.filter(app => app.name.toLowerCase().includes(term));
+  return apps.filter(app => [app.name, app.description].filter(Boolean).join(" ").toLowerCase().includes(term));
 }
 
 export function move(index, key, length) {
@@ -28,28 +36,27 @@ export function siblingDomain(hostname) {
   if (host === "blasto.dev" || host.endsWith(".blasto.dev")) return "blasto.dev";
 }
 
-export function fallbackApps(hostname = globalThis.location?.hostname) {
-  const domain = siblingDomain(hostname);
-  if (!domain) return [];
-  return catalog.map(([id, name, host]) => ({
-    id, name, icon_key: id, web_url: "https://" + host + "." + domain,
+export function switcherDomain(hostname) {
+  return siblingDomain(hostname) || "blasto.dev";
+}
+
+export function fallbackApps(hostname = globalThis.location?.hostname, current = globalThis.location?.origin) {
+  const domain = switcherDomain(hostname);
+  const local = !siblingDomain(hostname);
+  return webCatalog.map(([id, name, host]) => ({
+    id, name, icon_key: id,
+    web_url: id === "vibe" && local && current ? current : "https://" + host + "." + domain,
   }));
 }
 
 export function resolveApps(entitled, hostname = globalThis.location?.hostname, current = globalThis.location?.origin) {
   const payload = Array.isArray(entitled) ? entitled.filter(app => app?.id) : [];
   const byId = new Map(payload.map(app => [app.id, app]));
-  const fallback = new Map(fallbackApps(hostname).map(app => [app.id, app]));
-  const resolved = catalog.flatMap(([id, name]) => {
-    const app = byId.get(id);
-    if (!app) return [];
-    const web_url = app.web_url || fallback.get(id)?.web_url;
-    return web_url ? [{ ...fallback.get(id), ...app, name: app.name || name, icon_key: app.icon_key || id, web_url }] : [];
-  });
-  if (resolved.length) return resolved;
-  const vibe = fallback.get("vibe");
-  if (vibe) return [vibe];
-  return [{ id: "vibe", name: "Blasto Vibe", icon_key: "vibe", web_url: current || "" }].filter(app => app.web_url);
+  return fallbackApps(hostname, current).map(app => {
+    const extra = byId.get(app.id);
+    const web_url = extra?.web_url || app.web_url;
+    return web_url ? { ...app, ...extra, name: extra?.name || app.name, icon_key: extra?.icon_key || app.id, web_url } : app;
+  }).filter(app => app.web_url);
 }
 
 function element(tag, attributes = {}, text = "") {
@@ -59,9 +66,20 @@ function element(tag, attributes = {}, text = "") {
   return node;
 }
 
-function label(node, app) {
-  node.append(element("img", { src: iconSrc(app.icon_key || app.id), alt: "" }),
-    element("span", {}, app.name));
+function gridIcon() {
+  const mark = element("span", { class: "app-grid", "aria-hidden": true });
+  for (let i = 0; i < 9; i++) mark.append(element("i"));
+  return mark;
+}
+
+function description(app, lang) {
+  return t("switcher_desc_" + app.id.replaceAll("-", "_"), lang);
+}
+
+function label(node, app, lang) {
+  const copy = element("span", { class: "app-copy" });
+  copy.append(element("strong", {}, app.name), element("small", {}, description(app, lang)));
+  node.append(element("img", { src: iconSrc(app.icon_key || app.id), alt: "" }), copy);
 }
 
 export function iconSrc(id) {
@@ -82,15 +100,11 @@ export function iconSrc(id) {
 
 export function render(root, apps, lang) {
   const brand = root.firstElementChild;
-  const list = Array.isArray(apps) && apps.length ? apps : resolveApps([]);
+  const list = resolveApps(apps).map(app => ({ ...app, description: description(app, lang) }));
   if (!list.length) return () => {};
-  const trigger = element("button", { class: "app-brand", type: "button", "aria-haspopup": "menu",
-    "aria-controls": "app-menu", "aria-expanded": false, "aria-label": t("switcher_aria_label", lang) + ", " + (brand?.textContent || "Blasto Vibe") });
-  const mark = brand?.cloneNode?.(true);
-  mark?.querySelector?.("i")?.remove();
-  if (mark?.childNodes?.length) trigger.append(...mark.childNodes);
-  else trigger.append(element("img", { src: iconSrc("vibe"), alt: "" }), element("span", {}, "Blasto Vibe"));
-  trigger.append(element("i", { "aria-hidden": true }, "▾"));
+  const trigger = element("button", { class: "app-switch", type: "button", "aria-haspopup": "menu",
+    "aria-controls": "app-menu", "aria-expanded": false, "aria-label": t("switcher_aria_label", lang) });
+  trigger.append(gridIcon());
   const menu = element("div", { id: "app-menu", role: "menu", "aria-label": t("switcher_menu_label", lang), hidden: "" });
   const dialog = element("dialog", { id: "app-jump", role: "dialog", "aria-modal": true, "aria-label": t("switcher_shortcut_hint", lang) });
   const field = element("input", { role: "combobox", "aria-controls": "app-results", "aria-expanded": true,
@@ -123,7 +137,7 @@ export function render(root, apps, lang) {
       role: option ? "option" : "menuitemradio" });
     if (option) node.id = "jump-" + app.id;
     else node.setAttribute("aria-checked", current);
-    label(node, app);
+    label(node, app, lang);
     if (current) {
       node.setAttribute("aria-current", "page");
       node.append(element("b", { "aria-label": t("switcher_current_badge", lang) }, "✓"));

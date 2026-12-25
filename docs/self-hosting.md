@@ -194,16 +194,17 @@ array grants no tenant products. Only a trusted Core SSO integration can
 supply `session.core_sso.operator = true`. Local password sessions do not
 carry this permission, including owner sessions.
 
-Every Vibe page uses the same sticky 56px top bar. The default focused UI
-hides the app switcher control, and Cmd+K or Ctrl+K still opens its search.
-In the full UI the top-left control
-shows the current app icon, Blasto Vibe and a chevron, and always opens a
-dropdown of the entitled apps in canonical order. Configured public URLs and
-the Core switcher payload win. On `*.blasto.dev` or `*.dev.blasto.dev`,
-missing URLs for those entitled apps fall back to sibling origins on the
-same environment domain.
+Every Vibe page uses the same sticky 56px top bar. A compact 9-dot control
+with the accessible name Switch Blasto app stays in that bar on desktop and
+on mobile web, including the focused UI. It opens a popover of Command
+Center, Blasto Vibe, Blasto Pulse, Blasto Bots and Blasto Admin, with a short
+description for each app and Blasto Vibe marked as current. Configured public
+URLs win. On `*.blasto.dev` or `*.dev.blasto.dev`, missing URLs fall back to
+sibling origins on the same environment domain. Localhost and other hosts use
+a configured origin when present and otherwise the matching prod URL.
 Product links sit in `.blasto-topbar-nav`. Signed-in pages pin Sign out to
-the far right. The focused coding page keeps Sign out in Settings. Open the menu or press Cmd+K or Ctrl+K to search. Press
-Enter to open an app, or Cmd+Enter or Ctrl+Enter for a new tab. The page
-refreshes on sign-in, foreground resume and the `entitlements-changed`
-window event. Suspension hides the switcher.
+the far right. The focused coding page keeps Sign out in Settings. Open the
+menu or press Cmd+K or Ctrl+K to search. Press Escape or click outside to
+close. Press Enter to open an app, or Cmd+Enter or Ctrl+Enter for a new tab.
+The page refreshes on sign-in, foreground resume and the
+`entitlements-changed` window event. Suspension hides the switcher.
