@@ -4,6 +4,7 @@ import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
 import { activitySteps, patchFiles } from "./activity.mjs";
+import { enhanceRepoInput, mountRepoPickers } from "./repo-picker.mjs";
 
 const { copy, lang } = localizePage();
 const c = (key, values) => copy("coding." + key, values);
@@ -189,15 +190,19 @@ async function loadProjects(data) {
 }
 function showRepos(repos) {
   const names = current?.repos.length ? repos : ["", ...repos];
-  $("repo").replaceChildren(...names.map(name => option(name || c("current_checkout"), name)));
+  const repoPicker = enhanceRepoInput($("repo"), {
+    compact: true, allowEmpty: !current?.repos.length, ariaLabel: c("target_repository"),
+    project: () => project, accountId: () => $("githubAccount").value,
+    onChange: () => {
+      remember("repo." + project, $("repo").value);
+      repositoryStatus();
+    },
+  });
+  repoPicker.setRepos(names.filter(Boolean));
   const saved = stored("repo." + project);
-  $("repo").value = names.includes(saved) ? saved : current?.primary_repo ?? "";
+  repoPicker.value = names.includes(saved) ? saved : current?.primary_repo ?? "";
   repositoryStatus();
 }
-$("repo").onchange = () => {
-  remember("repo." + project, $("repo").value);
-  repositoryStatus();
-};
 
 async function repositoryStatus() {
   if (minimal) return;
@@ -240,6 +245,7 @@ async function loadRepos() {
 }
 $("githubAccount").onchange = event => run(event.target, async () => {
   remember("github." + project, $("githubAccount").value);
+  await $("repo").repoPicker?.reload();
   await loadRepos();
 });
 
@@ -249,10 +255,11 @@ function projectForm(record) {
   fields.id.disabled = !!record;
   starterChoices(form, record ? [] : starters, lang);
   fields.repos.required = !record || record.id !== "default";
+  const repoPicker = enhanceRepoInput(fields.repos, { multiple: true, project: () => project });
   if (record) {
     for (const key of ["id", "name", "tasks_url", "max_active_tasks"]) fields[key].value = record[key] ?? "";
-    fields.repos.value = [record.primary_repo, ...record.repos.filter(repo => repo !== record.primary_repo)].filter(Boolean).join(", ");
-  }
+    repoPicker.value = [record.primary_repo, ...record.repos.filter(repo => repo !== record.primary_repo)].filter(Boolean).join(", ");
+  } else repoPicker.value = "";
   picker("projectPick", c("automatic"), record);
   submit(form, async () => {
     const repos = list(fields.repos.value);
@@ -1284,6 +1291,7 @@ click("migrate", async () => {
   $("copyStatus").textContent = join(c("copy_result", counts), total.errors.length && c("copy_errors", { count: number(total.errors.length) }));
 });
 
+mountRepoPickers();
 import("./help.mjs");
 fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
 run(null, async () => {

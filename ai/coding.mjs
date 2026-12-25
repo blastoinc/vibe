@@ -514,6 +514,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         reserved: [...tasks, body?.task].some(task => object(task) && reserved.some(key => Object.hasOwn(task, key))) })) {
         throw new CodingError("invalid_request");
       }
+      if (path === "github/repos") Object.assign(body, verdict("githubRepoCreate", body));
     }
     const job = verdict("jobPath", { path });
     if (job.found && method !== "GET") {
@@ -568,7 +569,9 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   async function handle(request) {
     const accept = request.headers.get("accept-language");
     try {
-      return Response.json(await dispatch(request), { headers: { "Cache-Control": "no-store" } });
+      const data = await dispatch(request);
+      const created = request.method === "POST" && new URL(request.url).pathname === base + "github/repos";
+      return Response.json(data, { status: created ? 201 : 200, headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       if (error instanceof TrustError) return trustFailure(error, request.headers);
       const language = resolveLanguage({ acceptLanguage: accept });

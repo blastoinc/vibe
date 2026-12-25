@@ -9,6 +9,7 @@
 <script type="module" src="/vibe/ui.mjs"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/vibe/trust.css">
+<link rel="stylesheet" href="/vibe/repo-picker.css">
 <title data-copy="vcs.title"></title>
 <style>
   body { --content: 60rem }
@@ -41,7 +42,7 @@
     <select name="provider" data-aria-label="vcs.provider"><option value="" data-copy="vcs.detect"></option>
       <option value="github">GitHub</option><option value="bitbucket">Bitbucket</option><option value="origin" data-copy="vcs.origin"></option>
     </select>
-    <input name="url" data-aria-label="vcs.url" placeholder="https://github.com/blastoinc/vibe" required>
+    <input name="url" data-repo-picker data-as-url="true" data-aria-label="vcs.url" required>
     <button data-copy="vcs.connect"></button>
   </form>
   <label><span data-copy="vcs.active"></span> <select id="repo"></select></label>
@@ -83,7 +84,7 @@
     <ul id="linkList"></ul>
     <form id="bind">
       <select name="product" data-aria-label="vcs.product"><option value="core">Blasto Core</option><option value="vibe">Blasto Vibe</option><option value="bots">Blasto Bots</option><option value="blasto">Blasto</option></select>
-      <input name="workspace" data-placeholder="vcs.workspace" required><input name="url" type="url" data-placeholder="vcs.https" required>
+      <input name="workspace" data-placeholder="vcs.workspace" required><input name="url" data-repo-picker data-as-url="true" data-placeholder="vcs.https" required>
       <button data-copy="vcs.link"></button>
     </form>
   </section>

@@ -5,6 +5,7 @@ import { showSuspension, t } from "./i18n.mjs";
 import { guardedFetch } from "./trust.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { formatDateTime } from "./datetime.mjs";
+import { enhanceRepoInput } from "./repo-picker.mjs";
 
 const locale = browserLanguage();
 const word = key => t("workspace." + key, locale);
@@ -17,9 +18,12 @@ const workspace = params.get("workspace_id") || "default";
 byId("identity").textContent = user + " / " + workspace;
 const repo = element("input", "");
 repo.name = "repo";
+repo.dataset.repoPicker = "";
+repo.dataset.allowEmpty = "true";
 repo.placeholder = t("schedules.optionalRepo", locale);
 repo.setAttribute("aria-label", repo.placeholder);
 byId("create").querySelector("button").before(repo);
+enhanceRepoInput(repo, { allowEmpty: true, ariaLabel: repo.placeholder });
 let current;
 let revision = 0;
 
