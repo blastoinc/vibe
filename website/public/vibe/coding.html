@@ -50,6 +50,7 @@
       <span id="github" class="row"></span>
     </div>
     <button type="button" id="newTask" class="rail-row"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-copy="coding.new_session"></span></button>
+    <button type="button" id="archivedToggle" class="rail-row" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500h16v3H4zM6 10.500h12v8A1.500 1.500 0 0 1 16.500 20h-9A1.500 1.500 0 0 1 6 18.500z"/></svg><span data-copy="coding.archived"></span></button>
     <input id="search" type="search" data-placeholder="coding.search_tasks" data-aria-label="coding.search_tasks" data-extra>
     <div class="filters" id="filters" role="group" data-aria-label="coding.title" data-extra>
       <button type="button" class="f" data-filter="all" aria-pressed="true"><span data-copy="coding.filter_all"></span> <b id="allCount"></b></button>
@@ -189,6 +190,15 @@
     <footer class="row" data-extra><small id="copyStatus"></small><button id="migrate" data-copy="coding.copy_now" hidden></button></footer>
   </main>
 </div>
+
+<dialog id="deleteDialog">
+  <h2 data-copy="coding.delete_session"></h2>
+  <p id="deleteMessage"></p>
+  <div class="row">
+    <button type="button" id="confirmDelete" class="bad" data-copy="coding.delete"></button>
+    <button type="button" id="cancelDelete" data-copy="coding.cancel"></button>
+  </div>
+</dialog>
 
 <dialog id="projectDialog"><form>
   <h2></h2>

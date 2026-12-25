@@ -15,6 +15,7 @@ import {
 import {
     scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, codingAccount, githubRepoCreate, JobFact,
+    jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts,
 } from "./coding.blasto";
 import {
     accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
@@ -111,6 +112,15 @@ function main(op: string, input: string): void {
     if (op === "codingFailure") console.log(codingFailure(input));
     if (op === "codingPolicy") console.log(codingPolicy());
     if (op === "codingAccount") console.log(`${codingAccount(input)}`);
+    if (op === "jobLifecycle") console.log(jobLifecycleOp(input));
+    if (op === "jobListed") {
+        const facts: JobListedFacts = JSON.parse(input);
+        console.log(`${jobListed(facts.archived, facts.includeArchived)}`);
+    }
+    if (op === "jobsListed") console.log(jobsListed(input));
+    if (op === "jobPath") console.log(jobPath(input));
+    if (op === "jobRoute") console.log(jobRoute(input));
+    if (op === "includeArchived") console.log(`${includeArchived(input)}`);
     if (op === "githubRepoCreate") console.log(githubRepoCreate(input));
     // Accounts and email
     if (op === "accountPolicy") console.log(accountPolicy());
@@ -407,6 +417,28 @@ test(codingFailure(sample("status=500|write=true")) === "unconfirmed");
 test(codingFailure(`{"/status":"s3:401","/write":"t"}`) === "core_token_rejected");
 test(codingAccount(sample("provider=github|limited=true|projects=[1]|projects/0=other|scope=default")) === false);
 test(codingAccount(sample("provider=github|limited=true|projects=[1]|projects/0=*|scope=default")) === true);
+test(jobListed(true, false) === false);
+test(jobListed(true, true) === true);
+test(jobListed(false, false) === true);
+test(jobsListed(`[{"archived":true,"includeArchived":false},{"archived":false,"includeArchived":false},{"archived":true,"includeArchived":true}]`) === `[false,true,true]`);
+test(includeArchived("1") === true);
+test(includeArchived("true") === true);
+test(includeArchived("yes") === false);
+test(codingStatus("archived") === 409);
+test(jobPath(sample("path=jobs/t1/archive")) === `{"found":true,"id":"t1","section":"archive"}`);
+test(jobPath(sample("path=jobs/t1")) === `{"found":true,"id":"t1","section":""}`);
+test(jobPath(sample("path=jobs/../x")).includes(`"found":false`) === true);
+test(jobRoute(sample("method=POST|path=jobs/t1/archive")) === `{"found":true,"id":"t1","section":"archive","local":true}`);
+test(jobRoute(sample("method=POST|path=jobs/t1/unarchive")) === `{"found":true,"id":"t1","section":"unarchive","local":true}`);
+test(jobRoute(sample("method=DELETE|path=jobs/t1")) === `{"found":true,"id":"t1","section":"","local":false}`);
+test(jobRoute(sample("method=POST|path=jobs/t1/delete")).includes(`"found":false`) === true);
+test(jobLifecycleOp(`{"method":"POST","section":"archive","archived":false,"includeArchived":false,"canWrite":true}`).includes(`"archive":"set"`) === true);
+test(jobLifecycleOp(`{"method":"POST","section":"archive","archived":true,"includeArchived":false,"canWrite":true}`).includes(`"archive":"keep"`) === true);
+test(jobLifecycleOp(`{"method":"POST","section":"unarchive","archived":true,"includeArchived":false,"canWrite":true}`).includes(`"archive":"clear"`) === true);
+test(jobLifecycleOp(`{"method":"POST","section":"pause","archived":true,"includeArchived":false,"canWrite":true}`).includes(`"reason":"archived"`) === true);
+test(jobLifecycleOp(`{"method":"POST","section":"delete","archived":true,"includeArchived":false,"canWrite":true}`).includes(`"allow":true`) === true);
+test(jobLifecycleOp(`{"method":"POST","section":"archive","archived":false,"includeArchived":false,"canWrite":false}`).includes(`"status":403`) === true);
+test(codingRoute(sample("method=GET|path=state")).includes(`"include_archived"`) === true);
 test(githubRepoCreate(sample("name=fresh")) === `{"private":true,"auto_init":true}`);
 test(githubRepoCreate(sample("name=fresh|private=false|auto_init=false")) === `{"private":false,"auto_init":false}`);
 test(githubRepoCreate(sample("name=fresh|private=true|auto_init=true")) === `{"private":true,"auto_init":true}`);

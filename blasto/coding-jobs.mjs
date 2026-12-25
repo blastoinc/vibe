@@ -1,4 +1,4 @@
-// Runtime bridge for Blasto coding-job classification. Policy lives in coding.blasto.
+// Runtime bridge for Blasto coding-job classification and archive policy. Policy lives in coding.blasto.
 import { invoke } from "./blasto-runtime.mjs";
 
 const text = value => typeof value === "string" ? value : "";
@@ -46,8 +46,48 @@ export function jobCounts(jobs) {
   return view(Array.isArray(jobs) ? jobs : []).counts;
 }
 
-export function codingView(data) {
+export function jobListed(archived, includeArchived = false) {
+  return invoke("jobListed", JSON.stringify({ archived: archived === true, includeArchived: includeArchived === true })) === "true";
+}
+
+export function jobsListed(rows) {
+  const facts = Array.isArray(rows) ? rows.map(row => ({
+    archived: row?.archived === true, includeArchived: row?.includeArchived === true,
+  })) : [];
+  const listed = [];
+  for (let index = 0; index < facts.length; index += batchSize) {
+    listed.push(...JSON.parse(invoke("jobsListed", JSON.stringify(facts.slice(index, index + batchSize)))));
+  }
+  return listed;
+}
+
+export function jobLifecycle(input) {
+  return JSON.parse(invoke("jobLifecycle", JSON.stringify({
+    method: typeof input?.method === "string" ? input.method : "",
+    section: typeof input?.section === "string" ? input.section : "",
+    archived: input?.archived === true,
+    includeArchived: input?.includeArchived === true,
+    canWrite: input?.canWrite === true,
+  })));
+}
+
+export function includeArchived(value) {
+  return invoke("includeArchived", typeof value === "string" ? value : "") === "true";
+}
+
+const jobId = job => job?.task_id || job?.id || "";
+
+export function stampJobs(jobs, archived = {}, scope = "default", includeArchived = false) {
+  const rows = Array.isArray(jobs) ? jobs : [];
+  const stamps = rows.map(job => archived[scope + "/" + jobId(job)] ?? null);
+  const listed = jobsListed(stamps.map(archived_at => ({ archived: !!archived_at, includeArchived: includeArchived === true })));
+  return rows.flatMap((job, index) => listed[index] ? [{ ...job, archived_at: stamps[index] }] : []);
+}
+
+export function codingView(data, archived = {}, scope = "default", showArchived = false) {
   if (!data || !Array.isArray(data.jobs)) return data;
-  const { keep, counts } = view(data.jobs);
-  return { ...data, jobs: data.jobs.filter((_, index) => keep[index]), counts };
+  const { keep } = view(data.jobs);
+  const coding = data.jobs.filter((_, index) => keep[index]);
+  const jobs = stampJobs(coding, archived, scope, showArchived);
+  return { ...data, jobs, counts: jobCounts(stampJobs(coding, archived, scope, false)) };
 }

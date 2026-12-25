@@ -8,7 +8,7 @@ import { denial, suspension } from "./check-in.mjs";
 import { coreRequest, coreUrl, requestSurface, safetyOutage, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
-import { codingJobs, codingView } from "../blasto/coding-jobs.mjs";
+import { codingJobs, codingView, includeArchived, jobLifecycle, stampJobs } from "../blasto/coding-jobs.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 
 const api_version = "2026-12-23";
@@ -71,7 +71,10 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     savedSize = text?.length ?? 0;
   });
 
-  const account = email => ({ records: {}, ledger: {}, runs: [], ...state.accounts[email] });
+  const account = email => {
+    const previous = state.accounts[email] ?? {};
+    return { records: {}, ledger: {}, runs: [], ...previous, archived: { ...previous.archived } };
+  };
   const time = () => new Date(now()).toISOString();
   const report = error => console.error("Blasto Vibe coding copy:", error.message);
   const synced = new Map();
@@ -130,10 +133,61 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (!run.errors.length) previous.migration = { version: migrationVersion, completed_at: run.finished_at };
     }
     if (!changed && !run) return;
-    const next = { ...state, accounts: { ...state.accounts, [email]: { ...previous, records, ledger } } };
+    const next = { ...state, accounts: { ...state.accounts, [email]: { ...previous, records, ledger, archived: previous.archived ?? {} } } };
     document.write(JSON.stringify(next));
     state = next;
     await document.flush();
+  }
+
+  async function saveAccount(email, patch) {
+    await document.ready();
+    const previous = account(email);
+    const update = typeof patch === "function" ? patch(previous) : patch;
+    const next = { ...state, accounts: { ...state.accounts, [email]: { ...previous, ...update } } };
+    document.write(JSON.stringify(next));
+    state = next;
+    await document.flush();
+  }
+
+  const archiveKey = (scope, id) => scope + "/" + id;
+  const archivedAt = (email, scope, id) => {
+    const value = account(email).archived?.[archiveKey(scope, id)];
+    return typeof value === "string" && value ? value : null;
+  };
+
+  async function forgetJob(email, scope, id) {
+    const key = "jobs/" + scope + "/" + id;
+    await saveAccount(email, previous => {
+      const records = { ...previous.records };
+      const ledger = { ...previous.ledger };
+      const archived = { ...previous.archived };
+      delete records[key];
+      delete ledger[key];
+      delete archived[archiveKey(scope, id)];
+      return { records, ledger, archived };
+    });
+    if (saved.accounts[email]?.[key]) {
+      await details.ready();
+      const rows = { ...saved.accounts[email] };
+      delete rows[key];
+      const next = { ...saved, accounts: { ...saved.accounts, [email]: rows } };
+      details.write(JSON.stringify(next));
+      saved = next;
+      savedSize = JSON.stringify(next).length;
+      await details.flush();
+    }
+  }
+
+  async function findJob(user, token, scope, id) {
+    const key = "jobs/" + scope + "/" + id;
+    const { records, ledger } = account(user.email);
+    if (Object.hasOwn(records, key) && !ledger[key]?.missing_since) {
+      if (codingJobs([records[key]]).length === 0) throw new CodingError("not_found");
+      return records[key];
+    }
+    const job = await call(token, "jobs/" + id + "?project=" + encodeURIComponent(scope));
+    if (codingJobs([job]).length === 0) throw new CodingError("not_found");
+    return job;
   }
 
   async function storeDetails(email, entries) {
@@ -331,11 +385,16 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const last = synced.get(user.email);
     const result = { online, synced_at: last ? new Date(last).toISOString() : runs.at(-1)?.finished_at ?? null };
     const name = query.get("job");
-    if (name === null) return { ...result, projects, jobs: visible ? codingJobs(rows("jobs/" + scope + "/")) : [], schedules: rows("schedules/") };
+    const showArchived = includeArchived(query.get("include_archived") ?? "");
+    if (name === null) {
+      const jobs = visible ? stampJobs(codingJobs(rows("jobs/" + scope + "/")), account(user.email).archived, scope, showArchived) : [];
+      return { ...result, projects, jobs, schedules: rows("schedules/") };
+    }
     const key = "jobs/" + scope + "/" + name;
     if (!visible || !Object.hasOwn(records, key) || ledger[key].missing_since) throw new CodingError("not_found");
     const detail = saved.accounts[user.email]?.[key];
-    return { ...result, job: { ...records[key], ...detail?.data }, detail_saved: !!detail?.data };
+    return { ...result, job: { ...records[key], ...detail?.data, archived_at: archivedAt(user.email, scope, name) },
+      detail_saved: !!detail?.data };
   }
 
   function checkWrite(request) {
@@ -407,9 +466,42 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
 
     const { token, bot } = credentials(user);
     if (method === "GET" && path === "copy") return ok(await copy(user, token, url.searchParams));
+    const local = verdict("jobRoute", { method, path });
+    const scope = url.searchParams.get("project") ?? "default";
+    if (local.found) {
+      if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: ["project"], scope })) throw new CodingError("invalid_request");
+      if (method !== "GET") {
+        checkWrite(request);
+        if (bot) throw new CodingError("bot_account");
+        const body = await request.json().catch(() => ({}));
+        if (!holds("codingBody", { path, record: object(body), names: Object.keys(body ?? {}), allowed: [], scope: body?.scope, reserved: false })) {
+          throw new CodingError("invalid_request");
+        }
+      }
+      await findJob(user, token, scope, local.id);
+      const archived = !!archivedAt(user.email, scope, local.id);
+      const decision = jobLifecycle({ method, section: local.section, archived, canWrite: !bot && !viewer });
+      if (!decision.allow) throw new CodingError(decision.reason);
+      if (local.local) {
+        if (decision.archive !== "keep") {
+          await saveAccount(user.email, previous => {
+            const archived = { ...previous.archived };
+            const key = archiveKey(scope, local.id);
+            if (decision.archive === "set" && !archived[key]) archived[key] = time();
+            if (decision.archive === "clear") delete archived[key];
+            return { archived };
+          });
+        }
+        return ok({ job: { task_id: local.id, archived_at: archivedAt(user.email, scope, local.id) } });
+      }
+      const data = await call(token, "jobs/" + local.id + "/delete?project=" + encodeURIComponent(scope),
+        { method: "POST", body: {}, surface: requestSurface(headers, {}) });
+      await forgetJob(user.email, scope, local.id).catch(report);
+      refresh(user, token, "jobs", scope).catch(report);
+      return data;
+    }
     const route = verdict("codingRoute", { method, path });
     if (!route.found) throw new CodingError("not_found");
-    const scope = url.searchParams.get("project") ?? "default";
     if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: route.query, scope })) throw new CodingError("invalid_request");
     let body;
     if (method !== "GET") {
@@ -423,6 +515,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         throw new CodingError("invalid_request");
       }
       if (path === "github/repos") Object.assign(body, verdict("githubRepoCreate", body));
+    }
+    const job = verdict("jobPath", { path });
+    if (job.found && method !== "GET") {
+      const decision = jobLifecycle({ method, section: job.section, archived: !!archivedAt(user.email, scope, job.id),
+        canWrite: !bot && !viewer });
+      if (!decision.allow) throw new CodingError(decision.reason);
     }
     if (path === "repository-status") return ok(await inspect(token, scope, url.searchParams.get("repo")));
     let starter;
@@ -450,8 +548,14 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (method === "GET") {
       await keep(user, path, scope, data, order).catch(report);
       if (path === "connections") return { accounts: githubAccounts(data, scope) };
-      if (path === "state") return codingView(data);
-    } else if (route.sync) refresh(user, token, route.sync, scope).catch(report);
+      if (path === "state") {
+        return codingView(data, account(user.email).archived, scope, includeArchived(url.searchParams.get("include_archived") ?? ""));
+      }
+      if (job.found && data && typeof data === "object") data.archived_at = archivedAt(user.email, scope, job.id);
+    } else if (route.sync) {
+      if (job.found && job.section === "delete") await forgetJob(user.email, scope, job.id).catch(report);
+      refresh(user, token, route.sync, scope).catch(report);
+    }
     return data;
   }
 

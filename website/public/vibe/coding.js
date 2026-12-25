@@ -27,7 +27,8 @@ const chatPages = ["work", "input", "review"];
 let page = "work", sequence = 0, inspection = 0, saving = false;
 let state = { jobs: [], nodes: [], counts: {}, provider_metrics: {} };
 let starters = [], scan = 0;
-let current, providers = {}, paused, selected = "", shownJob = "", offline = false, drafting = false;
+let current, providers = {}, paused, selected = "", shownJob = "", offline = false, drafting = false, showArchived = false;
+let pendingDelete = "";
 
 function node(tag, props = {}, ...children) {
   const item = document.createElement(tag);
@@ -284,6 +285,7 @@ click("editProject", async () => projectForm(current));
 // The focused composer also answers a question or adds to a queued task. Anything else starts a new session.
 function replyTo() {
   const job = minimal && selected && inspected?.task_id === selected ? inspected : null;
+  if (job?.archived_at) return;
   return { needs_human: "answer", waiting: "append" }[job?.status];
 }
 function updateComposer() {
@@ -359,6 +361,11 @@ submit($("submit"), async () => {
     if (error.code === "invalid_request") throw Error(c("could_not_queue_work"));
     throw error;
   } finally { $("spec").readOnly = false; }
+  // A new session belongs in the active list, including when the composer started it from Archived.
+  if (showArchived) {
+    showArchived = false;
+    $("archivedToggle").setAttribute("aria-pressed", "false");
+  }
   await refresh();
   // Open the session that just started.
   const job = minimal && state.jobs.find(item => [item.task_id, item.id].includes(queued));
@@ -397,7 +404,8 @@ function renderJobs() {
   const query = $("search").value.trim().toLowerCase(), previous = shown.findIndex(job => job.task_id === selected);
   const reviewing = page === "review";
   if (reviewing) shown = reviewList(query);
-  else shown = state.jobs.filter(job => !job.review?.trashed && (page !== "input" || job.status === "needs_human") && matches(job, query)
+  else shown = state.jobs.filter(job => !job.review?.trashed && Boolean(job.archived_at) === showArchived
+    && (page !== "input" || job.status === "needs_human") && matches(job, query)
     && (filter === "all" || filter === "input" || filter === "review" || (filter === "active" && activeStatus(job.status))
       || (filter === "done" && doneStatus(job.status))));
   const fleet = new Map(state.jobs.filter(job => job.id).map(job => [job.id, job]));
@@ -409,10 +417,11 @@ function renderJobs() {
         !reviewing && routeText(job.resolved), waiting.length && c("waiting_for", { ids: waiting.join(", ") })),
       snippet: reviewing ? job.prompt : "", tags: reviewing ? [job.review.folder, ...job.review.labels].filter(Boolean) : [] };
   });
-  const key = JSON.stringify([page, view, filter, rows]);
+  const key = JSON.stringify([page, view, filter, showArchived, rows]);
   if (key !== listed) {
     listed = key;
-    if (!rows.length) $("jobs").textContent = reviewing ? c(query || $("folder").value || $("label").value ? "no_matching_work" : "empty." + view) : c(minimal ? "no_sessions" : "no_jobs_here_yet");
+    if (!rows.length) $("jobs").textContent = reviewing ? c(query || $("folder").value || $("label").value ? "no_matching_work" : "empty." + view)
+      : c(showArchived ? "no_archived" : minimal ? "no_sessions" : "no_jobs_here_yet");
     else if (!reviewing && filter === "all") {
       const groups = [["active", "coding.group_active"], ["input", "coding.group_input"], ["review", "coding.group_review"], ["done", "coding.group_done"]];
       $("jobs").replaceChildren(...groups.flatMap(([name, label]) => {
@@ -444,7 +453,32 @@ function jobRow(item) {
     line.append(check);
   }
   line.append(open);
+  if (page !== "review") line.append(jobMenu(item));
   return line;
+}
+function jobMenu(item) {
+  const archived = Boolean(state.jobs.find(job => job.task_id === item.id)?.archived_at);
+  const menu = node("details", { className: "job-menu" });
+  const summary = node("summary", { ariaLabel: c("session_actions") }, node("span", {}, "…"));
+  const list = node("div", { className: "menu" });
+  list.append(button(c(archived ? "unarchive" : "archive"), async () => {
+    menu.open = false;
+    await api("jobs/" + item.id + "/" + (archived ? "unarchive" : "archive"), {});
+    if (!archived && selected === item.id) selected = "";
+    await refresh();
+  }));
+  list.append(button(c("delete"), () => { menu.open = false; confirmDelete(item.id, item.title); }, "bad"));
+  menu.append(summary, list);
+  menu.addEventListener("toggle", () => {
+    if (!menu.open) return;
+    for (const other of $("jobs").querySelectorAll(".job-menu[open]")) if (other !== menu) other.open = false;
+  });
+  return menu;
+}
+function confirmDelete(id, title) {
+  pendingDelete = id;
+  $("deleteMessage").textContent = c("confirm_delete_session", { name: title || id });
+  $("deleteDialog").showModal();
 }
 function select(id) {
   if (!chatPages.includes(page)) open("work");
@@ -480,25 +514,30 @@ async function inspect() {
   const route = routeText(job.resolved);
   $("title").textContent = titleOf(job);
   $("branch").textContent = job.branch ?? "";
-  $("meta").textContent = join(statusText(job), job.title && job.title !== job.task_id && job.task_id, job.repo, job.node_id || job.stream,
+  $("meta").textContent = join(job.archived_at && c("archived"), statusText(job), job.title && job.title !== job.task_id && job.task_id, job.repo, job.node_id || job.stream,
     ran.filter(Boolean).join(" / "), route && c("model_route", { route }), job.routing_reason);
   const used = modelText(job);
   $("modelRoute").textContent = used && c("model_route", { route: used });
   $("modelRoute").hidden = !used;
   showPull(job);
-  $("actions").replaceChildren(...[...taskActions[job.status] ?? [], "delete"].map(action =>
-    taskButton(job, action)));
+  $("actions").replaceChildren(...[...taskActions[job.status] ?? []].map(action => taskButton(job, action)),
+    button(c(job.archived_at ? "unarchive" : "archive"), async () => {
+      await api("jobs/" + job.task_id + "/" + (job.archived_at ? "unarchive" : "archive"), {});
+      if (!job.archived_at) selected = "";
+      await refresh();
+    }),
+    button(c("delete"), () => confirmDelete(job.task_id, titleOf(job)), "bad"));
+  $("append").hidden = job.status !== "waiting" || Boolean(job.archived_at);
   $("more").hidden = false;
   $("prompt").replaceChildren(...[job.prompt, ...(job.additions ?? []).map(item => item.text)].filter(Boolean)
     .map(text => node("p", { className: "you" }, text)),
     ...(job.depends_on?.length ? [node("small", { dataset: { extra: "" } }, c("depends_on", { ids: job.depends_on.join(", ") }))] : []));
   $("state").hidden = !["waiting", "paused", "stopped", "blocked"].includes(job.status);
   $("state").textContent = statusText(job);
-  $("append").hidden = job.status !== "waiting";
   showActivity(job);
   showOutput(job);
   const question = job.human_question ?? {}, asked = JSON.stringify(question);
-  $("answer").hidden = job.status !== "needs_human";
+  $("answer").hidden = job.status !== "needs_human" || Boolean(job.archived_at);
   if (!$("answer").hidden && shownJob.asked !== asked) {
     shownJob.asked = asked;
     const input = minimal ? $("spec") : $("answer").querySelector("input");
@@ -554,11 +593,11 @@ function showOutput(job) {
 }
 $("changes").onclick = () => $("output").querySelector(".diffs")?.scrollIntoView({ block: "start" });
 function taskButton(job, action) {
-  const question = action === "delete" ? "confirm_delete" : job.status === "running" ? "confirm_interrupt" : "";
+  const question = job.status === "running" ? "confirm_interrupt" : "";
   return button(c(action + "_task"), async () => {
     await api("jobs/" + job.task_id + "/" + action, {});
     await refresh();
-  }, action === "delete" ? "bad" : "", question && c(question, { id: job.task_id }));
+  }, "", question && c(question, { id: job.task_id }));
 }
 submit($("answer"), async () => {
   await api("jobs/" + selected + "/answer", { answer: $("answer").querySelector("input").value });
@@ -1075,7 +1114,7 @@ $("resumeAll").onclick = event => {
 
 // The saved copy keeps finished work readable while Blasto Core is unreachable.
 async function savedState() {
-  const saved = await api("copy");
+  const saved = await api(showArchived ? "copy?include_archived=1" : "copy");
   if (!current) await loadProjects(saved);
   $("notice").textContent = saved.synced_at ? c("offline_since", { time: formatDateTime(saved.synced_at, lang) }) : c("offline_copy");
   return { ...saved, nodes: [], provider_metrics: {} };
@@ -1085,7 +1124,7 @@ const coreLost = error => ["core_unavailable", "safety_unavailable"].includes(er
 async function refresh() {
   const request = ++sequence;
   let next, lost = false;
-  try { next = await api("state"); }
+  try { next = await api(showArchived ? "state?include_archived=1" : "state"); }
   catch (error) {
     if (!coreLost(error)) throw error;
     next = await savedState();
@@ -1112,7 +1151,7 @@ async function refresh() {
   });
   $("inputCount").textContent = number(state.counts.needs_human ?? 0);
   $("reviewCount").textContent = number(state.jobs.filter(job => job.review && reviewView(job) === "ready").length);
-  const live = state.jobs.filter(job => !job.review?.trashed);
+  const live = state.jobs.filter(job => !job.review?.trashed && !job.archived_at);
   if ($("allCount")) $("allCount").textContent = number(live.length);
   if ($("activeCount")) $("activeCount").textContent = number(live.filter(job => activeStatus(job.status)).length);
   if ($("inputFilterCount")) $("inputFilterCount").textContent = number(state.counts.needs_human ?? 0);
@@ -1150,6 +1189,10 @@ for (const chip of $("filters").children) chip.onclick = () => {
 };
 $("newTask").onclick = () => {
   // A filtered list would hide the task that this session starts.
+  if (showArchived) {
+    showArchived = false;
+    $("archivedToggle").setAttribute("aria-pressed", "false");
+  }
   if (page !== "work" || filter !== "all") {
     filter = "all";
     open("work");
@@ -1159,6 +1202,25 @@ $("newTask").onclick = () => {
   $("spec").focus();
 };
 $("newSession").onclick = () => $("newTask").click();
+$("archivedToggle").onclick = () => {
+  showArchived = !showArchived;
+  $("archivedToggle").setAttribute("aria-pressed", String(showArchived));
+  listed = "";
+  selected = "";
+  run(null, refresh);
+};
+$("cancelDelete").onclick = () => { pendingDelete = ""; $("deleteDialog").close(); };
+$("confirmDelete").onclick = () => {
+  const id = pendingDelete;
+  if (!id) return;
+  run($("confirmDelete"), async () => {
+    $("deleteDialog").close();
+    pendingDelete = "";
+    await api("jobs/" + id + "/delete", {});
+    if (selected === id) selected = "";
+    await refresh();
+  });
+};
 
 // The session rail collapses on wide screens and slides over the chat on phones and tablets.
 const wide = matchMedia("(min-width: 1024px)");
@@ -1187,13 +1249,20 @@ wide.addEventListener("change", () => showRail(wide.matches && stored("rail") !=
 showRail(wide.matches && stored("rail") !== "closed");
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
-  if ($("more").open) {
+  const menu = $("jobs").querySelector(".job-menu[open]");
+  if (menu) {
+    menu.open = false;
+    menu.querySelector("summary").focus();
+  } else if ($("more").open) {
     $("more").open = false;
     $("more").querySelector("summary").focus();
   } else closeDrawer();
 });
 document.addEventListener("click", event => {
   if (!$("more").contains(event.target) || event.target.closest("#actions button")) $("more").open = false;
+  for (const menu of $("jobs").querySelectorAll(".job-menu[open]")) {
+    if (!menu.contains(event.target)) menu.open = false;
+  }
 });
 
 // Settings sits behind the account at the bottom of the rail.

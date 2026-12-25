@@ -255,11 +255,51 @@ test("workspace projects can be archived, restored and deleted with confirmation
   assert.match(server, /workspace\.archivedBlocked/);
 });
 
+test("coding sessions can be archived, restored and deleted with confirmation", () => {
+  const html = read("coding.html");
+  const js = read("coding.js");
+  const css = read("coding.css");
+  assert.match(html, /id="archivedToggle"/);
+  assert.match(html, /data-copy="coding.archived"/);
+  assert.match(html, /id="deleteDialog"/);
+  assert.match(html, /id="confirmDelete"/);
+  assert.match(html, /id="cancelDelete"/);
+  assert.match(html, /id="deleteMessage"/);
+  assert.match(js, /include_archived=1/);
+  assert.match(js, /"archive"/);
+  assert.match(js, /"unarchive"/);
+  assert.match(js, /jobs\/" \+ id \+ "\/delete"/);
+  assert.match(js, /confirmDelete/);
+  assert.match(js, /showModal/);
+  assert.match(js, /job-menu/);
+  assert.match(js, /showArchived/);
+  assert.match(js, /A new session belongs in the active list/);
+  assert.match(js, /no_archived/);
+  assert.match(js, /confirm_delete_session/);
+  assert.match(css, /\.job-menu/);
+  assert.match(css, /#archivedToggle\[aria-pressed="true"\]/);
+  assert.equal(t("coding.archive", "en"), "Archive");
+  assert.equal(t("coding.unarchive", "en"), "Unarchive");
+  assert.equal(t("coding.archived", "en"), "Archived");
+  assert.equal(t("coding.confirm_delete_session", "en"), "Delete {{name}} permanently? This cannot be undone.");
+  assert.equal(t("coding.archive", "es"), "Archivar");
+  assert.equal(t("coding.unarchive", "es"), "Desarchivar");
+  assert.equal(t("coding.archived", "es"), "Archivadas");
+  assert.equal(t("coding.confirm_delete_session", "es"), "¿Desea eliminar {{name}} de forma permanente? Esta acción no se puede deshacer.");
+  assert.equal(t("coding.error.archived", "en"), "This session is archived.");
+  assert.equal(t("coding.error.archived", "es"), "Esta sesión está archivada.");
+  const server = readFileSync(new URL("./coding.mjs", import.meta.url), "utf8");
+  const policy = readFileSync(new URL("../blasto/coding.blasto", import.meta.url), "utf8");
+  assert.match(policy, /function jobLifecycle/);
+  assert.match(server, /from "\.\.\/blasto\/coding-jobs\.mjs"/);
+  assert.match(server, /includeArchived/);
+});
+
 test("coding machines can pause and resume, and Bots chat jobs stay filtered", () => {
   const js = read("coding.js");
   assert.doesNotMatch(js, /coding-jobs\.mjs|botsChatJob|codingView\(/);
-  assert.match(js, /api\("state"\)/);
-  assert.match(js, /api\("copy"\)/);
+  assert.match(js, /state\?include_archived=1" : "state"/);
+  assert.match(js, /copy\?include_archived=1" : "copy"/);
   assert.match(js, /item\.paused === true/);
   assert.match(js, /c\(paused \? "resume" : "pause"\)/);
   assert.match(js, /c\("status\.paused"\)/);
@@ -472,7 +512,7 @@ test("the focused UI hides the extra controls and one stored choice shows them a
   const tag = id => html.match(new RegExp(`<[^>]*\\sid="${id}"[^>]*>`))?.[0];
   for (const id of ["search", "filters", "counts", "tabs", "kind", "workType", "dependsOn", "repoStatus", "append", "meta", "queueStatus"])
     assert.match(tag(id), /\sdata-extra\b/, id);
-  for (const id of ["railToggle", "projects", "newTask", "newSession", "jobs", "account", "spec", "repo", "workPick", "send", "stop", "changes", "prLink", "modelRoute"])
+  for (const id of ["railToggle", "projects", "newTask", "newSession", "archivedToggle", "jobs", "account", "spec", "repo", "workPick", "send", "stop", "changes", "prLink", "modelRoute"])
     assert.doesNotMatch(tag(id), /\sdata-extra\b/, id);
   assert.match(html, /class="blasto-topbar-nav"[^>]*data-extra>[\s\S]*?id="pauseAll"/);
   // Every element the script looks up is still on the page.
@@ -496,7 +536,7 @@ test("the focused UI always shows the resolved model of the selected task", asyn
   const nothing = () => {}, label = lang => (key, values) => t("coding." + key, lang, values);
   const context = { $, state: { jobs: [] }, page: "work", selected: "", inspection: 0, inspected: undefined, shownJob: {}, offline: false,
     minimal: true, taskActions: {}, api: async path => jobs[path.slice(5)], c: label("en"), node: nothing, statusText: job => job.status,
-    titleOf: job => job.task_id, workTypes: [], pick: nothing, showPull: nothing, taskButton: nothing, showActivity: nothing, showOutput: nothing,
+    titleOf: job => job.task_id, workTypes: [], pick: nothing, showPull: nothing, taskButton: nothing, button: nothing, showActivity: nothing, showOutput: nothing,
     updateComposer: nothing, selectionChanged: nothing };
   const part = pattern => js.match(pattern)[0];
   runInNewContext([part(/const join = .*\n/), part(/const routeText = .*\n/), part(/function modelText[\s\S]*?\n\}\n/),
@@ -628,9 +668,10 @@ test("New session leaves a filtered view so the accepted task stays selected", a
   for (const [page, filter] of [["input", "input"], ["review", "review"], ["work", "done"], ["machines", "all"], ["work", "all"]]) {
     const nodes = {}, focused = [];
     const $ = id => nodes[id] ??= { value: "", children: [], replaceChildren: nothing, querySelector: () => null,
-      focus() { focused.push(id); }, click() { this.onclick(); } };
+      setAttribute() {}, focus() { focused.push(id); }, click() { this.onclick(); } };
     const old = [job("question", "needs_human"), { ...job("result", "review"), review: {} }, job("finished", "completed")];
     const context = { $, page, filter, view: "ready", selected: "question", drafting: false, listed: "", shown: old, shownJob: {}, minimal: true,
+      showArchived: false,
       state: { jobs: old }, chatPages: ["work", "input", "review"], checked: new Map(), document: { body: { dataset: {} } }, all: () => [],
       CSS: { escape: String }, matches: () => true, reviewList: () => context.state.jobs.filter(item => item.review), titleOf: item => item.task_id,
       groupOf: () => "active", node: nothing, copy: nothing, number: String, option: nothing, c: String, join: nothing, statusText: nothing,
