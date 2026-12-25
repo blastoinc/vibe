@@ -47,7 +47,7 @@ if (provider !== "local") {
 const configure = extra => writeFileSync(join(dir, "env"), Object.entries({ BLASTO_LICENSE_KEY: "test", BLASTO_LOCAL_MODE: "true",
   BLASTO_ADMIN_URL: "http://127.0.0.1:" + admin.address().port, VIBE_OWNER_KEY: "bootstrap", BLASTO_INVITE_CODES: "CI-CODE",
   LICENSE_ED25519_PUBLIC_KEY: publicKey.export({ type: "spki", format: "der" }).toString("base64url"),
-  VIBE_DEV_OUTBOX: "1", ...extra,
+  VIBE_DEV_OUTBOX: "1", VIBE_API_TOKEN: "service-secret", ...extra,
 }).map(([key, value]) => key + "=" + value + "\n").join(""));
 
 let child;
@@ -81,9 +81,9 @@ async function verificationLink(token, origin) {
   for (let attempt = 0; attempt < 20 && !output.includes(link); attempt++) await sleep(250);
   assert.ok(output.includes(link), "The email must link to " + origin);
 }
-async function call(path, { token, body, origin, status = 200 } = {}) {
+async function call(path, { token, body, origin, headers, status = 200 } = {}) {
   const response = await fetch(base + "/api/" + path, { method: body ? "POST" : "GET", body: body && JSON.stringify(body),
-    headers: { "Content-Type": "application/json", ...(origin && { Origin: origin }), ...(token && { Authorization: "Bearer " + token }) } });
+    headers: { "Content-Type": "application/json", ...(origin && { Origin: origin }), ...(token && { Authorization: "Bearer " + token }), ...headers } });
   const text = await response.text();
   assert.equal(response.status, status, path + " " + text);
   return JSON.parse(text);
@@ -127,6 +127,22 @@ try {
   assert.equal(database.recommended, "hyperdrive");
   await call("projects", { token, body: {}, origin: "https://other.example.org", status: 403 });
   await call("projects", { token, body: { name: "Kept in " + provider } });
+  // Blasto Pulse sends no cookie and no Origin. It names the account by email when the IDs differ.
+  const pulse = { body: { api_version: "1", project: { title: "From Pulse" }, markdown: "# Plan" }, token: "service-secret" };
+  const named = { "X-Blasto-User-Id": "pulse-id", "X-Blasto-User-Email": "Owner@Example.org" };
+  await call("projects/import", { ...pulse, token: undefined, headers: named, status: 401 });
+  await call("projects/import", { ...pulse, token: "wrong", headers: named, status: 401 });
+  await call("projects/import", { ...pulse, status: 400 });
+  await call("projects/import", { ...pulse, headers: { "X-Blasto-User-Id": "pulse-id" }, status: 404 });
+  await call("projects/import", { token: "service-secret", status: 405 });
+  await call("projects/import", { ...pulse, token, origin: "https://other.example.org", status: 403 });
+  await call("projects", { token: "service-secret", headers: named, status: 401 });
+  const sent = await call("projects/import?user_id=other&workspace_id=other", { ...pulse, status: 201,
+    headers: { ...named, "X-Blasto-Public-Origin": "https://evil.example.org" } });
+  assert.equal(sent.project.owner_user_id, account.email);
+  assert.equal(sent.project.workspace_id, "default");
+  assert.equal(sent.url, base + "/vibe/index.html?project=" + sent.id);
+  assert.equal((await call("projects/import", { ...pulse, token, headers: named, status: 201 })).project.owner_user_id, account.email);
   // A signed-in but unverified account is recognized, then refused.
   await call("app-switcher", { token, status: 401 });
   await call("schedules", { token, status: 403 });
@@ -146,7 +162,7 @@ try {
   const login = await call("auth/login", { body: account, origin: base });
   await verificationLink(login.token, "https://vibe.example.org");
   const { projects } = await call("projects", { token: login.token });
-  assert.deepEqual(projects.map(project => project.name), ["Kept in " + provider]);
+  assert.deepEqual(projects.map(project => project.name), ["Kept in " + provider, "From Pulse", "From Pulse"]);
   console.log("Blasto Vibe Worker checks passed with " + provider);
 } finally {
   await stop();

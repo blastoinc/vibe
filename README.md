@@ -169,6 +169,7 @@ The local server trusts caller-supplied identities and bot attribution. Keep it 
 
 - `X-Blasto-User-Id` and `X-Blasto-Workspace-Id` take precedence over query parameters and then JSON fields named `user_id` and `workspace_id`. Both default to `default`. For shares, the body's `user_id` is the recipient. Use `actor_user_id` for the caller in the body.
 - `GET /api/projects` lists owned and shared projects that are not archived. Pass `include_archived=1` to include archived projects. Create with `POST /api/projects` and `{"name":"Shop"}`. Editors and admins can rename with `PATCH /api/projects/:id`. Only admins can archive, unarchive or delete projects, or list and manage shares. Archive with `POST /api/projects/:id/archive` and restore with `POST /api/projects/:id/unarchive`. Delete with `DELETE /api/projects/:id`.
+- `POST /api/projects/import` creates a project from a [Blasto Pulse](docs/SETUP.md#import-projects-from-blasto-pulse) bundle. It always needs a signed-in account or `VIBE_API_TOKEN`, also on this local server.
 - `GET /api/context` and `GET /api/settings` return private workspace data. Use `PUT` to replace or `PATCH` to merge the corresponding object, for example `{"settings":{"theme":"dark"}}`. Sharing a project never grants access to these objects.
 - To publish as a bot, grant its user ID collaborator access and send a request like the following with the project ID from the project list.
 

@@ -1,8 +1,8 @@
-import { createHash, randomBytes, scrypt } from "node:crypto";
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { ssoEnabled, ssoUser } from "./core-sso.mjs";
-import { catalog, holds } from "../blasto/facts.mjs";
+import { ask, catalog, holds } from "../blasto/facts.mjs";
 
 export const digest = value => createHash("sha256").update(value).digest("hex");
 export const secret = () => randomBytes(32).toString("hex");
@@ -79,6 +79,36 @@ export function accounts(source, now, readOnly = false) {
 }
 
 // database may be a function that loads the accounts another process owns.
+const openStore = async (database, env) => (typeof database === "function" ? await database() : database) ??
+  accounts(env.VIBE_DB || ".vibe.json", Date.now, true);
+
+// Whether a request carries VIBE_API_TOKEN, the secret shared with Blasto Pulse. Only the answer reaches Blasto.
+export function serviceTokenValid(authorization, env) {
+  const expected = env.VIBE_API_TOKEN?.trim();
+  const bearer = authorization?.match(/^Bearer (.+)$/i)?.[1];
+  const hash = value => createHash("sha256").update(value).digest();
+  return !!expected && !!bearer && timingSafeEqual(hash(bearer), hash(expected));
+}
+
+// Who an import belongs to. A service names the person by ID or email, and blasto/workspaces.blasto picks the match.
+// Vibe identifies accounts by email or Core username, and by the Core subject after Core sign-in.
+export async function importCaller(headers, database, env, send) {
+  const service = serviceTokenValid(headers.get("authorization"), env);
+  const found = {};
+  const id = headers.get("x-blasto-user-id")?.trim();
+  const email = headers.get("x-blasto-user-email")?.trim().toLowerCase();
+  if (service) {
+    const { users } = (await openStore(database, env)).state;
+    if (id) found.id = users.find(user => user.core_sub === id) ?? users.find(user => user.email === id.toLowerCase());
+    if (email) found.email = users.find(user => user.email.toLowerCase() === email);
+  } else {
+    found.session = await sessionUser(headers, database, env, send);
+  }
+  const caller = ask("importCaller", { serviceTokenValid: service, signedIn: !!found.session,
+    id: !!id, email: !!email, byId: !!found.id, byEmail: !!found.email });
+  return { service, account: found[caller], refusal: caller };
+}
+
 export async function sessionUser(headers, database, env, send) {
   return (await sessionAccount(headers, database, env, send))?.user;
 }
@@ -87,7 +117,7 @@ export async function sessionAccount(headers, database, env = process.env, send)
   const bearer = headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
   const cookie = headers.get("cookie")?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
   if (!bearer && !cookie) return;
-  const store = (typeof database === "function" ? await database() : database) ?? accounts(env.VIBE_DB || ".vibe.json", Date.now, true);
+  const store = await openStore(database, env);
   if (ssoEnabled(env)) {
     const user = await ssoUser(store, { bearer, cookie }, env, send);
     if (!user) return;

@@ -3,12 +3,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { accounts, digest } from "./accounts.mjs";
 import { createVibeHandler } from "./vibe-server.mjs";
 import { t as translate } from "../website/public/vibe/i18n.mjs";
 
 function client(handler, user, workspace, extra = {}) {
-  const headers = { "x-blasto-user-id": user, "x-blasto-workspace-id": workspace, ...extra };
-  return async (path, method = "GET", body, expected = 200) => {
+  const headers = Object.fromEntries(Object.entries({ "x-blasto-user-id": user, "x-blasto-workspace-id": workspace, ...extra })
+    .filter(([, value]) => value !== undefined));
+  return async (path, method = "GET", body, expected = 200, version = "2026-12-22") => {
     let status = 200;
     let result;
     await handler({
@@ -22,7 +24,7 @@ function client(handler, user, workspace, extra = {}) {
       end(data) { result = JSON.parse(data); },
     });
     assert.equal(status, expected, method + " " + path + " " + JSON.stringify(result));
-    assert.equal(result.api_version, "2026-12-22");
+    assert.equal(result.api_version, version);
     return result;
   };
 }
@@ -190,4 +192,129 @@ test("workspace project creation persists only recognized starter choices", asyn
   }
   const { project } = await api("projects", "POST", { name: "Other", starter_preset: "unknown" });
   assert.equal(project.starter_brief, undefined);
+});
+
+// The bundle that Blasto Pulse builds in src/research.ts.
+const bundle = (project = {}, more = {}) => ({
+  api_version: "1",
+  project: { id: "opportunity", workspace_id: "pulse-workspace", run_id: "run", title: " Recovery queue ", problem: "Follow-ups",
+    target_customer: "Clinics", evidence: ["Interviews"], mvp_scope: ["Queue"], architecture: "Worker", tags: ["ops"],
+    score: { pulse_score: 81 }, worksheets: [{ id: "sheet", sections: [{ id: "scope", options: ["a", "b"] }], completion_pct: 50 }],
+    research: { industry: "Health", lenses: ["pain"] }, owner_user_id: "intruder@example.org", ...project },
+  markdown: "# Recovery queue\n\nPlan", ...more,
+});
+
+function importer(extra = {}, options = {}) {
+  const database = accounts(null, Date.now);
+  database.state.users.push({ email: "ann@example.org", role: "owner", verified: true, core_sub: "core-ann" },
+    { email: "bob@example.org", role: "member", verified: true });
+  for (const name of ["ann", "bob"]) {
+    database.state.sessions.push({ email: name + "@example.org", hash: digest(name), expires: Date.now() + 60000 });
+  }
+  const handler = createVibeHandler(undefined, { database, env: { VIBE_API_TOKEN: "service-secret",
+    VIBE_URL: "https://vibe.example.org/", ...extra }, ...options });
+  // The caller of client() is the identity header, so each test names its own.
+  const as = (user, authorization, headers) => client(handler, user, undefined, { authorization, ...headers });
+  return { as, database, service: (id, email, headers) => as(id, "Bearer service-secret",
+    { "x-blasto-user-email": email, ...headers }) };
+}
+
+test("a service imports a bundle for the account it names by ID, then by email", async () => {
+  const { as, service } = importer();
+  const result = await service("core-ann", "bob@example.org")("projects/import", "POST", bundle(), 201);
+  const { project } = result;
+  assert.equal(result.ok, true);
+  assert.equal(result.id, project.id);
+  assert.equal(result.project_id, project.id);
+  assert.equal(result.url, "https://vibe.example.org/vibe/index.html?project=" + project.id);
+  assert.notEqual(project.id, "opportunity");
+  assert.equal(project.name, "Recovery queue");
+  assert.equal(project.owner_user_id, "ann@example.org");
+  assert.equal(project.workspace_id, "default");
+  assert.equal(project.role, "admin");
+  assert.equal(project.archived_at, null);
+  assert.equal(project.starter_brief, bundle().markdown);
+  const { imported_at, ...handoff } = project.handoff;
+  assert.ok(Date.parse(imported_at));
+  const { title, workspace_id, owner_user_id, ...kept } = bundle().project;
+  assert.deepEqual(handoff, { source: "pulse", api_version: "1", ...kept });
+
+  // Pulse and Vibe can have different IDs for one person.
+  const byEmail = await service("pulse-id", " BOB@Example.org ")("projects/import", "POST", bundle(), 201);
+  assert.equal(byEmail.project.owner_user_id, "bob@example.org");
+  const ann = as("ann@example.org", "Bearer ann");
+  const bob = as("bob@example.org", "Bearer bob");
+  assert.deepEqual((await ann("projects")).projects.map(row => [row.id, row.handoff]), [[project.id, undefined]]);
+  assert.deepEqual((await ann("projects/" + project.id)).project.handoff, project.handoff);
+  assert.deepEqual((await bob("projects")).projects.map(row => row.id), [byEmail.id]);
+  await bob("projects/" + project.id, "GET", null, 404);
+  await ann("projects/" + project.id + "/activity", "POST", { message: "Started" });
+  await ann("projects/" + project.id, "PATCH", { name: "Queue" });
+  await ann("projects/" + project.id, "DELETE");
+});
+
+test("imports fail closed without a session, a valid token or a known account", async () => {
+  const { as, service } = importer();
+  const send = (caller, status, method = "POST") => caller("projects/import", method, method === "POST" ? bundle() : null, status);
+  for (const authorization of [undefined, "Bearer wrong", "Bearer service-secret2", "service-secret", "Basic service-secret"]) {
+    assert.equal((await send(as("ann@example.org", authorization), 401)).error, "Sign in required");
+  }
+  // An encoded path is the same route, and an unset token never matches.
+  await as("ann@example.org")("projects/%69mport", "POST", bundle(), 401);
+  for (const VIBE_API_TOKEN of [undefined, "", " "]) {
+    await send(importer({ VIBE_API_TOKEN }).as("ann@example.org", "Bearer undefined"), 401);
+  }
+  assert.equal((await send(service(), 400)).error, translate("import.identity", "en"));
+  assert.equal((await send(service("nobody", "nobody@example.org", { "accept-language": "es" }), 404)).error,
+    translate("import.unknownUser", "es"));
+  for (const method of ["GET", "PUT", "PATCH", "DELETE"]) {
+    await send(service("core-ann"), 405, method);
+    await send(as("ann@example.org", "Bearer ann"), 405, method);
+  }
+  await as("ann@example.org", "Bearer ann")("projects/import/archive", "POST", {}, 404);
+  // A session imports for itself whatever identity it claims, and never from another site.
+  assert.equal((await send(as("bob@example.org", "Bearer ann", { "x-blasto-user-email": "bob@example.org" }), 201))
+    .project.owner_user_id, "ann@example.org");
+  await send(as("ann@example.org", "Bearer ann", { "sec-fetch-site": "cross-site" }), 403);
+  assert.equal((await as("bob@example.org", "Bearer bob")("projects")).projects.length, 0);
+});
+
+test("imports check the bundle and keep optional fields optional", async () => {
+  const { service } = importer();
+  const api = service("core-ann");
+  const refused = async (body, key) => assert.equal((await api("projects/import", "POST", body, 400)).error, translate(key, "en"));
+  for (const api_version of [undefined, 1, "2"]) await refused(bundle({}, { api_version }), "import.version");
+  for (const project of [undefined, null, [], "x"]) await refused(bundle({}, { project }), "import.project");
+  for (const title of [undefined, "", "  ", 5]) await refused(bundle({ title }), "import.title");
+  for (const markdown of [undefined, "", 5, []]) await refused(bundle({}, { markdown }), "import.markdown");
+  for (const fields of [{ id: 5 }, { summary: [] }, { worksheets: {} }, { worksheets: ["x"] }, { worksheets: [null] },
+    { research: [] }]) await refused(bundle(fields), "import.fields");
+  assert.equal((await api("projects")).projects.length, 0);
+  const least = { api_version: "1", project: { title: "Shop", summary: null }, markdown: "Plan" };
+  const { project } = await api("projects/import", "POST", least, 201);
+  assert.deepEqual(Object.keys(project.handoff), ["source", "api_version", "imported_at"]);
+  // Plans may be longer than other requests, up to the import limit.
+  const long = "é".repeat(100000);
+  assert.equal((await api("projects/import", "POST", bundle({ summary: "Short" }, { markdown: long }), 201)).project.starter_brief, long);
+  await api("projects/import", "POST", bundle({}, { markdown: "é".repeat(140000) }), 413);
+});
+
+test("a service import passes Core trust with the named account's own credential", async () => {
+  const calls = [];
+  let answer = { decision: "allow", audit_id: "a" };
+  const { service } = importer({ CORE_URL: "https://core.example.org", VIBE_CORE_USER_TOKENS: '{"ann@example.org":"personal"}' }, {
+    async send(url, init) {
+      if (url.pathname === "/api/capabilities") {
+        return Response.json({ capabilities: { trust_guardrails: { api_version: "v1", base: "/api/trust", risk_tiers: true } } });
+      }
+      // The startup check-in with Core is not part of the import.
+      if (url.pathname.startsWith("/api/trust/")) calls.push([url.pathname, init.headers.Authorization]);
+      return Response.json({ ok: true, api_version: "v1", ...answer });
+    } });
+  await service("core-ann")("projects/import", "POST", bundle(), 201);
+  assert.deepEqual(calls, [["/api/trust/evaluate", "Bearer personal"], ["/api/trust/actions/commit", "Bearer personal"]]);
+  await service(undefined, "bob@example.org")("projects/import", "POST", bundle(), 403, "v1");
+  assert.equal(calls.length, 2);
+  answer = { decision: "deny", code: "forbidden" };
+  await service("core-ann")("projects/import", "POST", bundle(), 403, "v1");
 });

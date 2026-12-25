@@ -208,6 +208,24 @@ test("viewers can read but not change workspaces or coding", async () => {
   await workspace("/api/projects", { ...dev, body: { name: "Two" }, status: 403 });
 });
 
+test("a service imports for a Core account without asking Core about its token", async () => {
+  const { idp, workspace, signIn, state } = await setup({ VIBE_API_TOKEN: "service-secret" });
+  await signIn("dev");
+  await signIn("viewer");
+  idp.down = true;
+  const calls = idp.calls.length;
+  const { email, core_sub } = state().users[0];
+  const body = { api_version: "1", project: { title: "Shop" }, markdown: "Plan" };
+  const send = (headers, status) => workspace("/api/projects/import", { body, status,
+    Authorization: "Bearer service-secret", ...headers });
+  const { data } = await send({ "X-Blasto-User-Id": core_sub }, 201);
+  assert.equal(data.project.owner_user_id, email);
+  await send({ "X-Blasto-User-Id": core_sub, Authorization: "Bearer wrong" }, 401);
+  const viewer = state().users.find(user => user.role === "viewer");
+  assert.equal((await send({ "X-Blasto-User-Id": viewer.core_sub }, 403)).data.code, "READ_ONLY");
+  assert.equal(idp.calls.length, calls);
+});
+
 test("schedules follow Core sign-in and per-app permissions", async () => {
   const { signIn, workspace, idp, wait } = await setup();
   const viewer = { cookie: (await signIn("viewer")).cookie };

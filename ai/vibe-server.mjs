@@ -1,7 +1,8 @@
 import { projectAccess, projectLifecycle } from "../blasto/projects.mjs";
-import { catalog, ask, holds, verdict } from "../blasto/facts.mjs";
+import { catalog, ask, holds, plain, verdict } from "../blasto/facts.mjs";
+import { decide } from "../blasto/policy.mjs";
 import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
-import { accounts, sessionUser } from "./accounts.mjs";
+import { accounts, importCaller, serviceTokenValid, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
 import { protect } from "./licensing.mjs";
 
@@ -20,7 +21,7 @@ import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 
 // The Worker uses the same bundled copy.
-export { accounts };
+export { accounts, serviceTokenValid };
 const api_version = "2026-12-22";
 const files = new Map([
   ["/vibe/index.html", "text/html"],
@@ -82,12 +83,40 @@ function authorFor(author = {}, user) {
   return { kind, id, name: string(author.name ?? id), bot_id: string(author.bot_id ?? id) };
 }
 
+// The public address of a request: VIBE_URL, or the host it came to.
+export function publicOrigin(req, env) {
+  const configured = URL.parse(env.VIBE_URL || "");
+  const host = req.headers.host || "127.0.0.1";
+  const base = decide("base", { protocol: configured?.protocol ?? "", hostname: host.split(":")[0] });
+  if (base === "configured") return configured.origin;
+  return (base === "local" ? "http://" : "https://") + host;
+}
+
+function destination(method, url) {
+  const [, , resource, id, section, item, mark, ...extra] = url.pathname.split("/").map(decodeURIComponent);
+  return { resource, id, section, item, extra, ...verdict("workspaceRoute", { method, resource, id, section, item, action: mark,
+    extra: extra.length > 0 }) };
+}
+
+// Lists and nested objects cross the bridge by shape only.
+const outline = value => value && typeof value === "object" && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).map(([key, item]) =>
+    [key, Array.isArray(item) ? [] : item && typeof item === "object" ? {} : item])) : value;
+
+// The project fields of a Blasto Pulse bundle. The plan shows as the starter brief, the rest is kept as handoff.
+function imported({ api_version, project, markdown }, locale) {
+  const { problem, source, keep } = verdict("projectImport", { api_version, markdown, project: outline(project),
+    worksheets_objects: Array.isArray(project?.worksheets) &&
+      project.worksheets.every(sheet => sheet && typeof sheet === "object" && !Array.isArray(sheet)) });
+  if (problem) check(false, t(problem, locale));
+  return { name: string(project.title), starter_brief: markdown, handoff: { source, api_version,
+    imported_at: new Date().toISOString(), ...Object.fromEntries(keep.map(key => [key, project[key]])) } };
+}
+
 function route(state, { headers, method }, url, body) {
   const query = url.searchParams;
   const locale = resolveLanguage({ acceptLanguage: headers["accept-language"] });
-  const [, , resource, id, section, item, mark, ...extra] = url.pathname.split("/").map(decodeURIComponent);
-  const { action, role: minimum, status } = verdict("workspaceRoute", { method, resource, id, section, item, action: mark,
-    extra: extra.length > 0 });
+  const { resource, id, section, item, extra, action, role: minimum, status } = destination(method, url);
   const nothing = () => check(false, status === 405 ? "Method not allowed" : "Not found", status);
   if (extra.length) nothing();
   if (action === "capabilities") {
@@ -125,13 +154,16 @@ function route(state, { headers, method }, url, body) {
     return { user_id, workspace_id, starter_presets: catalog("starters"), starter_briefs: catalog("starterBriefs"),
       projects: state.projects.flatMap((project, index) => {
       const { role, listed } = access[index];
-      return role && listed && (id !== "shared" || !owned(project)) ? [summary(project, role)] : [];
+      // Lists leave out the imported details. Reading one project returns them.
+      return role && listed && (id !== "shared" || !owned(project)) ? [{ ...summary(project, role), handoff: undefined }] : [];
     }) };
   }
-  if (action === "create") {
-    const project = { ...verdict("starter", { starter_preset: body.starter_preset }), id: randomUUID(), name: string(body.name), owner_user_id: user_id,
+  if (action === "create" || action === "import") {
+    const fields = action === "import" ? imported(body, locale) :
+      { ...verdict("starter", { starter_preset: body.starter_preset }), name: string(body.name) };
+    const project = { ...fields, id: randomUUID(), owner_user_id: user_id,
       workspace_id, shares: [], activity: [], archived_at: null };
-    if (body.repo) project.repo = repository(body.repo);
+    if (action === "create" && body.repo) project.repo = repository(body.repo);
     state.projects.push(project);
     return { project: summary(project) };
   }
@@ -211,12 +243,12 @@ function route(state, { headers, method }, url, body) {
   }
 }
 
-async function readBody(request) {
+async function readBody(request, limit = 65536) {
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    check(size <= 65536, "Request too large", 413);
+    check(size <= limit, "Request too large", 413);
     chunks.push(chunk);
   }
   return size ? object(JSON.parse(Buffer.concat(chunks).toString())) : {};
@@ -275,24 +307,36 @@ export function createVibeHandler(file, options = {}) {
       if (url.pathname.startsWith("/api/help/")) return await serveHelp(request, response, url, options);
       if (url.pathname.startsWith("/api/trust/")) return await serveTrust(request, response, url, options);
       if (coding && url.pathname.startsWith("/api/coding/")) return await serveCoding(request, response, url, coding);
+      const parts = url.pathname.split("/");
+      const projects = decodeURIComponent(parts[2]) === "projects";
+      let account, service;
+      // An import always needs a session or the service token, also where the host trusts identity headers.
+      const plan = projects ? destination(request.method, url) : {};
+      const importing = plan.action === "import";
+      if (importing) {
+        check(plan.status !== 405, "Method not allowed", 405);
+        const caller = await importCaller(new Headers(request.headers), options.database, env, options.send);
+        if (!caller.account) {
+          const { status, key } = JSON.parse(plain("denial", caller.refusal));
+          check(false, t(key, resolveLanguage({ acceptLanguage: request.headers["accept-language"] })), status);
+        }
+        ({ account, service } = caller);
+      }
       // With Core sign-in the session decides who is asking, not the identity header.
-      let account;
       if (ssoEnabled(env) && url.pathname !== "/api/capabilities") {
-        account = await sessionUser(new Headers(request.headers), options.database, env, options.send);
+        account ??= await sessionUser(new Headers(request.headers), options.database, env, options.send);
         if (!account) throw ssoError("SIGN_IN_REQUIRED");
         if (write && readOnly(account, env)) throw ssoError("READ_ONLY");
         request.headers["x-blasto-user-id"] = account.email;
       }
-      const body = write ? await readBody(request) : {};
-      const parts = url.pathname.split("/");
-      const projects = decodeURIComponent(parts[2]) === "projects";
+      const body = write ? await readBody(request, importing ? catalog("importPolicy").limit : undefined) : {};
       const schedules = url.pathname === "/api/schedules" || (projects && parts[4] === "schedules");
       if (!account && (projects || schedules)) {
         account = await sessionUser(new Headers(request.headers), options.database, env, options.send);
       }
       if (document) await document.ready();
       function apply(input, user, validate = false) {
-        if (!user && projects && account?.verified) user = account;
+        if (!user && projects && (importing || account?.verified)) user = account;
         const next = write ? structuredClone(state) : state;
         const caller = user ? { method: request.method, headers: { ...request.headers,
           "x-blasto-user-id": user.email } } : request;
@@ -323,10 +367,16 @@ export function createVibeHandler(file, options = {}) {
         result = await handleSchedules(request, url, body, options, account, visible);
         if (request.method === "POST" && url.pathname.endsWith("/schedules")) response.writeHead(201);
       } else if (write && projects) {
-        result = await guarded(request, options, {
+        result = await guarded(request, service ? { ...options, account } : options, {
           action: request.method === "DELETE" ? "data.delete" : "tasks.write", input: body,
           validate: (input, user) => apply(input, user, true),
         }, commit);
+        if (importing) {
+          const { id } = result.project;
+          result = { ok: true, id, project_id: id, url: (options.publicOrigin ?? publicOrigin)(request, env) +
+            catalog("importPolicy").page + encodeURIComponent(id), ...result };
+          response.writeHead(plan.status);
+        }
       } else {
         result = await commit(body, projects ? await workspaceUser(request, options) : undefined);
         if (url.pathname === "/api/capabilities") {

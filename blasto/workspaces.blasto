@@ -1,5 +1,5 @@
 // Workspace rules: project roles, sharing, activity, marks and the archive lifecycle.
-import { parsed, given, text, is, isText, isFlag, isNull, yes, filled, choice, quoted } from "./facts.blasto";
+import { parsed, given, text, is, isText, isFlag, isNull, isList, isRecord, yes, filled, choice, quoted } from "./facts.blasto";
 
 // Archive, restore, delete and list visibility for workspace projects.
 export interface ProjectFacts {
@@ -150,6 +150,8 @@ export function workspaceRoute(input: string): string {
         return get ? step("settings", "", 200) : step("", "", 405);
     }
     if (resource !== "projects") { return step("", "", 404); }
+    // An import is never a project ID.
+    if (id === "import") { return section === "" && !given(m, "/item") ? step("import", "", post ? 201 : 405) : step("", "", 404); }
     if (get && (id === "" || id === "shared") && section === "") { return step("list", "", 200); }
     if (post && id === "" && section === "") { return step("create", "", 200); }
     if (post && (section === "archive" || section === "unarchive") && !given(m, "/item")) { return step("archive", "", 200); }
@@ -171,4 +173,52 @@ export function workspaceRoute(input: string): string {
         return step("", "collaborator", 404);
     }
     return step("", "", 404);
+}
+
+/// The most bytes an import may hold, and the page that opens the project. The host appends the ID.
+export function importPolicy(): string {
+    return `{"limit":262144,"page":"/vibe/index.html?project="}`;
+}
+
+/// Whose workspace receives an import: the session, the account a trusted service names, or a denial reason.
+/// The host compares the service token and looks up accounts. A user ID wins over an email.
+export function importCaller(input: string): string {
+    const m = parsed(input);
+    if (!yes(m, "/serviceTokenValid")) { return yes(m, "/signedIn") ? "session" : "unauthorized"; }
+    if (!yes(m, "/id") && !yes(m, "/email")) { return "identity"; }
+    if (yes(m, "/id") && yes(m, "/byId")) { return "id"; }
+    return yes(m, "/email") && yes(m, "/byEmail") ? "email" : "unknownUser";
+}
+
+/// The first problem of a Blasto Pulse bundle as a catalog key, or nothing. The host sends lists and
+/// nested objects by shape only and reports whether every worksheet is an object.
+export function importProblem(m: Map<string,string>): string {
+    if (!is(m, "/api_version", "1")) { return "import.version"; }
+    if (!isRecord(m, "/project")) { return "import.project"; }
+    if (!isText(m, "/project/title") || !filled(m, "/project/title")) { return "import.title"; }
+    if (!isText(m, "/markdown") || !filled(m, "/markdown")) { return "import.markdown"; }
+    for (const field of ["id", "summary"]) {
+        if (kept(m, field) && !isText(m, "/project/" + field)) { return "import.fields"; }
+    }
+    if (kept(m, "worksheets") && !(isList(m, "/project/worksheets") && yes(m, "/worksheets_objects"))) { return "import.fields"; }
+    return kept(m, "research") && !isRecord(m, "/project/research") ? "import.fields" : "";
+}
+
+export function kept(m: Map<string,string>, field: string): boolean {
+    return given(m, "/project/" + field) && !isNull(m, "/project/" + field);
+}
+
+/// How a bundle becomes a project: its source and the opportunity fields to keep. Account, workspace
+/// and unknown fields of the sender are left out.
+export function projectImport(input: string): string {
+    const m = parsed(input);
+    const problem = importProblem(m);
+    let keep: string[] = [];
+    if (problem === "") {
+        for (const field of ["id", "run_id", "summary", "problem", "target_customer", "evidence", "mvp_scope",
+            "architecture", "tags", "score", "stress_test", "worksheets", "research"]) {
+            if (kept(m, field)) { keep.push(field); }
+        }
+    }
+    return `{"problem":"${problem}","source":"pulse","keep":${JSON.stringify(keep)}}`;
 }

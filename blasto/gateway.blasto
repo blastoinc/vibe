@@ -30,7 +30,11 @@ export function publicBase(protocol: string, hostname: string): string {
     return hostname === "localhost" || hostname === "127.0.0.1" ? "local" : "https";
 }
 
-export function route(path: string, view: string, asset: boolean, method: string, sso: boolean, moved: boolean): string {
+// A trusted service may only import projects. Its bearer token is not sent by browsers on their own, so the
+// session and Origin rules do not apply. The workspace server checks the token again and finds the account.
+export function route(path: string, view: string, asset: boolean, method: string, sso: boolean, moved: boolean,
+                      serviceTokenValid: boolean): string {
+    if (serviceTokenValid && path === "/api/projects/import") return "service";
     if (sso && method === "GET" && moved &&
         (path === "/api/auth/sso/login" || path === "/" || path === "/vibe/setup.html")) return "canonical";
     return account(path, view, asset) ? "account" : "session";
@@ -87,6 +91,8 @@ export interface Denial { status: u32; code: string; key: string; }
 export function denial(reason: string): Denial {
     if (reason === "database") return { status: 503, code: "DATABASE_UNAVAILABLE", key: "database.unavailable" };
     if (reason === "unauthorized") return { status: 401, code: "", key: "worker.signIn" };
+    if (reason === "identity") return { status: 400, code: "", key: "import.identity" };
+    if (reason === "unknownUser") return { status: 404, code: "", key: "import.unknownUser" };
     if (reason === "forbidden") return { status: 403, code: "", key: "worker.crossSite" };
     if (reason === "unavailable") return { status: 503, code: "LICENSE_REQUIRED", key: "license.denied" };
     return { status: 402, code: "LICENSE_SUSPENDED", key: reason === "unpaid" ? "license.unpaid" : "license.denied" };
@@ -94,7 +100,9 @@ export function denial(reason: string): Denial {
 
 export interface License { valid: boolean; status: string; gateway: boolean; path: string; }
 export interface Base { protocol: string; hostname: string; }
-export interface Route { path: string; view: string; asset: boolean; method: string; sso: boolean; moved: boolean; }
+export interface Route {
+    path: string; view: string; asset: boolean; method: string; sso: boolean; moved: boolean; serviceTokenValid: boolean;
+}
 export interface Hosts { origin: string; host: string; }
 export interface Session { sso: boolean; status: u32; }
 export interface Workspace {
@@ -116,7 +124,7 @@ export function baseOp(input: string): string {
 }
 export function routeOp(input: string): string {
     const r: Route = JSON.parse(input);
-    return route(r.path, r.view, r.asset, r.method, r.sso, r.moved);
+    return route(r.path, r.view, r.asset, r.method, r.sso, r.moved, r.serviceTokenValid);
 }
 export function accountOriginOp(input: string): string {
     const hosts: Hosts = JSON.parse(input);

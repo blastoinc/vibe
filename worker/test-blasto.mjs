@@ -37,7 +37,7 @@ test("the manifest covers every module and the shipped program", () => {
 const shapes = {
   gate: { valid: false, status: "", gateway: true, path: "/" },
   base: { protocol: "", hostname: "vibe.example" },
-  route: { path: "/", view: "", asset: false, method: "GET", sso: false, moved: false },
+  route: { path: "/", view: "", asset: false, method: "GET", sso: false, moved: false, serviceTokenValid: false },
   accountOrigin: { origin: "", host: "" },
   session: { sso: true, status: 401 },
   workspace: { signedIn: false, method: "POST", path: "/api/projects", accept: "", sso: true, site: "", origin: "", host: "" },
@@ -71,7 +71,7 @@ test("access rules refuse without evidence", () => {
     turnstileInput: "TURNSTILE_REQUIRED",
     turnstileVerdict: "false", credentialShape: "false", checkInReady: "missing_key", licenseReply: "invalid", licensedApps: "[]",
     ssoCallback: "SIGN_IN_FAILED", ssoClaims: "false", ssoAccessToken: "false", ssoSession: "none", ssoLogoutToken: "false",
-    ssoPassword: "false", trustCredential: "forbidden", stopScope: "false", scheduleUser: "false", scheduleOwned: "false",
+    ssoPassword: "false", trustCredential: "forbidden", stopScope: "false", importCaller: "unauthorized", scheduleUser: "false", scheduleOwned: "false",
     switcherOrigin: "false", bridgeOrigin: "false", vcsRemote: "false", vcsApproved: "false", vcsMergeable: "false",
   };
   for (const [op, refusal] of Object.entries(refusals)) assert.equal(invoke(op, JSON.stringify(shapes[op] ?? {})), refusal, op);

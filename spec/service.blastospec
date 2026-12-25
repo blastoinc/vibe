@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 30,
+  "revision": 31,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -190,6 +190,11 @@
     {
       "id": "learned-context-controls",
       "rule": "Users can view, edit, sync, pin and forget system learned context.",
+      "severity": "must"
+    },
+    {
+      "id": "project-import",
+      "rule": "POST /api/projects/import is matched before project IDs, so import is never an ID. It needs a verified session or VIBE_API_TOKEN, also on hosts that trust identity headers. The host compares the token in constant time and Blasto receives only serviceTokenValid. The token opens no other route and is never sent to Core. A service names the owner in X-Blasto-User-Id, matched to the Core subject or Vibe account name, then in X-Blasto-User-Email without regard to case. Missing identity is 400 and an unknown user is 404. Never create accounts or fall back to another owner. A session always imports for itself. With Core sign-in a service import uses the role Core last confirmed. Core Trust applies with the named account's own credential. The new project keeps Vibe's ID, owner and workspace. starter_brief holds the Markdown and handoff holds source, api_version, imported_at and the known opportunity fields.",
       "severity": "must"
     },
     {
@@ -723,7 +728,7 @@
               "type": "array"
             }
           },
-          "notes": "Owned and explicitly shared workspace projects may include repo, archived_at, starter_preset and starter_brief. Archived projects are omitted unless include_archived is 1 or true. Missing archived_at is treated as active."
+          "notes": "Owned and explicitly shared workspace projects may include repo, archived_at, starter_preset and starter_brief. Lists omit the handoff of imported projects. Archived projects are omitted unless include_archived is 1 or true. Missing archived_at is treated as active."
         },
         {
           "method": "POST",
@@ -761,6 +766,22 @@
           "notes": "Workspace returns project. Planned mobile fields include parentId for a sub-project."
         },
         {
+          "method": "POST", "path": "/api/projects/import", "auth": "bearer_or_session",
+          "request_fields": {
+            "api_version": {"type": "string", "required": true, "description": "Always 1."},
+            "project": {"type": "object", "required": true, "description": "Blasto Pulse opportunity. Requires a non-empty title. Optional id, run_id, summary, problem, target_customer, evidence, mvp_scope, architecture, tags, score, stress_test, worksheets (list of objects) and research (object)."},
+            "markdown": {"type": "string", "required": true, "description": "The plan. Must not be empty."}
+          },
+          "response_fields": {
+            "ok": {"type": "boolean"},
+            "id": {"type": "string"},
+            "project_id": {"type": "string"},
+            "url": {"type": "string"},
+            "project": {"type": "object"}
+          },
+          "notes": "Implemented. Accepts the VibeHandoffBundle of Blasto Pulse and returns 201. Callers use a Vibe session or VIBE_API_TOKEN as the bearer with X-Blasto-User-Id, X-Blasto-User-Email or both. X-Blasto-User-Name is accepted and not used. Errors: 400 for an invalid bundle or a service call without a user, 401 without a valid session or token, 403 for read-only accounts and cross-site writes, 404 for an unknown user, 405 for other methods and 413 above 262144 bytes. Each call creates a project."
+        },
+        {
           "method": "PATCH", "path": "/api/projects/{projectId}", "auth": "bearer_or_session",
           "request_fields": {"name": {"type": "string"}, "repo": {"type": "string"}},
           "response_fields": {"project": {"type": "object"}},
@@ -769,7 +790,7 @@
         {
           "method": "GET", "path": "/api/projects/{projectId}", "auth": "bearer_or_session",
           "response_fields": {"project": {"type": "object"}},
-          "notes": "Returns an owned or shared project, including an archived project so it can be restored or deleted. The project includes archived_at, or null when active."
+          "notes": "Returns an owned or shared project, including an archived project so it can be restored or deleted. The project includes archived_at, or null when active. An imported project includes handoff."
         },
         {
           "method": "POST", "path": "/api/projects/{projectId}/archive", "auth": "bearer_or_session",

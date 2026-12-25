@@ -1,7 +1,7 @@
 import { httpServerHandler } from "cloudflare:node";
 import { DurableObject } from "cloudflare:workers";
 import { Buffer } from "node:buffer";
-import { accounts, createVibeServer } from "./vibe-bundle.mjs";
+import { accounts, createVibeServer, serviceTokenValid } from "./vibe-bundle.mjs";
 import { createVibe, candidates, switcherAssets } from "./account-bundle.mjs";
 import { bindSql, loadFiles, seed, existsSync, readFileSync, writeFileSync } from "./fs-shim.mjs";
 import { assets } from "./assets.mjs";
@@ -70,6 +70,7 @@ function workspace(env) {
       // Same accounts as the sign-in server. VIBE_URL is for email links only, and fetch() below checks the origin.
       env: { ...env, VIBE_DB: ACCOUNTS, VIBE_URL: undefined },
       database: () => accounts({ text: stored() }, Date.now, true),
+      publicOrigin: req => req.headers[PUBLIC_ORIGIN],
     });
     server.listen(3000);
     workspaceHandler = httpServerHandler(server);
@@ -156,12 +157,14 @@ function accountRequest(request, target, host) {
   return new Request(request, { headers });
 }
 
-function asUser(request, user) {
+// Without a user the request comes from a trusted service. It names the account itself.
+function asUser(request, target, user) {
   const url = new URL(request.url);
   const policy = JSON.parse(invoke("identity"));
   for (const key of policy.strip) url.searchParams.delete(key);
   const headers = new Headers(request.headers);
-  headers.set(policy.user, user.email);
+  if (user) headers.set(policy.user, user.email);
+  headers.set(PUBLIC_ORIGIN, target);
   headers.set(policy.workspace, policy.id);
   return new Request(url, { method: request.method, headers, body: request.body, redirect: policy.redirect });
 }
@@ -192,12 +195,13 @@ export class VibeDO extends DurableObject {
     const path = url.pathname;
     const route = decide("route", {
       path, method, sso, asset: switcherPaths.has(path), view: url.searchParams.get("view") ?? "",
-      moved: new URL(target).host !== url.host,
+      moved: new URL(target).host !== url.host, serviceTokenValid: serviceTokenValid(headers.get("authorization"), this.env),
     });
     if (route === "canonical") {
       return new Response(null, { status: 302, headers: { Location: target + path + url.search, ...noStore() } });
     }
     if (route === "account") return accountsApp(this.env).fetch(accountRequest(request, target, url.host));
+    if (route === "service") return workspace(this.env).fetch(asUser(request, target));
 
     const user = await sessionUser(request, this.env);
     if (user instanceof Response) return user;
@@ -213,7 +217,7 @@ export class VibeDO extends DurableObject {
     if (action !== "workspace") return denied(request, action);
     if (!workspaceHandler) adoptLegacyProjects(user);
     // Shared discovery endpoints stay on the workspace server; everything else runs as the signed-in user.
-    return workspace(this.env).fetch(asUser(request, user));
+    return workspace(this.env).fetch(asUser(request, target, user));
   }
 }
 
