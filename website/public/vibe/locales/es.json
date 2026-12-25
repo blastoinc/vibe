@@ -611,6 +611,8 @@
   "trust.undo_unavailable": "Ya no se puede deshacer esta acción.",
   "trust.cap_exceeded": "Ejecución bloqueada. Revise los límites de uso y los del proveedor.",
   "trust.unavailable": "Blasto Core no pudo confirmar la operación. Revise el registro de auditoría antes de volver a intentarlo.",
+  "trust.safety_blocked": "Blasto Core Safety bloqueó esta solicitud.",
+  "trust.safety_unavailable": "Blasto Core Safety no está disponible en este momento. Inténtelo de nuevo pronto.",
   "trust.cancelled": "Acción cancelada",
   "trust.run": "Aprobar y ejecutar",
   "trust.deny": "Denegar",

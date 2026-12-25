@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 29,
+  "revision": 30,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -119,7 +119,7 @@
     },
     {
       "id": "core-safety",
-      "rule": "Open-source core-safety (https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.",
+      "rule": "Open-source core-safety (https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed. /api/coding and the schedule routes keep its refusals visible: a block returns 403 with code safety_blocked and its 503 without a code returns 503 with code safety_unavailable, both with api_version v1 and a localized error. Other Core 503 responses keep their codes. The saved coding copy stays readable during safety_unavailable. Browsers handle only the codes listed by blasto/trust.blasto as trust errors and show the text of any other refusal.",
       "severity": "must"
     },
     {

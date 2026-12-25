@@ -26,6 +26,7 @@ function setup() {
     if (url.hostname === "api.github.com") return core.github(url, init);
     if (core.down) throw new Error("offline");
     if (core.suspended) return Response.json({ code: "LICENSE_SUSPENDED", renewUrl: "https://blasto.dev/renew" }, { status: 402 });
+    if (core.refusal) return Response.json(core.refusal.body, { status: core.refusal.status });
     const path = url.pathname.slice("/api/".length);
     core.calls.push({ path, method: init.method, body: init.body && JSON.parse(init.body), token: init.headers.Authorization });
     if (path === "projects") return Response.json({ projects: core.projects, active_project: "default", providers: {} });
@@ -195,6 +196,40 @@ test("a suspended Core license is reported as 402 with its renewal link", async 
     const { code, renewUrl } = await response.json();
     assert.deepEqual([response.status, code, renewUrl], [402, "LICENSE_SUSPENDED", "https://blasto.dev/renew"], path);
   }
+});
+
+test("Core Safety refusals keep their status, code and own message", async () => {
+  const { api, core } = setup();
+  const submit = { method: "POST", body: { prompt: "x" } };
+  const read = async (path, options, language = "en") => {
+    const response = await api(path, { ...options, headers: { "accept-language": language } });
+    return [response.status, await response.json()];
+  };
+  await migrate(api);
+  core.refusal = { status: 403, body: { ok: false, api_version: "v1", code: "safety_blocked", error: "private reason",
+    category: "S1", decision_id: "d1" } };
+  for (const [path, options] of [["tasks/submit", submit], ["jobs/a"]]) {
+    assert.deepEqual(await read(path, options), [403, { ok: false, api_version: "v1", code: "safety_blocked",
+      error: "Blasto Core Safety blocked this request." }], path);
+  }
+  assert.equal((await read("tasks/submit", submit, "es"))[1].error, "Blasto Core Safety bloqueó esta solicitud.");
+
+  core.refusal = { status: 503, body: { error: "Safety check or upstream unavailable, please try again" } };
+  for (const [path, options] of [["tasks/submit", submit], ["state"]]) {
+    assert.deepEqual(await read(path, options), [503, { ok: false, api_version: "v1", code: "safety_unavailable",
+      error: "Blasto Core Safety is unavailable right now. Try again soon." }], path);
+  }
+  assert.equal((await read("state", {}, "es"))[1].error,
+    "Blasto Core Safety no está disponible en este momento. Inténtelo de nuevo pronto.");
+  const [status, copy] = await read("copy");
+  assert.deepEqual([status, copy.online, copy.jobs.length], [200, false, 1]);
+
+  // Any other 503 is still an unreachable Core or an unconfirmed change.
+  core.refusal = { status: 503, body: { error: "Service unavailable" } };
+  assert.deepEqual((await read("tasks/submit", submit)).map(item => item.code ?? item), [502, "unconfirmed"]);
+  assert.deepEqual((await read("state")).map(item => item.code ?? item), [502, "core_unavailable"]);
+  core.refusal = { status: 409, body: { ok: false, api_version: "v1", code: "paused" } };
+  assert.deepEqual((await read("tasks/submit", submit)).map(item => item.code ?? item), [409, "paused"]);
 });
 
 test("project starters stay local and repository contracts follow the selected repo", async () => {
