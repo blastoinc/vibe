@@ -3,7 +3,7 @@ import test from "node:test";
 import { setImmediate as tick } from "node:timers/promises";
 import { accounts, digest } from "./accounts.mjs";
 import { createCoding } from "./coding.mjs";
-import { botsChatJob, codingJobs, codingView, jobCounts } from "../blasto/coding-jobs.mjs";
+import { botsChatJob, codingJobs, codingView, jobCounts, stampJobs } from "../blasto/coding-jobs.mjs";
 import { readFileSync } from "node:fs";
 
 const memory = text => ({ text, onRestore() {}, async ready() {}, async flush() {}, write(value) { this.text = value; } });
@@ -298,4 +298,33 @@ test("coding jobs can be archived, restored and deleted for the owning account",
   assert.match(server, /jobRoute/);
   assert.match(server, /forgetJob/);
   assert.doesNotMatch(server, /archived_at = new Date/);
+});
+
+test("overlapping archive saves keep every job mark", async () => {
+  const { api, core, documents } = setup();
+  core.jobs = [
+    { id: "a", task_id: "a", status: "review", prompt: "A" },
+    { id: "b", task_id: "b", status: "waiting", prompt: "B" },
+  ];
+  documents.document.ready = () => tick();
+  const post = path => api(path, { method: "POST", body: {} });
+  const [first, second] = await Promise.all([post("jobs/a/archive"), post("jobs/b/archive")]);
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  const archived = JSON.parse(documents.document.text).accounts["owner@example.org"].archived;
+  assert.deepEqual(Object.keys(archived).sort(), ["default/a", "default/b"]);
+  assert.deepEqual((await (await api("state")).json()).jobs, []);
+});
+
+test("coding lists stamp archive state in one Blasto batch", () => {
+  const jobs = [{ task_id: "a" }, { task_id: "b" }, { task_id: "c" }];
+  const archived = { "default/b": "2026-12-25T00:00:00.000Z" };
+  assert.deepEqual(stampJobs(jobs, archived).map(job => job.task_id), ["a", "c"]);
+  assert.deepEqual(stampJobs(jobs, archived, "default", true).map(job => [job.task_id, job.archived_at]),
+    [["a", null], ["b", "2026-12-25T00:00:00.000Z"], ["c", null]]);
+  const policy = readFileSync(new URL("../blasto/coding.blasto", import.meta.url), "utf8");
+  const bridge = readFileSync(new URL("../blasto/coding-jobs.mjs", import.meta.url), "utf8");
+  assert.match(policy, /function jobsListed/);
+  assert.match(bridge, /invoke\("jobsListed"/);
+  assert.doesNotMatch(bridge, /jobListed\(\!\!archived_at/);
 });

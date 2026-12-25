@@ -50,6 +50,17 @@ export function jobListed(archived, includeArchived = false) {
   return invoke("jobListed", JSON.stringify({ archived: archived === true, includeArchived: includeArchived === true })) === "true";
 }
 
+export function jobsListed(rows) {
+  const facts = Array.isArray(rows) ? rows.map(row => ({
+    archived: row?.archived === true, includeArchived: row?.includeArchived === true,
+  })) : [];
+  const listed = [];
+  for (let index = 0; index < facts.length; index += batchSize) {
+    listed.push(...JSON.parse(invoke("jobsListed", JSON.stringify(facts.slice(index, index + batchSize)))));
+  }
+  return listed;
+}
+
 export function jobLifecycle(input) {
   return JSON.parse(invoke("jobLifecycle", JSON.stringify({
     method: typeof input?.method === "string" ? input.method : "",
@@ -68,11 +79,9 @@ const jobId = job => job?.task_id || job?.id || "";
 
 export function stampJobs(jobs, archived = {}, scope = "default", includeArchived = false) {
   const rows = Array.isArray(jobs) ? jobs : [];
-  return rows.flatMap(job => {
-    const archived_at = archived[scope + "/" + jobId(job)] ?? null;
-    if (!jobListed(!!archived_at, includeArchived)) return [];
-    return [{ ...job, archived_at }];
-  });
+  const stamps = rows.map(job => archived[scope + "/" + jobId(job)] ?? null);
+  const listed = jobsListed(stamps.map(archived_at => ({ archived: !!archived_at, includeArchived: includeArchived === true })));
+  return rows.flatMap((job, index) => listed[index] ? [{ ...job, archived_at: stamps[index] }] : []);
 }
 
 export function codingView(data, archived = {}, scope = "default", showArchived = false) {

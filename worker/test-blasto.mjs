@@ -49,6 +49,7 @@ const shapes = {
   codingView: [],
   jobLifecycle: { method: "POST", section: "archive", archived: false, includeArchived: false, canWrite: false },
   jobListed: { archived: true, includeArchived: false },
+  jobsListed: [{ archived: true, includeArchived: false }],
   jobPath: {},
   jobRoute: {},
 };

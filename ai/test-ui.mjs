@@ -266,6 +266,7 @@ test("coding sessions can be archived, restored and deleted with confirmation", 
   assert.match(js, /showModal/);
   assert.match(js, /job-menu/);
   assert.match(js, /showArchived/);
+  assert.match(js, /A new session belongs in the active list/);
   assert.match(js, /no_archived/);
   assert.match(js, /confirm_delete_session/);
   assert.match(css, /\.job-menu/);

@@ -273,6 +273,14 @@ export function jobListed(archived: boolean, includeArchived: boolean): boolean 
     return includeArchived || !archived;
 }
 
+/// Archive flags for a batch of jobs. The host stamps archived_at and keeps listed rows.
+export function jobsListed(input: string): string {
+    const rows: JobListedFacts[] = JSON.parse(input);
+    let listed: boolean[] = [];
+    for (const row of rows) listed.push(jobListed(row.archived, row.includeArchived));
+    return JSON.stringify(listed);
+}
+
 export function includeArchived(value: string): boolean {
     return value === "1" || value === "true";
 }

@@ -15,7 +15,7 @@ import {
 import {
     scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, codingAccount, JobFact,
-    jobListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts,
+    jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts,
 } from "./coding.blasto";
 import {
     accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
@@ -117,6 +117,7 @@ function main(op: string, input: string): void {
         const facts: JobListedFacts = JSON.parse(input);
         console.log(`${jobListed(facts.archived, facts.includeArchived)}`);
     }
+    if (op === "jobsListed") console.log(jobsListed(input));
     if (op === "jobPath") console.log(jobPath(input));
     if (op === "jobRoute") console.log(jobRoute(input));
     if (op === "includeArchived") console.log(`${includeArchived(input)}`);
@@ -415,6 +416,7 @@ test(codingAccount(sample("provider=github|limited=true|projects=[1]|projects/0=
 test(jobListed(true, false) === false);
 test(jobListed(true, true) === true);
 test(jobListed(false, false) === true);
+test(jobsListed(`[{"archived":true,"includeArchived":false},{"archived":false,"includeArchived":false},{"archived":true,"includeArchived":true}]`) === `[false,true,true]`);
 test(includeArchived("1") === true);
 test(includeArchived("true") === true);
 test(includeArchived("yes") === false);

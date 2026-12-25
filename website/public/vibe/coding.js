@@ -353,6 +353,11 @@ submit($("submit"), async () => {
     if (error.code === "invalid_request") throw Error(c("could_not_queue_work"));
     throw error;
   } finally { $("spec").readOnly = false; }
+  // A new session belongs in the active list, including when the composer started it from Archived.
+  if (showArchived) {
+    showArchived = false;
+    $("archivedToggle").setAttribute("aria-pressed", "false");
+  }
   await refresh();
   // Open the session that just started.
   const job = minimal && state.jobs.find(item => [item.task_id, item.id].includes(queued));

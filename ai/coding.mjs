@@ -142,7 +142,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   async function saveAccount(email, patch) {
     await document.ready();
     const previous = account(email);
-    const next = { ...state, accounts: { ...state.accounts, [email]: { ...previous, ...patch } } };
+    const update = typeof patch === "function" ? patch(previous) : patch;
+    const next = { ...state, accounts: { ...state.accounts, [email]: { ...previous, ...update } } };
     document.write(JSON.stringify(next));
     state = next;
     await document.flush();
@@ -156,14 +157,15 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
 
   async function forgetJob(email, scope, id) {
     const key = "jobs/" + scope + "/" + id;
-    const previous = account(email);
-    const records = { ...previous.records };
-    const ledger = { ...previous.ledger };
-    const archived = { ...previous.archived };
-    delete records[key];
-    delete ledger[key];
-    delete archived[archiveKey(scope, id)];
-    await saveAccount(email, { records, ledger, archived });
+    await saveAccount(email, previous => {
+      const records = { ...previous.records };
+      const ledger = { ...previous.ledger };
+      const archived = { ...previous.archived };
+      delete records[key];
+      delete ledger[key];
+      delete archived[archiveKey(scope, id)];
+      return { records, ledger, archived };
+    });
     if (saved.accounts[email]?.[key]) {
       await details.ready();
       const rows = { ...saved.accounts[email] };
@@ -480,11 +482,15 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       const decision = jobLifecycle({ method, section: local.section, archived, canWrite: !bot && !viewer });
       if (!decision.allow) throw new CodingError(decision.reason);
       if (local.local) {
-        const archivedMap = { ...account(user.email).archived };
-        const key = archiveKey(scope, local.id);
-        if (decision.archive === "set") archivedMap[key] = time();
-        if (decision.archive === "clear") delete archivedMap[key];
-        if (decision.archive !== "keep") await saveAccount(user.email, { archived: archivedMap });
+        if (decision.archive !== "keep") {
+          await saveAccount(user.email, previous => {
+            const archived = { ...previous.archived };
+            const key = archiveKey(scope, local.id);
+            if (decision.archive === "set" && !archived[key]) archived[key] = time();
+            if (decision.archive === "clear") delete archived[key];
+            return { archived };
+          });
+        }
         return ok({ job: { task_id: local.id, archived_at: archivedAt(user.email, scope, local.id) } });
       }
       const data = await call(token, "jobs/" + local.id + "/delete?project=" + encodeURIComponent(scope),
