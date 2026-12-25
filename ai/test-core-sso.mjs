@@ -404,6 +404,18 @@ test("unauthenticated visits show Vibe sign-in and password recovery", async () 
   assert.doesNotMatch(home.text, /id="auth" class="card"(?! hidden)/);
 });
 
+test("a Core outage keeps a signed-in session and does not start silent sign-in", async () => {
+  const { app, signIn, idp, wait } = await setup();
+  const { cookie } = await signIn("dev");
+  wait(15000);
+  idp.down = true;
+  const home = await app("/", { status: 200, cookie, accept: "text/html" });
+  assert.equal(home.headers.get("location"), null);
+  assert.match(home.text, /id="auth"[^>]*hidden/);
+  assert.match(home.text, /id="retry"/);
+  assert.equal((await app("/api/auth/me", { cookie, status: 503 })).data.code, "CORE_UNAVAILABLE");
+});
+
 test("a signed-in session never starts silent Core sign-in", async () => {
   const { app, signIn } = await setup();
   const { cookie } = await signIn("dev");

@@ -99,7 +99,7 @@
     },
     {
       "id": "workspace-entry",
-      "rule": "At /, a valid session never shows the sign-in card. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, explicit /?settings=1, Help and account recovery flows accessible. Signed-out users without Core sign-in see sign-in or signup. Signed-in setup offers Open Workspace in the header and walkthrough. Workspace links back to /?settings=1. Settings at /vibe/settings.html holds projects and repos, machines, schedules, trust, AI usage, providers, members, appearance and license.",
+      "rule": "At /, a valid session never shows the sign-in card. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. If auth/me cannot confirm the session, keep the sign-in card hidden and offer Retry. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, explicit /?settings=1, Help and account recovery flows accessible. Signed-out users without Core sign-in see sign-in or signup. Signed-in setup offers Open Workspace in the header and walkthrough. Workspace links back to /?settings=1. Settings at /vibe/settings.html holds projects and repos, machines, schedules, trust, AI usage, providers, members, appearance and license.",
       "severity": "must"
     },
     {
@@ -378,7 +378,7 @@
             "sso_logout_url": { "type": "string" },
             "password_reset_url": { "type": "string", "description": "Core recovery page when Core sign-in manages passwords." }
           },
-          "notes": "sso_login_url, sso_logout_url and password_reset_url are present only when sso_enabled is true. With Core sign-in, user also holds app_role, permissions and read_only. GET / with a valid session serves setup without the sign-in card. Unauthenticated GET / with Core sign-in starts a silent prompt=none check unless sign-out, sso_error or a prior silent attempt requires the sign-in card."
+          "notes": "sso_login_url, sso_logout_url and password_reset_url are present only when sso_enabled is true. With Core sign-in, user also holds app_role, permissions and read_only. GET / with a valid session serves setup without the sign-in card. Unauthenticated GET / with Core sign-in starts a silent prompt=none check unless sign-out, sso_error or a prior silent attempt requires the sign-in card. When Core sign-in is on and the request host differs from VIBE_URL, GET / and GET /vibe/setup.html redirect to that canonical host before any SSO cookie is set."
         },
         {
           "method": "GET",

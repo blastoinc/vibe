@@ -20,6 +20,9 @@ assert.match(css, /\.auth-alert-icon \{[^}]*font-weight:900/);
 assert.match(setup, /showAuthAlert/);
 assert.match(setup, /authFailureMessage/);
 assert.match(setup, /if \(!el\("auth"\)\.hidden\) showAuthFailure/);
+assert.match(html, /id="retry"[^>]*data-copy="ui.retry"/);
+assert.match(setup, /el\("retry"\)\.hidden = false/);
+assert.doesNotMatch(setup, /load\(\)\.catch\([\s\S]*show\("login"\)/);
 assert.doesNotMatch(setup, /throw Error\(result\.error\)/);
 
 function banner() {

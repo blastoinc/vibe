@@ -101,7 +101,7 @@ async function withCoreSignIn() {
       const route = decide("route", { path: url.pathname, method: req.method, sso: true, asset: SWITCHER_PAGES.has(url.pathname),
         view: url.searchParams.get("view") ?? "", moved: new URL(origin).host !== url.host });
       if (route === "canonical") {
-        res.writeHead(302, { Location: origin + url.pathname, "Cache-Control": "no-store" });
+        res.writeHead(302, { Location: origin + url.pathname + url.search, "Cache-Control": "no-store" });
         return res.end();
       }
       const extra = { "x-blasto-public-origin": origin };
