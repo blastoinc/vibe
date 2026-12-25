@@ -909,23 +909,31 @@ function machine(item) {
       await refresh();
     }, "", c("confirm_recover", { id: item.node_id })), pause, revoke, remove));
 }
-let machineText = "";
+let machineText = "", browserText = "", workspaceText = "";
+function replaceUnlessSelecting(box, snapshot, previous, paint) {
+  if (previous && (snapshot === previous || selectingIn(box))) return previous;
+  paint();
+  return snapshot;
+}
 async function renderMachines(request) {
+  const nodesText = JSON.stringify(state.nodes);
+  machineText = replaceUnlessSelecting($("nodes"), nodesText, machineText, () => {
+    $("nodes").replaceChildren(...(state.nodes.length ? state.nodes.map(machine) : [node("p", {}, c("no_machines"))]));
+  });
   const [{ sessions }, { workspaces }] = await Promise.all([api("browser/sessions?status=active"), api("workspaces?project_id=" + encode(project))]);
   if (request !== sequence) return;
-  const panel = document.querySelector('section[data-on="machines"]');
-  const text = JSON.stringify({ nodes: state.nodes, sessions, workspaces });
-  if (machineText && (text === machineText || selectingIn(panel))) return;
-  machineText = text;
-  $("nodes").replaceChildren(...(state.nodes.length ? state.nodes.map(machine) : [node("p", {}, c("no_machines"))]));
-  $("browsers").replaceChildren(...(sessions.length ? sessions.map(item => node("article", {}, node("strong", {}, item.title || item.url),
-    node("p", {}, join(item.url, item.worker_id, item.bot_id, c(item.controller === "human" ? "human_in_control" : "ai_in_control"))),
-    button(c("watch"), () => watch(watching = item.id)))) : [node("p", {}, c("no_browser_sessions"))]));
-  $("workspaces").replaceChildren(...(workspaces.length ? workspaces.map(item => node("article", {},
-    node("p", {}, join(item.workspace_id, item.worker_id, item.status)), button(c("clean_up"), async () => {
-      await api("workspaces/" + item.workspace_id, {}, "DELETE");
-      await refresh();
-    }, "", c("confirm_workspace", { id: item.workspace_id })))) : [node("p", {}, c("no_workspaces"))]));
+  browserText = replaceUnlessSelecting($("browsers"), JSON.stringify(sessions), browserText, () => {
+    $("browsers").replaceChildren(...(sessions.length ? sessions.map(item => node("article", {}, node("strong", {}, item.title || item.url),
+      node("p", {}, join(item.url, item.worker_id, item.bot_id, c(item.controller === "human" ? "human_in_control" : "ai_in_control"))),
+      button(c("watch"), () => watch(watching = item.id)))) : [node("p", {}, c("no_browser_sessions"))]));
+  });
+  workspaceText = replaceUnlessSelecting($("workspaces"), JSON.stringify(workspaces), workspaceText, () => {
+    $("workspaces").replaceChildren(...(workspaces.length ? workspaces.map(item => node("article", {},
+      node("p", {}, join(item.workspace_id, item.worker_id, item.status)), button(c("clean_up"), async () => {
+        await api("workspaces/" + item.workspace_id, {}, "DELETE");
+        await refresh();
+      }, "", c("confirm_workspace", { id: item.workspace_id })))) : [node("p", {}, c("no_workspaces"))]));
+  });
 }
 click("addMachine", async () => {
   const { join_command } = await api("nodes/tokens", {});

@@ -304,7 +304,11 @@ test("machine panel text stays selectable for copy and paste", () => {
   assert.match(css, /\.line \.n \{[^}]*user-select: none/);
   assert.match(css, /\.line \.s \{[^}]*user-select: none/);
   assert.match(js, /function selectingIn\(root\)/);
-  assert.match(js, /if \(machineText && \(text === machineText \|\| selectingIn\(panel\)\)\) return;/);
+  assert.match(js, /machineText = replaceUnlessSelecting\(\$\("nodes"\)/);
+  assert.match(js, /browserText = replaceUnlessSelecting\(\$\("browsers"\)/);
+  assert.match(js, /workspaceText = replaceUnlessSelecting\(\$\("workspaces"\)/);
+  assert.match(js, /\$\("nodes"\)\.replaceChildren/);
+  assert.ok(js.indexOf('$("nodes").replaceChildren') < js.indexOf('api("browser/sessions?status=active")'));
   assert.match(js, /if \(usageText && \(text === usageText \|\| selectingIn\(\$\("usage"\)\)\)\) return;/);
   assert.match(js, /if \(scheduleText && \(text === scheduleText \|\| selectingIn\(\$\("schedules"\)\)\)\) return;/);
   assert.match(js, /document\.addEventListener\("keydown"/);
