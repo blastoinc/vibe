@@ -79,12 +79,10 @@ test("the header and walkthrough both open the workspace and Settings returns ex
     const bar = header(html);
     assert.match(bar, /blasto-topbar/);
     assert.match(bar, /id="app-switcher"/);
-    assert.match(bar, /class="app-switch"/);
-    assert.match(bar, /class="app-grid"/);
+    assert.match(bar, /class="blasto-app-switcher-btn" data-blasto-app-switcher /);
     assert.match(bar, /data-aria-label="switcher_aria_label"/);
-    if (file !== "coding") assert.match(bar, /Blasto Vibe/);
-    else assert.match(html, /Blasto Vibe/);
-    assert.match(bar, /class="blasto-topbar-nav"/);
+    assert.match(bar, /Blasto Vibe/);
+    assert.match(bar, /class="blasto-topbar-nav blasto-topbar-actions"/);
     assert.match(bar, /class="app-actions"/);
     assert.match(html, /app-switcher\.mjs/);
     assert.match(html, /app-switcher\.css/);
@@ -93,9 +91,9 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   }
   const recovery = read("../../../ai/settings.html");
   assert.match(header(recovery), /id="app-switcher"/);
-  assert.match(header(recovery), /class="app-switch"/);
+  assert.match(header(recovery), /class="blasto-app-switcher-btn" data-blasto-app-switcher /);
   assert.match(recovery, /src="\.\/repo-icons\/vibe\.svg"/);
-  assert.match(header(recovery), /class="blasto-topbar-nav"/);
+  assert.match(header(recovery), /class="blasto-topbar-nav blasto-topbar-actions"/);
   assert.match(recovery, /app-switcher\.mjs/);
   assert.match(read("ui.css"), /--blasto-topbar-h: 56px/);
   assert.match(read("coding.html"), /id="app-switcher"/);
@@ -208,7 +206,7 @@ test("Blasto UI caches a choice on Blasto hosts, with a host-only cookie elsewhe
     const cache = new Map();
     runInNewContext(read("blasto-ui.js"), { window, document, CustomEvent,
       localStorage: { setItem: (key, value) => cache.set(key, value) }, location: { hostname, protocol: "https:" } });
-    assert.equal(window.BlastoUI.version, "2.0.0");
+    assert.equal(window.BlastoUI.version, "2.1.0");
     assert.equal(window.BlastoUI.setPreference("system"), "dark");
     assert.equal(window.BlastoUI.setPreference("light"), "light");
     assert.equal(root["data-theme"], "light");
@@ -486,9 +484,7 @@ test("the focused UI hides the extra controls and one stored choice shows them a
   const css = read("ui.css");
   assert.match(css, /\[data-vibe-minimal\] \[data-extra\],\s*\[data-vibe-minimal\] :is\(#help-entry, #trust-entry\),[\s\S]{0,80}display: none !important/);
   assert.doesNotMatch(css, /\[data-vibe-minimal\][^{]*#app-switcher/);
-  const switcher = read("app-switcher.css");
-  assert.match(switcher, /#app-switcher \.app-switch \{[\s\S]*min-width: 44px; min-height: 44px/);
-  assert.match(switcher, /@media \(max-width: 430px\) \{[\s\S]*#app-menu \{[\s\S]*position: fixed/);
+  assert.match(read("blasto-ui.css"), /\.blasto-app-switcher-btn \{[^}]*width: 44px; height: 44px/);
   assert.equal(t("switcher_aria_label", "en"), "Switch Blasto app");
   for (const file of pages) assert.match(read(file + ".html"), /<html data-module="vibe" data-vibe-minimal lang="en"[ >]/, file);
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
@@ -514,7 +510,7 @@ test("the focused UI hides the extra controls and one stored choice shows them a
     assert.match(tag(id), /\sdata-extra\b/, id);
   for (const id of ["railToggle", "projects", "newTask", "newSession", "archivedToggle", "jobs", "account", "spec", "repo", "workPick", "send", "stop", "changes", "prLink", "modelRoute"])
     assert.doesNotMatch(tag(id), /\sdata-extra\b/, id);
-  assert.match(html, /class="blasto-topbar-nav"[^>]*data-extra>[\s\S]*?id="pauseAll"/);
+  assert.match(tag("pauseAll"), /\sdata-extra\b/);
   // Every element the script looks up is still on the page.
   const js = read("coding.js");
   for (const [, id] of js.matchAll(/(?:\$|click|openForm)\("([\w-]+)"/g)) assert.ok(tag(id), id);

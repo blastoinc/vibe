@@ -12,9 +12,8 @@
     --blasto-surface-glass: var(--blasto-surface);
     --blasto-card-gradient: var(--blasto-surface);
     --blasto-canvas-gradient: var(--blasto-bg);
-    --blasto-topbar-bg: var(--blasto-bg);
+    --blasto-topbar-bg: color-mix(in srgb, var(--blasto-bg) 82%, transparent);
     --blasto-blur-card: none;
-    --blasto-blur-topbar: none;
     --blasto-ink: light-dark(#1f1e1b, #e8e8e6);
     --blasto-muted: light-dark(#66625a, #a3a7ad);
     --blasto-line: light-dark(#e6e1d6, #2f3237);
@@ -89,9 +88,8 @@
 [data-vibe-minimal] [data-extra],
 [data-vibe-minimal] :is(#help-entry, #trust-entry),
 :root:not([data-vibe-minimal]) [data-minimal] { display: none !important }
-.vibe-brand { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--blasto-ink); font-weight: 600; font-size: 16px; text-decoration: none }
-.vibe-brand img { width: 24px; height: 24px }
-@media (max-width: 520px) { header .vibe-brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) } }
+/* Links that only the mobile menu needs, because the page shows them elsewhere on wide screens. */
+header [data-menu-only] { display: none }
 
 :root { --blasto-topbar-h: 56px; scroll-padding-top: 72px }
 body { margin: 0; padding-bottom: max(32px, env(safe-area-inset-bottom)); --content: 70rem }

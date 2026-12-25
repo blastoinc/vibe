@@ -59,10 +59,10 @@ for (const root of [web, import.meta.dirname]) {
   for (const file of readdirSync(root, { recursive: true })) {
     if (!/\.(?:[cm]?js|html|tsx?|jsx)$/.test(file) || /^test-/.test(file)) continue;
     const source = readFileSync(join(root, file), "utf8");
-    // The unmodified UI 2.0.0 runtime has its own t() and time fallback. Check the
+    // The unmodified UI 2.1.0 runtime has its own t() and time fallback. Check the
     // exact upstream bytes here. Vibe supplies its strings and localized times.
     if (root === web && file === "blasto-ui.js") {
-      assert.equal(createHash("sha256").update(source).digest("hex"), "2eede7f2bbd2ac05bb9cfcc9e230bf381239d16db9a6478338df41b0a24dee16");
+      assert.equal(createHash("sha256").update(source).digest("hex"), "5869dde415d893b622290c476608b72e79b72e8419dba4a2c48ebf0769a179e1");
       continue;
     }
     for (const [, key] of source.matchAll(/(?:data-(?:copy|placeholder|aria-label)="|\bcopy\(")([\w.]+)"(?!\s*\+)/g)) {

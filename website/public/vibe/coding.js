@@ -1312,8 +1312,8 @@ function showRail(shown) {
   document.body.classList.toggle("rail-open", drawer && shown);
   if (!drawer) document.body.classList.toggle("rail-closed", !shown);
   $("railToggle").setAttribute("aria-expanded", shown);
-  // Keep the keyboard in the open drawer and its toggle. The app switcher holds the Cmd/Ctrl+K dialog.
-  for (const item of [document.querySelector("main"), ...all("header.app-bar > :not(#app-switcher, #railToggle)")]) item.inert = drawer && shown;
+  // Keep the keyboard in the open drawer and its toggle.
+  for (const item of [document.querySelector("main"), ...all("header.app-bar > :not(.bar-actions), .bar-actions > :not(#railToggle)")]) item.inert = drawer && shown;
 }
 function closeDrawer() {
   if (!document.body.classList.contains("rail-open")) return;

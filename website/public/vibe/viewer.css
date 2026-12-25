@@ -1,6 +1,4 @@
 body { --content: 64rem }
-header.blasto-topbar { justify-content: flex-start; flex-wrap: nowrap }
-header.blasto-topbar label { flex: 0 1 auto }
 strong { font-size: 1.2rem }
 section { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; margin: 2rem 0 }
 article, aside { padding: 1.5rem; background: var(--blasto-surface); border-radius: 1rem }

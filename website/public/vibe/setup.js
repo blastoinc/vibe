@@ -121,6 +121,7 @@ function show(next) {
   action = next;
   el("workspace").hidden = el("openWorkspace").hidden = el("logout").hidden = true;
   el("auth").hidden = false;
+  el("pageTitle").textContent = "";
   el("heading").textContent = el("submit").textContent = actions[next];
   el("access").reset();
   for (const [field, visible] of [
@@ -279,6 +280,7 @@ async function load() {
     if (await refresh()) return;
   } catch (error) { notice(error.message); }
   el("loading").hidden = true;
+  el("pageTitle").textContent = copy("setup.title");
   el("workspace").hidden = el("openWorkspace").hidden = el("logout").hidden = false;
   window.dispatchEvent?.(new Event("vibe-signed-in"));
   if (user.verified) mountTrust();

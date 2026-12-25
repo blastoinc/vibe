@@ -43,14 +43,27 @@ export function ssoCookie(input: string): string {
     const secure = yes(m, "/secure") ? "; Secure" : "";
     if (is(m, "/kind", "local")) { return "; Path=/; HttpOnly; SameSite=Strict" + secure; }
     // Lax, because the browser arrives from Core's site right after sign-in.
-    // auto lasts ten minutes so a failed silent check cannot loop. skip lasts as long as a session.
+    // auto lasts 90 seconds, enough to stop a loop of silent checks. skip lasts as long as a session.
     let age = "0";
     if (yes(m, "/set")) {
         if (is(m, "/kind", "state")) { age = "300"; }
-        else if (is(m, "/kind", "auto")) { age = "600"; }
+        else if (is(m, "/kind", "auto")) { age = "90"; }
         else { age = "604800"; }
     }
     return "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + age + secure;
+}
+
+export function markers(auto: string, skip: string): string { return `{"auto":"${auto}","skip":"${skip}"}`; }
+
+/// What a sign-in step does to each browser marker: set, clear or keep. auto pauses silent checks after Core
+/// answered one with no session, so starting a check never sets it. skip remembers an explicit sign-out.
+export function ssoMarkers(input: string): string {
+    const m = parsed(input);
+    if (is(m, "/step", "start")) { return yes(m, "/silent") ? markers("keep", "keep") : markers("clear", "clear"); }
+    if (is(m, "/step", "refused")) { return markers(is(m, "/code", "SIGN_IN_REQUIRED") ? "set" : "keep", "keep"); }
+    if (is(m, "/step", "signed_in")) { return markers("clear", "clear"); }
+    if (is(m, "/step", "signed_out")) { return markers("clear", "set"); }
+    return markers("keep", "keep");
 }
 
 /// A browser visit to sign-in: keep the page, or try Core once without a click.
