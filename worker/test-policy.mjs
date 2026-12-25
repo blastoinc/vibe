@@ -29,7 +29,7 @@ test("Worker CSP matches account and workspace servers", () => {
 });
 
 test("session decisions are independent across WASI invocations", () => {
-  const facts = { method: "POST", path: "/api/projects", sso: true, accept: "text/html",
+  const facts = { method: "POST", path: "/api/projects", query: "", sso: true, accept: "text/html",
     host: "vibe.example", site: "same-origin", origin: "vibe.example", signedIn: true };
   assert.equal(decide("workspace", facts), "workspace");
   assert.equal(decide("workspace", { ...facts, origin: "other.example" }), "forbidden");

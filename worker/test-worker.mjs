@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,7 +47,7 @@ if (provider !== "local") {
 const configure = extra => writeFileSync(join(dir, "env"), Object.entries({ BLASTO_LICENSE_KEY: "test", BLASTO_LOCAL_MODE: "true",
   BLASTO_ADMIN_URL: "http://127.0.0.1:" + admin.address().port, VIBE_OWNER_KEY: "bootstrap", BLASTO_INVITE_CODES: "CI-CODE",
   LICENSE_ED25519_PUBLIC_KEY: publicKey.export({ type: "spki", format: "der" }).toString("base64url"),
-  VIBE_DEV_OUTBOX: "1", ...extra,
+  VIBE_DEV_OUTBOX: "1", VIBE_API_TOKEN: "service-secret", ...extra,
 }).map(([key, value]) => key + "=" + value + "\n").join(""));
 
 let child;
@@ -68,10 +68,41 @@ async function start() {
   throw new Error("The Worker did not start");
 }
 async function stop() {
-  if (!child || child.exitCode !== null) return;
-  const exited = new Promise(resolve => child.once("exit", resolve));
-  process.kill(-child.pid, "SIGTERM");
-  await exited;
+  if (!child) return;
+  const { pid } = child;
+  child = undefined;
+  // The Worker runtime can outlive wrangler for a moment and keeps its database files locked until it ends.
+  try {
+    process.kill(-pid, "SIGTERM");
+    for (let attempt = 0; attempt < 100; attempt++) {
+      await sleep(100);
+      process.kill(-pid, 0);
+    }
+  } catch (error) { if (error.code !== "ESRCH") throw error; }
+}
+// Saves every project under the legacy name again, the way earlier builds did.
+async function restoreLegacyOwner(email) {
+  const change = column => `REPLACE(${column}, '"owner_user_id":"${email}"', '"owner_user_id":"chris"')`;
+  const parts = `UPDATE vibe_document_parts SET data = ${change("data")} WHERE name = 'workspace'`;
+  if (provider === "hyperdrive") {
+    const { createConnection } = await import("mysql2/promise");
+    const connection = await createConnection({ uri: env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE });
+    const [{ affectedRows }] = await connection.query(parts);
+    await connection.end();
+    return assert.equal(affectedRows, 1);
+  }
+  const { DatabaseSync } = await import("node:sqlite");
+  const [folder, table, sql] = provider === "d1" ? ["d1", "vibe_document_parts", parts] : ["do", "vibe_files",
+    `UPDATE vibe_files SET data = CAST(${change("CAST(data AS TEXT)")} AS BLOB) WHERE path = '/data/vibe-state.json'`];
+  let changes = 0;
+  const base = join(dir, "state", "v3", folder);
+  for (const name of readdirSync(base, { recursive: true }).filter(name => name.endsWith(".sqlite"))) {
+    const file = new DatabaseSync(join(base, name));
+    file.exec("PRAGMA busy_timeout = 10000");
+    if (file.prepare("SELECT name FROM sqlite_master WHERE name = ?").get(table)) changes += Number(file.prepare(sql).run().changes);
+    file.close();
+  }
+  assert.equal(changes, 1);
 }
 // Without email settings the Worker prints each message, so the links can be read from its output.
 async function verificationLink(token, origin) {
@@ -81,9 +112,9 @@ async function verificationLink(token, origin) {
   for (let attempt = 0; attempt < 20 && !output.includes(link); attempt++) await sleep(250);
   assert.ok(output.includes(link), "The email must link to " + origin);
 }
-async function call(path, { token, body, origin, status = 200 } = {}) {
+async function call(path, { token, body, origin, headers, status = 200 } = {}) {
   const response = await fetch(base + "/api/" + path, { method: body ? "POST" : "GET", body: body && JSON.stringify(body),
-    headers: { "Content-Type": "application/json", ...(origin && { Origin: origin }), ...(token && { Authorization: "Bearer " + token }) } });
+    headers: { "Content-Type": "application/json", ...(origin && { Origin: origin }), ...(token && { Authorization: "Bearer " + token }), ...headers } });
   const text = await response.text();
   assert.equal(response.status, status, path + " " + text);
   return JSON.parse(text);
@@ -113,6 +144,18 @@ try {
   assert.equal(page.status, 302);
   assert.equal(page.headers.get("location"), "/");
   assert.equal(page.headers.get("cache-control"), "no-store");
+  // A project link survives sign-in. Nothing else may follow the visitor there.
+  const visit = async path => (await fetch(base + path, { headers: { Accept: "text/html" }, redirect: "manual" })).headers.get("location");
+  for (const link of ["/vibe/index.html?project=a-1", "/vibe/workspace/?project=a-1"]) {
+    assert.equal(await visit(link), "/?next=" + encodeURIComponent(link));
+    assert.equal((await call("auth/me?next=" + encodeURIComponent(link))).return_path, link);
+  }
+  for (const link of ["//evil.com", "/vibe//evil.com", "/vibe/?project=https://evil.com", "/vibe/?next=//evil.com"]) {
+    assert.equal(await visit(link), "/", link);
+  }
+  for (const link of ["//evil.com", "https://evil.com", "javascript:alert(1)", "/\\evil.com"]) {
+    assert.ok(!("return_path" in await call("auth/me?next=" + encodeURIComponent(link))), link);
+  }
   const info = await fetch(base + "/api/capabilities?view=workspace", {
     headers: { Accept: "text/html", "Accept-Language": "en;q=0.2,es-MX" },
   });
@@ -127,6 +170,25 @@ try {
   assert.equal(database.recommended, "hyperdrive");
   await call("projects", { token, body: {}, origin: "https://other.example.org", status: 403 });
   await call("projects", { token, body: { name: "Kept in " + provider } });
+  // Blasto Pulse sends no cookie and no Origin. It names the account by email when the IDs differ.
+  const pulse = { body: { api_version: "1", project: { title: "From Pulse" }, markdown: "# Plan" }, token: "service-secret" };
+  const named = { "X-Blasto-User-Id": "pulse-id", "X-Blasto-User-Email": "Owner@Example.org" };
+  await call("projects/import", { ...pulse, token: undefined, headers: named, status: 401 });
+  await call("projects/import", { ...pulse, token: "wrong", headers: named, status: 401 });
+  await call("projects/import", { ...pulse, status: 400 });
+  await call("projects/import", { ...pulse, headers: { "X-Blasto-User-Id": "pulse-id" }, status: 404 });
+  await call("projects/import", { token: "service-secret", status: 405 });
+  await call("projects/import", { ...pulse, token, origin: "https://other.example.org", status: 403 });
+  await call("projects", { token: "service-secret", headers: named, status: 401 });
+  const sent = await call("projects/import?user_id=other&workspace_id=other", { ...pulse, status: 201,
+    headers: { ...named, "X-Blasto-Public-Origin": "https://evil.example.org" } });
+  assert.equal(sent.project.owner_user_id, account.email);
+  assert.equal(sent.project.workspace_id, "default");
+  assert.equal(sent.url, base + "/vibe/index.html?project=" + sent.id);
+  const link = sent.url.slice(base.length);
+  assert.equal(await visit(link), "/?next=" + encodeURIComponent(link));
+  assert.equal((await call("auth/me?next=" + encodeURIComponent(link), { token })).return_path, link);
+  assert.equal((await call("projects/import", { ...pulse, token, headers: named, status: 201 })).project.owner_user_id, account.email);
   // A signed-in but unverified account is recognized, then refused.
   await call("app-switcher", { token, status: 401 });
   await call("schedules", { token, status: 403 });
@@ -139,14 +201,21 @@ try {
     assert.ok(existsSync(objects));
     rmSync(objects, { recursive: true });
   }
+  await restoreLegacyOwner(account.email);
   configure({ VIBE_URL: "https://vibe.example.org/" });
   await start();
   // VIBE_URL changes email links only. Sign-in still accepts the address in use and no other site.
   await call("auth/login", { body: account, origin: "https://other.example.org", status: 403 });
   const login = await call("auth/login", { body: account, origin: base });
+  // Pulse arrives before the owner opens the workspace. The legacy projects must still move to the owner.
+  await call("projects/import", { ...pulse, headers: named, status: 201 });
   await verificationLink(login.token, "https://vibe.example.org");
   const { projects } = await call("projects", { token: login.token });
-  assert.deepEqual(projects.map(project => project.name), ["Kept in " + provider]);
+  assert.deepEqual(projects.map(project => project.name), ["Kept in " + provider, "From Pulse", "From Pulse", "From Pulse"]);
+  assert.ok(projects.every(project => project.owner_user_id === account.email));
+  // The move is saved and later writes keep it.
+  await call("projects", { token: login.token, body: { name: "After" } });
+  assert.equal((await call("projects", { token: login.token })).projects.length, 5);
   console.log("Blasto Vibe Worker checks passed with " + provider);
 } finally {
   await stop();

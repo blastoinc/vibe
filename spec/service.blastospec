@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 30,
+  "revision": 31,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -99,7 +99,7 @@
     },
     {
       "id": "workspace-entry",
-      "rule": "At /, a valid session never shows the sign-in card. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. If auth/me cannot confirm the session, keep the sign-in card hidden and offer Retry. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, explicit /?settings=1, Help and account recovery flows accessible. Signed-out users without Core sign-in see sign-in or signup. Signed-in setup offers Open Workspace in the header and walkthrough. Workspace links back to /?settings=1. Settings at /vibe/settings.html holds projects and repos, machines, schedules, trust, AI usage, providers, members, appearance and license.",
+      "rule": "At /, a valid session never shows the sign-in card. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. If auth/me cannot confirm the session, keep the sign-in card hidden and offer Retry. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, explicit /?settings=1, Help and account recovery flows accessible. Signed-out users without Core sign-in see sign-in or signup. Signed-in setup offers Open Workspace in the header and walkthrough. Workspace links back to /?settings=1. A signed-out page visit redirects to /?next=PATH, or to / when there is nothing to return to. Blasto returnPath accepts only a plain path below /vibe/ with the optional parameters project, locale and preferred_language, up to 512 characters, and refuses other sites, schemes, encoded or parent paths and unknown parameters. The browser follows only the return_path the server answers, also when setup is incomplete. Settings at /vibe/settings.html holds projects and repos, machines, schedules, trust, AI usage, providers, members, appearance and license.",
       "severity": "must"
     },
     {
@@ -149,7 +149,7 @@
     },
     {
       "id": "core-sso",
-      "rule": "Core sign-in is active only when CORE_SSO_URL is set. Otherwise local accounts are unchanged. A valid Vibe session never shows or flashes Sign in with Blasto Core. Unauthenticated browser visits first try a silent Core check with prompt=none. After explicit sign-out, an sso_error, a Core outage, or a silent check that did not create a session, Vibe shows the sign-in card with Sign in with Blasto Core and Forgot password. Forgot password opens Core recovery at password_reset_url. CORE_SSO_CLIENT_ID defaults to vibe, CORE_SSO_CLIENT_SECRET is a secret and CORE is an optional service binding for server calls. Accept only RS256 tokens from this issuer for this client. Confirm the session and Vibe access by introspection at sign-in and at most every 15 seconds. Refuse with 503 and keep sessions while Core is unavailable. Never fall back to local passwords. Core owners map to owner, vibe:admin to admin, vibe:chat or vibe:code to member and anything else to viewer. Viewers cannot change workspaces, Coding or Trust settings. The session decides the workspace identity, not X-Blasto-User-Id. Link an account by Core subject, then by email, and never relink one that belongs to another subject. Failed browser callbacks return to setup with sso_error so the login banner can show, except login_required from a silent check, which returns to /. The Docker image serves the account server with the workspace while CORE_SSO_URL is set. Heartbeat and worker tokens never depend on Core sign-in. Never log passwords, tokens or the client secret.",
+      "rule": "Core sign-in is active only when CORE_SSO_URL is set. Otherwise local accounts are unchanged. A valid Vibe session never shows or flashes Sign in with Blasto Core. Unauthenticated browser visits first try a silent Core check with prompt=none. After explicit sign-out, an sso_error, a Core outage, or a silent check that did not create a session, Vibe shows the sign-in card with Sign in with Blasto Core and Forgot password. Forgot password opens Core recovery at password_reset_url. CORE_SSO_CLIENT_ID defaults to vibe, CORE_SSO_CLIENT_SECRET is a secret and CORE is an optional service binding for server calls. Accept only RS256 tokens from this issuer for this client. Confirm the session and Vibe access by introspection at sign-in and at most every 15 seconds. Refuse with 503 and keep sessions while Core is unavailable. Never fall back to local passwords. Core owners map to owner, vibe:admin to admin, vibe:chat or vibe:code to member and anything else to viewer. Viewers cannot change workspaces, Coding or Trust settings. The session decides the workspace identity, not X-Blasto-User-Id. Link an account by Core subject, then by email, and never relink one that belongs to another subject. Failed browser callbacks return to setup with sso_error so the login banner can show, except login_required from a silent check, which returns to /. The state cookie carries the return path, which is checked at login and again at the callback, and a failed callback keeps a valid next. The Docker image serves the account server with the workspace while CORE_SSO_URL is set. Heartbeat and worker tokens never depend on Core sign-in. Never log passwords, tokens or the client secret.",
       "severity": "must"
     },
     {
@@ -190,6 +190,11 @@
     {
       "id": "learned-context-controls",
       "rule": "Users can view, edit, sync, pin and forget system learned context.",
+      "severity": "must"
+    },
+    {
+      "id": "project-import",
+      "rule": "POST /api/projects/import is matched before project IDs, so import is never an ID. It needs a verified session or VIBE_API_TOKEN, also on hosts that trust identity headers. The host compares the token in constant time and Blasto receives only serviceTokenValid. The token opens no other route and is never sent to Core. A service names the owner in X-Blasto-User-Id, matched to the Core subject or Vibe account name, then in X-Blasto-User-Email without regard to case. Missing identity is 400 and an unknown user is 404. Never create accounts or fall back to another owner. A session always imports for itself. With Core sign-in a service import uses the role Core last confirmed. Core Trust applies with the named account's own credential. On Workers the owner's first request adopts legacy projects even when an import or a member started the workspace server first. The new project keeps Vibe's ID, owner and workspace. starter_brief holds the Markdown and handoff holds source, api_version, imported_at and the known opportunity fields.",
       "severity": "must"
     },
     {
@@ -376,7 +381,8 @@
             "sso_enabled": { "type": "boolean" },
             "sso_login_url": { "type": "string" },
             "sso_logout_url": { "type": "string" },
-            "password_reset_url": { "type": "string", "description": "Core recovery page when Core sign-in manages passwords." }
+            "password_reset_url": { "type": "string", "description": "Core recovery page when Core sign-in manages passwords." },
+            "return_path": { "type": "string", "description": "The checked page to open after sign-in. Present only when the optional query parameter next is safe to follow." }
           },
           "notes": "sso_login_url, sso_logout_url and password_reset_url are present only when sso_enabled is true. With Core sign-in, user also holds app_role, permissions and read_only. GET / with a valid session serves setup without the sign-in card. Unauthenticated GET / with Core sign-in starts a silent prompt=none check unless sign-out, sso_error or a prior silent attempt requires the sign-in card. When Core sign-in is on and the request host differs from VIBE_URL, GET / and GET /vibe/setup.html redirect to that canonical host before any SSO cookie is set."
         },
@@ -389,7 +395,8 @@
             "sso_enabled": { "type": "boolean" },
             "sso_login_url": { "type": "string" },
             "sso_logout_url": { "type": "string" },
-            "password_reset_url": { "type": "string" }
+            "password_reset_url": { "type": "string" },
+            "return_path": { "type": "string" }
           },
           "notes": "Same response as /api/auth/me."
         },
@@ -397,7 +404,7 @@
           "method": "GET",
           "path": "/api/auth/sso/login",
           "auth": "none",
-          "notes": "Requires CORE_SSO_URL. Returns 302 to Core /authorize with state, nonce and S256 PKCE and sets a five-minute state cookie. prompt=none asks Core for a silent check and sets a ten-minute auto cookie. A click omits prompt and clears the skip cookie from sign-out."
+          "notes": "Requires CORE_SSO_URL. Returns 302 to Core /authorize with state, nonce and S256 PKCE and sets a five-minute state cookie. prompt=none asks Core for a silent check and sets a ten-minute auto cookie. A click omits prompt and clears the skip cookie from sign-out. The optional query parameter next names the page to open after sign-in. An unsafe value is ignored."
         },
         {
           "method": "GET",
@@ -408,7 +415,7 @@
             "state": { "type": "string", "required": true },
             "error": { "type": "string", "required": false }
           },
-          "notes": "Requires CORE_SSO_URL. Query parameters from Core. Returns 302 to / with the vibe cookie. Browser login_required from a silent check returns 302 to / without sso_error. Other browser failures redirect to /?sso_error=CODE. JSON clients get 400 SIGN_IN_FAILED, 403 ACCESS_DENIED, 409 ACCOUNT_CONFLICT or 503 CORE_UNAVAILABLE."
+          "notes": "Requires CORE_SSO_URL. Query parameters from Core. Returns 302 to the checked return path, or to /, with the vibe cookie. Browser login_required from a silent check returns 302 to / without sso_error. Other browser failures redirect to /?sso_error=CODE, with next when there is a return path. JSON clients get 400 SIGN_IN_FAILED, 403 ACCESS_DENIED, 409 ACCOUNT_CONFLICT or 503 CORE_UNAVAILABLE."
         },
         {
           "method": "POST",
@@ -723,7 +730,7 @@
               "type": "array"
             }
           },
-          "notes": "Owned and explicitly shared workspace projects may include repo, archived_at, starter_preset and starter_brief. Archived projects are omitted unless include_archived is 1 or true. Missing archived_at is treated as active."
+          "notes": "Owned and explicitly shared workspace projects may include repo, archived_at, starter_preset and starter_brief. Lists omit the handoff of imported projects. Archived projects are omitted unless include_archived is 1 or true. Missing archived_at is treated as active."
         },
         {
           "method": "POST",
@@ -761,6 +768,22 @@
           "notes": "Workspace returns project. Planned mobile fields include parentId for a sub-project."
         },
         {
+          "method": "POST", "path": "/api/projects/import", "auth": "bearer_or_session",
+          "request_fields": {
+            "api_version": {"type": "string", "required": true, "description": "Always 1."},
+            "project": {"type": "object", "required": true, "description": "Blasto Pulse opportunity. Requires a non-empty title. Optional id, run_id, summary, problem, target_customer, evidence, mvp_scope, architecture, tags, score, stress_test, worksheets (list of objects) and research (object)."},
+            "markdown": {"type": "string", "required": true, "description": "The plan. Must not be empty."}
+          },
+          "response_fields": {
+            "ok": {"type": "boolean"},
+            "id": {"type": "string"},
+            "project_id": {"type": "string"},
+            "url": {"type": "string"},
+            "project": {"type": "object"}
+          },
+          "notes": "Implemented. Accepts the VibeHandoffBundle of Blasto Pulse and returns 201. Callers use a Vibe session or VIBE_API_TOKEN as the bearer with X-Blasto-User-Id, X-Blasto-User-Email or both. X-Blasto-User-Name is accepted and not used. Errors: 400 for an invalid bundle or a service call without a user, 401 without a valid session or token, 403 for read-only accounts and cross-site writes, 404 for an unknown user, 405 for other methods and 413 above 262144 bytes. Each call creates a project."
+        },
+        {
           "method": "PATCH", "path": "/api/projects/{projectId}", "auth": "bearer_or_session",
           "request_fields": {"name": {"type": "string"}, "repo": {"type": "string"}},
           "response_fields": {"project": {"type": "object"}},
@@ -769,7 +792,7 @@
         {
           "method": "GET", "path": "/api/projects/{projectId}", "auth": "bearer_or_session",
           "response_fields": {"project": {"type": "object"}},
-          "notes": "Returns an owned or shared project, including an archived project so it can be restored or deleted. The project includes archived_at, or null when active."
+          "notes": "Returns an owned or shared project, including an archived project so it can be restored or deleted. The project includes archived_at, or null when active. An imported project includes handoff."
         },
         {
           "method": "POST", "path": "/api/projects/{projectId}/archive", "auth": "bearer_or_session",

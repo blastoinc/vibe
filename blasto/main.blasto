@@ -7,10 +7,12 @@ import {
 import {
     gate, account, publicBase, route, accountOrigin, session, workspace, csp, locale, denial, legacyOwner, gateOp,
     baseOp, routeOp, accountOriginOp, sessionOp, workspaceOp, localeOp, denialOp, identity, licenseDenial, Preference,
+    returnPath,
 } from "./gateway.blasto";
 import {
     ProjectFacts, projectListed, projectLifecycle, projectLifecycleOp, projectAccess, roleAllows, choiceError,
     authorError, markError, recipientError, step, workspaceRoute,
+    importPolicy, importCaller, projectImport,
 } from "./workspaces.blasto";
 import {
     scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
@@ -82,6 +84,7 @@ function main(op: string, input: string): void {
     if (op === "accountOrigin") console.log(accountOriginOp(input));
     if (op === "session") console.log(sessionOp(input));
     if (op === "workspace") console.log(workspaceOp(input));
+    if (op === "returnPath") console.log(returnPath(input));
     if (op === "locale") console.log(localeOp(input));
     if (op === "csp") console.log(csp(input));
     if (op === "identity") console.log(identity());
@@ -99,6 +102,9 @@ function main(op: string, input: string): void {
     if (op === "markError") console.log(markError(input));
     if (op === "recipientError") console.log(recipientError(input));
     if (op === "workspaceRoute") console.log(workspaceRoute(input));
+    if (op === "importPolicy") console.log(importPolicy());
+    if (op === "importCaller") console.log(importCaller(input));
+    if (op === "projectImport") console.log(projectImport(input));
     // Coding
     if (op === "botsChatJob") console.log(`${botsChatJobOp(input)}`);
     if (op === "codingView") console.log(codingViewOp(input));
@@ -274,6 +280,8 @@ test(legacyOwner("owner") === "chris");
 test(denial("database").status === 503);
 test(denial("unauthorized").status === 401);
 test(denial("forbidden").status === 403);
+test(denial("identity").status === 400);
+test(denial("unknownUser").status === 404);
 test(gate(false, "invalid", true, "/") === "denied");
 test(gate(false, "unavailable", false, "/") === "unavailable");
 test(gate(false, "suspended_unpaid", true, "/") === "unpaid");
@@ -298,26 +306,62 @@ test(publicBase("http:", "test") === "configured");
 test(publicBase("ftp:", "test") === "https");
 test(publicBase("", "localhost") === "local");
 test(publicBase("", "127.0.0.1") === "local");
-test(route("/api/auth/sso/login", "", false, "GET", true, true) === "canonical");
-test(route("/", "", false, "GET", true, true) === "canonical");
-test(route("/vibe/setup.html", "", false, "GET", true, true) === "canonical");
-test(route("/", "", false, "GET", true, false) === "account");
-test(route("/", "", false, "GET", false, true) === "account");
-test(route("/api/auth/sso/login", "", false, "POST", true, true) === "account");
-test(route("/api/auth/sso/login", "", false, "GET", false, true) === "account");
-test(route("/api/projects", "", false, "GET", true, true) === "session");
+test(route("/api/auth/sso/login", "", false, "GET", true, true, false) === "canonical");
+test(route("/", "", false, "GET", true, true, false) === "canonical");
+test(route("/vibe/setup.html", "", false, "GET", true, true, false) === "canonical");
+test(route("/", "", false, "GET", true, false, false) === "account");
+test(route("/", "", false, "GET", false, true, false) === "account");
+test(route("/api/auth/sso/login", "", false, "POST", true, true, false) === "account");
+test(route("/api/auth/sso/login", "", false, "GET", false, true, false) === "account");
+test(route("/api/projects", "", false, "GET", true, true, false) === "session");
+test(route("/api/projects/import", "", false, "POST", true, true, true) === "service");
+test(route("/api/projects/import", "", false, "POST", true, true, false) === "session");
+test(route("/api/projects", "", false, "POST", false, false, true) === "session");
+test(route("/api/projects/import/", "", false, "POST", false, false, true) === "session");
 test(session(true, 503) === "unavailable");
 test(session(false, 503) === "anonymous");
 test(session(true, 401) === "anonymous");
 test(session(false, 200) === "read");
-test(workspace(false, "GET", "/vibe/", "text/html", true, "", "", "a") === "/");
-test(workspace(false, "GET", "/vibe/", "text/html", false, "", "", "a") === "/");
-test(workspace(false, "GET", "/api/projects", "text/html", true, "", "", "a") === "unauthorized");
-test(workspace(false, "POST", "/", "text/html", false, "cross-site", "", "a") === "unauthorized");
-test(workspace(true, "POST", "/", "", false, "cross-site", "a", "a") === "forbidden");
-test(workspace(true, "DELETE", "/", "", false, "", "b", "a") === "forbidden");
-test(workspace(true, "HEAD", "/", "", false, "cross-site", "b", "a") === "workspace");
-test(workspace(true, "PUT", "/", "", false, "", "a", "a") === "workspace");
+test(workspace(false, "GET", "/vibe/", "", "text/html", true, "", "", "a") === "/");
+test(workspace(false, "GET", "/vibe/", "", "text/html", false, "", "", "a") === "/");
+test(workspace(false, "GET", "/api/projects", "", "text/html", true, "", "", "a") === "unauthorized");
+test(workspace(false, "POST", "/", "", "text/html", false, "cross-site", "", "a") === "unauthorized");
+test(workspace(true, "POST", "/", "", "", false, "cross-site", "a", "a") === "forbidden");
+test(workspace(true, "DELETE", "/", "", "", false, "", "b", "a") === "forbidden");
+test(workspace(true, "HEAD", "/", "", "", false, "cross-site", "b", "a") === "workspace");
+test(workspace(true, "PUT", "/", "", "", false, "", "a", "a") === "workspace");
+test(workspace(false, "GET", "/vibe/index.html", "?project=a-1", "text/html", true, "", "", "a") === "/?next=%2Fvibe%2Findex.html%3Fproject%3Da-1");
+test(workspace(false, "GET", "/vibe/workspace/", "?project=a-1", "text/html", false, "", "", "a") === "/?next=%2Fvibe%2Fworkspace%2F%3Fproject%3Da-1");
+test(workspace(false, "GET", "/vibe/index.html", "?project=//evil.com", "text/html", true, "", "", "a") === "/");
+test(workspace(false, "GET", "//evil.com", "", "text/html", true, "", "", "a") === "/");
+test(workspace(false, "GET", "/api/projects", "?project=a-1", "text/html", true, "", "", "a") === "unauthorized");
+test(returnPath("/vibe/index.html?project=a-1") === "/vibe/index.html?project=a-1");
+test(returnPath("/vibe/?project=a-1&locale=es") === "/vibe/?project=a-1&locale=es");
+test(returnPath("/vibe/settings.html") === "/vibe/settings.html");
+test(returnPath("") === "");
+test(returnPath("/") === "");
+test(returnPath("/vibe") === "");
+test(returnPath("//evil.com") === "");
+test(returnPath("//evil.com/vibe/") === "");
+test(returnPath("https://evil.com") === "");
+test(returnPath("https://evil.com/vibe/") === "");
+test(returnPath("javascript:alert(1)") === "");
+test(returnPath("/\\evil.com") === "");
+test(returnPath("/vibe//evil.com") === "");
+test(returnPath("/vibe/../api/projects") === "");
+test(returnPath("/vibe/%2e%2e/api") === "");
+test(returnPath("/vibe/\\evil.com") === "");
+test(returnPath("/vibe/index.html#x") === "");
+test(returnPath("/vibe/ x") === "");
+test(returnPath("/vibe/?next=/vibe/") === "");
+test(returnPath("/vibe/?user_id=a") === "");
+test(returnPath("/vibe/?project") === "");
+test(returnPath("/vibe/?project=") === "");
+test(returnPath("/vibe/?project=a=b") === "");
+test(returnPath("/vibe/?project=a?b") === "");
+test(returnPath("/vibe/?project=https://evil.com") === "");
+test(returnPath("/vibe/?") === "");
+test(returnPath("/api/auth/logout") === "");
 test(csp("account").includes("frame-ancestors 'none'") === true);
 test(csp("turnstile").includes("challenges.cloudflare.com") === true);
 test(csp("workspace") === "img-src 'self' data:");
@@ -398,6 +442,26 @@ test(workspaceRoute(sample("method=POST|resource=projects|id=p|section=shares"))
 test(workspaceRoute(sample("method=PATCH|resource=projects|id=p|section=activity|item=e|action=mark")) === step("mark", "collaborator", 200));
 test(workspaceRoute(sample("method=PUT|resource=projects|id=p|section=")) === step("", "", 405));
 test(workspaceRoute(sample("method=GET|resource=projects|id=p|section=|extra=true")) === step("", "", 404));
+test(workspaceRoute(sample("method=POST|resource=projects|id=import|section=")) === step("import", "", 201));
+test(workspaceRoute(sample("method=GET|resource=projects|id=import|section=")) === step("import", "", 405));
+test(workspaceRoute(sample("method=DELETE|resource=projects|id=import|section=")) === step("import", "", 405));
+test(workspaceRoute(sample("method=POST|resource=projects|id=import|section=archive")) === step("", "", 404));
+test(importCaller(sample("signedIn=true")) === "session");
+test(importCaller(sample("signedIn=false|id=true|byId=true")) === "unauthorized");
+test(importCaller(sample("serviceTokenValid=true|signedIn=true")) === "identity");
+test(importCaller(sample("serviceTokenValid=true|id=true|email=true|byId=true|byEmail=true")) === "id");
+test(importCaller(sample("serviceTokenValid=true|id=true|email=true|byId=false|byEmail=true")) === "email");
+test(importCaller(sample("serviceTokenValid=true|id=true|email=true")) === "unknownUser");
+test(projectImport("{\"/api_version\":\"s1:1\",\"/project\":\"o2\",\"/project/title\":\"s4:Shop\",\"/markdown\":\"s6:# Shop\"}") === "{\"problem\":\"\",\"source\":\"pulse\",\"keep\":[]}");
+test(projectImport("{\"/api_version\":\"s1:1\",\"/project\":\"o2\",\"/project/title\":\"s4:Shop\",\"/markdown\":\"s6:# Shop\",\"/project/worksheets\":\"a0\",\"/worksheets_objects\":\"t\",\"/project/id\":\"s1:o\",\"/project/research\":\"z\",\"/project/workspace_id\":\"s1:w\"}") === "{\"problem\":\"\",\"source\":\"pulse\",\"keep\":[\"id\",\"worksheets\"]}");
+test(projectImport("{\"/api_version\":\"i1\",\"/project\":\"o2\",\"/project/title\":\"s4:Shop\",\"/markdown\":\"s6:# Shop\"}") === "{\"problem\":\"import.version\",\"source\":\"pulse\",\"keep\":[]}");
+test(projectImport("{\"/api_version\":\"s1:1\",\"/project\":\"a0\",\"/project/title\":\"s4:Shop\",\"/markdown\":\"s6:# Shop\"}") === "{\"problem\":\"import.project\",\"source\":\"pulse\",\"keep\":[]}");
+test(projectImport("{\"/api_version\":\"s1:1\",\"/project\":\"o2\",\"/project/title\":\"s1: \",\"/markdown\":\"s6:# Shop\"}") === "{\"problem\":\"import.title\",\"source\":\"pulse\",\"keep\":[]}");
+test(projectImport("{\"/api_version\":\"s1:1\",\"/project\":\"o2\",\"/project/title\":\"s4:Shop\"}") === "{\"problem\":\"import.markdown\",\"source\":\"pulse\",\"keep\":[]}");
+test(projectImport("{\"/api_version\":\"s1:1\",\"/project\":\"o2\",\"/project/title\":\"s4:Shop\",\"/markdown\":\"s0:\"}") === "{\"problem\":\"import.markdown\",\"source\":\"pulse\",\"keep\":[]}");
+test(projectImport("{\"/api_version\":\"s1:1\",\"/project\":\"o2\",\"/project/title\":\"s4:Shop\",\"/markdown\":\"s6:# Shop\",\"/project/summary\":\"i1\"}") === "{\"problem\":\"import.fields\",\"source\":\"pulse\",\"keep\":[]}");
+test(projectImport("{\"/api_version\":\"s1:1\",\"/project\":\"o2\",\"/project/title\":\"s4:Shop\",\"/markdown\":\"s6:# Shop\",\"/project/worksheets\":\"a1\",\"/worksheets_objects\":\"f\"}") === "{\"problem\":\"import.fields\",\"source\":\"pulse\",\"keep\":[]}");
+test(projectImport("{\"/api_version\":\"s1:1\",\"/project\":\"o2\",\"/project/title\":\"s4:Shop\",\"/markdown\":\"s6:# Shop\",\"/project/research\":\"a0\"}") === "{\"problem\":\"import.fields\",\"source\":\"pulse\",\"keep\":[]}");
 
 // Coding
 test(codingRoute(sample("method=POST|path=jobs/t1/pause")) === `{"found":true,"query":["project"],"fields":[],"sync":"jobs"}`);

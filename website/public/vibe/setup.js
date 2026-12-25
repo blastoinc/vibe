@@ -104,7 +104,10 @@ function on(id, fn, event = "click") {
   });
 }
 const links = new URLSearchParams(location.hash.slice(1));
-const ssoError = new URLSearchParams(location.search).get("sso_error");
+const query = new URLSearchParams(location.search);
+const ssoError = query.get("sso_error");
+// The page a signed-out visitor asked for. Never follow it directly: only return_path, the server's checked answer.
+const next = query.has("next") ? "?next=" + encodeURIComponent(query.get("next")) : "";
 if (!location.hash.startsWith("#help/")) history.replaceState(null, "", location.pathname + location.search);
 const fields = el("access").elements;
 const actions = { login: copy("signup.login"), signup: copy("signup.signup"), "forgot-password": copy("signup.forgotRequest"),
@@ -246,7 +249,8 @@ async function deliveryStatus() {
 }
 async function load() {
   el("retry").hidden = true;
-  const { user, ownerNeeded, help_scope, turnstile_site_key, sso_enabled, sso_logout_url, password_reset_url } = await api("auth/me");
+  const { user, ownerNeeded, help_scope, turnstile_site_key, sso_enabled, sso_logout_url, password_reset_url,
+    return_path } = await api("auth/me" + next);
   sso = sso_enabled === true;
   passwordResetUrl = typeof password_reset_url === "string" ? password_reset_url : "";
   signedInUser = user;
@@ -254,6 +258,7 @@ async function load() {
   window.dispatchEvent?.(new Event("vibe-auth"));
   if (!user) {
     try { await mountTurnstile(turnstile_site_key); } catch { turnstileKey = ""; }
+    if (return_path) el("ssoLogin").href = "/api/auth/sso/login?next=" + encodeURIComponent(return_path);
     show(ownerNeeded ? "signup" : "login");
     if (sso && ssoError) {
       if (sso_logout_url) el("ssoOtherLink").href = sso_logout_url;
@@ -262,6 +267,7 @@ async function load() {
     }
     return;
   }
+  if (return_path && !ssoError) return location.replace(return_path);
   el("auth").hidden = true;
   el("identity").textContent = [user.email, translatedValue("setup.role." + user.role, lang, user.role),
     copy(user.verified ? "setup.verified" : "setup.unverified")].join(" · ");

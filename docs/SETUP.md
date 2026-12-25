@@ -157,6 +157,31 @@ curl -fsS "$VIBE_URL/api/notifications/email" \
 
 Use `bot_activity` or `worker_health` for the other events. The recipient can disable each category under **Email notifications**. Security alerts and password resets always remain enabled. The endpoint skips unverified or opted-out recipients. Heartbeat expiry alone does not generate mail.
 
+### Import projects from Blasto Pulse
+
+Blasto Pulse sends an opportunity to `POST /api/projects/import`. Generate a long random
+secret and set it as `VIBE_API_TOKEN` in both Vibe and Pulse. On the Worker, store it with
+`npx wrangler secret put VIBE_API_TOKEN` and the configuration you deploy. Keep it out of
+browsers and apps. Without it only signed-in accounts can import.
+
+```sh
+curl -fsS "$VIBE_URL/api/projects/import" \
+  -H "Authorization: Bearer $VIBE_API_TOKEN" \
+  -H 'X-Blasto-User-Id: USER_ID' -H 'X-Blasto-User-Email: member@example.org' \
+  -H 'Content-Type: application/json' \
+  -d '{"api_version":"1","project":{"title":"Shop"},"markdown":"# Shop"}'
+```
+
+The caller must send a user ID, an email or both. Vibe looks for the ID first and then for the
+email. The person needs a Vibe account. An unknown user gets 404 and nothing is created. The
+token can import for any account, so give it only to Pulse. It opens no other route.
+
+Vibe replies with 201, `project_id` and a `url` that opens the project. The Markdown appears as
+the project's starter brief. `GET /api/projects/:id` returns worksheets and research under
+`handoff`. A bundle can hold up to 256 KB. Each call creates a new project, so check Vibe before
+sending a bundle again. When Core offers Trust & Guardrails, the named account must be verified
+and needs its own Core access, as for other changes.
+
 ## 6. Pair a mobile client
 
 In a compatible Flutter client from `vibe-mobile`, select the Vibe HTTPS origin and sign in. For `bots-mobile`, use the Bots origin and configure its Vibe integration separately if supported. Check discovery for `mobile_sessions` before using this flow. Existing client builds without this capability need no change to keep using their existing service.

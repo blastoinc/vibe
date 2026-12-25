@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import { createHash, generateKeyPairSync, sign as signBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { createVibe } from "./server.mjs";
 import { accounts } from "./accounts.mjs";
 import { createVibeServer } from "./vibe-server.mjs";
@@ -167,6 +175,88 @@ test("sign-in uses PKCE, state and nonce and creates a session tied to Core", as
   await app(callback + other.query.state, { status: 409, cookie: other.state });
 });
 
+test("sign-in returns to the checked page the visitor asked for", async () => {
+  const { app, idp, signIn, open } = await setup();
+  const page = "/vibe/index.html?project=a-1";
+  const asked = "?next=" + encodeURIComponent(page);
+  const start = async (query, name = "dev") => {
+    const login = await app("/api/auth/sso/login" + query, { status: 302 });
+    const params = Object.fromEntries(new URL(login.headers.get("location")).searchParams);
+    idp.codes.code = { sid: open(name), ...params };
+    return { path: "/api/auth/sso/callback?code=code&state=" + params.state, cookie: login.cookies[0].split(";")[0] };
+  };
+  const { path, cookie } = await start(asked);
+  assert.equal((await app(path, { status: 302, cookie })).headers.get("location"), page);
+  // A refusal keeps the page for the next attempt.
+  const refused = await start(asked, "stranger");
+  assert.equal((await app(refused.path, { status: 302, cookie: refused.cookie, accept: "text/html" })).headers.get("location"),
+    "/?sso_error=ACCESS_DENIED&next=" + encodeURIComponent(page));
+
+  const session = (await signIn("dev")).cookie;
+  for (const headers of [{}, { cookie: session }]) {
+    assert.equal((await app("/api/auth/me" + asked, headers)).data.return_path, page);
+    assert.ok(!("return_path" in (await app("/api/auth/me", headers)).data));
+  }
+  for (const target of ["//evil.com", "https://evil.com", "javascript:alert(1)", "/\\evil.com", "/vibe//evil.com",
+    "/vibe/../api/projects", "/vibe/%2e%2e/", "/vibe/?project=//evil.com", "/api/auth/logout", "/vibe/\r\nX: 1", "\0"]) {
+    const query = "?next=" + encodeURIComponent(target);
+    assert.ok(!("return_path" in (await app("/api/auth/me" + query)).data), target);
+    const attempt = await start(query);
+    assert.equal(attempt.cookie.split(".").length, 3, target);
+    assert.equal((await app(attempt.path, { status: 302, cookie: attempt.cookie })).headers.get("location"), "/", target);
+    // The cookie is checked too.
+    const { path, cookie } = await start("");
+    const changed = cookie + "." + Buffer.from(target).toString("base64url");
+    assert.equal((await app(path, { status: 302, cookie: changed })).headers.get("location"), "/", target);
+  }
+});
+
+test("the Docker launcher keeps a project link through sign-in", async t => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const admin = createServer((req, res) => {
+    const time = hours => new Date(Date.now() + hours * 3600000).toISOString();
+    const payload = encode({ plan: "team", issuedAt: time(-1), nextCheckInAt: time(1), expires_at: null, offlineGraceHours: 72,
+      state: "active", access: "active", entitlements: { products: ["vibe"] } });
+    res.end(JSON.stringify({ ok: true, signed: payload + "." + signBytes(null, Buffer.from(payload), privateKey).toString("base64url") }));
+  }).listen(0, "127.0.0.1");
+  const spare = createServer().listen(0, "127.0.0.1");
+  await Promise.all([once(admin, "listening"), once(spare, "listening")]);
+  const port = spare.address().port;
+  await new Promise(resolve => spare.close(resolve));
+  const dir = mkdtempSync(join(tmpdir(), "vibe-docker-"));
+  const child = spawn(process.execPath, [fileURLToPath(new URL("docker-entry.mjs", import.meta.url))], { cwd: dir, stdio: "ignore",
+    env: { PATH: process.env.PATH, PORT: port, BLASTO_LOCAL_MODE: "true", BLASTO_LICENSE_KEY: "test", CORE_SSO_URL: core,
+      BLASTO_ADMIN_URL: "http://127.0.0.1:" + admin.address().port, VIBE_DB: join(dir, "accounts.json"),
+      VIBE_STATE: join(dir, "state.json"), VIBE_URL: "http://localhost:" + port,
+      LICENSE_ED25519_PUBLIC_KEY: publicKey.export({ type: "spki", format: "der" }).toString("base64url") } });
+  t.after(async () => {
+    if (child.exitCode === null) {
+      child.kill();
+      await once(child, "exit");
+    }
+    admin.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const visit = async (path, host = "localhost") => (await fetch("http://" + host + ":" + port + path,
+    { headers: { Accept: "text/html" }, redirect: "manual" })).headers.get("location");
+  for (let attempt = 0; ; attempt++) {
+    // A signed-out visit may start a silent Core check (302), which still means the launcher is up.
+    if (await fetch("http://localhost:" + port + "/", { redirect: "manual" }).then(response => response.status < 500, () => false)) break;
+    assert.ok(attempt < 100 && child.exitCode === null, "The launcher did not start");
+    await sleep(100);
+  }
+  const page = "/vibe/index.html?project=a-1";
+  const next = "?next=" + encodeURIComponent(page);
+  assert.equal(await visit(page), "/" + next);
+  assert.equal(await visit("/vibe/"), "/");
+  // Since the silent Core SSO change, / on another host moves to the public address, so this lands on /.
+  assert.equal(await visit("//evil.com"), "http://localhost:" + port + "/");
+  assert.equal(await visit("/vibe/?project=//evil.com"), "/");
+  // Sign-in moves to the public address first and takes the page along.
+  assert.equal(await visit("/api/auth/sso/login" + next, "127.0.0.1"), "http://localhost:" + port + "/api/auth/sso/login" + next);
+  assert.ok((await visit("/api/auth/sso/login" + next)).startsWith(core + "/authorize?"));
+});
+
 test("a tampered token or a missing role is refused", async () => {
   const { app, idp, authorize, signIn, me } = await setup();
   const attempt = async (name, status, headers) => {
@@ -206,6 +296,24 @@ test("viewers can read but not change workspaces or coding", async () => {
   Object.assign(idp.users.dev, { app_role: "viewer", permissions: roles.viewer });
   wait(15000);
   await workspace("/api/projects", { ...dev, body: { name: "Two" }, status: 403 });
+});
+
+test("a service imports for a Core account without asking Core about its token", async () => {
+  const { idp, workspace, signIn, state } = await setup({ VIBE_API_TOKEN: "service-secret" });
+  await signIn("dev");
+  await signIn("viewer");
+  idp.down = true;
+  const calls = idp.calls.length;
+  const { email, core_sub } = state().users[0];
+  const body = { api_version: "1", project: { title: "Shop" }, markdown: "Plan" };
+  const send = (headers, status) => workspace("/api/projects/import", { body, status,
+    Authorization: "Bearer service-secret", ...headers });
+  const { data } = await send({ "X-Blasto-User-Id": core_sub }, 201);
+  assert.equal(data.project.owner_user_id, email);
+  await send({ "X-Blasto-User-Id": core_sub, Authorization: "Bearer wrong" }, 401);
+  const viewer = state().users.find(user => user.role === "viewer");
+  assert.equal((await send({ "X-Blasto-User-Id": viewer.core_sub }, 403)).data.code, "READ_ONLY");
+  assert.equal(idp.calls.length, calls);
 });
 
 test("schedules follow Core sign-in and per-app permissions", async () => {

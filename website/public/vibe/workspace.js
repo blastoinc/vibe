@@ -226,4 +226,5 @@ byId("confirmDelete").onclick = () => {
     await run(() => load());
   }, byId("confirmDelete"), word("deleted"));
 };
-run(() => load());
+// Imports link to /vibe/index.html?project=ID.
+run(() => load(params.get("project")));

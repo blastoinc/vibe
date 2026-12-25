@@ -12,7 +12,7 @@ input:not([type]) { flex: 1 1 12rem }
 aside nav button { width: 100%; text-align: left; border: none; background: transparent }
 aside [aria-current=true] { background: var(--blasto-module-soft); color: var(--blasto-module-accent-text); box-shadow: inset 3px 0 var(--blasto-module-accent) }
 .entry { border-top: 1px solid var(--blasto-line); padding-top: 16px; margin-top: 16px }
-.entry p { white-space: pre-wrap }
+.entry p, #starterBrief { white-space: pre-wrap; overflow-wrap: anywhere }
 .bot { background: var(--blasto-info-bg); color: var(--blasto-info-text) }
 .human { background: var(--blasto-success-bg); color: var(--blasto-success-text) }
 .bot, .human { padding: 3px 7px; border-radius: 6px; margin-right: 8px; font-size: 13px; font-weight: 650 }

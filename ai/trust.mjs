@@ -93,7 +93,8 @@ export async function discoveryWithTrust(data, options = {}) {
 
 async function client(headers, options) {
   const env = options.env ?? process.env;
-  const user = await sessionUser(headers, options.database, env, options.send);
+  // A trusted service has no session. The host passes the stored account it acts for.
+  const user = options.account ?? await sessionUser(headers, options.database, env, options.send);
   if (!user) throw new TrustError(401, "unauthorized");
   if (!user.verified) throw new TrustError(403, "forbidden");
   let token, bot, userId;

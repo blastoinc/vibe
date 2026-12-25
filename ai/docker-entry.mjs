@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { protect } from "./licensing.mjs";
 import { createVibe } from "./server.mjs";
-import { accounts, createVibeServer } from "./vibe-server.mjs";
+import { accounts, createVibeServer, publicOrigin, serviceTokenValid } from "./vibe-server.mjs";
 import { fileDocument } from "./coding.mjs";
 import { openDatabase } from "./database.mjs";
 import { ssoEnabled } from "./core-sso.mjs";
@@ -16,14 +16,6 @@ import { decide } from "../blasto/policy.mjs";
 const SWITCHER_PAGES = new Set([...Array.from(switcherAssets.keys(), name => "/vibe/" + name),
   ...Array.from(switcherAssets.keys()).filter(name => name.startsWith("repo-icons/")).map(name => "/" + name)]);
 const hostName = () => process.env.BLASTO_LOCAL_MODE === "true" ? "127.0.0.1" : process.env.VIBE_HOST || "127.0.0.1";
-
-function publicOrigin(req, env) {
-  const configured = URL.parse(env.VIBE_URL || "");
-  const host = req.headers.host || "127.0.0.1";
-  const base = decide("base", { protocol: configured?.protocol ?? "", hostname: host.split(":")[0] });
-  if (base === "configured") return configured.origin;
-  return (base === "local" ? "http://" : "https://") + host;
-}
 
 async function listen(server) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -83,6 +75,7 @@ async function withCoreSignIn() {
   });
   const workspaceServer = createVibeServer(file, {
     env,
+    publicOrigin: req => req.headers["x-blasto-public-origin"],
     document: database ? await database.document("workspace", stored(file)) : undefined,
     database: () => accounts({ text: accountsDoc ? accountsDoc.text : stored(accountsFile) }, Date.now, true),
     coding: database ? {
@@ -99,7 +92,8 @@ async function withCoreSignIn() {
       const url = new URL(req.url, "http://" + (req.headers.host || "localhost"));
       const origin = publicOrigin(req, env);
       const route = decide("route", { path: url.pathname, method: req.method, sso: true, asset: SWITCHER_PAGES.has(url.pathname),
-        view: url.searchParams.get("view") ?? "", moved: new URL(origin).host !== url.host });
+        view: url.searchParams.get("view") ?? "", moved: new URL(origin).host !== url.host,
+        serviceTokenValid: serviceTokenValid(req.headers.authorization, env) });
       if (route === "canonical") {
         res.writeHead(302, { Location: origin + url.pathname + url.search, "Cache-Control": "no-store" });
         return res.end();
@@ -108,6 +102,11 @@ async function withCoreSignIn() {
       const site = req.headers.origin && URL.parse(req.headers.origin);
       if (decide("accountOrigin", { origin: site?.host ?? "", host: url.host }) === "canonical") extra.origin = new URL(canonical).origin;
       if (route === "account") return await proxy(req, res, accountPort, extra);
+      const identity = catalog("identity");
+      // The workspace server checks the token again and finds the account that the service names.
+      if (route === "service") {
+        return await proxy(req, res, workspacePort, { ...extra, [identity.workspace]: identity.id });
+      }
 
       const me = await fetch("http://127.0.0.1:" + accountPort + "/api/auth/me", { headers: {
         cookie: req.headers.cookie || "", authorization: req.headers.authorization || "",
@@ -119,7 +118,7 @@ async function withCoreSignIn() {
         return res.end(await me.text());
       }
       const user = session === "read" ? (await me.json().catch(() => null))?.user : null;
-      const action = decide("workspace", { signedIn: !!user, method: req.method, path: url.pathname, sso: true,
+      const action = decide("workspace", { signedIn: !!user, method: req.method, path: url.pathname, query: url.search, sso: true,
         accept: req.headers.accept ?? "", site: req.headers["sec-fetch-site"] ?? "", host: url.host,
         origin: site ? site.host || "invalid origin" : "" });
       if (action.startsWith("/")) {
@@ -134,10 +133,8 @@ async function withCoreSignIn() {
         res.writeHead(403, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ ok: false, error: "Cross-site write denied" }));
       }
-      const identity = catalog("identity");
       extra[identity.user] = user.email;
       extra[identity.workspace] = identity.id;
-      extra["x-blasto-public-origin"] = "";
       await proxy(req, res, workspacePort, extra);
     } catch {
       if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json" });

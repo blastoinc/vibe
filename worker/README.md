@@ -88,11 +88,14 @@ Durable Object does not trust them from visitors:
 - The sign-in and setup pages, their scripts, and the account API (`/api/auth/*` and related
   setup routes) are public and handled by the account server.
 - Every other request needs a valid Vibe session, from the `vibe` cookie or a Bearer token.
-  Pages redirect to the sign-in page. API calls get 401.
+  Pages redirect to the sign-in page, which returns to the requested `/vibe/` page afterwards.
+  Blasto checks that address, so it never leads to another site. API calls get 401.
 - For a signed-in request, the Durable Object removes any client identity and sets
   `X-Blasto-User-Id` to the signed-in account email and `X-Blasto-Workspace-Id` to `default`.
+- `POST /api/projects/import` also accepts `VIBE_API_TOKEN` as the Bearer token. The workspace
+  server checks it again and finds the account named in `X-Blasto-User-Id` or `X-Blasto-User-Email`.
 - Writes from another site are rejected.
-- The first time the owner signs in, projects saved earlier under the legacy name `chris` are
+- On the owner's first request, also after a service import, projects saved earlier under the legacy name `chris` are
   moved to the owner's email.
 
 The first account is the owner. Creating it needs the `VIBE_OWNER_KEY` secret and an invite
