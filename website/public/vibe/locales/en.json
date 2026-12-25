@@ -1021,6 +1021,7 @@
   "coding.composer_placeholder": "Describe the change, paste a spec, or ask Vibe to continue…",
   "coding.composer_hint": "Enter queues the work. Use the controls to choose the kind, model and repository.",
   "settings.back": "Back to Coding",
+  "settings.back_to_settings": "Back to Settings",
   "settings.projects": "Projects & repos",
   "settings.projects_help": "Group repositories into projects and choose where tasks run.",
   "settings.machines": "Machines & workers",

@@ -91,6 +91,80 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("coding.html"), /id="app-switcher"/);
 });
 
+test("mobile Settings switches between the list and a single linked panel", () => {
+  const html = read("settings.html");
+  assert.match(html, /class="scontent">\s*<button type="button"[^>]*data-copy="settings.back_to_settings"/);
+  assert.equal(t("settings.back_to_settings", "en"), "Back to Settings");
+  assert.equal(t("settings.back_to_settings", "es"), "Volver a Configuración");
+  const css = read("settings.css");
+  assert.match(css, /\.settings-back \{ display: none;/);
+  assert.match(css, /@media \(max-width: 900px\)[\s\S]*\.has-detail \.snav,\s*\.settings-shell:not\(\.has-detail\) \.scontent \{ display: none;/);
+
+  const location = new URL("file:///settings.html?locale=es#machines");
+  const events = {};
+  const addEventListener = (name, handler) => { events[name] = handler; };
+  const mobile = { matches: true, addEventListener };
+  let focused, detail;
+  const items = [...html.matchAll(/data-section="(\w+)"/g)].map(([, section]) => ({
+    dataset: { section }, setAttribute(name, value) { this[name] = value; }, focus() { focused = this; }
+  }));
+  const panels = [...html.matchAll(/data-panel="(\w+)"/g)].map(([, panel]) => ({ dataset: { panel } }));
+  const visible = () => panels.filter(panel => !panel.hidden).map(panel => panel.dataset.panel);
+  const back = { focus() { focused = this; } };
+  const content = {};
+  const nodes = { ".settings-back": back, ".scontent": content,
+    ".settings-shell": { classList: { toggle(name, value) { detail = value; } } },
+    "[data-section]": items, "[data-panel]": panels };
+  const document = { querySelector: key => nodes[key] || {}, querySelectorAll: key => nodes[key] || [] };
+  const history = {
+    replaceState(state, title, path) { this.state = state; location.href = new URL(path, location); },
+    pushState(state, title, path) { this.previous = location.href; this.replaceState(state, title, path); },
+    back() {
+      this.next = location.href;
+      this.replaceState(null, "", this.previous);
+      events.popstate();
+    }
+  };
+  runInNewContext(read("settings.js").replace(/^import .*$/gm, ""), {
+    window: { matchMedia: () => mobile, addEventListener }, document, history, location, browserLanguage: () => "es"
+  });
+  assert.deepEqual(visible(), ["machines"]);
+  back.onclick();
+  assert.equal(location.href, "file:///settings.html?locale=es");
+  assert.equal(detail, false);
+  for (const item of items) {
+    content.scrollTop = 300;
+    item.onclick();
+    assert.equal(detail, true);
+    assert.equal(item["aria-current"], true);
+    assert.equal(location.hash, "#" + item.dataset.section);
+    assert.deepEqual(visible(), [item.dataset.section]);
+    assert.equal(content.scrollTop, 0);
+    assert.equal(focused, back);
+    back.onclick();
+    assert.equal(detail, false);
+    assert.equal(location.hash, "");
+    assert.equal(focused, item);
+  }
+  location.href = history.next;
+  events.popstate();
+  assert.deepEqual(visible(), ["license"]);
+  location.hash = "#unknown";
+  events.hashchange();
+  assert.equal(detail, false);
+  mobile.matches = false;
+  events.change();
+  assert.deepEqual(visible(), ["projects"]);
+  history.previous = null;
+  items[1].onclick();
+  assert.equal(history.previous, null);
+  assert.equal(location.hash, "#machines");
+  mobile.matches = true;
+  events.change();
+  assert.equal(detail, true);
+  assert.deepEqual(visible(), ["machines"]);
+});
+
 test("every screen loads the synchronous theme script before styles, including recovery", () => {
   for (const file of [...readdirSync(web).filter(file => file.endsWith(".html")), "../../../ai/settings.html"]) {
     const html = read(file);

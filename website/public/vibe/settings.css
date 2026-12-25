@@ -121,10 +121,17 @@ body.settings-app :where(.primary, form > button:not([type=button])) {
 }
 html[data-theme="dark"] body.settings-app :where(.primary, form > button:not([type=button])) { color: #0b0c10; }
 [hidden] { display: none !important; }
+.settings-back { display: none; }
 @media (max-width: 900px) {
   .settings-shell { flex-direction: column; }
-  .snav { width: 100%; border-right: 0; border-bottom: 1px solid var(--studio-line); }
+  .settings-shell.has-detail .snav,
+  .settings-shell:not(.has-detail) .scontent { display: none; }
+  .snav { flex: 1; overflow: auto; width: 100%; border-right: 0; }
+  .sitem { min-height: 44px; }
+  .settings-back { display: block; margin-bottom: 16px; }
   .scontent { padding: 16px; }
+  /* Keep the back button in view on native fragment navigation. */
+  #license { scroll-margin-top: 6rem; }
   .dz, fieldset { grid-template-columns: 1fr; }
   .drow + .drow { border-left: 0; border-top: 1px solid var(--studio-line2); }
 }
