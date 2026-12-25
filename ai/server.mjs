@@ -14,8 +14,8 @@ import { timingSafeEqual } from "node:crypto";
 import { accounts, digest, lifetimes, passwordHash, preferences, secret } from "./accounts.mjs";
 import { catalog, allows, ask, holds, plain, verdict } from "../blasto/facts.mjs";
 import { autoCookie, cookieNamed, handleBackchannelLogout, handleCallback, localCookie, logoutUrl, passwordLogin, readOnly,
-  revokeAndLogout, sessionCookie, skipCookie, ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath, ssoSetupError, ssoUser,
-  startLogin, stateCookie, tokenSession } from "./core-sso.mjs";
+  returnPath, revokeAndLogout, savedReturnPath, sessionCookie, skipCookie, ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath,
+  ssoSetupError, ssoUser, startLogin, stateCookie, tokenSession } from "./core-sso.mjs";
 import { databaseSetup, openDatabase } from "./database.mjs";
 import { createMailer } from "./email.mjs";
 
@@ -170,7 +170,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
     res.end();
   }
   async function route(req, res) {
-    const { action, managed } = JSON.parse(plain("accountRoute", req.method + " " + req.url));
+    const { action, managed } = JSON.parse(plain("accountRoute", req.method + " " + req.url.split("?")[0]));
     const body = await input(req);
     const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     const cookie = req.headers.cookie?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
@@ -182,10 +182,12 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
     if (action === "me") {
       const user = await signedIn();
       if (user) void acknowledgeSignedIn({ env, send: sendCore }, user.email);
+      const next = returnPath(req);
       return { ...discovery, ...ssoDiscovery(env), help_scope: user ? helpScope(user) : null,
         ownerNeeded: !sso && !state.users.length,
         turnstile_site_key: turnstileConfig(env).siteKey || null,
         ...(sso && { sso_logout_url: logoutUrl(env, base) }),
+        ...(next && { return_path: next }),
         user: user ? publicUser(user) : null };
     }
     // Core creates accounts and changes passwords while it handles sign-in.
@@ -428,7 +430,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
         if (!req.url.startsWith(ssoPath) || req.method !== "GET" || !req.headers.accept?.includes("text/html")) {
           return res.end(JSON.stringify(failure));
         }
-        res.writeHead(302, { Location: ssoSetupError(error.code), "Cache-Control": "no-store" });
+        res.writeHead(302, { Location: ssoSetupError(error.code, returnPath(req) || savedReturnPath(req)), "Cache-Control": "no-store" });
         return res.end();
       }
       if (error.signupError) {

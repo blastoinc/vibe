@@ -1,5 +1,7 @@
 // Request routing and access rules for both Cloudflare Workers and the Docker launcher.
 // Only verified license facts cross the boundary. No keys, tokens or request bodies.
+import { alnum, madeOf, part, partCount, plainId } from "./facts.blasto";
+
 export function gate(valid: boolean, status: string, gateway: boolean, path: string): string {
     if (!valid) {
         if (status === "unavailable") return "unavailable";
@@ -51,11 +53,33 @@ export function session(sso: boolean, status: u32): string {
     return status >= 200 && status < 300 ? "read" : "anonymous";
 }
 
-export function workspace(signedIn: boolean, method: string, path: string, accept: string, sso: boolean,
+/// The Vibe page to open after sign-in, or nothing when the address is not safe to follow. Only a plain
+/// path below /vibe/ with known parameters passes, so it can never lead to another site or run a script.
+export function returnPath(address: string): string {
+    if (address.length > 512 || partCount(address, "?") > 2) { return ""; }
+    const path = part(address, "?", 0);
+    if (!path.startsWith("/vibe/") || !madeOf(path, alnum() + "/_.-")) { return ""; }
+    if (path.includes("//") || path.includes("..")) { return ""; }
+    if (!address.includes("?")) { return address; }
+    const fields: string[] = part(address, "?", 1).split("&");
+    const known = ["project", "locale", "preferred_language"];
+    const safe = fields.every(field => partCount(field, "=") === 2 && known.includes(part(field, "=", 0)) &&
+        plainId(part(field, "=", 1)));
+    return safe ? address : "";
+}
+
+/// Where a signed-out page visit goes. Sign-in opens the workspace by itself, so /vibe/ needs no return path.
+export function signIn(address: string): string {
+    const next = returnPath(address);
+    if (next === "" || next === "/vibe/") { return "/"; }
+    return "/?next=" + next.replaceAll("/", "%2F").replaceAll("?", "%3F").replaceAll("=", "%3D").replaceAll("&", "%26");
+}
+
+export function workspace(signedIn: boolean, method: string, path: string, query: string, accept: string, sso: boolean,
                    site: string, origin: string, host: string): string {
     if (!signedIn) {
         if (method === "GET" && accept.includes("text/html") && !path.startsWith("/api/")) {
-            return "/";
+            return signIn(path + query);
         }
         return "unauthorized";
     }
@@ -106,7 +130,7 @@ export interface Route {
 export interface Hosts { origin: string; host: string; }
 export interface Session { sso: boolean; status: u32; }
 export interface Workspace {
-    signedIn: boolean; method: string; path: string; accept: string; sso: boolean;
+    signedIn: boolean; method: string; path: string; query: string; accept: string; sso: boolean;
     site: string; origin: string; host: string;
 }
 
@@ -136,7 +160,7 @@ export function sessionOp(input: string): string {
 }
 export function workspaceOp(input: string): string {
     const w: Workspace = JSON.parse(input);
-    return workspace(w.signedIn, w.method, w.path, w.accept, w.sso, w.site, w.origin, w.host);
+    return workspace(w.signedIn, w.method, w.path, w.query, w.accept, w.sso, w.site, w.origin, w.host);
 }
 export function localeOp(input: string): string {
     const entries: Preference[] = JSON.parse(input);

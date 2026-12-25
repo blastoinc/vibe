@@ -118,7 +118,7 @@ async function withCoreSignIn() {
         return res.end(await me.text());
       }
       const user = session === "read" ? (await me.json().catch(() => null))?.user : null;
-      const action = decide("workspace", { signedIn: !!user, method: req.method, path: url.pathname, sso: true,
+      const action = decide("workspace", { signedIn: !!user, method: req.method, path: url.pathname, query: url.search, sso: true,
         accept: req.headers.accept ?? "", site: req.headers["sec-fetch-site"] ?? "", host: url.host,
         origin: site ? site.host || "invalid origin" : "" });
       if (action.startsWith("/")) {

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,10 +68,41 @@ async function start() {
   throw new Error("The Worker did not start");
 }
 async function stop() {
-  if (!child || child.exitCode !== null) return;
-  const exited = new Promise(resolve => child.once("exit", resolve));
-  process.kill(-child.pid, "SIGTERM");
-  await exited;
+  if (!child) return;
+  const { pid } = child;
+  child = undefined;
+  // The Worker runtime can outlive wrangler for a moment and keeps its database files locked until it ends.
+  try {
+    process.kill(-pid, "SIGTERM");
+    for (let attempt = 0; attempt < 100; attempt++) {
+      await sleep(100);
+      process.kill(-pid, 0);
+    }
+  } catch (error) { if (error.code !== "ESRCH") throw error; }
+}
+// Saves every project under the legacy name again, the way earlier builds did.
+async function restoreLegacyOwner(email) {
+  const change = column => `REPLACE(${column}, '"owner_user_id":"${email}"', '"owner_user_id":"chris"')`;
+  const parts = `UPDATE vibe_document_parts SET data = ${change("data")} WHERE name = 'workspace'`;
+  if (provider === "hyperdrive") {
+    const { createConnection } = await import("mysql2/promise");
+    const connection = await createConnection({ uri: env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE });
+    const [{ affectedRows }] = await connection.query(parts);
+    await connection.end();
+    return assert.equal(affectedRows, 1);
+  }
+  const { DatabaseSync } = await import("node:sqlite");
+  const [folder, table, sql] = provider === "d1" ? ["d1", "vibe_document_parts", parts] : ["do", "vibe_files",
+    `UPDATE vibe_files SET data = CAST(${change("CAST(data AS TEXT)")} AS BLOB) WHERE path = '/data/vibe-state.json'`];
+  let changes = 0;
+  const base = join(dir, "state", "v3", folder);
+  for (const name of readdirSync(base, { recursive: true }).filter(name => name.endsWith(".sqlite"))) {
+    const file = new DatabaseSync(join(base, name));
+    file.exec("PRAGMA busy_timeout = 10000");
+    if (file.prepare("SELECT name FROM sqlite_master WHERE name = ?").get(table)) changes += Number(file.prepare(sql).run().changes);
+    file.close();
+  }
+  assert.equal(changes, 1);
 }
 // Without email settings the Worker prints each message, so the links can be read from its output.
 async function verificationLink(token, origin) {
@@ -113,6 +144,18 @@ try {
   assert.equal(page.status, 302);
   assert.equal(page.headers.get("location"), "/");
   assert.equal(page.headers.get("cache-control"), "no-store");
+  // A project link survives sign-in. Nothing else may follow the visitor there.
+  const visit = async path => (await fetch(base + path, { headers: { Accept: "text/html" }, redirect: "manual" })).headers.get("location");
+  for (const link of ["/vibe/index.html?project=a-1", "/vibe/workspace/?project=a-1"]) {
+    assert.equal(await visit(link), "/?next=" + encodeURIComponent(link));
+    assert.equal((await call("auth/me?next=" + encodeURIComponent(link))).return_path, link);
+  }
+  for (const link of ["//evil.com", "/vibe//evil.com", "/vibe/?project=https://evil.com", "/vibe/?next=//evil.com"]) {
+    assert.equal(await visit(link), "/", link);
+  }
+  for (const link of ["//evil.com", "https://evil.com", "javascript:alert(1)", "/\\evil.com"]) {
+    assert.ok(!("return_path" in await call("auth/me?next=" + encodeURIComponent(link))), link);
+  }
   const info = await fetch(base + "/api/capabilities?view=workspace", {
     headers: { Accept: "text/html", "Accept-Language": "en;q=0.2,es-MX" },
   });
@@ -142,6 +185,9 @@ try {
   assert.equal(sent.project.owner_user_id, account.email);
   assert.equal(sent.project.workspace_id, "default");
   assert.equal(sent.url, base + "/vibe/index.html?project=" + sent.id);
+  const link = sent.url.slice(base.length);
+  assert.equal(await visit(link), "/?next=" + encodeURIComponent(link));
+  assert.equal((await call("auth/me?next=" + encodeURIComponent(link), { token })).return_path, link);
   assert.equal((await call("projects/import", { ...pulse, token, headers: named, status: 201 })).project.owner_user_id, account.email);
   // A signed-in but unverified account is recognized, then refused.
   await call("app-switcher", { token, status: 401 });
@@ -155,14 +201,21 @@ try {
     assert.ok(existsSync(objects));
     rmSync(objects, { recursive: true });
   }
+  await restoreLegacyOwner(account.email);
   configure({ VIBE_URL: "https://vibe.example.org/" });
   await start();
   // VIBE_URL changes email links only. Sign-in still accepts the address in use and no other site.
   await call("auth/login", { body: account, origin: "https://other.example.org", status: 403 });
   const login = await call("auth/login", { body: account, origin: base });
+  // Pulse arrives before the owner opens the workspace. The legacy projects must still move to the owner.
+  await call("projects/import", { ...pulse, headers: named, status: 201 });
   await verificationLink(login.token, "https://vibe.example.org");
   const { projects } = await call("projects", { token: login.token });
-  assert.deepEqual(projects.map(project => project.name), ["Kept in " + provider, "From Pulse", "From Pulse"]);
+  assert.deepEqual(projects.map(project => project.name), ["Kept in " + provider, "From Pulse", "From Pulse", "From Pulse"]);
+  assert.ok(projects.every(project => project.owner_user_id === account.email));
+  // The move is saved and later writes keep it.
+  await call("projects", { token: login.token, body: { name: "After" } });
+  assert.equal((await call("projects", { token: login.token })).projects.length, 5);
   console.log("Blasto Vibe Worker checks passed with " + provider);
 } finally {
   await stop();

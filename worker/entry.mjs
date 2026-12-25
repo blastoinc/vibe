@@ -56,14 +56,14 @@ function sqlDocument(storage, name) {
   };
 }
 
-let workspaceHandler;
+let workspaceHandler, workspaceServer;
 function workspace(env) {
   if (!workspaceHandler) {
     const { accounts: document, workspace, coding, details } = documents;
     // Coding, schedules and trust checks look up the signed-in account, read-only.
     const stored = () => document ? document.text :
       existsSync(ACCOUNTS) ? readFileSync(ACCOUNTS, "utf8") : undefined;
-    const server = createVibeServer(STATE, {
+    workspaceServer = createVibeServer(STATE, {
       document: workspace,
       workspaceCsp: invoke("csp", "workspace"),
       coding: { document: coding, details },
@@ -72,8 +72,8 @@ function workspace(env) {
       database: () => accounts({ text: stored() }, Date.now, true),
       publicOrigin: req => req.headers[PUBLIC_ORIGIN],
     });
-    server.listen(3000);
-    workspaceHandler = httpServerHandler(server);
+    workspaceServer.listen(3000);
+    workspaceHandler = httpServerHandler(workspaceServer);
   }
   return workspaceHandler;
 }
@@ -99,17 +99,27 @@ const switcherPaths = new Set([
 ]);
 
 // Earlier builds let anyone pick an identity, and the owner's projects were saved under the
-// name "chris". Give those legacy projects to the signed-in owner account, once.
-function adoptLegacyProjects(user) {
-  const legacy = invoke("legacyOwner", user.role ?? "");
+// name "chris". Give those legacy projects to the signed-in owner account, once. A member or a service
+// may have started the workspace server before the owner arrives, so it then loads the result.
+let legacyAdopted = false;
+async function adoptLegacyProjects(user) {
+  const legacy = legacyAdopted ? "" : invoke("legacyOwner", user.role ?? "");
   if (!legacy) return;
   const document = documents.workspace;
+  await document?.ready();
+  if (renameLegacyOwner(document, legacy, user.email)) workspaceServer?.reload();
+  // Tried again on the next request if the save fails.
+  await document?.flush();
+  legacyAdopted = true;
+}
+
+// Reads and saves without waiting in between, so no other request can save first.
+function renameLegacyOwner(document, legacy, email) {
   const text = document ? document.text : existsSync(STATE) && readFileSync(STATE, "utf8");
-  if (!text) return;
+  if (!text) return false;
   let state;
-  try { state = JSON.parse(text); } catch { return; }
-  if (state.legacy_owner_adopted) return;
-  const email = user.email;
+  try { state = JSON.parse(text); } catch { return false; }
+  if (state.legacy_owner_adopted) return false;
   const rename = id => id === legacy ? email : id;
   for (const row of [...(state.projects || []), ...(state.workspaces || [])]) {
     row.owner_user_id = rename(row.owner_user_id);
@@ -119,6 +129,7 @@ function adoptLegacyProjects(user) {
   state.legacy_owner_adopted = email;
   if (document) document.write(JSON.stringify(state));
   else writeFileSync(STATE, JSON.stringify(state));
+  return true;
 }
 
 // The signed-in user, null, or the response to pass on while Blasto Core cannot confirm the session.
@@ -207,7 +218,7 @@ export class VibeDO extends DurableObject {
     if (user instanceof Response) return user;
     const origin = headers.get("origin");
     const action = decide("workspace", {
-      signedIn: Boolean(user), method, path, sso, accept: headers.get("accept") ?? "",
+      signedIn: Boolean(user), method, path, query: url.search, sso, accept: headers.get("accept") ?? "",
       site: headers.get("sec-fetch-site") ?? "", host: url.host,
       origin: origin ? URL.parse(origin)?.host || "invalid origin" : "",
     });
@@ -215,7 +226,12 @@ export class VibeDO extends DurableObject {
       return new Response(null, { status: 302, headers: { Location: action, ...noStore() } });
     }
     if (action !== "workspace") return denied(request, action);
-    if (!workspaceHandler) adoptLegacyProjects(user);
+    try {
+      await adoptLegacyProjects(user);
+    } catch (error) {
+      console.error("Blasto Vibe database:", error.message);
+      return denied(request, "database");
+    }
     // Shared discovery endpoints stay on the workspace server; everything else runs as the signed-in user.
     return workspace(this.env).fetch(asUser(request, target, user));
   }

@@ -3,7 +3,8 @@ import { spawnSync } from "node:child_process";
 import { register } from "node:module";
 import { fileURLToPath } from "node:url";
 
-const cases = ["load", "script-error", "missing-api", "render-error", "complete", "dismissed", "incomplete", "checks-error"];
+const cases = ["load", "script-error", "missing-api", "render-error", "complete", "dismissed", "incomplete", "checks-error",
+  "resume", "resume-refused", "resume-sso"];
 const selected = process.argv[2];
 
 if (!selected) {
@@ -119,7 +120,7 @@ function matches(node, selector) {
 
 function installDom() {
   const ids = [
-    "notice", "auth", "authAlert", "heading", "sso", "ssoOther", "ssoOtherLink", "access", "submit", "login", "signup",
+    "notice", "auth", "authAlert", "heading", "sso", "ssoLogin", "ssoOther", "ssoOtherLink", "access", "submit", "login", "signup",
     "forgot", "forgotRow", "choices", "requestInvite",
     "waitlist", "workspace", "identity", "verify", "open", "guide", "steps", "refresh", "dismiss",
     "database", "databaseCurrent", "databaseChoices", "admin", "delivery", "test", "invite",
@@ -373,6 +374,42 @@ if (["missing-api", "complete", "dismissed", "incomplete", "checks-error"].inclu
       await page.byId.get("dismiss").dispatch("click");
       assert.deepEqual(redirects, ["/vibe/"]);
     }
+  }
+}
+
+if (["resume", "resume-refused", "resume-sso"].includes(selected)) {
+  const target = selected === "resume-refused" ? "//evil.com" : "/vibe/index.html?project=a-1";
+  const redirects = [];
+  const asked = [];
+  let user = null;
+  location.search = "?next=" + encodeURIComponent(target);
+  location.replace = path => redirects.push(path);
+  globalThis.fetch = async url => {
+    const path = String(url);
+    if (path.includes("auth/login")) {
+      user = { email: "owner@example.org", role: "owner", verified: false };
+      return json({ ok: true });
+    }
+    if (path.includes("auth/me")) {
+      asked.push(path);
+      return json({ user, ownerNeeded: false, help_scope: null, turnstile_site_key: null, sso_enabled: selected === "resume-sso",
+        ...(selected !== "resume-refused" && { return_path: target }) });
+    }
+    // Setup is unfinished, which must not keep anyone from the page they asked for.
+    if (path.includes("setup/walkthrough")) {
+      return json({ dismissed: selected === "resume-refused", steps: [{ id: "worker", status: "pending" }] });
+    }
+    return json({ error: "unexpected " + url }, 500);
+  };
+  await import(new URL("../website/public/vibe/setup.js", import.meta.url).href);
+  await waitFor(() => !page.byId.get("auth").hidden, "sign-in with a return path");
+  assert.deepEqual(redirects, []);
+  assert.deepEqual(asked, ["/api/auth/me?next=" + encodeURIComponent(target)]);
+  if (selected === "resume-sso") {
+    assert.equal(page.byId.get("ssoLogin").href, "/api/auth/sso/login?next=" + encodeURIComponent(target));
+  } else {
+    await page.access.dispatch("submit");
+    assert.deepEqual(redirects, [selected === "resume" ? target : "/vibe/"]);
   }
 }
 

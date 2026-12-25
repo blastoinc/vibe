@@ -279,12 +279,13 @@ export function createVibeHandler(file, options = {}) {
       delete state.settings;
     }
   }
-  load(document ? document.text : file && existsSync(file) ? readFileSync(file, "utf8") : undefined);
+  const reload = () => load(document ? document.text : file && existsSync(file) ? readFileSync(file, "utf8") : undefined);
+  reload();
   document?.onRestore(load);
 
   void acknowledgeStartup({ env: options.env ?? process.env, send: options.send ?? fetch, service: true });
 
-  return async (request, response) => {
+  const handler = async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
     try {
       if (waitlistPath(request.url)) return handleWaitlist(request, response, waitlist, { env: process.env });
@@ -406,10 +407,13 @@ export function createVibeHandler(file, options = {}) {
         invalid ? "Invalid request" : "Server error" }));
     }
   };
+  // For a host that changed the stored state itself.
+  return Object.assign(handler, { reload });
 }
 
 export function createVibeServer(file, options) {
-  return createServer(createVibeHandler(file, options));
+  const handler = createVibeHandler(file, options);
+  return Object.assign(createServer(handler), { reload: handler.reload });
 }
 
 if (process.argv[1]?.endsWith("vibe-server.mjs") && import.meta.url === pathToFileURL(process.argv[1]).href) {

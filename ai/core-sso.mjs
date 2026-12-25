@@ -28,7 +28,14 @@ export const ssoDiscovery = env => {
   try { data.password_reset_url = new URL(coreUrl(env)).origin + "/"; } catch {}
   return data;
 };
-export const ssoSetupError = code => "/?sso_error=" + encodeURIComponent(code);
+export const ssoSetupError = (code, next) => "/?sso_error=" + encodeURIComponent(code) +
+  (next ? "&next=" + encodeURIComponent(next) : "");
+// The page to open after sign-in, or "" unless blasto/gateway.blasto finds it safe to follow.
+export const returnPath = req => plain("returnPath", new URL(req.url, "http://localhost").searchParams.get("next") ?? "");
+// The callback finds the page in the state cookie and checks it again, because a browser can change cookies.
+const stateParts = req =>
+  req.headers.cookie?.match(/(?:^|; *)blasto_sso_state=([\w-]+)\.([\w-]+)\.([\w-]+)(?:\.([\w-]+))?(?:;|$)/) ?? [];
+export const savedReturnPath = req => plain("returnPath", Buffer.from(stateParts(req)[4] ?? "", "base64url").toString());
 
 const clientId = env => env.CORE_SSO_CLIENT_ID || "vibe";
 function coreUrl(env) {
@@ -176,7 +183,8 @@ export async function startLogin(req, env, publicOrigin, silent = false) {
     redirect_uri: publicOrigin + ssoPath + "callback", scope: "openid profile email", state, nonce,
     code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" });
   if (silent) query.set("prompt", "none");
-  const cookies = [stateCookie(publicOrigin, [state, nonce, verifier].join("."))];
+  const next = Buffer.from(returnPath(req)).toString("base64url");
+  const cookies = [stateCookie(publicOrigin, [state, nonce, verifier, ...(next ? [next] : [])].join("."))];
   // Silent checks remember the attempt. A click starts interactive sign-in and clears the skip after sign-out.
   if (silent) cookies.push(autoCookie(publicOrigin, "1"));
   else cookies.push(skipCookie(publicOrigin), autoCookie(publicOrigin));
@@ -185,8 +193,7 @@ export async function startLogin(req, env, publicOrigin, silent = false) {
 
 export async function handleCallback(req, store, env, publicOrigin, send) {
   const query = new URL(req.url, publicOrigin).searchParams;
-  const [, state, nonce, verifier] =
-    req.headers.cookie?.match(/(?:^|; *)blasto_sso_state=([\w-]+)\.([\w-]+)\.([\w-]+)(?:;|$)/) ?? [];
+  const [, state, nonce, verifier] = stateParts(req);
   const refusal = ask("ssoCallback", { state: !!state && query.get("state") === state, error: query.get("error"),
     code: !!query.get("code") });
   // A silent check with no Core session returns to sign-in. The auto cookie stops another redirect.
@@ -199,7 +206,7 @@ export async function handleCallback(req, store, env, publicOrigin, send) {
   const claims = await verify(env, send, store.now, tokens.id_token, "JWT");
   if (claims.nonce !== nonce || typeof claims.sid !== "string") throw ssoError("SIGN_IN_FAILED");
   const { token } = await startSession(store, env, send, claims.sid, false);
-  return { location: "/", cookies: [sessionCookie(publicOrigin, token), stateCookie(publicOrigin),
+  return { location: savedReturnPath(req) || "/", cookies: [sessionCookie(publicOrigin, token), stateCookie(publicOrigin),
     autoCookie(publicOrigin), skipCookie(publicOrigin)] };
 }
 

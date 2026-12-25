@@ -40,7 +40,7 @@ const shapes = {
   route: { path: "/", view: "", asset: false, method: "GET", sso: false, moved: false, serviceTokenValid: false },
   accountOrigin: { origin: "", host: "" },
   session: { sso: true, status: 401 },
-  workspace: { signedIn: false, method: "POST", path: "/api/projects", accept: "", sso: true, site: "", origin: "", host: "" },
+  workspace: { signedIn: false, method: "POST", path: "/api/projects", query: "", accept: "", sso: true, site: "", origin: "", host: "" },
   locale: [],
   projectLifecycle: { role: "", method: "DELETE", section: "", archived: false, includeArchived: false },
   projectListed: { role: "", method: "", section: "", archived: true, includeArchived: false },
@@ -72,7 +72,7 @@ test("access rules refuse without evidence", () => {
     turnstileVerdict: "false", credentialShape: "false", checkInReady: "missing_key", licenseReply: "invalid", licensedApps: "[]",
     ssoCallback: "SIGN_IN_FAILED", ssoClaims: "false", ssoAccessToken: "false", ssoSession: "none", ssoLogoutToken: "false",
     ssoPassword: "false", trustCredential: "forbidden", stopScope: "false", importCaller: "unauthorized", scheduleUser: "false", scheduleOwned: "false",
-    switcherOrigin: "false", bridgeOrigin: "false", vcsRemote: "false", vcsApproved: "false", vcsMergeable: "false",
+    returnPath: "", switcherOrigin: "false", bridgeOrigin: "false", vcsRemote: "false", vcsApproved: "false", vcsMergeable: "false",
   };
   for (const [op, refusal] of Object.entries(refusals)) assert.equal(invoke(op, JSON.stringify(shapes[op] ?? {})), refusal, op);
   assert.equal(JSON.parse(invoke("projectLifecycle", JSON.stringify(shapes.projectLifecycle))).allow, false);
