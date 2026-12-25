@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { protect } from "./licensing.mjs";
 import { createVibe } from "./server.mjs";
-import { accounts, createVibeServer, publicOrigin, serviceTokenValid } from "./vibe-server.mjs";
+import { accounts, createVibeServer, keepSending, publicOrigin, serviceTokenValid } from "./vibe-server.mjs";
 import { fileDocument } from "./coding.mjs";
 import { openDatabase } from "./database.mjs";
 import { ssoEnabled } from "./core-sso.mjs";
@@ -55,7 +55,7 @@ async function workspaceOnly() {
     coding: { document: fileDocument(file.replace(/(\.json)?$/, "-coding.json")),
       details: fileDocument(file.replace(/(\.json)?$/, "-coding-details.json")) },
   });
-  protect(server).listen(Number(process.env.PORT || 3000), hostName());
+  protect(keepSending(server)).listen(Number(process.env.PORT || 3000), hostName());
 }
 
 async function withCoreSignIn() {
@@ -86,7 +86,7 @@ async function withCoreSignIn() {
     },
   });
   const accountPort = await listen(accountServer);
-  const workspacePort = await listen(workspaceServer);
+  const workspacePort = await listen(keepSending(workspaceServer, env));
   const outer = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, "http://" + (req.headers.host || "localhost"));

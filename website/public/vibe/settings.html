@@ -44,6 +44,7 @@
     <button type="button" class="sitem" data-section="keys" data-copy="settings.keys"></button>
     <p class="slabel" data-copy="settings.workspace"></p>
     <button type="button" class="sitem" data-section="members" data-copy="settings.members"></button>
+    <button type="button" class="sitem" data-section="chat" data-copy="coding.chat"></button>
     <button type="button" class="sitem" data-section="appearance" data-copy="ui.appearance"></button>
     <button type="button" class="sitem" data-section="license" data-copy="license.title"></button>
     <a class="sitem" href="/?settings=1" data-copy="setup.title"></a>
@@ -163,6 +164,23 @@
         </div>
       </div>
       <div id="memberList"></div>
+    </section>
+
+    <section data-panel="chat" hidden>
+      <div class="shead">
+        <div>
+          <h1 data-copy="coding.chat"></h1>
+          <p data-copy="coding.send_mode_help"></p>
+        </div>
+      </div>
+      <div class="form-actions">
+        <label for="sendMode" data-copy="coding.send_mode"></label>
+        <select id="sendMode">
+          <option value="queue" data-copy="coding.queue"></option>
+          <option value="steer" data-copy="coding.steer"></option>
+        </select>
+        <span id="sendModeStatus" role="status"></span>
+      </div>
     </section>
 
     <section data-panel="appearance" class="appearance" hidden>

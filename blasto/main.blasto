@@ -19,6 +19,7 @@ import {
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, codingAccount, githubRepoCreate, JobFact,
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts,
 } from "./coding.blasto";
+import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatContext } from "./chat.blasto";
 import {
     accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
     setupSteps, notificationSubject, preferenceChanges, themeName, themeRefusal,
@@ -128,6 +129,13 @@ function main(op: string, input: string): void {
     if (op === "jobRoute") console.log(jobRoute(input));
     if (op === "includeArchived") console.log(`${includeArchived(input)}`);
     if (op === "githubRepoCreate") console.log(githubRepoCreate(input));
+    if (op === "chatPolicy") console.log(chatPolicy());
+    if (op === "chatRoute") console.log(chatRoute(input));
+    if (op === "chatMode") console.log(chatMode(input));
+    if (op === "chatMessage") console.log(chatMessage(input));
+    if (op === "chatStep") console.log(chatStep(input));
+    if (op === "chatRetry") console.log(`${chatRetry(input)}`);
+    if (op === "chatContext") console.log(chatContext(input));
     // Accounts and email
     if (op === "accountPolicy") console.log(accountPolicy());
     if (op === "accountRoute") console.log(accountRoute(input));
@@ -511,6 +519,55 @@ test(codingRoute(sample("method=GET|path=state")).includes(`"include_archived"`)
 test(githubRepoCreate(sample("name=fresh")) === `{"private":true,"auto_init":true}`);
 test(githubRepoCreate(sample("name=fresh|private=false|auto_init=false")) === `{"private":false,"auto_init":false}`);
 test(githubRepoCreate(sample("name=fresh|private=true|auto_init=true")) === `{"private":true,"auto_init":true}`);
+
+// Steer, queue and the send preference
+test(chatPolicy().includes(`"default":"queue"`) === true);
+test(chatRoute(sample("method=GET|path=preferences")).includes(`"action":"preference"`) === true);
+test(chatRoute(sample("method=PUT|path=preferences")).includes(`"action":"prefer"`) === true);
+test(chatRoute(sample("method=DELETE|path=preferences")).includes(`"action":""`) === true);
+test(chatRoute(sample("method=POST|path=jobs/t1/messages")) === `{"action":"send","id":"t1","item":""}`);
+test(chatRoute(sample("method=DELETE|path=jobs/t1/messages/m1")) === `{"action":"remove","id":"t1","item":"m1"}`);
+test(chatRoute(sample("method=POST|path=jobs/t1/messages/m1/steer")) === `{"action":"steer","id":"t1","item":"m1"}`);
+test(chatRoute(sample("method=GET|path=jobs/t1/messages")).includes(`"action":""`) === true);
+test(chatRoute(sample("method=POST|path=jobs/t1/messages/m1")).includes(`"action":""`) === true);
+test(chatRoute(sample("method=POST|path=jobs/../messages")).includes(`"action":""`) === true);
+test(chatRoute(sample("method=POST|path=jobs/t1/append")).includes(`"action":""`) === true);
+test(chatMode("{}") === "queue");
+test(chatMode(sample("preference=steer")) === "steer");
+test(chatMode(sample("preference=other")) === "queue");
+test(chatMode(sample("mode=queue|preference=steer")) === "queue");
+test(chatMode(sample("mode=steer|preference=queue")) === "steer");
+test(chatMode(sample("mode=Steer")) === "");
+test(chatMode(sample("mode=null")) === "");
+test(chatMode(sample("mode=true")) === "");
+test(chatMessage("{}") === "invalid_request");
+test(chatMessage(sample("text=  |mode=queue")) === "invalid_request");
+test(chatMessage(sample("text=Use tabs|mode=queue|queued=[19]")) === "");
+test(chatMessage(sample("text=Use tabs|mode=queue|queued=[20]")) === "queue_full");
+test(chatMessage(sample("text=Use tabs|mode=steer|queued=[20]")) === "");
+test(chatMessage(`{"/text":"l70001:"}`) === "too_large");
+test(chatStep(sample("mode=queue|status=running")) === "wait");
+test(chatStep(sample("mode=queue|status=waiting")) === "wait");
+test(chatStep(sample("mode=queue|status=review")) === "follow_up");
+test(chatStep(sample("mode=queue|status=completed")) === "follow_up");
+test(chatStep(sample("mode=queue|status=needs_human")) === "hold");
+test(chatStep(sample("mode=queue|status=stopped")) === "hold");
+test(chatStep(sample("mode=queue|status=blocked")) === "hold");
+test(chatStep(sample("mode=steer|status=running")) === "interrupt");
+test(chatStep(sample("mode=steer|status=needs_human")) === "interrupt");
+test(chatStep(sample("mode=steer|status=waiting")) === "append");
+test(chatStep(sample("mode=steer|status=paused")) === "resume");
+test(chatStep(sample("mode=steer|status=stopped")) === "resume");
+test(chatStep(sample("mode=steer|status=blocked")) === "follow_up");
+test(chatStep(sample("mode=steer|status=merged")) === "follow_up");
+test(chatStep(sample("mode=steer|status=running|archived=true")) === "hold");
+test(chatStep("{}") === "hold");
+test(chatRetry("core_unavailable") === true);
+test(chatRetry("safety_blocked") === false);
+test(chatRetry("") === false);
+test(chatContext(sample("request=Add a cart|result=Done|branch=fix/cart")).includes("Add a cart") === true);
+test(chatContext("{}").includes("Branch") === false);
+test(codingStatus("queue_full") === 409);
 
 // Accounts and email
 test(accountRoute("POST /api/auth/signup") === `{"action":"signup","access":"public","managed":true}`);

@@ -1,0 +1,258 @@
+// Steering, queued messages and the send preference of coding sessions. blasto/chat.blasto owns the rules.
+// Blasto Core starts every turn from its prompt and clears the earlier activity, so the output of an
+// interrupted turn is saved here before Core may start again. Nothing in this module removes a turn.
+import { digest } from "./accounts.mjs";
+import { allows, ask, catalog, verdict } from "../blasto/facts.mjs";
+
+const { attempts, every, request: maxRequest, result: maxResult, race, keep } = catalog("chatPolicy");
+const kept = keep.split(" ");
+export const queueInterval = every;
+
+const keyOf = (scope, id) => scope + "/" + id;
+const step = (mode, status, archived) => ask("chatStep", { mode, status, archived: !!archived });
+
+// One row per session in the coding-details document: its jobs in order, the user's own words for each
+// follow-up job, and the turns that ended or were interrupted.
+function sessionOf(rows, scope, id) {
+  const prefix = "chat/" + scope + "/";
+  const key = Object.keys(rows).find(name => name.startsWith(prefix) && rows[name].jobs.includes(id)) ?? prefix + id;
+  return { key, row: rows[key] ?? { jobs: [id], texts: {}, turns: [] } };
+}
+const messagesOf = (row, job) => [row.texts[job.task_id] ?? job.prompt, ...(job.additions ?? []).map(item => item.text)].filter(Boolean);
+const lastTurn = (row, id) => row.turns.findLast(turn => turn.task_id === id && turn.status !== "finished");
+
+// A steering message whose confirmation was lost is already part of the job.
+const delivered = (job, item) => item.additions !== undefined &&
+  (job.additions ?? []).slice(item.additions).some(row => row.text === item.text);
+
+/** Drops one job that the user deleted from the saved rows. Answers whether anything changed. */
+export function forgetTurns(rows, scope, id) {
+  const { key, row } = sessionOf(rows, scope, id);
+  if (!rows[key]) return false;
+  const { [id]: text, ...texts } = row.texts;
+  const jobs = row.jobs.filter(name => name !== id);
+  if (jobs.length) rows[key] = { jobs, texts, turns: row.turns.filter(turn => turn.task_id !== id) };
+  else delete rows[key];
+  return true;
+}
+
+export function createChat({ account, saveAccount, details, saveDetails, fits, archived, call, withContext, saveJob, refresh, fail, time, report }) {
+  const queueOf = (email, scope, id) => account(email).queue?.[keyOf(scope, id)] ?? [];
+  const preference = email => ask("chatMode", { preference: account(email).chat_send_mode });
+
+  async function prefer(email, value) {
+    const chat_send_mode = ask("chatMode", { mode: value ?? null });
+    if (!chat_send_mode) throw fail("invalid_request");
+    await saveAccount(email, { chat_send_mode });
+  }
+
+  const setQueue = (email, scope, id, change) => saveAccount(email, previous => {
+    const { [keyOf(scope, id)]: items = [], ...queue } = previous.queue ?? {};
+    const next = change(items);
+    return { queue: next.length ? { ...queue, [keyOf(scope, id)]: next } : queue };
+  });
+
+  // Messages move between jobs of a session, so each account and project sends one at a time.
+  const tails = new Map();
+  function inOrder({ user, scope }, task) {
+    const name = user.email + "\n" + scope;
+    const next = (tails.get(name) ?? Promise.resolve()).then(task, task);
+    tails.set(name, next);
+    const done = () => { if (tails.get(name) === next) tails.delete(name); };
+    next.then(done, done);
+    return next;
+  }
+
+  const query = scope => "?project=" + encodeURIComponent(scope);
+  const read = ({ token, scope }, id) => call(token, "jobs/" + id + query(scope));
+  const post = ({ token, scope, surface, approval_id }, path, body = {}) => call(token, path + query(scope),
+    { method: "POST", body: { ...body, ...(approval_id && { approval_id }) }, surface });
+
+  // Saves what a job showed so far. The same output is saved once, also when a steer is tried again.
+  function saveTurn(email, scope, job, status, next) {
+    return saveDetails(email, rows => {
+      const id = job.task_id;
+      const { key, row } = sessionOf(rows, scope, id);
+      if (next && row.jobs.includes(next.id)) return false;
+      const messages = messagesOf(row, job), last = lastTurn(row, id);
+      const turn = { task_id: id, status, at: time(), count: messages.length, messages: messages.slice(last?.count ?? 0) };
+      if (status !== "finished") {
+        const events = job.events ?? [], question = job.human_question?.question;
+        if (!events.length && !job.report && !question) return false;
+        const output = { events, report: job.report, question };
+        turn.version = digest(JSON.stringify(output));
+        if (last?.version === turn.version && last.count === turn.count) return false;
+        // Raw tool data goes first when the output is too large. Every message and step stays.
+        Object.assign(turn, fits(output) ? output : { ...output, trimmed: true, events: events.map(({ data, ...event }) => event) });
+      }
+      rows[key] = { jobs: next ? [...row.jobs, next.id] : row.jobs,
+        texts: next ? { ...row.texts, [next.id]: next.text } : row.texts, turns: [...row.turns, turn] };
+    });
+  }
+
+  // Core cannot continue a finished job. The next turn is a new job with the same settings, linked to the session.
+  // Its ID is the message ID, so Core refuses a second copy when a confirmation was lost.
+  async function followUp(context, job, item) {
+    const { user: { email }, scope } = context;
+    const { row } = sessionOf(details(email), scope, job.task_id);
+    const earlier = [...row.turns.filter(turn => turn.task_id !== job.task_id).flatMap(turn => turn.messages), ...messagesOf(row, job)];
+    const { context: background } = verdict("chatContext", { request: earlier.join("\n\n").slice(-maxRequest),
+      result: String(job.report ?? "").slice(0, maxResult), branch: job.branch, pull: job.pr || job.pr_url });
+    const task = { ...Object.fromEntries(kept.filter(name => job[name] !== undefined && job[name] !== null).map(name => [name, job[name]])),
+      id: item.id, prompt: item.text + "\n\n" + background };
+    await withContext(context, task);
+    try { await post(context, "tasks/submit", task); }
+    catch (error) {
+      if (error.code !== "conflict") throw error;
+      await read(context, item.id);
+    }
+    await saveJob(context, job);
+    await saveTurn(email, scope, job, "finished", item);
+    await saveAccount(email, previous => {
+      const { [keyOf(scope, job.task_id)]: items = [], ...queue } = previous.queue ?? {};
+      const rest = items.filter(row => row.id !== item.id);
+      return { queue: rest.length ? { ...queue, [keyOf(scope, item.id)]: rest } : queue };
+    });
+    await refresh(context).catch(report);
+    return { result: "sent", task_id: item.id };
+  }
+
+  async function steer(context, id, item) {
+    const { user: { email }, scope } = context;
+    let ended = "stopped";
+    for (let attempt = 1; ; attempt++) {
+      let job = await read(context, id);
+      if (delivered(job, item)) return { result: "steered", task_id: id };
+      item.additions ??= job.additions?.length ?? 0;
+      const action = step("steer", job.status, archived(email, scope, id));
+      if (action === "hold") throw fail("conflict");
+      if (action === "follow_up") return followUp(context, job, item);
+      try {
+        if (action === "interrupt") {
+          ended = "interrupted";
+          await post(context, "jobs/" + id + "/stop");
+          // Read after the stop, so output that arrived in between is saved too.
+          job = await read(context, id);
+        }
+        if (action !== "append") {
+          await saveTurn(email, scope, job, ended);
+          await post(context, "jobs/" + id + "/resume");
+        }
+        await post(context, "jobs/" + id + "/append", { text: item.text });
+        return { result: "steered", task_id: id };
+      } catch (error) {
+        // The turn ended, or a worker took the job again before the message was added.
+        if (!race.includes(error.code) || attempt >= attempts && error.code !== "conflict") throw error;
+        if (attempt >= attempts) return { result: "queued", task_id: id };
+      }
+    }
+  }
+
+  const without = item => items => items.filter(row => row.id !== item.id);
+  const replace = (item, change) => items => items.map(row => row.id === item.id ? { ...row, ...change } : row);
+
+  // Sends the first queued message of a job whose turn ended.
+  async function advance(context, id) {
+    const { user: { email }, scope } = context;
+    const [item] = queueOf(email, scope, id);
+    if (!item || item.failed) return;
+    try {
+      const job = await read(context, id);
+      if (delivered(job, item)) return await setQueue(email, scope, id, without(item));
+      if (step("queue", job.status, archived(email, scope, id)) === "follow_up") return await followUp(context, job, item);
+    } catch (error) {
+      const code = error.code ?? "unavailable";
+      if (allows("chatRetry", code)) return report(error);
+      await setQueue(email, scope, id, replace(item, { failed: code }));
+    }
+  }
+
+  // Jobs with a queued message that can still be sent without the user.
+  function pending(email, scope) {
+    const { queue = {}, records } = account(email);
+    return Object.keys(queue).map(key => key.split("/")).flatMap(([name, id]) => {
+      if (scope !== undefined && name !== scope || queue[keyOf(name, id)][0].failed) return [];
+      const next = step("queue", records["jobs/" + keyOf(name, id)]?.status ?? "waiting", archived(email, name, id));
+      return next === "hold" ? [] : [{ scope: name, id, ready: next === "follow_up" }];
+    });
+  }
+
+  // Called after each fresh list of jobs. One pass per account and project is enough.
+  const passing = new Set();
+  async function sendReady(context) {
+    const name = context.user.email + "\n" + context.scope;
+    if (passing.has(name)) return;
+    passing.add(name);
+    try {
+      for (const { id, ready } of pending(context.user.email, context.scope)) {
+        if (ready) await inOrder(context, () => advance(context, id));
+      }
+    } catch (error) { report(error); } finally { passing.delete(name); }
+  }
+
+  const shown = (email, scope, id) => queueOf(email, scope, id)
+    .map(({ id, text, added_at, failed = null }) => ({ id, text, added_at, failed }));
+
+  async function serve(context, { action, id, item: name }, body) {
+    const { user: { email }, scope } = context;
+    const result = await inOrder(context, async () => {
+      if (action === "send") {
+        const mode = ask("chatMode", { mode: body.mode, preference: account(email).chat_send_mode });
+        const problem = mode ? ask("chatMessage", { text: body.text, mode, queued: queueOf(email, scope, id).map(row => row.id) }) : "invalid_request";
+        if (problem) throw fail(problem);
+        const item = { id: crypto.randomUUID(), text: body.text.trim(), added_at: time() };
+        if (mode === "steer") {
+          const sent = await steer(context, id, item);
+          if (sent.result === "queued") await setQueue(email, scope, id, items => [item, ...items]);
+          return sent;
+        }
+        await setQueue(email, scope, id, items => [...items, item]);
+        if (pending(email, scope).some(row => row.id === id && row.ready)) return await advance(context, id) ?? { result: "queued", task_id: id };
+        return { result: "queued", task_id: id };
+      }
+      const item = queueOf(email, scope, id).find(row => row.id === name);
+      if (!item) throw fail("not_found");
+      if (action === "remove") {
+        await setQueue(email, scope, id, without(item));
+        return { result: "removed", task_id: id };
+      }
+      const { failed, ...next } = item;
+      try {
+        const sent = await steer(context, id, next);
+        if (sent.result === "steered") await setQueue(email, scope, id, without(item));
+        if (sent.result === "queued") await setQueue(email, scope, id, items => [next, ...without(item)(items)]);
+        return sent;
+      } catch (error) {
+        await setQueue(email, scope, id, replace(item, { additions: next.additions })).catch(report);
+        throw error;
+      }
+    });
+    return { ...result, chat_queue: shown(email, scope, result.task_id) };
+  }
+
+  /** Saves the output of a paused or stopped turn before Core starts it again. */
+  async function beforeResume(context, id) {
+    const job = await read(context, id);
+    if (step("steer", job.status, false) === "resume") await saveTurn(context.user.email, context.scope, job, "stopped");
+  }
+
+  /** What the page needs to show the whole session around one job. */
+  function view(email, scope, job) {
+    const id = job.task_id, rows = details(email), { records } = account(email);
+    const { row } = sessionOf(rows, scope, id);
+    const index = row.jobs.indexOf(id), earlier = row.jobs.slice(0, index);
+    const finished = turn => {
+      const key = "jobs/" + keyOf(scope, turn.task_id), data = rows[key]?.data;
+      return { ...turn, error: records[key]?.error ?? null, ...(data ?? { trimmed: true }) };
+    };
+    return {
+      chat_history: row.turns.filter(turn => earlier.includes(turn.task_id) || turn.task_id === id && turn.status !== "finished")
+        .map(({ count, version, ...turn }) => turn.status === "finished" ? finished(turn) : turn),
+      chat_messages: messagesOf(row, job).slice(lastTurn(row, id)?.count ?? 0),
+      chat_queue: shown(email, scope, id),
+      chat_next: row.jobs[index + 1] ?? null,
+    };
+  }
+
+  return { preference, prefer, serve, view, beforeResume, sendReady, pending };
+}

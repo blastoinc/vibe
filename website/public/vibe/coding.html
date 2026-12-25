@@ -99,10 +99,12 @@
       </div>
       <div class="thread">
         <div class="col">
+          <div id="history"></div>
           <div id="prompt"></div>
           <div id="activity"></div>
           <div id="output"></div>
           <p id="state" class="step" hidden></p>
+          <button type="button" id="nextTurn" data-copy="coding.next_message" hidden></button>
           <div id="pull"></div>
           <form id="answer" hidden>
             <p id="question"></p>
@@ -117,6 +119,7 @@
         </div>
       </div>
       <div class="compwrap">
+        <ol id="queued" data-aria-label="coding.message_queue" hidden></ol>
         <form id="submit" class="comp">
           <div class="row" id="repoStatus" data-extra></div>
           <textarea id="spec" rows="1" required data-placeholder="coding.describe_change" data-aria-label="coding.spec"></textarea>
@@ -142,6 +145,11 @@
             <label data-extra><input type="checkbox" id="serial"> <span data-copy="coding.run_json_tasks_in_order"></span></label>
             <span id="queueStatus" role="status" data-extra></span>
             <span id="workPick"></span>
+            <select id="sendMode" data-aria-label="coding.send_mode" hidden>
+              <option value="queue" data-copy="coding.queue"></option>
+              <option value="steer" data-copy="coding.steer"></option>
+            </select>
+            <button type="button" id="sendOther" hidden></button>
             <button class="primary send" id="send" data-copy="coding.send"></button>
             <button type="button" class="primary send stop" id="stop" data-copy="coding.stop_task" hidden></button>
           </div>

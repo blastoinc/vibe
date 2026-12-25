@@ -417,6 +417,31 @@ include them. Each job then has `archived_at`. Delete with
 asks Core to remove the job and then drops Vibe's copy. Only the signed-in
 account that owns the session can archive or delete it.
 
+### Steer and queue
+
+While a task runs, a chat message can **Steer** (interrupt the reply and answer
+now) or **Queue** (wait for the reply to end). The send button follows the
+account's default, and the button next to it sends one message the other way.
+Queued messages show above the composer in order. Remove one, or steer with it.
+
+- Set the default in **Settings > Chat**, next to the composer, or with
+  `PUT /api/coding/preferences` and `{"chat_send_mode": "queue"}` or `"steer"`.
+  It is saved per account and starts as `queue`.
+- Send with `POST /api/coding/jobs/{id}/messages` and `text`, plus an optional
+  `mode`. Remove with `DELETE .../messages/{message_id}` and steer with a queued
+  message through `POST .../messages/{message_id}/steer`.
+- Nothing in the session is removed. An interrupted reply stays in the chat with
+  what it had shown. Output above the size limits keeps its text and drops
+  raw tool data.
+- When a turn ends, the first queued message starts the next turn as a new Core
+  job with the same repository and model and a short summary of the session. The
+  page moves to it and shows the earlier turns above it.
+- The queue waits while a turn is stopped, paused, blocked or asks a question.
+  Messages also go out about every 30 seconds without an open page.
+
+The queue and the default are in the `coding` document and the earlier turns in
+`coding-details`.
+
 ## Trust & Guardrails
 
 Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.
