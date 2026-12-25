@@ -364,6 +364,12 @@ const statuses = ["running", "waiting", "needs_human", "review", "completed", "b
 const statusText = job => job.review?.cleared ? c("cleared") : statuses.includes(job.status) ? c("status." + job.status) : job.status;
 const workTypes = ["ui_ux", "backend_code", "quick_edit", "review_analysis", "chat", "voice"];
 const routeText = route => route?.model ? join(route.model, route.family, route.speed, pick(route.work_type, workTypes)) : "";
+// What ran the task, or what it resolved to before a result, with its family and speed.
+function modelText(job) {
+  const route = job.resolved ?? {};
+  const [provider, model] = job.result_provider ? [job.result_provider, job.result_model] : [job.provider, route.model || job.model];
+  return join([provider, model].filter(Boolean).join(" / "), route.model !== model && route.model, route.family, route.speed);
+}
 // A task without a title is named after the first line of its prompt.
 const titleOf = job => (job.title !== job.task_id && job.title) || job.prompt?.trim().split("\n")[0].slice(0, 80) || job.task_id;
 const kindText = kind => c({ research: "memo", plan: "plan" }[kind] ?? "code");
@@ -449,8 +455,8 @@ async function inspect() {
     inspected = undefined;
     $("title").textContent = id ? titleOf(state.jobs.find(job => job.task_id === id) ?? { task_id: id })
       : c({ usage: "ai_usage_load", machines: "machines", schedules: "schedules" }[page] ?? (minimal ? "new_session" : "select_a_job"));
-    for (const key of ["meta", "pull", "actions", "prompt", "activity", "output", "branch", "changes"]) $(key).replaceChildren();
-    for (const key of ["answer", "append", "state", "changes", "prLink", "more"]) $(key).hidden = true;
+    for (const key of ["meta", "modelRoute", "pull", "actions", "prompt", "activity", "output", "branch", "changes"]) $(key).replaceChildren();
+    for (const key of ["modelRoute", "answer", "append", "state", "changes", "prLink", "more"]) $(key).hidden = true;
     $("more").open = false;
     $("append").reset();
     updateComposer();
@@ -468,6 +474,9 @@ async function inspect() {
   $("branch").textContent = job.branch ?? "";
   $("meta").textContent = join(statusText(job), job.title && job.title !== job.task_id && job.task_id, job.repo, job.node_id || job.stream,
     ran.filter(Boolean).join(" / "), route && c("model_route", { route }), job.routing_reason);
+  const used = modelText(job);
+  $("modelRoute").textContent = used && c("model_route", { route: used });
+  $("modelRoute").hidden = !used;
   showPull(job);
   $("actions").replaceChildren(...[...taskActions[job.status] ?? [], "delete"].map(action =>
     taskButton(job, action)));

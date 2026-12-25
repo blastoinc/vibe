@@ -457,7 +457,7 @@ test("the focused UI hides the extra controls and one stored choice shows them a
   const tag = id => html.match(new RegExp(`<[^>]*\\sid="${id}"[^>]*>`))?.[0];
   for (const id of ["search", "filters", "counts", "tabs", "kind", "workType", "dependsOn", "repoStatus", "append", "meta", "queueStatus"])
     assert.match(tag(id), /\sdata-extra\b/, id);
-  for (const id of ["railToggle", "projects", "newTask", "newSession", "jobs", "account", "spec", "repo", "workPick", "send", "stop", "changes", "prLink"])
+  for (const id of ["railToggle", "projects", "newTask", "newSession", "jobs", "account", "spec", "repo", "workPick", "send", "stop", "changes", "prLink", "modelRoute"])
     assert.doesNotMatch(tag(id), /\sdata-extra\b/, id);
   assert.match(html, /class="blasto-topbar-nav"[^>]*data-extra>[\s\S]*?id="pauseAll"/);
   // Every element the script looks up is still on the page.
@@ -467,6 +467,44 @@ test("the focused UI hides the extra controls and one stored choice shows them a
   assert.match(html, /<a class="rail-row account" id="account" href="\/vibe\/settings\.html">/);
   for (const entry of ["help-entry", "trust-entry"]) assert.match(read("settings.html"), new RegExp(`data-opens="${entry}"`));
   assert.match(read("settings.html"), /href="\/\?settings=1" data-copy="setup\.title"/);
+});
+
+test("the focused UI always shows the resolved model of the selected task", async () => {
+  const html = read("coding.html"), css = read("coding.css"), js = read("coding.js");
+  // Neither the line nor the section around it is hidden with the extra controls.
+  assert.match(html, /<section class="chat" data-on="work input review">\s*<small id="meta" class="cmeta" data-extra><\/small>\s*<small id="modelRoute" class="cmeta" data-minimal hidden><\/small>/);
+  assert.match(css, /\n#modelRoute \{[^}]*overflow-wrap: anywhere/);
+  assert.doesNotMatch(css, /#modelRoute[^{]*\{[^}]*(display:|nowrap|ellipsis)/);
+
+  const nodes = {}, jobs = {};
+  const $ = id => nodes[id] ??= { hidden: true, textContent: "", replaceChildren(...items) { if (!items.length) this.textContent = ""; }, reset() {} };
+  const nothing = () => {}, label = lang => (key, values) => t("coding." + key, lang, values);
+  const context = { $, state: { jobs: [] }, page: "work", selected: "", inspection: 0, inspected: undefined, shownJob: {}, offline: false,
+    minimal: true, taskActions: {}, api: async path => jobs[path.slice(5)], c: label("en"), node: nothing, statusText: job => job.status,
+    titleOf: job => job.task_id, workTypes: [], pick: nothing, showPull: nothing, taskButton: nothing, showActivity: nothing, showOutput: nothing,
+    updateComposer: nothing, selectionChanged: nothing };
+  const part = pattern => js.match(pattern)[0];
+  runInNewContext([part(/const join = .*\n/), part(/const routeText = .*\n/), part(/function modelText[\s\S]*?\n\}\n/),
+    part(/async function inspect\(\)[\s\S]*?\n\}\n/)].join(""), context);
+  const show = async (job, lang = "en") => {
+    context.c = label(lang);
+    context.selected = job ? "job" : "";
+    context.shownJob = job ? context.shownJob : {};
+    jobs.job = { task_id: "job", status: "running", ...job };
+    await context.inspect();
+    return nodes.modelRoute.hidden ? null : nodes.modelRoute.textContent;
+  };
+  const resolved = { model: "sonnet", family: "claude", speed: "standard" };
+  assert.equal(await show({ resolved }), "Model: sonnet · claude · standard");
+  assert.equal(await show({ provider: "anthropic", model: "auto", resolved }), "Model: anthropic / sonnet · claude · standard");
+  assert.equal(await show({ result_provider: "anthropic", result_model: "sonnet", resolved }, "es"), "Modelo: anthropic / sonnet · claude · standard");
+  // A fallback shows both the model that ran and the route.
+  assert.equal(await show({ provider: "anthropic", result_provider: "local", result_model: "qwen", resolved }), "Model: local / qwen · sonnet · claude · standard");
+  assert.equal(await show({ provider: "anthropic", model: "opus" }), "Model: anthropic / opus");
+  assert.equal(await show({}), null);
+  await show({ resolved });
+  assert.equal(await show(null), null);
+  assert.equal(nodes.modelRoute.textContent, "");
 });
 
 test("one responsive layout: a rail on wide screens, a drawer on phones and tablets", () => {
