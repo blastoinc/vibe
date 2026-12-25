@@ -129,6 +129,8 @@ export function patchFiles(patch) {
       file.name = /^(?:rename|copy) to (.+)/.exec(line)?.[1] ?? file.name;
       file.lines.push({ kind: "mode", number: 0, text: line });
     } else if (line.startsWith("Binary files ") && file) file.lines.push({ kind: "hunk", number: 0, text: line });
+    // "\ No newline at end of file" follows the line it describes, so a missing final newline stays visible.
+    else if (line.startsWith("\\") && file) file.lines.push({ kind: "mode", number: 0, text: line });
     else if (mark !== "\\" && (!file || !file.name)) {
       // A fragment without headers still shows its changed lines.
       if (!file) start("");

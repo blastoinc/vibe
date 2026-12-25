@@ -560,7 +560,8 @@ test("changes split into files with counts and new line numbers", () => {
   assert.deepEqual(files[0].lines, [
     { kind: "same", number: 4, text: "one" }, { kind: "del", number: 0, text: "two" }, { kind: "add", number: 5, text: "2" },
     { kind: "add", number: 6, text: "--- not a header" }, { kind: "same", number: 7, text: "three" },
-    { kind: "hunk", number: 0, text: "" }, { kind: "del", number: 0, text: "x" }, { kind: "add", number: 21, text: "y" }]);
+    { kind: "hunk", number: 0, text: "" }, { kind: "del", number: 0, text: "x" }, { kind: "add", number: 21, text: "y" },
+    { kind: "mode", number: 0, text: "\\ No newline at end of file" }]);
   assert.deepEqual(patchFiles("+a\n-b").map(({ added, removed }) => [added, removed]), [[1, 1]]);
   for (const empty of [undefined, null, ""]) assert.deepEqual(patchFiles(empty), []);
 });
@@ -588,6 +589,19 @@ test("changes keep the source path of renamed and copied files, alone or next to
         { kind: "del", number: 0, text: "a" }, { kind: "add", number: 2, text: "b" }, { kind: "add", number: 3, text: "c" }] },
       alone]);
   }
+});
+
+test("changes keep end-of-file newline markers so adding and removing a final newline differ", () => {
+  const marker = { kind: "mode", number: 0, text: "\\ No newline at end of file" };
+  const head = ["diff --git a/note.txt b/note.txt", "index 1..2 100644", "--- a/note.txt", "+++ b/note.txt", "@@ -1 +1 @@"];
+  const removed = patchFiles([...head, "-hello", marker.text, "+hello", ""].join("\n"));
+  const added = patchFiles([...head, "-hello", "+hello", marker.text, ""].join("\n"));
+  assert.deepEqual(removed[0].lines, [{ kind: "del", number: 0, text: "hello" }, marker, { kind: "add", number: 1, text: "hello" }]);
+  assert.deepEqual(added[0].lines, [{ kind: "del", number: 0, text: "hello" }, { kind: "add", number: 1, text: "hello" }, marker]);
+  assert.notDeepEqual(removed, added);
+  assert.deepEqual([added[0].added, added[0].removed], [1, 1]);
+  // A marker with no file header still belongs to the fragment it follows.
+  assert.deepEqual(patchFiles("+a\n" + marker.text)[0].lines, [{ kind: "add", number: 0, text: "a" }, marker]);
 });
 
 test("New session leaves a filtered view so the accepted task stays selected", async () => {
