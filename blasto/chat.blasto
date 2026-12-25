@@ -51,18 +51,20 @@ export function chatMessage(input: string): string {
 }
 
 /// What a message does to a turn in this state.
-/// A queued message waits for the end of a turn and is held while the turn is stopped, failed or needs an answer.
+/// A queued message waits for the end of a turn. A stopped, failed or asking turn can continue in another client,
+/// so its message waits too. Only an archived session or an unknown state holds it.
 /// A steering message interrupts a turn that works, continues one that is held and follows one that ended.
 export function chatStep(input: string): string {
     const m = parsed(input);
     if (yes(m, "/archived")) { return "hold"; }
     const steer = is(m, "/mode", "steer");
     if (choice(m, "/status", "review completed validated pr merged closed pushed")) { return "follow_up"; }
-    if (is(m, "/status", "blocked")) { return steer ? "follow_up" : "hold"; }
+    if (is(m, "/status", "blocked")) { return steer ? "follow_up" : "wait"; }
     if (is(m, "/status", "running")) { return steer ? "interrupt" : "wait"; }
     if (is(m, "/status", "waiting")) { return steer ? "append" : "wait"; }
-    if (is(m, "/status", "needs_human")) { return steer ? "interrupt" : "hold"; }
-    return steer && choice(m, "/status", "paused stopped") ? "resume" : "hold";
+    if (is(m, "/status", "needs_human")) { return steer ? "interrupt" : "wait"; }
+    if (choice(m, "/status", "paused stopped")) { return steer ? "resume" : "wait"; }
+    return "hold";
 }
 
 /// Another try can succeed without a change by the user. Every other refusal marks the message as not sent.
@@ -70,6 +72,13 @@ export function chatRetry(code: string): boolean {
     const passing: string[] = ["core_unavailable", "unconfirmed", "rate_limited", "safety_unavailable", "paused",
         "LICENSE_SUSPENDED", "DATABASE_UNAVAILABLE", "core_token_missing", "core_token_rejected", "core_not_connected"];
     return passing.includes(code);
+}
+
+/// Core may have accepted the next turn although the request failed, so its message stays saved under the same ID.
+/// Every other code is a refusal before the turn started.
+export function chatUncertain(code: string): boolean {
+    const open: string[] = ["unconfirmed", "core_unavailable", "DATABASE_UNAVAILABLE", "unavailable"];
+    return open.includes(code);
 }
 
 /// What the next turn needs to know about the session. Core starts it as a new job without the earlier turns.

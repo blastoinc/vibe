@@ -19,7 +19,7 @@ import {
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, codingAccount, githubRepoCreate, JobFact,
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts,
 } from "./coding.blasto";
-import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatContext } from "./chat.blasto";
+import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
 import {
     accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
     setupSteps, notificationSubject, preferenceChanges, themeName, themeRefusal,
@@ -135,6 +135,7 @@ function main(op: string, input: string): void {
     if (op === "chatMessage") console.log(chatMessage(input));
     if (op === "chatStep") console.log(chatStep(input));
     if (op === "chatRetry") console.log(`${chatRetry(input)}`);
+    if (op === "chatUncertain") console.log(`${chatUncertain(input)}`);
     if (op === "chatContext") console.log(chatContext(input));
     // Accounts and email
     if (op === "accountPolicy") console.log(accountPolicy());
@@ -550,9 +551,12 @@ test(chatStep(sample("mode=queue|status=running")) === "wait");
 test(chatStep(sample("mode=queue|status=waiting")) === "wait");
 test(chatStep(sample("mode=queue|status=review")) === "follow_up");
 test(chatStep(sample("mode=queue|status=completed")) === "follow_up");
-test(chatStep(sample("mode=queue|status=needs_human")) === "hold");
-test(chatStep(sample("mode=queue|status=stopped")) === "hold");
-test(chatStep(sample("mode=queue|status=blocked")) === "hold");
+test(chatStep(sample("mode=queue|status=needs_human")) === "wait");
+test(chatStep(sample("mode=queue|status=paused")) === "wait");
+test(chatStep(sample("mode=queue|status=stopped")) === "wait");
+test(chatStep(sample("mode=queue|status=blocked")) === "wait");
+test(chatStep(sample("mode=queue|status=stopped|archived=true")) === "hold");
+test(chatStep(sample("mode=queue|status=other")) === "hold");
 test(chatStep(sample("mode=steer|status=running")) === "interrupt");
 test(chatStep(sample("mode=steer|status=needs_human")) === "interrupt");
 test(chatStep(sample("mode=steer|status=waiting")) === "append");
@@ -565,6 +569,11 @@ test(chatStep("{}") === "hold");
 test(chatRetry("core_unavailable") === true);
 test(chatRetry("safety_blocked") === false);
 test(chatRetry("") === false);
+test(chatUncertain("unconfirmed") === true);
+test(chatUncertain("core_unavailable") === true);
+test(chatUncertain("safety_blocked") === false);
+test(chatUncertain("rate_limited") === false);
+test(chatUncertain("") === false);
 test(chatContext(sample("request=Add a cart|result=Done|branch=fix/cart")).includes("Add a cart") === true);
 test(chatContext("{}").includes("Branch") === false);
 test(codingStatus("queue_full") === 409);

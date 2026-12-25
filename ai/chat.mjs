@@ -52,6 +52,9 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     return { queue: next.length ? { ...queue, [keyOf(scope, id)]: next } : queue };
   });
 
+  const without = item => items => items.filter(row => row.id !== item.id);
+  const replace = (item, change) => items => items.map(row => row.id === item.id ? { ...row, ...change } : row);
+
   // Messages move between jobs of a session, so each account and project sends one at a time.
   const tails = new Map();
   function inOrder({ user, scope }, task) {
@@ -85,7 +88,7 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
         // Raw tool data goes first when the output is too large. Every message and step stays.
         Object.assign(turn, fits(output) ? output : { ...output, trimmed: true, events: events.map(({ data, ...event }) => event) });
       }
-      rows[key] = { jobs: next ? [...row.jobs, next.id] : row.jobs,
+      rows[key] = { ...(next?.recovered && { recovered: next.id }), jobs: next ? [...row.jobs, next.id] : row.jobs,
         texts: next ? { ...row.texts, [next.id]: next.text } : row.texts, turns: [...row.turns, turn] };
     });
   }
@@ -117,6 +120,19 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     return { result: "sent", task_id: item.id };
   }
 
+  // Saved before Core may accept the job, so another try finds the same message ID. A refusal takes it back.
+  async function steerNext(context, job, item) {
+    const { user: { email }, scope } = context, id = job.task_id, queue = queueOf(email, scope, id);
+    await setQueue(email, scope, id, items => [{ ...item, mode: "steer" }, ...without(item)(items)]);
+    try { return await followUp(context, job, item); }
+    catch (error) {
+      if (!allows("chatUncertain", error.code ?? "unavailable")) {
+        await setQueue(email, scope, id, items => items.length ? queue : items).catch(report);
+      }
+      throw error;
+    }
+  }
+
   async function steer(context, id, item) {
     const { user: { email }, scope } = context;
     let ended = "stopped";
@@ -126,7 +142,7 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
       item.additions ??= job.additions?.length ?? 0;
       const action = step("steer", job.status, archived(email, scope, id));
       if (action === "hold") throw fail("conflict");
-      if (action === "follow_up") return followUp(context, job, item);
+      if (action === "follow_up") return steerNext(context, job, item);
       try {
         if (action === "interrupt") {
           ended = "interrupted";
@@ -148,8 +164,29 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     }
   }
 
-  const without = item => items => items.filter(row => row.id !== item.id);
-  const replace = (item, change) => items => items.map(row => row.id === item.id ? { ...row, ...change } : row);
+  // Steers with a message that is already saved in the queue.
+  async function steerSaved(context, id, item) {
+    const { user: { email }, scope } = context;
+    const { failed, ...next } = item;
+    try {
+      const sent = await steer(context, id, next);
+      if (sent.result === "steered") await setQueue(email, scope, id, without(item));
+      if (sent.result === "queued") await setQueue(email, scope, id, items => [next, ...without(item)(items)]);
+      return sent;
+    } catch (error) {
+      await setQueue(email, scope, id, replace(item, { additions: next.additions })).catch(report);
+      throw error;
+    }
+  }
+
+  // The same steering message again, after its first try stayed unconfirmed. The queue may have sent it meanwhile.
+  function steerAgain(context, id, text) {
+    const { user: { email }, scope } = context;
+    const item = queueOf(email, scope, id).find(row => row.mode === "steer" && row.text === text);
+    if (item) return steerSaved(context, id, item);
+    const { row: { jobs, texts, recovered } } = sessionOf(details(email), scope, id);
+    return recovered && jobs[jobs.indexOf(id) + 1] === recovered && texts[recovered] === text && { result: "sent", task_id: recovered };
+  }
 
   // Sends the first queued message of a job whose turn ended.
   async function advance(context, id) {
@@ -159,7 +196,9 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     try {
       const job = await read(context, id);
       if (delivered(job, item)) return await setQueue(email, scope, id, without(item));
-      if (step("queue", job.status, archived(email, scope, id)) === "follow_up") return await followUp(context, job, item);
+      if (step(item.mode ?? "queue", job.status, archived(email, scope, id)) === "follow_up") {
+        return await followUp(context, job, { ...item, recovered: item.mode === "steer" });
+      }
     } catch (error) {
       const code = error.code ?? "unavailable";
       if (allows("chatRetry", code)) return report(error);
@@ -167,12 +206,13 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     }
   }
 
-  // Jobs with a queued message that can still be sent without the user.
+  // Jobs with a queued message that can still be sent without the user. A held turn may continue in another client.
   function pending(email, scope) {
     const { queue = {}, records } = account(email);
     return Object.keys(queue).map(key => key.split("/")).flatMap(([name, id]) => {
-      if (scope !== undefined && name !== scope || queue[keyOf(name, id)][0].failed) return [];
-      const next = step("queue", records["jobs/" + keyOf(name, id)]?.status ?? "waiting", archived(email, name, id));
+      const [{ failed, mode = "queue" }] = queue[keyOf(name, id)];
+      if (scope !== undefined && name !== scope || failed) return [];
+      const next = step(mode, records["jobs/" + keyOf(name, id)]?.status ?? "waiting", archived(email, name, id));
       return next === "hold" ? [] : [{ scope: name, id, ready: next === "follow_up" }];
     });
   }
@@ -202,6 +242,8 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
         if (problem) throw fail(problem);
         const item = { id: crypto.randomUUID(), text: body.text.trim(), added_at: time() };
         if (mode === "steer") {
+          const again = await steerAgain(context, id, item.text);
+          if (again) return again;
           const sent = await steer(context, id, item);
           if (sent.result === "queued") await setQueue(email, scope, id, items => [item, ...items]);
           return sent;
@@ -216,16 +258,7 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
         await setQueue(email, scope, id, without(item));
         return { result: "removed", task_id: id };
       }
-      const { failed, ...next } = item;
-      try {
-        const sent = await steer(context, id, next);
-        if (sent.result === "steered") await setQueue(email, scope, id, without(item));
-        if (sent.result === "queued") await setQueue(email, scope, id, items => [next, ...without(item)(items)]);
-        return sent;
-      } catch (error) {
-        await setQueue(email, scope, id, replace(item, { additions: next.additions })).catch(report);
-        throw error;
-      }
+      return steerSaved(context, id, item);
     });
     return { ...result, chat_queue: shown(email, scope, result.task_id) };
   }

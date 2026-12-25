@@ -437,7 +437,10 @@ Queued messages show above the composer in order. Remove one, or steer with it.
   job with the same repository and model and a short summary of the session. The
   page moves to it and shows the earlier turns above it.
 - The queue waits while a turn is stopped, paused, blocked or asks a question.
+  Vibe keeps checking, so it goes on when the turn ends in another client.
   Messages also go out about every 30 seconds without an open page.
+- If Blasto Core does not confirm a steering message for a reply that ended, the
+  message stays in the queue. Sending it again does not start a second job.
 
 The queue and the default are in the `coding` document and the earlier turns in
 `coding-details`.

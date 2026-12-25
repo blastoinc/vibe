@@ -67,7 +67,7 @@ test("access rules refuse without evidence", () => {
     gate: "denied", session: "anonymous", workspace: "unauthorized", projectListed: "false",
     projectAccess: '[{"role":"","listed":true}]', roleAllows: "false", accountAdmin: "false", attemptAllowed: "false",
     passwordAllowed: "false", signupRefusal: "400", themeRefusal: "403", heartbeatService: "false", codingAccess: "sign_in",
-    codingCredentials: "core_not_connected", codingQuery: "false", codingBody: "false", chatMessage: "invalid_request", chatStep: "hold", chatRetry: "false", jobListed: "false",
+    codingCredentials: "core_not_connected", codingQuery: "false", codingBody: "false", chatMessage: "invalid_request", chatStep: "hold", chatRetry: "false", chatUncertain: "false", jobListed: "false",
     turnstileInput: "TURNSTILE_REQUIRED",
     turnstileVerdict: "false", credentialShape: "false", checkInReady: "missing_key", licenseReply: "invalid", licensedApps: "[]",
     ssoCallback: "SIGN_IN_FAILED", ssoClaims: "false", ssoAccessToken: "false", ssoSession: "none", ssoLogoutToken: "false",

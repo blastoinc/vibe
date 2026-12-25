@@ -334,6 +334,97 @@ test("queued messages go out without an open page, under the license check", asy
   assert.deepEqual(writes(), ["submit"]);
 });
 
+test("a held turn that ends in another client still sends the queue in the background", async () => {
+  for (const status of ["needs_human", "paused", "stopped", "blocked"]) {
+    const { post, call, core, queued, sendQueued, writes } = setup();
+    core.claim("a");
+    const { chat_queue: [item] } = await post("jobs/a/messages", { text: "Next", mode: "queue" });
+    core.job("a").status = status;
+    // The first pass sees the held turn. Later passes keep asking Core and send nothing.
+    for (let pass = 0; pass < 3; pass++) {
+      const before = core.calls.length;
+      assert.equal(await sendQueued(), true, status);
+      assert.ok(core.calls.slice(before).some(row => row.path === "state"), status);
+    }
+    assert.equal(queued(), true, status);
+    assert.deepEqual(writes(), [], status);
+    core.finish("a", "Done elsewhere.");
+    assert.equal(await sendQueued(), false, status);
+    assert.deepEqual(writes(), ["submit"], status);
+    assert.equal((await call("jobs/a")).chat_next, item.id, status);
+  }
+});
+
+test("an archived session is not watched in the background until it returns", async () => {
+  const { post, core, queued, sendQueued, writes } = setup();
+  core.claim("a");
+  await post("jobs/a/messages", { text: "Next", mode: "queue" });
+  core.job("a").status = "stopped";
+  await sendQueued();
+  await post("jobs/a/archive");
+  assert.equal(queued(), false);
+  await post("jobs/a/unarchive");
+  assert.equal(queued(), true);
+  assert.deepEqual(writes(), []);
+});
+
+test("the same steering message after a lost confirmation finds its first job", async () => {
+  const steer = { text: "More", mode: "steer" };
+  // Core accepted the job in the first case and never received it in the second.
+  for (const accepted of [true, false]) {
+    const { post, call, core, documents } = setup();
+    core.finish("a", "Done.");
+    if (accepted) core.lose["tasks/submit"] = 1;
+    else core.before["tasks/submit"] = () => { throw new Error("lost"); };
+    assert.equal((await post("jobs/a/messages", steer)).code, "unconfirmed");
+    core.before = {};
+    // The message and its ID are saved, also across a restart.
+    const [saved] = JSON.parse(documents.document.text).accounts[owner].queue["default/a"];
+    assert.equal(saved.text, "More");
+    assert.equal(core.jobs.length, accepted ? 2 : 1);
+    const later = setup(documents, core.jobs);
+    const sent = await later.post("jobs/a/messages", steer);
+    assert.deepEqual([sent.status, sent.result, sent.task_id, sent.chat_queue], [200, "sent", saved.id, []]);
+    assert.deepEqual(later.core.jobs.map(job => job.task_id), ["a", saved.id]);
+    assert.equal((await later.call("jobs/a")).chat_next, saved.id);
+    const next = await later.call("jobs/" + saved.id);
+    assert.deepEqual([next.chat_messages, next.chat_history.map(turn => turn.report)], [["More"], ["Done."]]);
+    assert.equal((await call("jobs/a")).code, undefined);
+  }
+});
+
+test("the queue finishes an unconfirmed steering message and a later retry finds it", async () => {
+  for (const status of ["review", "blocked"]) {
+    const { post, call, core, sendQueued, writes } = setup();
+    Object.assign(core.job("a"), { status, report: "Ended." });
+    core.lose["tasks/submit"] = 1;
+    const steer = text => post("jobs/a/messages", { text, mode: "steer" });
+    assert.equal((await steer("More")).code, "unconfirmed", status);
+    assert.equal(await sendQueued(), false, status);
+    const { chat_next, chat_queue } = await call("jobs/a");
+    assert.deepEqual([chat_next, chat_queue], [core.jobs[1].task_id, []], status);
+    const again = await steer("More");
+    assert.deepEqual([again.result, again.task_id, core.jobs.length], ["sent", chat_next, 2], status);
+    assert.deepEqual(writes(), ["submit", "submit"], status);
+    // Other words are a new message.
+    assert.notEqual((await steer("Something else")).task_id, chat_next, status);
+    assert.equal(core.jobs.length, 3, status);
+  }
+});
+
+test("a refused steering message is not kept, and a queued one keeps its place", async () => {
+  const { post, call, core } = setup();
+  core.claim("a");
+  for (const text of ["One", "Two"]) await post("jobs/a/messages", { text, mode: "queue" });
+  const { chat_queue } = await call("jobs/a");
+  core.finish("a", "Done.");
+  core.refuse["tasks/submit"] = { status: 422, body: { ok: false, api_version: "v1", code: "safety_blocked" } };
+  assert.equal((await post("jobs/a/messages", { text: "Now", mode: "steer" })).code, "safety_blocked");
+  assert.deepEqual((await call("jobs/a")).chat_queue, chat_queue);
+  assert.equal((await post("jobs/a/messages/" + chat_queue[1].id + "/steer")).code, "safety_blocked");
+  assert.deepEqual((await call("jobs/a")).chat_queue, chat_queue);
+});
+
 test("messages follow the coding access rules", async () => {
   const { post, call, core, writes } = setup();
   core.claim("a");
