@@ -109,8 +109,10 @@ Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on
 ## Core sign-in
 
 `ai/core-sso.mjs` replaces local passwords only when `CORE_SSO_URL` is set.
-Leave local accounts unchanged without it. Unauthenticated browser visits
-open Vibe sign-in with Core sign-in and Forgot password. The Docker image
+Leave local accounts unchanged without it. A valid session never shows the
+sign-in card. Unauthenticated browser visits first try a silent Core check.
+After sign-out, an auth error, or a silent check that did not create a session,
+Vibe shows sign-in with Core sign-in and Forgot password. The Docker image
 serves that sign-in with the workspace while `CORE_SSO_URL` is set. Match the contract in Blasto Core's
 `cloudflare/src/idp.ts`. Confirm access with Core introspection at sign-in and
 at most every 15 seconds. Refuse requests with 503 while Core is unavailable

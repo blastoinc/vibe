@@ -467,7 +467,7 @@ Then configure the Vibe account server and workspace server.
 
 | Setting | Value |
 | --- | --- |
-| `CORE_SSO_URL` | HTTPS address of Core, on the same origin as its token issuer. Setting it turns Core sign-in on. Unauthenticated browser visits open Vibe sign-in, with Forgot password opening Core recovery. |
+| `CORE_SSO_URL` | HTTPS address of Core, on the same origin as its token issuer. Setting it turns Core sign-in on. A valid session loads the app. Other visits first try a silent Core check. After sign-out, an auth error, or a silent check that did not create a session, Vibe shows sign-in, with Forgot password opening Core recovery. |
 | `CORE_SSO_CLIENT_ID` | Client ID in Core. Default `vibe`. |
 | `CORE_SSO_CLIENT_SECRET` | Client secret. Required, because Core confirms sessions only for clients with a secret. |
 | `CORE` | Optional Worker service binding to Core for server calls. |

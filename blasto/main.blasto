@@ -29,7 +29,7 @@ import {
     licenseAnswer,
 } from "./licensing.blasto";
 import {
-    ssoStatus, ssoPolicy, ssoRoute, ssoIssuer, ssoCookie, ssoOutage, ssoExchange, ssoCallback, ssoClaims,
+    ssoStatus, ssoPolicy, ssoRoute, ssoIssuer, ssoCookie, ssoVisit, ssoOutage, ssoExchange, ssoCallback, ssoClaims,
     ssoAccessToken, ssoAccess, readOnly, ssoIdentity, ssoPassword, ssoSession, ssoLogoutToken,
 } from "./sso.blasto";
 import {
@@ -162,6 +162,7 @@ function main(op: string, input: string): void {
     if (op === "ssoRoute") console.log(ssoRoute(input));
     if (op === "ssoIssuer") console.log(`${ssoIssuer(input)}`);
     if (op === "ssoCookie") console.log(ssoCookie(input));
+    if (op === "ssoVisit") console.log(ssoVisit(input));
     if (op === "ssoOutage") console.log(`${ssoOutage(input)}`);
     if (op === "ssoExchange") console.log(ssoExchange(input));
     if (op === "ssoCallback") console.log(ssoCallback(input));
@@ -537,6 +538,15 @@ test(ssoIssuer("http://localhost.evil.test") === false);
 test(ssoIssuer("http://a.localhost:8787") === true);
 test(ssoCookie(sample("kind=session|set=false|secure=true")) === "; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure");
 test(ssoCookie(sample("kind=local|set=true|secure=false")) === "; Path=/; HttpOnly; SameSite=Strict");
+test(ssoCookie(sample("kind=auto|set=true|secure=true")) === "; Path=/; HttpOnly; SameSite=Lax; Max-Age=600; Secure");
+test(ssoCookie(sample("kind=skip|set=true|secure=false")) === "; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800");
+test(ssoVisit(sample("sso=true|signed_in=true")) === "page");
+test(ssoVisit(sample("sso=true")) === "silent");
+test(ssoVisit(sample("sso=true|attempted=true")) === "page");
+test(ssoVisit(sample("sso=true|skip=true")) === "page");
+test(ssoVisit(sample("sso=true|error=true")) === "page");
+test(ssoVisit(sample("sso=true|unavailable=true")) === "page");
+test(ssoVisit(sample("sso=false")) === "page");
 test(ssoClaims(sample("three=true|alg=RS256|typ=JWT|wanted=JWT|iss=https://c.test|issuer=https://c.test|aud=vibe|client=vibe|exp=1000|iat=900|now=1000")) === true);
 test(ssoClaims(sample("three=true|alg=none|typ=JWT|wanted=JWT|iss=https://c.test|issuer=https://c.test|aud=vibe|client=vibe|exp=1000|iat=900|now=1000")) === false);
 test(ssoClaims(sample("three=true|alg=RS256|typ=JWT|wanted=JWT|iss=https://c.test|issuer=https://c.test|aud=bots|client=vibe|exp=1000|iat=900|now=1000")) === false);
@@ -557,6 +567,9 @@ test(ssoSession(sample("sid=false")) === "none");
 test(ssoOutage(sample("status=400|error=invalid_client")) === true);
 test(ssoExchange(sample("error=mfa_required|refused=INVALID_LOGIN")) === "MFA_REQUIRED");
 test(ssoCallback(sample("state=false|code=true")) === "SIGN_IN_FAILED");
+test(ssoCallback(sample("state=true|error=login_required")) === "SIGN_IN_REQUIRED");
+test(ssoCallback(sample("state=true|error=interaction_required")) === "MFA_REQUIRED");
+test(ssoCallback(sample("state=true|code=true")) === "");
 test(ssoLogoutToken(sample("sid=s1|nonce=true|event=true")) === false);
 test(ssoLogoutToken(sample("sid=s1|nonce=false|event=true")) === true);
 

@@ -315,6 +315,7 @@ else if (links.has("email_verification")) show("verify-email/confirm");
 else if (links.has("invite")) show("signup");
 else load().catch(error => {
   if (!el("workspace").hidden) return notice(error.message);
-  show(action || "login");
-  showAuthFailure(error.message);
+  // Keep the sign-in card hidden until /api/auth/me confirms there is no session.
+  el("loading").hidden = true;
+  notice(error.message);
 });

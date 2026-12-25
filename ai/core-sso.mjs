@@ -45,7 +45,10 @@ const cookie = (kind, name, value, origin) => name + "=" + value +
   ask("ssoCookie", { kind, set: !!value, secure: origin.startsWith("https:") });
 export const sessionCookie = (origin, token = "") => cookie("session", "vibe", token, origin);
 export const stateCookie = (origin, value = "") => cookie("state", "blasto_sso_state", value, origin);
+export const autoCookie = (origin, value = "") => cookie("auto", "blasto_sso_auto", value, origin);
+export const skipCookie = (origin, value = "") => cookie("skip", "blasto_sso_skip", value, origin);
 export const localCookie = (origin, token) => cookie("local", "vibe", token, origin);
+export const cookieNamed = (header, name) => header?.match(new RegExp("(?:^|; *)" + name + "=([^;]*)"))?.[1] ?? "";
 
 // Passing fields makes an authenticated form POST.
 async function call(env, send = fetch, path, fields) {
@@ -167,13 +170,17 @@ async function startSession(store, env, send, sid, mobile) {
 }
 
 // Returns where to send the browser and the cookies to set.
-export async function startLogin(req, env, publicOrigin) {
+export async function startLogin(req, env, publicOrigin, silent = false) {
   const [state, nonce, verifier] = Array.from({ length: 3 }, () => randomBytes(32).toString("base64url"));
   const query = new URLSearchParams({ response_type: "code", client_id: clientId(env),
     redirect_uri: publicOrigin + ssoPath + "callback", scope: "openid profile email", state, nonce,
     code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" });
-  return { location: coreUrl(env) + "/authorize?" + query,
-    cookies: [stateCookie(publicOrigin, [state, nonce, verifier].join("."))] };
+  if (silent) query.set("prompt", "none");
+  const cookies = [stateCookie(publicOrigin, [state, nonce, verifier].join("."))];
+  // Silent checks remember the attempt. A click starts interactive sign-in and clears the skip after sign-out.
+  if (silent) cookies.push(autoCookie(publicOrigin, "1"));
+  else cookies.push(skipCookie(publicOrigin), autoCookie(publicOrigin));
+  return { location: coreUrl(env) + "/authorize?" + query, cookies };
 }
 
 export async function handleCallback(req, store, env, publicOrigin, send) {
@@ -182,13 +189,18 @@ export async function handleCallback(req, store, env, publicOrigin, send) {
     req.headers.cookie?.match(/(?:^|; *)blasto_sso_state=([\w-]+)\.([\w-]+)\.([\w-]+)(?:;|$)/) ?? [];
   const refusal = ask("ssoCallback", { state: !!state && query.get("state") === state, error: query.get("error"),
     code: !!query.get("code") });
+  // A silent check with no Core session returns to sign-in. The auto cookie stops another redirect.
+  if (refusal === "SIGN_IN_REQUIRED") {
+    return { location: "/", cookies: [stateCookie(publicOrigin), autoCookie(publicOrigin, "1")] };
+  }
   if (refusal) throw ssoError(refusal);
   const tokens = await exchange(env, send, { grant_type: "authorization_code", code: query.get("code"),
     redirect_uri: publicOrigin + ssoPath + "callback", code_verifier: verifier }, "SIGN_IN_FAILED");
   const claims = await verify(env, send, store.now, tokens.id_token, "JWT");
   if (claims.nonce !== nonce || typeof claims.sid !== "string") throw ssoError("SIGN_IN_FAILED");
   const { token } = await startSession(store, env, send, claims.sid, false);
-  return { location: "/", cookies: [sessionCookie(publicOrigin, token), stateCookie(publicOrigin)] };
+  return { location: "/", cookies: [sessionCookie(publicOrigin, token), stateCookie(publicOrigin),
+    autoCookie(publicOrigin), skipCookie(publicOrigin)] };
 }
 
 // Older apps send a password to Vibe. Core checks it.
