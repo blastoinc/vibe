@@ -42,6 +42,9 @@ export function checkWrite(headers, env) {
   }
 }
 
+export const safetyOutage = ({ status }, data) =>
+  holds("safetyOutage", { status, code: data?.code, error: data?.error });
+
 export const coreUrl = env => env.CORE_URL || env.VIBE_CORE_URL;
 
 export async function coreRequest({ env = process.env, send = fetch }, path,

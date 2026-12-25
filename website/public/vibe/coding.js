@@ -54,7 +54,8 @@ async function api(path, body, method = body ? "POST" : "GET") {
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw Object.assign(Error(translatedValue("coding.error." + data.code, lang, data.error || c("error.unavailable"))),
+    const text = translatedValue("trust." + data.code, lang, data.error || c("error.unavailable"));
+    throw Object.assign(Error(translatedValue("coding.error." + data.code, lang, text)),
       { status: response.status, code: data.code, data });
   }
   return data;
@@ -1072,12 +1073,14 @@ async function savedState() {
   $("notice").textContent = saved.synced_at ? c("offline_since", { time: formatDateTime(saved.synced_at, lang) }) : c("offline_copy");
   return { ...saved, nodes: [], provider_metrics: {} };
 }
+// The saved copy also helps while Core Safety cannot pass requests on.
+const coreLost = error => ["core_unavailable", "safety_unavailable"].includes(error.code);
 async function refresh() {
   const request = ++sequence;
   let next, lost = false;
   try { next = await api("state"); }
   catch (error) {
-    if (error.code !== "core_unavailable") throw error;
+    if (!coreLost(error)) throw error;
     next = await savedState();
     lost = true;
   }
@@ -1215,7 +1218,7 @@ click("migrate", async () => {
 import("./help.mjs");
 fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
 run(null, async () => {
-  try { await loadProjects(); } catch (error) { if (error.code !== "core_unavailable") throw error; }
+  try { await loadProjects(); } catch (error) { if (!coreLost(error)) throw error; }
   open(["work", "input", "review", "usage", "machines", "schedules"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "work");
   for (const load of [loadStatus, loadGitHub, loadStops, loadAccount]) load().catch(() => {});
   let busy = false, failed = false;

@@ -48,6 +48,20 @@ async function workspace() {
   return { api, path, project, schedule, source, calls, replies, capabilities, database, env };
 }
 
+test("Core Safety refusals of a schedule keep their status and message", async () => {
+  const { api, path, replies } = await workspace();
+  const headers = { "accept-language": "en" };
+  replies.push(Response.json({ ok: false, api_version: "v1", code: "safety_blocked", error: "private" }, { status: 403 }),
+    Response.json({ error: "Safety check or upstream unavailable, please try again" }, { status: 503 }),
+    Response.json({ error: "Service unavailable" }, { status: 503 }));
+  const blocked = await api(path, "POST", preset, 403, owner, headers);
+  assert.deepEqual([blocked.code, blocked.error], ["safety_blocked", "Blasto Core Safety blocked this request."]);
+  const outage = await api(path, "POST", preset, 503, owner, headers);
+  assert.deepEqual([outage.code, outage.error],
+    ["safety_unavailable", "Blasto Core Safety is unavailable right now. Try again soon."]);
+  assert.equal((await api(path, "POST", preset, 503, owner, headers)).code, "unavailable");
+});
+
 test("preset, delegated identity, partial edits, pause, resume, run and delete", async () => {
   const { api, path, schedule, source, calls, replies, project } = await workspace();
   assert.equal(project.owner_user_id, owner);

@@ -51,7 +51,7 @@ export function mountSchedules(host, project, api, lang) {
       if (showSuspension(status, error.data, lang)) return;
       const code = error.code || error.data?.code;
       status.textContent = translatedValue("schedules." + code, lang,
-        error.trust ? error.message : label("error"));
+        error.trust || error.data?.api_version === "v1" ? error.message : label("error"));
     } finally {
       busy = false;
     }

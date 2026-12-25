@@ -8,15 +8,23 @@ export function flags(): string {
 export function codes(): string {
     return "invalid_request unauthorized forbidden carplay_forbidden invalid_lease not_found approval_required approval_invalid paused breaker_open undo_unavailable cap_exceeded";
 }
+/// Refusals from Core Safety in front of Core. They are no trust decisions, so callers show their own text.
+export function safetyCodes(): string { return "safety_blocked safety_unavailable"; }
 
-/// The field names that may cross between Vibe and Core.
+/// The field names that may cross between Vibe and Core, and the codes the browser handles as trust errors.
 export function trustCatalog(): string {
-    return `{"flags":${wordsJson(flags())},"details":["approval","alerts","headroom","frozen","metric","mfa"],"dry_run":["action","payload","bot_id","task_id","store_id","org_id","usage","risk_tier"],"lease":["bot_id","task_id","store_id","org_id","surface"]}`;
+    return `{"flags":${wordsJson(flags())},"codes":${wordsJson(codes() + " unavailable")},"details":["approval","alerts","headroom","frozen","metric","mfa"],"dry_run":["action","payload","bot_id","task_id","store_id","org_id","usage","risk_tier"],"lease":["bot_id","task_id","store_id","org_id","surface"]}`;
 }
 
 export function trustCode(code: string): string {
-    const known: string[] = codes().split(" ");
+    const known: string[] = (codes() + " " + safetyCodes()).split(" ");
     return known.includes(code) ? code : "unavailable";
+}
+
+/// Core Safety fails closed with a 503 that has no code. Its text tells it apart from a 503 of Core.
+export function safetyOutage(input: string): boolean {
+    const m = parsed(input);
+    return amount(m, "/status", 0.0) === 503.0 && !given(m, "/code") && is(m, "/error", "Safety check or upstream unavailable, please try again");
 }
 
 /// A write from our own pages, or from an app that sends no browser headers.
@@ -96,7 +104,7 @@ export function trustOutcome(input: string): string {
     const m = parsed(input);
     if (is(m, "/decision", "allow") && (!yes(m, "/commit") || filled(m, "/audit_id"))) { return `{"status":0,"code":""}`; }
     const code = trustCode(truthy(m, "/code") ? text(m, "/code") : text(m, "/decision"));
-    const status = match (code) { "unavailable" => 502, "cap_exceeded" => 429, "forbidden" => 403, _ => 409 };
+    const status = match (code) { "unavailable" => 502, "cap_exceeded" => 429, "forbidden" | "safety_blocked" => 403, "safety_unavailable" => 503, _ => 409 };
     return `{"status":${status},"code":"${code}"}`;
 }
 
