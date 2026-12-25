@@ -10,6 +10,10 @@ const date = value => value && formatDateTime(value, language);
 const percent = new Intl.NumberFormat(localeFor(language), { style: "percent" }).format;
 const join = (...fields) => fields.filter(Boolean).join(" · ");
 const id = encodeURIComponent;
+// Mirrors the codes of trustCatalog in blasto/trust.blasto. ai/test-trust.mjs keeps both equal.
+export const trustCodes = ["invalid_request", "unauthorized", "forbidden", "carplay_forbidden", "invalid_lease",
+  "not_found", "approval_required", "approval_invalid", "paused", "breaker_open", "undo_unavailable",
+  "cap_exceeded", "unavailable"];
 let refresh;
 
 function node(tag, ...children) {
@@ -92,7 +96,8 @@ export async function guardedFetch(url, options, retried = false) {
   if (response.ok) return response;
   const data = await response.clone().json().catch(() => ({}));
   const code = data.code || data.error?.code;
-  if (!code || !(data.api_version === "v1" || data.trust)) return response;
+  // Other refusals, such as those of Core Safety, are not trust decisions. The caller shows their text.
+  if (!trustCodes.includes(code) || !(data.api_version === "v1" || data.trust)) return response;
   refresh?.();
   if (!retried && code === "approval_required" && data.approval?.status === "pending" &&
       (options?.body || options?.method === "DELETE")) {

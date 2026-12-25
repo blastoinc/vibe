@@ -2,8 +2,48 @@ import assert from "node:assert/strict";
 import { accounts, digest } from "./accounts.mjs";
 import { createVibeStore, handleVibeRequest } from "./bridge.mjs";
 import { createVcs, handleVcsRequest } from "./vcs.mjs";
+import { catalog } from "../blasto/facts.mjs";
+
+// Loads the browser module with the few globals it reads.
+async function checkGuardedFetch() {
+  const globals = { location: { search: "?locale=en" }, document: { documentElement: { lang: "en" } } };
+  const names = [...Object.keys(globals), "fetch"];
+  const previous = names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  const set = (name, value) => Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  for (const [name, value] of Object.entries(globals)) set(name, value);
+  try {
+    const { guardedFetch, trustCodes } = await import("../website/public/vibe/trust.mjs");
+    assert.deepEqual(trustCodes, catalog("trustCatalog").codes);
+    const reply = (status, body) => {
+      set("fetch", async () => Response.json(body, { status }));
+      return guardedFetch("/api/coding/state");
+    };
+    for (const code of trustCodes) {
+      await assert.rejects(reply(409, { ok: false, api_version: "v1", code }), { trust: true, code });
+    }
+    await assert.rejects(reply(409, { ok: false, api_version: "2026-12-22", trust: true, error: { code: "paused" } }),
+      { trust: true, code: "paused" });
+    for (const [status, body] of [
+      [403, { ok: false, api_version: "v1", code: "safety_blocked", error: "Blocked" }],
+      [503, { ok: false, api_version: "v1", code: "safety_unavailable", error: "Unavailable" }],
+      [403, { ok: false, api_version: "2026-12-22", trust: true, error: { code: "safety_blocked" }, message: "Blocked" }],
+      [403, { ok: false, api_version: "2026-12-23", code: "forbidden", error: "Coding" }],
+      [500, { error: "No code" }],
+    ]) {
+      const response = await reply(status, body);
+      assert.equal(response.status, status);
+      assert.deepEqual(await response.json(), body); // The body is still unread for the caller.
+    }
+  } finally {
+    for (const [name, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  }
+}
 
 export async function checkTrust() {
+  await checkGuardedFetch();
   const database = accounts(null, Date.now);
   const email = "test@example.org";
   database.state.users.push({ email, verified: true });
@@ -116,6 +156,10 @@ export async function checkTrust() {
     assert.equal(denied.status, 409);
     assert.equal((await denied.json()).code, code);
   }
+  respond = () => Response.json({ ok: false, api_version: "v1", code: "safety_blocked", error: "private" }, { status: 403 });
+  const unsafe = await review();
+  assert.equal(unsafe.status, 403);
+  assert.equal((await unsafe.json()).code, "safety_blocked");
   respond = () => ok({ decision: "allow" });
   assert.equal((await review()).status, 502); // Missing commit audit ID.
   assert.equal(effects.length, 1);
