@@ -14,7 +14,7 @@ import {
 } from "./workspaces.blasto";
 import {
     scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
-    codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, codingAccount, JobFact,
+    codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, codingAccount, githubRepoCreate, JobFact,
 } from "./coding.blasto";
 import {
     accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
@@ -111,6 +111,7 @@ function main(op: string, input: string): void {
     if (op === "codingFailure") console.log(codingFailure(input));
     if (op === "codingPolicy") console.log(codingPolicy());
     if (op === "codingAccount") console.log(`${codingAccount(input)}`);
+    if (op === "githubRepoCreate") console.log(githubRepoCreate(input));
     // Accounts and email
     if (op === "accountPolicy") console.log(accountPolicy());
     if (op === "accountRoute") console.log(accountRoute(input));
@@ -385,6 +386,8 @@ test(workspaceRoute(sample("method=GET|resource=projects|id=p|section=|extra=tru
 
 // Coding
 test(codingRoute(sample("method=POST|path=jobs/t1/pause")) === `{"found":true,"query":["project"],"fields":[],"sync":"jobs"}`);
+test(codingRoute(sample("method=POST|path=github/repos")) === `{"found":true,"query":["project"],"fields":["name","org","description","private","auto_init","project","account_id"],"sync":""}`);
+test(codingRoute(sample("method=GET|path=github/repos")) === `{"found":true,"query":["project","account_id"],"fields":[],"sync":""}`);
 test(codingRoute(sample("method=GET|path=jobs/../secrets")) === `{"found":false,"query":[],"fields":[],"sync":""}`);
 test(codingRoute(sample("method=GET|path=jobs/.hidden")).includes(`"found":false`) === true);
 test(codingRoute(sample("method=DELETE|path=projects/p")).includes(`"found":false`) === true);
@@ -404,6 +407,9 @@ test(codingFailure(sample("status=500|write=true")) === "unconfirmed");
 test(codingFailure(`{"/status":"s3:401","/write":"t"}`) === "core_token_rejected");
 test(codingAccount(sample("provider=github|limited=true|projects=[1]|projects/0=other|scope=default")) === false);
 test(codingAccount(sample("provider=github|limited=true|projects=[1]|projects/0=*|scope=default")) === true);
+test(githubRepoCreate(sample("name=fresh")) === `{"private":true,"auto_init":true}`);
+test(githubRepoCreate(sample("name=fresh|private=false|auto_init=false")) === `{"private":false,"auto_init":false}`);
+test(githubRepoCreate(sample("name=fresh|private=true|auto_init=true")) === `{"private":true,"auto_init":true}`);
 
 // Accounts and email
 test(accountRoute("POST /api/auth/signup") === `{"action":"signup","access":"public","managed":true}`);

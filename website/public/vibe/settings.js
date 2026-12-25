@@ -3,6 +3,7 @@ import { browserLanguage } from "./languages.mjs";
 import { formatDate, formatDateTime } from "./datetime.mjs";
 import { t, translatedValue, showSuspension } from "./i18n.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
+import { enhanceRepoInput, mountRepoPickers } from "./repo-picker.mjs";
 
 const locale = browserLanguage();
 const label = (key, values) => t("license." + key, locale, values);
@@ -238,11 +239,14 @@ function openProjectForm(record) {
   form.querySelector("[role=alert]").textContent = "";
   form.querySelector("h2").textContent = copy(record ? "coding.edit_project" : "coding.new_project");
   form.elements.id.disabled = !!record;
+  const picker = enhanceRepoInput(form.elements.repos, {
+    multiple: true, project: () => currentProject,
+  });
   if (record) {
     for (const key of ["id", "name", "tasks_url", "max_active_tasks"]) form.elements[key].value = record[key] ?? "";
-    form.elements.repos.value = [record.primary_repo, ...(record.repos || []).filter(repo => repo !== record.primary_repo)]
+    picker.value = [record.primary_repo, ...(record.repos || []).filter(repo => repo !== record.primary_repo)]
       .filter(Boolean).join(", ");
-  }
+  } else picker.value = "";
   dialog.showModal();
   form.onsubmit = async event => {
     event.preventDefault();
@@ -383,6 +387,7 @@ document.querySelector("#createWorkspace").onsubmit = async event => {
 };
 
 if (location.protocol !== "file:") {
+  mountRepoPickers();
   loadStatus();
   fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
   loadCoding().catch(error => { errorBox.textContent = error.message; });

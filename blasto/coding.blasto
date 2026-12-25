@@ -1,5 +1,5 @@
 // Coding rules: which Core routes Vibe forwards, what a caller may send and which jobs belong to Coding.
-import { parsed, given, yes, text, units, is, isList, isRecord, isText, listHas, choice, item, part, partCount, plainId, wordsJson } from "./facts.blasto";
+import { parsed, given, yes, text, units, is, isFlag, isList, isRecord, isText, listHas, choice, item, part, partCount, plainId, wordsJson } from "./facts.blasto";
 
 // Compact job facts from the runtime bridge. Classification stays in Blasto.
 export interface JobFact {
@@ -120,6 +120,7 @@ export function codingRoutes(): string {
         "POST;review;project;action items value;jobs",
         "GET;connections;project;;",
         "GET;github/repos;project account_id;;",
+        "POST;github/repos;project;name org description private auto_init project account_id;",
         "GET;github/pulls;project repo account_id;;",
         "POST;github/pulls/link;project;task_id repo number account_id;jobs",
         "POST;github/pulls/merge;project;repo number sha account_id;jobs",
@@ -244,6 +245,14 @@ export function codingFailure(input: string): string {
 /// Sizes in characters or bytes, times in milliseconds. Jobs with an open status still change.
 export function codingPolicy(): string {
     return `{"body":1048576,"detail":1048576,"details":8388608,"batch":40,"retry":300000,"runs":20,"open":["waiting","running","needs_human"]}`;
+}
+
+/// New GitHub repositories stay private and initialized unless the caller sets those flags.
+export function githubRepoCreate(input: string): string {
+    const m = parsed(input);
+    const priv = given(m, "/private") && isFlag(m, "/private") ? yes(m, "/private") : true;
+    const init = given(m, "/auto_init") && isFlag(m, "/auto_init") ? yes(m, "/auto_init") : true;
+    return `{"private":${priv},"auto_init":${init}}`;
 }
 
 /// The coding page shows GitHub accounts that are shared with the project.

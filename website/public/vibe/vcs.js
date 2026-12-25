@@ -2,11 +2,13 @@ import { action } from "/vibe/ui.mjs";
 import { guardedFetch, mountTrust } from "/vibe/trust.mjs";
 mountTrust();
 import { localizePage, translatedValue } from "./i18n.mjs";
+import { mountRepoPickers } from "./repo-picker.mjs";
 const { copy, lang } = localizePage();
 
 function stateLabel(value) {
   return translatedValue("vcs." + String(value).toLowerCase(), lang, value);
 }
+mountRepoPickers();
 const $ = selector => document.querySelector(selector);
 const repo = $("#repo");
 let selected;

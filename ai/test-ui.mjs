@@ -41,6 +41,13 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("coding.html"), /id="filters"/);
   assert.match(read("coding.html"), /id="submit"/);
   assert.match(read("coding.html"), /href="\/vibe\/settings.html"/);
+  assert.match(read("coding.html"), /id="repo"[^>]*data-repo-picker/);
+  assert.match(read("coding.html"), /name="repos"[^>]*data-repo-picker[^>]*data-multiple="true"/);
+  assert.match(read("settings.html"), /name="repos"[^>]*data-repo-picker/);
+  assert.match(read("settings.html"), /name="repo"[^>]*data-repo-picker/);
+  assert.match(read("vcs.html"), /name="url"[^>]*data-repo-picker/);
+  assert.match(read("repo-picker.mjs"), /github\/repos/);
+  assert.match(read("repo-picker.mjs"), /repoPicker\./);
   assert.match(read("settings.html"), /data-section="projects"/);
   assert.match(read("settings.html"), /data-section="machines"/);
   assert.match(read("settings.html"), /data-section="schedules"/);

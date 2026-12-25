@@ -30,6 +30,18 @@ function setup() {
     const path = url.pathname.slice("/api/".length);
     core.calls.push({ path, method: init.method, body: init.body && JSON.parse(init.body), token: init.headers.Authorization });
     if (path === "projects") return Response.json({ projects: core.projects, active_project: "default", providers: {} });
+    if (path === "github/repos" && init.method === "GET") {
+      return Response.json([{ full_name: "team/sample", name: "sample", private: true }]);
+    }
+    if (path === "github/repos" && init.method === "POST") {
+      const body = init.body && JSON.parse(init.body);
+      const owner = body.org || "team";
+      const full_name = owner + "/" + body.name;
+      return Response.json({
+        repo: { full_name, name: body.name, owner, private: body.private !== false, html_url: "https://github.com/" + full_name, default_branch: "main" },
+        full_name, private: body.private !== false, html_url: "https://github.com/" + full_name,
+      }, { status: 201 });
+    }
     if (path === "state") return Response.json({ jobs: core.jobs, counts: { running: 9, waiting: 9, needs_human: 9, review: 9 }, nodes: core.nodes, paused: false });
     if (path === "v1/schedules") return Response.json({ schedules: [{ id: "s", name: "Nightly" }] });
     if (path.startsWith("jobs/") && init.method === "GET") return Response.json({ ...core.jobs[0], patch: "+line" });
@@ -177,6 +189,22 @@ test("revoked machines can be deleted through the Core proxy", async () => {
   assert.equal(await code("nodes/box/delete", { method: "POST", body: { reason: "no" } }), "invalid_request");
   core.down = true;
   assert.equal(await code("nodes/box/delete", { method: "POST", body: {} }), "unconfirmed");
+});
+
+test("GitHub repository create forwards to Core and returns 201", async () => {
+  const { api, code, core } = setup();
+  const listed = await (await api("github/repos")).json();
+  assert.equal(listed[0].full_name, "team/sample");
+  const created = await api("github/repos", { method: "POST", body: { name: "fresh" } });
+  assert.equal(created.status, 201);
+  const body = await created.json();
+  assert.equal(body.full_name, "team/fresh");
+  assert.equal(body.repo.default_branch, "main");
+  assert.ok(core.calls.some(call => call.path === "github/repos" && call.method === "POST" && call.token === "Bearer personal"
+    && call.body.name === "fresh" && call.body.private === true && call.body.auto_init === true));
+  assert.equal(await code("github/repos", { method: "POST", body: { name: "fresh", token: "no" } }), "invalid_request");
+  core.down = true;
+  assert.equal(await code("github/repos", { method: "POST", body: { name: "fresh" } }), "unconfirmed");
 });
 
 test("a suspended Core license is reported as 402 with its renewal link", async () => {
