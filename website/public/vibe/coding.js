@@ -31,6 +31,8 @@ let current, providers = {}, paused, selected = "", shownJob = "", offline = fal
 let pendingDelete = "";
 // Jobs whose details Core Safety blocked. Live updates skip them until someone opens one again or changes something.
 const blocked = new Set();
+// The account's choice for messages sent while a task runs. The saved copy covers a failed load.
+let sendMode = stored("chat_send_mode") === "steer" ? "steer" : "queue";
 
 function node(tag, props = {}, ...children) {
   const item = document.createElement(tag);
@@ -46,7 +48,7 @@ const option = (text, value = text) => new Option(text, value);
 
 async function api(path, body, method = body ? "POST" : "GET") {
   const url = new URL("/api/coding/" + path, location.origin);
-  if (!/^(?:v1\/|trust\/|projects|status|migrate)/.test(path) || path === "projects" && method === "GET") {
+  if (!/^(?:v1\/|trust\/|projects|status|migrate|preferences)/.test(path) || path === "projects" && method === "GET") {
     url.searchParams.set("project", project);
   }
   let response;
@@ -286,23 +288,67 @@ click("newProject", async () => projectForm());
 click("editProject", async () => projectForm(current));
 
 // New work
-// The focused composer also answers a question or adds to a queued task. Anything else starts a new session.
+// The focused composer also answers a question, adds to a waiting task and steers or queues while one runs.
+// A finished or empty session starts a new one.
 function replyTo() {
   const job = minimal && selected && inspected?.task_id === selected ? inspected : null;
   if (job?.archived_at) return;
-  return { needs_human: "answer", waiting: "append" }[job?.status];
+  return { needs_human: "answer", waiting: "append", running: sendMode, paused: "steer", stopped: "steer" }[job?.status];
 }
+const otherMode = () => sendMode === "queue" ? "steer" : "queue";
 function updateComposer() {
   const box = $("spec"), reply = replyTo();
-  if (minimal) box.placeholder = c(reply === "answer" ? "your_answer" : reply ? "add_instructions" : selected ? "describe_next" : "describe_change");
+  if (minimal) box.placeholder = c(reply === "answer" ? "your_answer" : reply === "append" ? "add_instructions" : reply ? "add_message" : selected ? "describe_next" : "describe_change");
   if (!CSS.supports("field-sizing", "content")) {
     box.style.height = "auto";
     box.style.height = box.scrollHeight + "px";
   }
-  const running = minimal && inspected?.task_id === selected && inspected?.status === "running" && !box.value.trim();
-  $("stop").hidden = !running;
-  $("send").hidden = running;
+  const running = minimal && inspected?.task_id === selected && inspected?.status === "running", typed = !!box.value.trim();
+  $("stop").hidden = !running || typed;
+  $("send").hidden = running && !typed;
+  const choosing = running && !!reply;
+  $("sendMode").hidden = !choosing;
+  $("sendMode").value = sendMode;
+  $("sendOther").hidden = !choosing || !typed;
+  $("sendOther").textContent = c(otherMode());
+  $("send").ariaLabel = $("send").title = c(choosing ? sendMode : "send");
 }
+function setSendMode(mode) {
+  sendMode = mode;
+  remember("chat_send_mode", mode);
+  updateComposer();
+}
+const loadSendMode = async () => setSendMode((await api("preferences")).chat_send_mode);
+$("sendMode").onchange = event => run(event.target, async () => {
+  const previous = sendMode;
+  setSendMode(event.target.value);
+  try { await api("preferences", { chat_send_mode: sendMode }, "PUT"); }
+  catch (error) { setSendMode(previous); throw error; }
+});
+// Shows the short state while a steering request runs. Refreshing then replaces it with the task's own state.
+async function steering(task) {
+  $("state").hidden = false;
+  $("state").textContent = c("steering");
+  shownJob.text = "";
+  try { await task(); }
+  catch (error) {
+    inspect().catch(() => {});
+    throw error;
+  }
+}
+async function reply(kind) {
+  const box = $("spec"), id = selected, text = box.value.trim();
+  if (!text) return;
+  const send = () => ["queue", "steer"].includes(kind) ? api("jobs/" + id + "/messages", { text, mode: kind })
+    : api("jobs/" + id + "/" + kind, kind === "answer" ? { answer: text } : { text });
+  box.readOnly = true;
+  try { await (kind === "steer" ? steering(send) : send()); }
+  finally { box.readOnly = false; }
+  box.value = "";
+  updateComposer();
+  await refresh();
+}
+$("sendOther").onclick = event => run(event.currentTarget, () => reply(otherMode()));
 $("spec").addEventListener("input", updateComposer);
 $("spec").addEventListener("keydown", event => {
   // On touch keyboards Enter adds a line, as people expect there.
@@ -321,15 +367,8 @@ submit($("submit"), async () => {
   const status = $("queueStatus"), spec = $("spec").value.trim();
   status.textContent = "";
   if (!spec) return;
-  const reply = replyTo();
-  if (reply) {
-    $("spec").readOnly = true;
-    try { await api("jobs/" + selected + "/" + reply, reply === "answer" ? { answer: spec } : { text: spec }); }
-    finally { $("spec").readOnly = false; }
-    $("spec").value = "";
-    updateComposer();
-    return refresh();
-  }
+  const kind = replyTo();
+  if (kind) return reply(kind);
   const repo = $("repo").value, choice = picked("workPick");
   let body = { spec, kind: $("kind").value, work_type: $("workType").value, repo, ...choice };
   if (/^[[{]/.test(spec)) {
@@ -505,8 +544,8 @@ function showBlocked(id) {
   selectionChanged();
 }
 function clearJob() {
-  for (const key of ["meta", "modelRoute", "pull", "actions", "prompt", "activity", "output", "branch", "changes"]) $(key).replaceChildren();
-  for (const key of ["modelRoute", "answer", "append", "state", "changes", "prLink", "more"]) $(key).hidden = true;
+  for (const key of ["meta", "modelRoute", "pull", "actions", "history", "queued", "prompt", "activity", "output", "branch", "changes"]) $(key).replaceChildren();
+  for (const key of ["modelRoute", "answer", "append", "state", "changes", "prLink", "more", "queued", "nextTurn"]) $(key).hidden = true;
   $("more").open = false;
   $("append").reset();
   updateComposer();
@@ -532,6 +571,9 @@ async function inspect() {
     return showBlocked(id);
   }
   if (request !== inspection || id !== selected) return;
+  // A queued message became the next turn of the session on screen, so follow it. An older turn opened by hand stays.
+  if (!job.chat_next) shownJob.latest = true;
+  else if (shownJob.latest && state.jobs.some(item => item.task_id === job.chat_next)) return select(job.chat_next);
   const text = JSON.stringify([page, job]);
   if (text === shownJob.text) return;
   shownJob.text = text;
@@ -553,13 +595,18 @@ async function inspect() {
       await refresh();
     }),
     button(c("delete"), () => confirmDelete(job.task_id, titleOf(job)), "bad"));
-  $("append").hidden = job.status !== "waiting" || Boolean(job.archived_at);
+  $("append").hidden = !["waiting", "running"].includes(job.status) || Boolean(job.archived_at);
   $("more").hidden = false;
-  $("prompt").replaceChildren(...[job.prompt, ...(job.additions ?? []).map(item => item.text)].filter(Boolean)
+  showHistory(job);
+  showQueue(job);
+  $("nextTurn").hidden = !job.chat_next;
+  $("nextTurn").onclick = () => select(job.chat_next);
+  $("prompt").replaceChildren(...(job.chat_messages ?? [job.prompt, ...(job.additions ?? []).map(item => item.text)]).filter(Boolean)
     .map(text => node("p", { className: "you" }, text)),
     ...(job.depends_on?.length ? [node("small", { dataset: { extra: "" } }, c("depends_on", { ids: job.depends_on.join(", ") }))] : []));
   $("state").hidden = !["waiting", "paused", "stopped", "blocked"].includes(job.status);
-  $("state").textContent = statusText(job);
+  const last = job.chat_history?.at(-1);
+  $("state").textContent = job.status === "waiting" && last?.task_id === job.task_id && last.status === "interrupted" ? c("steering") : statusText(job);
   showActivity(job);
   showOutput(job);
   const question = job.human_question ?? {}, asked = JSON.stringify(question);
@@ -574,16 +621,47 @@ async function inspect() {
   updateComposer();
   selectionChanged();
 }
+// Earlier turns of the session, with what an interrupted turn had shown.
+function showHistory(job) {
+  const turns = job.chat_history ?? [], text = JSON.stringify(turns);
+  if (shownJob.history === text) return;
+  shownJob.history = text;
+  $("history").replaceChildren(...turns.map(turn => node("section", { className: "turn" },
+    ...turn.messages.map(message => node("p", { className: "you" }, message)),
+    node("div", { className: "activity" }, ...activityParts(turn, false, Infinity), turn.question && node("p", { className: "message" }, turn.question)),
+    node("div", { className: "output" }, ...reportParts(turn), ...[patchFiles(turn.patch)].filter(files => files.length).map(files => diffCard(files))),
+    turn.status === "finished" ? null : node("p", { className: "ended" }, c(turn.status === "interrupted" ? "interrupted" : "status.stopped")),
+    turn.status === "finished" && turn.trimmed ? button(c("open_full_output"), () => select(turn.task_id)) : null)));
+}
+function showQueue(job) {
+  const items = job.chat_queue ?? [], path = "jobs/" + job.task_id + "/messages/";
+  const control = (item, label, task) => Object.assign(button(c(label), task), { ariaLabel: c(label) + ": " + item.text });
+  $("queued").hidden = !items.length;
+  $("queued").replaceChildren(...items.map((item, index) => node("li", {},
+    badge(c(item.failed ? "not_sent" : index ? "queued" : "next_up"), item.failed && "blocked"),
+    node("span", { className: "text", title: item.text }, item.text),
+    ...(job.archived_at ? [] : [
+      control(item, job.status === "running" ? "steer" : "send_now", async () => {
+        await steering(() => api(path + item.id + "/steer", {}));
+        await refresh();
+      }),
+      control(item, "remove", async () => {
+        await api(path + item.id, {}, "DELETE");
+        await refresh();
+      })]))));
+}
 function showActivity(job) {
-  const open = $("activity").querySelector("details")?.open ?? false;
-  const steps = activitySteps(job).map(({ step, text, current }) => text ? node("p", { className: "message" }, text) :
+  $("activity").replaceChildren(...activityParts(job, $("activity").querySelector("details")?.open ?? false));
+}
+function activityParts(job, open, limit) {
+  const steps = activitySteps(job, limit).map(({ step, text, current }) => text ? node("p", { className: "message" }, text) :
     node("p", { className: current ? "good" : "step" }, c("activity." + step + (current || step === "writing" ? "" : "_done"))));
   const raw = (job.events ?? []).map(event => [event.summary, event.data && JSON.stringify(event.data, null, 2)].filter(Boolean).join("\n"))
     .filter(Boolean).map(text => node("pre", {}, text));
   if (job.error) raw.unshift(node("pre", { className: "minus" }, job.error));
-  $("activity").replaceChildren(...(steps.length || raw.length ? [node("h3", {}, c("live_activity"))] : []), ...steps,
+  return [...(steps.length || raw.length ? [node("h3", {}, c("live_activity"))] : []), ...steps,
     ...(job.error ? [node("p", { className: "bad" }, c("task_failed"))] : []),
-    ...(raw.length ? [node("details", { open }, node("summary", {}, c("technical_details")), ...raw)] : []));
+    ...(raw.length ? [node("details", { open }, node("summary", {}, c("technical_details")), ...raw)] : [])];
 }
 const counts = ({ added, removed }) => node("span", { className: "pm" }, node("span", { className: "plus" }, "+" + number(added)), " ",
   node("span", { className: "minus" }, "-" + number(removed)));
@@ -597,13 +675,17 @@ function diffCard(files, opened) {
         node("code", {}, line.text + "\n")))))));
 }
 const total = files => ({ added: files.reduce((sum, file) => sum + file.added, 0), removed: files.reduce((sum, file) => sum + file.removed, 0) });
-function showOutput(job) {
-  const box = $("output"), parts = [];
-  if (job.pr_error) parts.push(node("p", { className: "bad" }, c("pr_error")));
+function reportParts(job) {
+  const parts = [];
   for (const line of job.report?.split("\n") ?? []) {
     parts.push(node(/^#/.test(line) ? "h3" : /^[-*] /.test(line) ? "li" : "p", {}, line.replace(/^(#+|[-*]) /, "")));
   }
   if (job.tasks) parts.push(node("h3", {}, c("plan")), node("pre", {}, typeof job.tasks === "string" ? job.tasks : JSON.stringify(job.tasks, null, 2)));
+  return parts;
+}
+function showOutput(job) {
+  const box = $("output"), parts = reportParts(job);
+  if (job.pr_error) parts.unshift(node("p", { className: "bad" }, c("pr_error")));
   const files = patchFiles(job.patch);
   $("changes").hidden = !files.length;
   if (files.length) {
@@ -631,7 +713,7 @@ submit($("answer"), async () => {
 });
 submit($("append"), async () => {
   const box = $("append").querySelector("textarea");
-  await api("jobs/" + selected + "/append", { text: box.value });
+  await api("jobs/" + selected + (inspected?.status === "running" ? "/messages" : "/append"), { text: box.value });
   box.value = "";
   await refresh();
 });
@@ -1323,7 +1405,7 @@ fetch("/api/capabilities?view=workspace").then(response => response.json()).then
 run(null, async () => {
   try { await loadProjects(); } catch (error) { if (!coreLost(error)) throw error; }
   open(["work", "input", "review", "usage", "machines", "schedules"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "work");
-  for (const load of [loadStatus, loadGitHub, loadStops, loadAccount]) load().catch(() => {});
+  for (const load of [loadStatus, loadGitHub, loadStops, loadAccount, loadSendMode]) load().catch(() => {});
   let busy = false, failed = false;
   setInterval(async () => {
     if (busy || document.hidden || saving || document.querySelector("dialog[open]")) return;

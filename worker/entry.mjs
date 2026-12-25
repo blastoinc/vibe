@@ -1,7 +1,7 @@
 import { httpServerHandler } from "cloudflare:node";
 import { DurableObject } from "cloudflare:workers";
 import { Buffer } from "node:buffer";
-import { accounts, createVibeServer, serviceTokenValid } from "./vibe-bundle.mjs";
+import { accounts, createVibeServer, queueInterval, sendQueued, serviceTokenValid } from "./vibe-bundle.mjs";
 import { createVibe, candidates, switcherAssets } from "./account-bundle.mjs";
 import { bindSql, loadFiles, seed, existsSync, readFileSync, writeFileSync } from "./fs-shim.mjs";
 import { assets } from "./assets.mjs";
@@ -25,9 +25,11 @@ function seedAssets() {
 // With VIBE_DATABASE or BLASTO_DATABASE set, both servers save to D1 or MySQL and this object only orders the writes.
 // Existing Durable Object data is copied in the first time and stays as it was.
 let documents;
-async function openDocuments(env, storage) {
+// Cloudflare may replace an idle object while this module stays loaded. Only the current one may use its storage.
+let storage;
+async function openDocuments(env) {
   const database = await openDatabase(env);
-  if (!database) return { coding: sqlDocument(storage, "coding"), details: sqlDocument(storage, "coding-details") };
+  if (!database) return { coding: sqlDocument("coding"), details: sqlDocument("coding-details") };
   const stored = path => existsSync(path) ? readFileSync(path, "utf8") : undefined;
   return {
     accounts: await database.document("accounts", stored(ACCOUNTS)),
@@ -38,7 +40,7 @@ async function openDocuments(env, storage) {
 }
 
 // A Durable Object row holds at most 2 MB, so the coding copy spans several.
-function sqlDocument(storage, name) {
+function sqlDocument(name) {
   const { sql } = storage;
   sql.exec("CREATE TABLE IF NOT EXISTS vibe_coding_parts (name TEXT, part INTEGER, data TEXT, PRIMARY KEY (name, part))");
   const rows = sql.exec("SELECT data FROM vibe_coding_parts WHERE name = ? ORDER BY part", name).toArray();
@@ -46,6 +48,7 @@ function sqlDocument(storage, name) {
     text: rows.map(row => row.data).join("") || undefined,
     onRestore() {}, async ready() {}, async flush() {},
     write(text) {
+      const { sql } = storage;
       storage.transactionSync(() => {
         sql.exec("DELETE FROM vibe_coding_parts WHERE name = ?", name);
         for (const [part, data] of text.match(/[\s\S]{1,400000}/gu).entries()) {
@@ -185,19 +188,36 @@ export class VibeDO extends DurableObject {
     super(ctx, env);
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS vibe_files (path TEXT PRIMARY KEY, data BLOB)");
   }
-  async fetch(request) {
-    bindSql(this.ctx.storage.sql);
+  async open() {
+    storage = this.ctx.storage;
+    bindSql(storage.sql);
     loadFiles();
     seedAssets();
-    if (!documents) {
-      try {
-        documents = await (this.opening ??= openDocuments(this.env, this.ctx.storage));
-      } catch (error) {
-        console.error("Blasto Vibe database:", error.message);
-        return denied(request, "database");
-      } finally {
-        this.opening = undefined;
-      }
+    if (documents) return;
+    try { documents = await (this.opening ??= openDocuments(this.env)); }
+    finally { this.opening = undefined; }
+  }
+  // Queued chat messages go out here while no page is open. An idle object would stop a plain timer.
+  async alarm() {
+    let waiting = true;
+    try {
+      await this.open();
+      workspace(this.env);
+      waiting = await sendQueued(workspaceServer, this.env);
+    } catch (error) { console.error("Blasto Vibe queue:", error.message); }
+    if (waiting) await this.ctx.storage.setAlarm(Date.now() + queueInterval);
+  }
+  async watchQueue() {
+    if (workspaceServer.queued() && await this.ctx.storage.getAlarm() === null) {
+      await this.ctx.storage.setAlarm(Date.now() + queueInterval);
+    }
+  }
+  async fetch(request) {
+    try {
+      await this.open();
+    } catch (error) {
+      console.error("Blasto Vibe database:", error.message);
+      return denied(request, "database");
     }
     const url = new URL(request.url);
     const target = publicOrigin(request, this.env);
@@ -233,7 +253,9 @@ export class VibeDO extends DurableObject {
       return denied(request, "database");
     }
     // Shared discovery endpoints stay on the workspace server; everything else runs as the signed-in user.
-    return workspace(this.env).fetch(asUser(request, target, user));
+    const response = await workspace(this.env).fetch(asUser(request, target, user));
+    if (path.startsWith("/api/coding/")) await this.watchQueue().catch(error => console.error("Blasto Vibe queue:", error.message));
+    return response;
   }
 }
 

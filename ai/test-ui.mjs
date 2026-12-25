@@ -375,13 +375,13 @@ test("coding messages show readable prose and hide JSON, code and logs", () => {
 });
 
 test("Live activity keeps raw commands, payloads and errors in one closed toggle", () => {
-  const source = read("coding.js").match(/function showActivity\(job\) \{[\s\S]*?\n\}/)[0];
+  const source = read("coding.js").match(/function showActivity\(job\) \{[\s\S]*?\n\}\nfunction activityParts[\s\S]*?\n\}/)[0];
   const node = (tag, props, ...children) => ({ tag, ...props, children });
   const text = item => typeof item === "string" ? item : item.children.map(text).join("\n");
   for (const lang of ["en", "es"]) {
     let shown = [];
     const activity = { querySelector: tag => shown.find(item => item.tag === tag), replaceChildren(...items) { shown = items; } };
-    const show = runInNewContext("(" + source + ")", { activitySteps, node, $: () => activity, c: key => t("coding." + key, lang) });
+    const show = runInNewContext(source + "\nshowActivity", { activitySteps, node, $: () => activity, c: key => t("coding." + key, lang) });
     const job = { status: "running", error: "SECRET stack", events: [
       { type: "thinking", summary: "SECRET thought" },
       { type: "tool_call", summary: "SECRET", data: { name: "Read", input: { file_path: "/SECRET.js" } } },
@@ -537,7 +537,7 @@ test("the focused UI always shows the resolved model of the selected task", asyn
   const context = { $, state: { jobs: [] }, page: "work", selected: "", inspection: 0, inspected: undefined, shownJob: {}, offline: false,
     minimal: true, blocked: new Set(), taskActions: {}, api: async path => jobs[path.slice(5)], c: label("en"), node: nothing, statusText: job => job.status,
     titleOf: job => job.task_id, workTypes: [], pick: nothing, showPull: nothing, taskButton: nothing, button: nothing, showActivity: nothing, showOutput: nothing,
-    updateComposer: nothing, selectionChanged: nothing };
+    showHistory: nothing, showQueue: nothing, updateComposer: nothing, selectionChanged: nothing };
   const part = pattern => js.match(pattern)[0];
   runInNewContext([part(/const join = .*\n/), part(/const routeText = .*\n/), part(/function modelText[\s\S]*?\n\}\n/), part(/function clearJob[\s\S]*?\n\}\n/),
     part(/async function inspect\(\)[\s\S]*?\n\}\n/)].join(""), context);
@@ -560,6 +560,117 @@ test("the focused UI always shows the resolved model of the selected task", asyn
   await show({ resolved });
   assert.equal(await show(null), null);
   assert.equal(nodes.modelRoute.textContent, "");
+});
+
+test("the composer steers or queues while a task runs and follows the saved default", () => {
+  const html = read("coding.html"), js = read("coding.js");
+  assert.match(html, /<ol id="queued" data-aria-label="coding.message_queue" hidden>/);
+  assert.match(html, /<select id="sendMode"[^>]*>\s*<option value="queue"[^>]*><\/option>\s*<option value="steer"/);
+  const part = pattern => js.match(pattern)[0];
+  const nodes = {}, $ = id => nodes[id] ??= { value: "", hidden: false, style: {} };
+  const context = { $, minimal: true, selected: "a", inspected: undefined, sendMode: "queue", CSS: { supports: () => true }, c: key => key };
+  runInNewContext(part(/function replyTo\(\)[\s\S]*?\n\}\nconst otherMode.*\n/) + part(/function updateComposer\(\)[\s\S]*?\n\}\n/), context);
+  const shown = (status, text = "", extra = {}) => {
+    context.inspected = { task_id: "a", status, ...extra };
+    $("spec").value = text;
+    context.updateComposer();
+    return ["send", "stop", "sendMode", "sendOther"].filter(id => !nodes[id].hidden).join(" ");
+  };
+  assert.equal(shown("running"), "stop sendMode");
+  assert.equal(shown("running", "Hi"), "send sendMode sendOther");
+  assert.deepEqual([nodes.send.ariaLabel, nodes.sendOther.textContent, context.replyTo()], ["queue", "steer", "queue"]);
+  context.sendMode = "steer";
+  shown("running", "Hi");
+  assert.deepEqual([nodes.send.ariaLabel, nodes.sendOther.textContent, context.replyTo()], ["steer", "queue", "steer"]);
+  for (const [status, kind] of [["needs_human", "answer"], ["waiting", "append"], ["stopped", "steer"], ["paused", "steer"], ["review", undefined]]) {
+    assert.equal(shown(status, "Hi"), "send", status);
+    assert.equal(nodes.send.ariaLabel, "send");
+    assert.equal(context.replyTo(), kind, status);
+  }
+  shown("running", "Hi", { archived_at: "2026-01-01" });
+  assert.equal(context.replyTo(), undefined);
+  assert.equal(nodes.sendMode.hidden, true);
+});
+
+test("a session shows earlier turns, what an interrupted turn had shown and its queue", async () => {
+  const js = read("coding.js"), part = pattern => js.match(pattern)[0];
+  const node = (tag, props, ...children) => ({ tag, ...props, children: children.filter(child => child !== null && child !== undefined && child !== "") });
+  const text = item => typeof item === "string" ? [item] : item.children.flatMap(text);
+  for (const lang of ["en", "es"]) {
+    const nodes = {}, calls = [];
+    const $ = id => nodes[id] ??= { replaceChildren(...items) { this.items = items; } };
+    const c = key => t("coding." + key, lang);
+    const context = { $, node, c, activitySteps, patchFiles, shownJob: {}, Infinity, badge: label => node("span", {}, label),
+      diffCard: files => node("section", {}, ...files.map(file => file.name)), select() {}, refresh: async () => {},
+      button: (label, task) => ({ ...node("button", {}, label), task }), steering: task => task(),
+      api: async (path, body, method = "POST") => { calls.push(method + " " + path); } };
+    runInNewContext(part(/function showHistory\(job\)[\s\S]*?\n\}\n/) + part(/function showQueue\(job\)[\s\S]*?\n\}\n/) +
+      part(/function activityParts[\s\S]*?\n\}\n/) + part(/function reportParts[\s\S]*?\n\}\n/), context);
+    const events = Array.from({ length: 20 }, (_, index) => ({ type: "message", summary: "Step " + index + " is done." }));
+    context.showHistory({ chat_history: [
+      { task_id: "a", status: "finished", messages: ["Build a shop"], report: "The shop is ready.", patch: "diff --git a/a.js b/a.js\n@@ -1 +1 @@\n-a\n+b" },
+      { task_id: "b", status: "interrupted", messages: ["Add a cart"], events },
+      { task_id: "b", status: "stopped", messages: ["Use blue"], events: [], question: "Which blue?" },
+    ] });
+    const [first, second, third] = nodes.history.items.map(text);
+    assert.deepEqual(first, ["Build a shop", "The shop is ready.", "a.js"]);
+    // Every message of the interrupted turn stays, not only the latest steps.
+    for (const event of events) assert.ok(second.includes(event.summary));
+    assert.equal(second.at(-1), t("coding.interrupted", lang));
+    assert.deepEqual(third, ["Use blue", "Which blue?", t("coding.status.stopped", lang)]);
+    const { items } = nodes.history;
+    context.showHistory({});
+    assert.notEqual(nodes.history.items, items);
+
+    const queue = [{ id: "1", text: "One", failed: null }, { id: "2", text: "Two", failed: null }, { id: "3", text: "Three", failed: "safety_blocked" }];
+    context.showQueue({ task_id: "b", status: "running", chat_queue: queue });
+    assert.equal(nodes.queued.hidden, false);
+    assert.deepEqual(nodes.queued.items.map(item => text(item)), [["next_up", "One"], ["queued", "Two"], ["not_sent", "Three"]]
+      .map(([label, message]) => [c(label), message, c("steer"), c("remove")]));
+    const [, , steer, remove] = nodes.queued.items[0].children;
+    assert.equal(steer.ariaLabel, c("steer") + ": One");
+    await steer.task();
+    await remove.task();
+    assert.deepEqual(calls, ["POST jobs/b/messages/1/steer", "DELETE jobs/b/messages/1"]);
+    context.showQueue({ task_id: "b", status: "stopped", chat_queue: queue.slice(0, 1) });
+    assert.equal(text(nodes.queued.items[0])[2], c("send_now"));
+    context.showQueue({ task_id: "b", status: "running", archived_at: "2026-01-01", chat_queue: queue.slice(0, 1) });
+    assert.deepEqual(text(nodes.queued.items[0]), [c("next_up"), "One"]);
+    context.showQueue({ task_id: "b", status: "running" });
+    assert.equal(nodes.queued.hidden, true);
+  }
+});
+
+test("the page follows a queued message into the next turn, and Settings changes the default", async () => {
+  const js = read("coding.js");
+  assert.match(js, /if \(!job\.chat_next\) shownJob\.latest = true;/);
+  assert.match(js, /shownJob\.latest && state\.jobs\.some\(item => item\.task_id === job\.chat_next\)\) return select\(job\.chat_next\)/);
+  const html = read("settings.html"), settings = read("settings.js");
+  assert.match(html, /data-section="chat" data-copy="coding.chat"/);
+  assert.match(html, /<label for="sendMode" data-copy="coding.send_mode"><\/label>\s*<select id="sendMode">/);
+  const source = settings.match(/const sendMode = [\s\S]*?\nasync function loadSendMode\(\)[\s\S]*?\n\}/)[0];
+  const nodes = {}, store = {}, calls = [];
+  let answer = { chat_send_mode: "steer" };
+  const context = { document: { querySelector: id => nodes[id] ??= {} }, errorBox: {}, copy: key => key,
+    localStorage: { getItem: key => store[key] ?? null, setItem: (key, value) => { store[key] = value; } },
+    coding: async (...args) => { calls.push(args); if (answer instanceof Error) throw answer; return answer; } };
+  runInNewContext(source, context);
+  const select = nodes["#sendMode"];
+  await context.loadSendMode();
+  assert.deepEqual([select.value, store["vibe.coding.chat_send_mode"]], ["steer", "steer"]);
+  answer = { chat_send_mode: "queue" };
+  select.value = "queue";
+  await select.onchange();
+  assert.equal(JSON.stringify(calls.at(-1)), '["preferences",{"chat_send_mode":"queue"},"PUT"]');
+  assert.equal(nodes["#sendModeStatus"].textContent, "coding.saved");
+  // A refused change shows the saved choice again. A failed load falls back to the browser copy.
+  answer = new Error("offline");
+  select.value = "steer";
+  await select.onchange();
+  assert.deepEqual([select.value, context.errorBox.textContent, store["vibe.coding.chat_send_mode"]], ["queue", "offline", "queue"]);
+  store["vibe.coding.chat_send_mode"] = "steer";
+  await assert.rejects(context.loadSendMode());
+  assert.equal(select.value, "steer");
 });
 
 test("one responsive layout: a rail on wide screens, a drawer on phones and tablets", () => {

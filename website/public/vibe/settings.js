@@ -157,7 +157,7 @@ for (const item of document.querySelectorAll("[data-opens]")) {
 
 async function coding(path, body, method = body ? "POST" : "GET") {
   const url = new URL("/api/coding/" + path, location.origin);
-  if (!/^(?:v1\/|trust\/|projects|status)/.test(path) || path === "projects" && method === "GET") {
+  if (!/^(?:v1\/|trust\/|projects|status|preferences)/.test(path) || path === "projects" && method === "GET") {
     url.searchParams.set("project", currentProject);
   }
   const response = await fetch(url, {
@@ -316,6 +316,31 @@ document.querySelector("#resumeAll").onclick = async () => {
   } catch (error) { errorBox.textContent = error.message; }
 };
 
+// What a chat message does while a task runs. Coding reads the same browser copy when it cannot load the setting.
+const sendMode = document.querySelector("#sendMode");
+let savedMode = "queue";
+function showSendMode(mode) {
+  sendMode.value = savedMode = mode;
+  try { localStorage.setItem("vibe.coding.chat_send_mode", mode); } catch { /* Storage disabled */ }
+}
+sendMode.onchange = async () => {
+  const status = document.querySelector("#sendModeStatus");
+  status.textContent = errorBox.textContent = "";
+  sendMode.disabled = true;
+  try {
+    showSendMode((await coding("preferences", { chat_send_mode: sendMode.value }, "PUT")).chat_send_mode);
+    status.textContent = copy("coding.saved");
+  } catch (error) {
+    sendMode.value = savedMode;
+    errorBox.textContent = error.message;
+  } finally { sendMode.disabled = false; }
+};
+async function loadSendMode() {
+  try { savedMode = localStorage.getItem("vibe.coding.chat_send_mode") === "steer" ? "steer" : "queue"; } catch { /* Storage disabled */ }
+  sendMode.value = savedMode;
+  showSendMode((await coding("preferences")).chat_send_mode);
+}
+
 async function loadCoding() {
   const data = await coding("projects");
   starters = data.starter_presets ?? [];
@@ -392,5 +417,6 @@ if (location.protocol !== "file:") {
   fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
   loadCoding().catch(error => { errorBox.textContent = error.message; });
   loadWorkspace().catch(() => {});
+  loadSendMode().catch(() => {});
   import("./help.mjs");
 }

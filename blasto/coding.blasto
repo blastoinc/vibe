@@ -219,7 +219,7 @@ export function codingStatus(code: string): u32 {
     if (code === "sign_in") { return 401; }
     if (code === "LICENSE_SUSPENDED") { return 402; }
     if (code === "not_found") { return 404; }
-    if (code === "conflict" || code === "archived") { return 409; }
+    if (code === "conflict" || code === "archived" || code === "queue_full") { return 409; }
     if (code === "too_large") { return 413; }
     if (code === "rate_limited") { return 429; }
     if (code === "unconfirmed" || code === "core_unavailable") { return 502; }
