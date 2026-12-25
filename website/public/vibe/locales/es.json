@@ -1021,6 +1021,7 @@
   "coding.composer_placeholder": "Describa el cambio, pegue una especificación o pida a Vibe que continúe…",
   "coding.composer_hint": "Pulse el botón para poner el trabajo en cola. Use los controles para elegir el tipo, el modelo y el repositorio.",
   "settings.back": "Volver a Programación",
+  "settings.back_to_settings": "Volver a Configuración",
   "settings.projects": "Proyectos y repositorios",
   "settings.projects_help": "Agrupe repositorios en proyectos y elija dónde se ejecutan las tareas.",
   "settings.machines": "Máquinas y workers",

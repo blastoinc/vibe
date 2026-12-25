@@ -97,18 +97,53 @@ for (const form of document.querySelectorAll("[data-panel=license] form")) {
   });
 }
 
-function showSection(name) {
-  for (const item of document.querySelectorAll("[data-section]")) {
-    item.setAttribute("aria-current", item.dataset.section === name);
+const mobile = window.matchMedia("(max-width: 900px)");
+const shell = document.querySelector(".settings-shell");
+const content = document.querySelector(".scontent");
+const back = document.querySelector(".settings-back");
+const sections = [...document.querySelectorAll("[data-section]")];
+let activeSection;
+
+function syncSection() {
+  const hash = location.hash.slice(1);
+  const selected = sections.find(item => item.dataset.section === hash);
+  const previous = activeSection;
+  activeSection = selected || (mobile.matches ? null : sections[0]);
+  shell.classList.toggle("has-detail", !!selected);
+  for (const item of sections) {
+    item.setAttribute("aria-current", item === activeSection);
   }
   for (const panel of document.querySelectorAll("[data-panel]")) {
-    panel.hidden = panel.dataset.panel !== name;
+    panel.hidden = panel.dataset.panel !== activeSection?.dataset.section;
   }
-  history.replaceState(null, "", "#" + name);
+  if (mobile.matches && previous !== activeSection) {
+    if (selected) {
+      content.scrollTop = 0;
+      back.focus({ preventScroll: true });
+    } else {
+      previous?.focus();
+    }
+  }
 }
-for (const item of document.querySelectorAll("[data-section]")) {
-  item.onclick = () => showSection(item.dataset.section);
+
+for (const item of sections) {
+  item.onclick = () => {
+    const hash = "#" + item.dataset.section;
+    if (mobile.matches) history.pushState({ fromSettingsList: true }, "", hash);
+    else history.replaceState(history.state, "", hash);
+    syncSection();
+  };
 }
+back.onclick = () => {
+  if (history.state?.fromSettingsList) return history.back();
+  // A direct link has no list entry to go back to.
+  history.replaceState(null, "", location.pathname + location.search);
+  syncSection();
+};
+window.addEventListener("popstate", syncSection);
+window.addEventListener("hashchange", syncSection);
+mobile.addEventListener("change", syncSection);
+syncSection();
 
 async function coding(path, body, method = body ? "POST" : "GET") {
   const url = new URL("/api/coding/" + path, location.origin);
@@ -340,8 +375,6 @@ document.querySelector("#createWorkspace").onsubmit = async event => {
 
 if (location.protocol !== "file:") {
   loadStatus();
-  const hash = location.hash.slice(1);
-  if ([...document.querySelectorAll("[data-section]")].some(item => item.dataset.section === hash)) showSection(hash);
   fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
   loadCoding().catch(error => { errorBox.textContent = error.message; });
   loadWorkspace().catch(() => {});
