@@ -27,6 +27,21 @@ const admin = createServer((req, res) => {
 });
 await new Promise(resolve => admin.listen(0, "127.0.0.1", resolve));
 
+// A Blasto Core with one running job. It keeps what the Worker submits.
+const jobs = [{ id: "a", task_id: "a", status: "running", prompt: "Build a shop", kind: "code", repo: "team/shop", events: [] }];
+const core = createServer(async (req, res) => {
+  const path = new URL(req.url, "http://core").pathname.slice("/api/".length);
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  if (path === "tasks/submit") jobs.push({ ...JSON.parse(body), task_id: JSON.parse(body).id, status: "waiting", events: [] });
+  const known = { projects: { projects: [{ id: "default", name: "Default", repos: ["team/shop"] }] }, "v1/schedules": { schedules: [] },
+    state: { jobs, counts: {}, nodes: [], paused: false }, "tasks/submit": { task_ids: [jobs.at(-1).id] } };
+  const data = known[path] ?? jobs.find(job => path === "jobs/" + job.id);
+  res.writeHead(data ? 200 : 404, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(data ?? { ok: false, error: "no" }));
+});
+await new Promise(resolve => core.listen(0, "127.0.0.1", resolve));
+
 const env = { ...process.env, WRANGLER_SEND_METRICS: "false" };
 if (provider === "hyperdrive") {
   const { createConnection } = await import("mysql2/promise");
@@ -109,8 +124,10 @@ async function verificationLink(token, origin) {
   output = "";
   await call("auth/verify-email/request", { token, body: {}, origin: base });
   const link = origin + "/#email_verification=";
-  for (let attempt = 0; attempt < 20 && !output.includes(link); attempt++) await sleep(250);
-  assert.ok(output.includes(link), "The email must link to " + origin);
+  const secret = () => output.split(link)[1]?.match(/^[0-9a-f]{64}/)?.[0];
+  for (let attempt = 0; attempt < 20 && !secret(); attempt++) await sleep(250);
+  assert.ok(secret(), "The email must link to " + origin);
+  return secret();
 }
 async function call(path, { token, body, origin, headers, status = 200 } = {}) {
   const response = await fetch(base + "/api/" + path, { method: body ? "POST" : "GET", body: body && JSON.stringify(body),
@@ -202,23 +219,37 @@ try {
     rmSync(objects, { recursive: true });
   }
   await restoreLegacyOwner(account.email);
-  configure({ VIBE_URL: "https://vibe.example.org/" });
+  configure({ VIBE_URL: "https://vibe.example.org/", CORE_URL: "http://127.0.0.1:" + core.address().port,
+    VIBE_CORE_USER_TOKENS: JSON.stringify({ [account.email]: "personal" }) });
   await start();
   // VIBE_URL changes email links only. Sign-in still accepts the address in use and no other site.
   await call("auth/login", { body: account, origin: "https://other.example.org", status: 403 });
   const login = await call("auth/login", { body: account, origin: base });
   // Pulse arrives before the owner opens the workspace. The legacy projects must still move to the owner.
   await call("projects/import", { ...pulse, headers: named, status: 201 });
-  await verificationLink(login.token, "https://vibe.example.org");
+  const secret = await verificationLink(login.token, "https://vibe.example.org");
   const { projects } = await call("projects", { token: login.token });
   assert.deepEqual(projects.map(project => project.name), ["Kept in " + provider, "From Pulse", "From Pulse", "From Pulse"]);
   assert.ok(projects.every(project => project.owner_user_id === account.email));
   // The move is saved and later writes keep it.
   await call("projects", { token: login.token, body: { name: "After" } });
   assert.equal((await call("projects", { token: login.token })).projects.length, 5);
+  // A queued message goes out after the turn ends, although nobody opens the page again.
+  await call("auth/verify-email/confirm", { body: { token: secret }, origin: base });
+  await call("coding/state?project=default", { token: login.token });
+  const queued = await call("coding/jobs/a/messages?project=default", { token: login.token, body: { text: "Add a footer" } });
+  assert.deepEqual([queued.result, queued.chat_queue.map(item => item.text)], ["queued", ["Add a footer"]]);
+  jobs[0].status = "review";
+  for (let attempt = 0; attempt < 75 && jobs.length < 2; attempt++) await sleep(1000);
+  assert.deepEqual(jobs.slice(1).map(job => job.id), [queued.chat_queue[0].id]);
+  assert.ok(jobs[1].prompt.startsWith("Add a footer"));
+  const next = await call("coding/jobs/" + jobs[1].id + "?project=default", { token: login.token });
+  assert.deepEqual(next.chat_history.map(turn => turn.messages), [["Build a shop"]]);
+  assert.deepEqual([next.chat_messages, next.chat_queue], [["Add a footer"], []]);
   console.log("Blasto Vibe Worker checks passed with " + provider);
 } finally {
   await stop();
   admin.close();
+  core.close();
   rmSync(dir, { recursive: true, force: true });
 }

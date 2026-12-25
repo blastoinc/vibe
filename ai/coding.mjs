@@ -10,6 +10,7 @@ import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { codingJobs, codingView, includeArchived, jobLifecycle, stampJobs } from "../blasto/coding-jobs.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
+import { createChat, forgetTurns } from "./chat.mjs";
 
 const api_version = "2026-12-23";
 export const migrationVersion = 1;
@@ -164,18 +165,14 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       delete records[key];
       delete ledger[key];
       delete archived[archiveKey(scope, id)];
-      return { records, ledger, archived };
+      const { [archiveKey(scope, id)]: unsent, ...queue } = previous.queue ?? {};
+      return { records, ledger, archived, queue };
     });
-    if (saved.accounts[email]?.[key]) {
-      await details.ready();
-      const rows = { ...saved.accounts[email] };
+    await saveDetails(email, rows => {
+      const saved = Object.hasOwn(rows, key);
       delete rows[key];
-      const next = { ...saved, accounts: { ...saved.accounts, [email]: rows } };
-      details.write(JSON.stringify(next));
-      saved = next;
-      savedSize = JSON.stringify(next).length;
-      await details.flush();
-    }
+      return forgetTurns(rows, scope, id) || saved;
+    });
   }
 
   async function findJob(user, token, scope, id) {
@@ -190,16 +187,11 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return job;
   }
 
-  async function storeDetails(email, entries) {
+  // The change edits a copy of the account's rows in one step. Answering false saves nothing.
+  async function saveDetails(email, change) {
     await details.ready();
     const rows = { ...saved.accounts[email] };
-    let size = savedSize;
-    for (const [key, version, data] of entries) {
-      const length = JSON.stringify(data).length;
-      const fits = length <= maxDetail && size + length <= maxDetails;
-      if (fits) size += length;
-      rows[key] = fits ? { version, data } : { version, omitted: true };
-    }
+    if (change(rows) === false) return;
     const next = { ...saved, accounts: { ...saved.accounts, [email]: rows } };
     const text = JSON.stringify(next);
     details.write(text);
@@ -207,6 +199,16 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     savedSize = text.length;
     await details.flush();
   }
+
+  const storeDetails = (email, entries) => saveDetails(email, rows => {
+    let size = savedSize;
+    for (const [key, version, data] of entries) {
+      const length = JSON.stringify(data).length;
+      const fits = length <= maxDetail && size + length <= maxDetails;
+      if (fits) size += length;
+      rows[key] = fits ? { version, data } : { version, omitted: true };
+    }
+  });
 
   function credentials(user) {
     let token, bot;
@@ -393,7 +395,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const key = "jobs/" + scope + "/" + name;
     if (!visible || !Object.hasOwn(records, key) || ledger[key].missing_since) throw new CodingError("not_found");
     const detail = saved.accounts[user.email]?.[key];
-    return { ...result, job: { ...records[key], ...detail?.data, archived_at: archivedAt(user.email, scope, name) },
+    const job = { ...records[key], ...detail?.data, archived_at: archivedAt(user.email, scope, name) };
+    return { ...result, job: { ...job, ...chat.view(user.email, scope, job) },
       detail_saved: !!detail?.data };
   }
 
@@ -441,6 +444,48 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return status;
   }
 
+  // Text tasks carry a short summary of the contracts in their repository.
+  async function withContext(token, scope, tasks, common) {
+    const scans = new Map();
+    for (const task of tasks) {
+      if (!object(task)) continue;
+      const repo = task.repo ?? common;
+      if (!scans.has(repo)) scans.set(repo, await inspect(token, scope, repo, true));
+      attachContext(task, scans.get(repo).context);
+    }
+  }
+
+  const chat = createChat({ account, saveAccount, saveDetails, archived: archivedAt, call, time, report,
+    details: email => saved.accounts[email] ?? {},
+    fits: data => {
+      const { length } = JSON.stringify(data);
+      return length <= maxDetail && savedSize + length <= maxDetails;
+    },
+    withContext: ({ token, scope }, task) => withContext(token, scope, [task]),
+    saveJob: ({ user, scope }, job) => keep(user, "jobs/" + job.task_id, scope, job, ++clock),
+    refresh: ({ user, token, scope }) => refresh(user, token, "jobs", scope),
+    fail: code => new CodingError(code),
+  });
+
+  const queued = () => Object.keys(state.accounts).some(email => chat.pending(email).length);
+  /** Sends queued messages while nobody has the page open. Answers whether some still wait. */
+  async function sendQueued(allowed = () => true) {
+    if (!queued()) return false;
+    if (!await allowed()) return true;
+    for (const user of await users()) {
+      const scopes = new Set(chat.pending(user.email).map(row => row.scope));
+      if (!scopes.size || readOnly(user, env)) continue;
+      try {
+        const { token, bot } = credentials(user);
+        for (const scope of bot ? [] : scopes) {
+          await refresh(user, token, "jobs", scope);
+          await chat.sendReady({ user, token, scope });
+        }
+      } catch (error) { report(error); }
+    }
+    return queued();
+  }
+
   async function dispatch(request) {
     const url = new URL(request.url);
     const path = url.pathname.slice(base.length);
@@ -464,10 +509,36 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       return ok(await migrate());
     }
 
+    const asked = verdict("chatRoute", { method, path });
+    if (asked.action.startsWith("prefer")) {
+      if (method !== "GET") {
+        checkWrite(request);
+        const body = await request.json().catch(() => null);
+        if (!holds("codingBody", { path, record: object(body), names: Object.keys(body ?? {}), allowed: ["chat_send_mode"], reserved: false })) {
+          throw new CodingError("invalid_request");
+        }
+        await chat.prefer(user.email, body.chat_send_mode);
+      }
+      return ok({ chat_send_mode: chat.preference(user.email) });
+    }
+
     const { token, bot } = credentials(user);
     if (method === "GET" && path === "copy") return ok(await copy(user, token, url.searchParams));
     const local = verdict("jobRoute", { method, path });
     const scope = url.searchParams.get("project") ?? "default";
+    if (asked.action) {
+      if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: ["project"], scope })) throw new CodingError("invalid_request");
+      checkWrite(request);
+      if (bot) throw new CodingError("bot_account");
+      const body = await request.json().catch(() => method === "DELETE" ? {} : null);
+      if (!holds("codingBody", { path, record: object(body), names: Object.keys(body ?? {}),
+        allowed: asked.action === "send" ? ["text", "mode"] : [], reserved: false })) throw new CodingError("invalid_request");
+      const decision = jobLifecycle({ method, section: "messages", archived: !!archivedAt(user.email, scope, asked.id), canWrite: !viewer });
+      if (!decision.allow) throw new CodingError(decision.reason);
+      await findJob(user, token, scope, asked.id);
+      const context = { user, token, scope, surface: requestSurface(headers, {}), approval_id: body.approval_id };
+      return ok(await chat.serve(context, asked, body));
+    }
     if (local.found) {
       if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: ["project"], scope })) throw new CodingError("invalid_request");
       if (method !== "GET") {
@@ -529,15 +600,9 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       delete body.starter_preset;
     }
     if (path === "tasks/submit") {
-      const scans = new Map();
-      const tasks = Array.isArray(body.tasks) ? body.tasks : [body];
-      for (const task of tasks) {
-        if (!object(task)) continue;
-        const repo = task.repo ?? body.repo;
-        if (!scans.has(repo)) scans.set(repo, await inspect(token, scope, repo, true));
-        attachContext(task, scans.get(repo).context);
-      }
+      await withContext(token, scope, Array.isArray(body.tasks) ? body.tasks : [body], body.repo);
     }
+    if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
     if (now() >= nextRun) migrate().catch(report);
     const order = ++clock;
     const data = await call(token, path + url.search, { method, body, surface: requestSurface(headers, body) });
@@ -549,9 +614,13 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       await keep(user, path, scope, data, order).catch(report);
       if (path === "connections") return { accounts: githubAccounts(data, scope) };
       if (path === "state") {
+        if (!bot && !viewer) void chat.sendReady({ user, token, scope });
         return codingView(data, account(user.email).archived, scope, includeArchived(url.searchParams.get("include_archived") ?? ""));
       }
-      if (job.found && data && typeof data === "object") data.archived_at = archivedAt(user.email, scope, job.id);
+      if (job.found && data && typeof data === "object") {
+        data.archived_at = archivedAt(user.email, scope, job.id);
+        if (data.task_id) Object.assign(data, chat.view(user.email, scope, data));
+      }
     } else if (route.sync) {
       if (job.found && job.section === "delete") await forgetJob(user.email, scope, job.id).catch(report);
       refresh(user, token, route.sync, scope).catch(report);
@@ -588,7 +657,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         { status, headers: { "Cache-Control": "no-store" } });
     }
   }
-  return { handle, migrate };
+  return { handle, migrate, queued, sendQueued };
 }
 
 export async function serveCoding(req, res, url, coding) {

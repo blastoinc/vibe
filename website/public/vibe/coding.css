@@ -170,27 +170,34 @@ main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min
 .col > * { min-width: 0; margin: 0 }
 .col > :empty { display: none }
 #prompt { display: flex; flex-direction: column; align-items: flex-end; gap: 10px }
+.turn > .you { align-self: flex-end }
 .you {
   max-width: 86%; margin: 0; padding: 11px 16px; border-radius: 20px 20px 6px 20px; background: var(--blasto-surface-alt);
   font-size: 16px; line-height: 1.45; white-space: pre-wrap; text-wrap: pretty;
 }
-#output, #activity .message { font: var(--reply-size)/1.6 var(--reply-font); text-wrap: pretty }
-#output > :is(p, li) { margin: 0 0 .6em }
-#output > p:empty { display: none }
-#output li { margin-left: 1.2em }
-#activity { display: grid; gap: 10px }
-#activity > * { min-width: 0; margin: 0 }
-#activity .message { white-space: pre-wrap }
-[data-vibe-minimal] #activity > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-#activity > :is(.step, .good), #state { display: flex; align-items: center; gap: 10px; color: var(--blasto-muted); font: 14.5px/1.5 var(--blasto-font-body) }
+#history, .turn { display: flex; flex-direction: column; gap: 18px }
+.turn > * { min-width: 0; margin: 0 }
+.turn > :is(.activity, .output) { width: 100% }
+.turn > :empty { display: none }
+.ended { align-self: flex-start; color: var(--blasto-muted); font-size: 13.5px }
+#nextTurn { align-self: flex-start }
+:is(#output, .output), :is(#activity, .activity) .message { font: var(--reply-size)/1.6 var(--reply-font); text-wrap: pretty }
+:is(#output, .output) > :is(p, li) { margin: 0 0 .6em }
+:is(#output, .output) > p:empty { display: none }
+:is(#output, .output) li { margin-left: 1.2em }
+:is(#activity, .activity) { display: grid; gap: 10px }
+:is(#activity, .activity) > * { min-width: 0; margin: 0 }
+:is(#activity, .activity) .message { white-space: pre-wrap }
+[data-vibe-minimal] :is(#activity, .activity) > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+:is(#activity, .activity) > :is(.step, .good), #state { display: flex; align-items: center; gap: 10px; color: var(--blasto-muted); font: 14.5px/1.5 var(--blasto-font-body) }
 #activity > .good { color: var(--blasto-ink) }
-#activity > .step::before {
+:is(#activity, .activity) > .step::before {
   content: ""; flex: none; width: 16px; height: 16px; background: currentColor;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.500 12.500l4.300 4.300 8.700-9.300'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 #activity > .good::before { content: ""; flex: none; width: 14px; height: 14px; margin: 1px; border: 2px solid var(--blasto-line-strong); border-top-color: var(--blasto-accent); border-radius: 50% }
 #state::before { content: ""; flex: none; width: 8px; height: 8px; margin: 4px; border-radius: 50%; background: var(--blasto-warning) }
-#activity details > summary, .prlink > summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--blasto-muted); font-size: 13.5px; font-weight: 500 }
+:is(#activity, .activity) details > summary, .prlink > summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--blasto-muted); font-size: 13.5px; font-weight: 500 }
 pre {
   max-height: 60vh; margin: 6px 0; padding: 10px 12px; overflow: auto; border-radius: 10px;
   background: var(--blasto-bg-sunken); font: 12.5px/1.55 var(--blasto-font-mono); white-space: pre-wrap;
@@ -265,6 +272,14 @@ pre.minus { background: var(--blasto-danger-bg); color: var(--blasto-danger-text
 }
 .send.stop::before { width: 13px; height: 13px; border-radius: 3px; mask: none }
 .send:is([data-state="busy"], [data-state="pending"], [data-state="success"])::before { display: none }
+.comp #sendOther { flex: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--blasto-muted); font-size: 14px; font-weight: 500 }
+.comp #sendOther:hover { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
+#queued:not([hidden]) { display: grid; gap: 4px; max-width: calc(var(--column) - 32px); max-height: 30dvh; margin: 0 auto 6px; padding: 0; overflow-y: auto; list-style: none }
+#queued li { display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: 12px; border: 1px solid var(--blasto-line); border-radius: 14px; background: var(--blasto-surface) }
+#queued .badge { flex: none }
+#queued .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px }
+#queued button { flex: none; min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: var(--blasto-muted); font-size: 13.5px; font-weight: 500 }
+#queued button:hover { color: var(--blasto-ink) }
 #repoStatus:not(:empty) { padding: 10px 14px 0 }
 .hint { margin: 8px auto 0; color: var(--blasto-muted); font-size: 12px; text-align: center }
 

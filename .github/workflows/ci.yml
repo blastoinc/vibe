@@ -26,6 +26,7 @@ jobs:
       - run: node --test ai/workspaces.test.mjs
       - run: node --test ai/test-licensing.mjs
       - run: node --test ai/coding.test.mjs
+      - run: node --test ai/chat.test.mjs
       - run: node --test ai/test-repo-picker.mjs
       - run: docker build -t blasto-vibe:ci .
       - name: The image ships only compiled output

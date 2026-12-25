@@ -48,6 +48,7 @@
 !website/public/vibe/trust.css
 !ai/database.mjs
 !ai/coding.mjs
+!ai/chat.mjs
 !ai/system-context.mjs
 !ai/walkthrough.mjs
 !blasto/blasto-runtime.mjs

@@ -67,7 +67,7 @@ test("access rules refuse without evidence", () => {
     gate: "denied", session: "anonymous", workspace: "unauthorized", projectListed: "false",
     projectAccess: '[{"role":"","listed":true}]', roleAllows: "false", accountAdmin: "false", attemptAllowed: "false",
     passwordAllowed: "false", signupRefusal: "400", themeRefusal: "403", heartbeatService: "false", codingAccess: "sign_in",
-    codingCredentials: "core_not_connected", codingQuery: "false", codingBody: "false", jobListed: "false",
+    codingCredentials: "core_not_connected", codingQuery: "false", codingBody: "false", chatMessage: "invalid_request", chatStep: "hold", chatRetry: "false", chatUncertain: "false", jobListed: "false",
     turnstileInput: "TURNSTILE_REQUIRED",
     turnstileVerdict: "false", credentialShape: "false", checkInReady: "missing_key", licenseReply: "invalid", licensedApps: "[]",
     ssoCallback: "SIGN_IN_FAILED", ssoClaims: "false", ssoAccessToken: "false", ssoSession: "none", ssoLogoutToken: "false",
@@ -78,6 +78,7 @@ test("access rules refuse without evidence", () => {
   assert.equal(JSON.parse(invoke("projectLifecycle", JSON.stringify(shapes.projectLifecycle))).allow, false);
   assert.equal(JSON.parse(invoke("jobLifecycle", JSON.stringify(shapes.jobLifecycle))).allow, false);
   assert.equal(JSON.parse(invoke("jobRoute", JSON.stringify(shapes.jobRoute))).found, false);
+  assert.equal(verdict("chatRoute", {}).action, "");
   for (const op of ["licenseManifest", "ssoAccess", "trustOutcome", "codingRoute", "workspaceRoute"]) {
     const { valid, allowed, found, status } = verdict(op, {});
     assert.ok(valid === false || allowed === false || found === false || status >= 400, op);
