@@ -87,12 +87,10 @@
 /* The focused UI. data-vibe-minimal on <html> hides everything marked data-extra without removing it.
    Set localStorage "vibe.full_ui" to "1" to show it all, or drop data-extra from one element to bring it back. */
 [data-vibe-minimal] [data-extra],
-[data-vibe-minimal] :is(#app-switcher > .app-brand, #app-menu, #help-entry, #trust-entry),
+[data-vibe-minimal] :is(#help-entry, #trust-entry),
 :root:not([data-vibe-minimal]) [data-minimal] { display: none !important }
 .vibe-brand { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--blasto-ink); font-weight: 600; font-size: 16px; text-decoration: none }
 .vibe-brand img { width: 24px; height: 24px }
-/* The switcher still holds the Cmd/Ctrl+K dialog, so it only leaves the layout. */
-[data-vibe-minimal] #app-switcher { position: absolute }
 @media (max-width: 520px) { header .vibe-brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) } }
 
 :root { --blasto-topbar-h: 56px; scroll-padding-top: 72px }

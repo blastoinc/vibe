@@ -30,28 +30,32 @@ header .app-actions { flex: 0 1 auto }
 #vibe-nav .app-actions { display: grid; grid-template-columns: minmax(0, 1fr); padding-block: 12px; clear: both }
 #vibe-nav .app-actions > * { width: 100%; padding: 12px; text-align: start; max-width: 100%; white-space: normal }
 #vibe-nav h2 { font-size: 1rem; margin-top: 16px }
-#app-switcher { position: relative; flex: 0 1 auto; min-width: 0; max-width: min(240px, 55vw); font: 14px/20px var(--blasto-font-body); color: var(--ink) }
+#app-switcher { position: relative; flex: none; min-width: 44px; font: 14px/20px var(--blasto-font-body); color: var(--ink) }
 #app-switcher * { box-sizing: border-box }
 #app-switcher button { background: transparent; color: inherit; border: 0; margin: 0; padding: 0; cursor: pointer; font: inherit; filter: none; text-decoration: none }
-#app-switcher .app-brand, #app-switcher .app-item { display: flex; align-items: center; height: 32px; gap: 8px; padding: 0 6px; border: 1px solid transparent; border-radius: 9999px; font-weight: 600; max-width: 100% }
-#app-switcher span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-#app-switcher img { width: 20px; height: 20px; flex: none; border-radius: 21.875%; box-shadow: var(--ring, none) }
-#app-switcher button.app-brand { padding-right: 10px }
-.app-brand i { width: 14px; height: 14px; flex: none; color: var(--muted); display: grid; place-items: center; font-style: normal; font-size: 12px; line-height: 1 }
-.app-brand[aria-expanded=true] i { transform: rotate(180deg); color: var(--accent) }
+#app-switcher .app-switch {
+  display: grid; place-items: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  border: 1px solid transparent; border-radius: 12px; color: var(--blasto-ink);
+}
+.app-grid { display: grid; grid-template-columns: repeat(3, 4px); gap: 3px }
+.app-grid i { width: 4px; height: 4px; border-radius: 50%; background: currentColor }
+#app-switcher .app-item { display: flex; align-items: center; width: 100%; min-height: 52px; gap: 10px; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; font-weight: 500; max-width: 100%; outline-offset: -2px }
+#app-switcher img { width: 24px; height: 24px; flex: none; border-radius: 21.875%; box-shadow: var(--ring, none) }
 #app-switcher button:hover { background: color-mix(in srgb, var(--ink) 6%, var(--paper)) }
 #app-switcher button:active { background: color-mix(in srgb, var(--ink) 10%, var(--paper)) }
 #app-switcher :focus-visible, #app-switcher [aria-selected=true] { outline: 2px solid var(--accent); outline-offset: 2px }
 #app-menu, #app-jump {
   background: var(--paper); color: var(--ink); border: 1px solid var(--divider);
-  box-shadow: var(--shadow); border-radius: 10px; padding: 6px; overflow: auto;
+  box-shadow: var(--shadow); border-radius: 12px; padding: 6px; overflow: auto;
 }
-#app-menu { position: absolute; z-index: 1099; top: calc(100% + 6px); left: 0; width: 240px; min-width: 220px; max-width: 280px; max-height: calc(100dvh - 72px) }
+#app-menu { position: absolute; z-index: 1099; top: calc(100% + 6px); left: 0; width: 280px; min-width: 240px; max-width: min(320px, calc(100vw - 16px)); max-height: calc(100dvh - 72px) }
 .app-title { padding: 6px 10px 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted) }
-#app-switcher .app-item { width: 100%; height: 40px; padding: 0 10px; gap: 10px; border-radius: 6px; font-weight: 500; outline-offset: -2px }
 #app-switcher .app-item + .app-item { margin-top: 2px }
 #app-switcher .app-item[aria-current] { font-weight: 600 }
-#app-switcher [aria-expanded=true].app-brand, #app-menu .app-item[aria-current], #app-jump .app-item[aria-selected=true] { background: var(--soft) }
+#app-switcher [aria-expanded=true].app-switch, #app-menu .app-item[aria-current], #app-jump .app-item[aria-selected=true] { background: var(--soft) }
+.app-copy { display: grid; min-width: 0; gap: 1px; text-align: start }
+.app-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
+.app-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-weight: 500 }
 .app-item b { margin-left: auto; color: var(--accent); font-size: 16px }
 .app-hint { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--divider); margin-top: 6px; padding: 6px 10px 0; font-size: 12px; color: var(--muted) }
 #app-switcher kbd, #app-jump .app-search button { font: 11px ui-monospace, monospace; border: 1px solid var(--muted); border-radius: 4px; padding: 2px 5px; color: var(--muted) }
@@ -63,25 +67,23 @@ header .app-actions { flex: 0 1 auto }
 #app-jump input { flex: 1; min-width: 0; margin: 0; padding: 2px; border: none; font: inherit; font-size: 15px; color: inherit; background: transparent }
 #app-jump input::placeholder { color: var(--muted); opacity: 1 }
 #app-results { padding: 6px }
-#app-results .app-item { height: 44px; padding: 0 12px; gap: 12px }
+#app-results .app-item { min-height: 52px; padding: 8px 12px; gap: 12px }
 #app-results [role=status] { padding: 16px; text-align: center; color: var(--muted) }
-#app-switcher .app-brand { color: var(--blasto-module-accent-text); border-color: var(--blasto-module-border); background: var(--soft) }
-#app-switcher button.app-brand { min-height: 36px }
-#app-menu { min-width: 0; max-width: calc(100vw - 32px) }
 @media (max-width: 767px) {
   .app-hint { display: none }
   header.app-bar { gap: 4px; padding-inline: 8px }
-  #app-switcher :is(button.app-brand, .app-brand) { min-height: 44px }
   .app-bar .shortcut { flex: 0 1 auto; min-height: 44px; font-size: .8125rem; padding: 4px 8px }
   .app-bar #logout { max-width: 6.2rem; padding-inline: 6px; font-size: .8125rem }
 }
-@media (max-width: 520px) {
+@media (max-width: 430px) {
   #app-switcher { flex: none }
-  #app-switcher .app-brand span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%) }
-  #app-switcher button.app-brand { padding-right: 4px; gap: 4px }
+  #app-menu {
+    position: fixed; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right));
+    top: calc(56px + env(safe-area-inset-top, 0px) + 6px); width: auto; min-width: 0; max-width: none;
+  }
+  #app-switcher .app-item { min-height: 56px }
 }
 @media (prefers-reduced-motion: no-preference) {
   #app-menu, #app-jump[open] { animation: app-enter 120ms cubic-bezier(.2,0,0,1) }
-  .app-brand i { transition: transform 120ms }
 }
 @keyframes app-enter { from { opacity: 0; transform: translateY(-4px) } }

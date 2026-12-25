@@ -72,8 +72,11 @@ test("the header and walkthrough both open the workspace and Settings returns ex
     const bar = header(html);
     assert.match(bar, /blasto-topbar/);
     assert.match(bar, /id="app-switcher"/);
-    assert.match(bar, /Blasto Vibe/);
-    assert.match(bar, /▾/);
+    assert.match(bar, /class="app-switch"/);
+    assert.match(bar, /class="app-grid"/);
+    assert.match(bar, /data-aria-label="switcher_aria_label"/);
+    if (file !== "coding") assert.match(bar, /Blasto Vibe/);
+    else assert.match(html, /Blasto Vibe/);
     assert.match(bar, /class="blasto-topbar-nav"/);
     assert.match(bar, /class="app-actions"/);
     assert.match(html, /app-switcher\.mjs/);
@@ -83,6 +86,7 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   }
   const recovery = read("../../../ai/settings.html");
   assert.match(header(recovery), /id="app-switcher"/);
+  assert.match(header(recovery), /class="app-switch"/);
   assert.match(recovery, /src="\.\/repo-icons\/vibe\.svg"/);
   assert.match(header(recovery), /class="blasto-topbar-nav"/);
   assert.match(recovery, /app-switcher\.mjs/);
@@ -433,7 +437,12 @@ test("Warm Light and Focused Dark set one palette with readable contrast", () =>
 
 test("the focused UI hides the extra controls and one stored choice shows them again", () => {
   const css = read("ui.css");
-  assert.match(css, /\[data-vibe-minimal\] \[data-extra\],\s*\[data-vibe-minimal\] :is\(#app-switcher > \.app-brand, #app-menu, #help-entry, #trust-entry\),[\s\S]{0,80}display: none !important/);
+  assert.match(css, /\[data-vibe-minimal\] \[data-extra\],\s*\[data-vibe-minimal\] :is\(#help-entry, #trust-entry\),[\s\S]{0,80}display: none !important/);
+  assert.doesNotMatch(css, /\[data-vibe-minimal\][^{]*#app-switcher/);
+  const switcher = read("app-switcher.css");
+  assert.match(switcher, /#app-switcher \.app-switch \{[\s\S]*min-width: 44px; min-height: 44px/);
+  assert.match(switcher, /@media \(max-width: 430px\) \{[\s\S]*#app-menu \{[\s\S]*position: fixed/);
+  assert.equal(t("switcher_aria_label", "en"), "Switch Blasto app");
   for (const file of pages) assert.match(read(file + ".html"), /<html data-module="vibe" data-vibe-minimal lang="en"[ >]/, file);
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const using = getItem => Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem } });
