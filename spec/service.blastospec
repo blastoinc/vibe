@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 30,
+  "revision": 31,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -115,6 +115,11 @@
     {
       "id": "focused-ui",
       "rule": "Pages with data-vibe-minimal on <html> open as a focused chat UI. Elements marked data-extra stay in the page, wired and localized, but hidden. The localStorage entry vibe.full_ui set to 1 shows them again. This is presentation only and never grants or removes access. The coding page has one layout: a session rail of about 260px from 1024px wide, a slide-over drawer below that, a transcript of at most 820px and a pinned composer. Settings opens from the account control in the rail. Help and Trust open from Settings, and every keyboard shortcut and route keeps working.",
+      "severity": "must"
+    },
+    {
+      "id": "machine-panel-selection",
+      "rule": "Text on the Coding machines panel stays selectable so users can highlight and copy node names, setup commands, status details, logs, cards and dialogs. Usage and schedule cards follow the same rule. Buttons, fields, drag and keyboard shortcuts keep working. A live refresh does not replace those panels while a selection is active. Diff line numbers stay unselectable.",
       "severity": "must"
     },
     {

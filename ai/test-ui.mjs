@@ -295,6 +295,21 @@ test("coding sessions can be archived, restored and deleted with confirmation", 
   assert.match(server, /includeArchived/);
 });
 
+test("machine panel text stays selectable for copy and paste", () => {
+  const css = read("coding.css");
+  const js = read("coding.js");
+  assert.match(css, /:is\(main > section:not\(\.chat\), dialog\) \{ -webkit-user-select: text; user-select: text \}/);
+  assert.match(css, /:is\(main > section:not\(\.chat\), dialog\) :is\(button, summary, input, select, textarea, img\) \{ -webkit-user-select: none; user-select: none \}/);
+  assert.match(css, /pre, code \{ -webkit-user-select: text; user-select: text \}/);
+  assert.match(css, /\.line \.n \{[^}]*user-select: none/);
+  assert.match(css, /\.line \.s \{[^}]*user-select: none/);
+  assert.match(js, /function selectingIn\(root\)/);
+  assert.match(js, /if \(machineText && \(text === machineText \|\| selectingIn\(panel\)\)\) return;/);
+  assert.match(js, /if \(usageText && \(text === usageText \|\| selectingIn\(\$\("usage"\)\)\)\) return;/);
+  assert.match(js, /if \(scheduleText && \(text === scheduleText \|\| selectingIn\(\$\("schedules"\)\)\)\) return;/);
+  assert.match(js, /document\.addEventListener\("keydown"/);
+});
+
 test("coding machines can pause and resume, and Bots chat jobs stay filtered", () => {
   const js = read("coding.js");
   assert.doesNotMatch(js, /coding-jobs\.mjs|botsChatJob|codingView\(/);

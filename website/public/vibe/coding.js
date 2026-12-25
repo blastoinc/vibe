@@ -842,8 +842,19 @@ function quotaReset(value) {
   if (new Date(value) <= Date.now()) return c("reset_due");
   return c("reset", { when: value.length === 10 ? formatDateTime(value + "T12:00:00Z", lang) : formatDateTime(value, lang) });
 }
+function selectingIn(root) {
+  const selection = document.getSelection?.();
+  if (!root || !selection || selection.isCollapsed || !selection.rangeCount) return false;
+  return [selection.anchorNode, selection.focusNode].some(node =>
+    node && root.contains(node.nodeType === Node.TEXT_NODE ? node.parentNode : node));
+}
+let usageText = "";
 function renderUsage() {
-  const cards = Object.entries(state.provider_metrics ?? {}).map(([name, item]) => {
+  const metrics = state.provider_metrics ?? {};
+  const text = JSON.stringify(metrics);
+  if (usageText && (text === usageText || selectingIn($("usage")))) return;
+  usageText = text;
+  const cards = Object.entries(metrics).map(([name, item]) => {
     const quota = item.quota_remaining_pct, active = item.active_jobs ?? 0, max = item.max_concurrency || 1;
     return node("article", {}, row(node("strong", {}, name), badge(c("cost." + (["included", "free", "paid"].includes(item.cost) ? item.cost : "included")))),
       node("p", {}, quota == null ? c("quota_unavailable") : c("quota_remaining", { percent: number(quota) })), quota == null ? null : meter(quota, quota < 15),
@@ -898,10 +909,15 @@ function machine(item) {
       await refresh();
     }, "", c("confirm_recover", { id: item.node_id })), pause, revoke, remove));
 }
+let machineText = "";
 async function renderMachines(request) {
-  $("nodes").replaceChildren(...(state.nodes.length ? state.nodes.map(machine) : [node("p", {}, c("no_machines"))]));
   const [{ sessions }, { workspaces }] = await Promise.all([api("browser/sessions?status=active"), api("workspaces?project_id=" + encode(project))]);
   if (request !== sequence) return;
+  const panel = document.querySelector('section[data-on="machines"]');
+  const text = JSON.stringify({ nodes: state.nodes, sessions, workspaces });
+  if (machineText && (text === machineText || selectingIn(panel))) return;
+  machineText = text;
+  $("nodes").replaceChildren(...(state.nodes.length ? state.nodes.map(machine) : [node("p", {}, c("no_machines"))]));
   $("browsers").replaceChildren(...(sessions.length ? sessions.map(item => node("article", {}, node("strong", {}, item.title || item.url),
     node("p", {}, join(item.url, item.worker_id, item.bot_id, c(item.controller === "human" ? "human_in_control" : "ai_in_control"))),
     button(c("watch"), () => watch(watching = item.id)))) : [node("p", {}, c("no_browser_sessions"))]));
@@ -1064,7 +1080,7 @@ click("addSchedule", async () => scheduleForm());
 let scheduleText = "";
 function renderSchedules(schedules) {
   const text = JSON.stringify(schedules);
-  if (text === scheduleText) return;
+  if (scheduleText && (text === scheduleText || selectingIn($("schedules")))) return;
   scheduleText = text;
   const sources = { core: "Blasto Core", bots: "Blasto Bots", vibe: "Blasto Vibe" };
   $("schedules").replaceChildren(...(schedules.length ? schedules.map(item => {

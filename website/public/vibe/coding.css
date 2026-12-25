@@ -274,6 +274,10 @@ main > section h2 { margin: 24px 0 0 }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px }
 section > .grid { margin-top: 12px }
 .grid > article { padding: 14px 16px; border: 1px solid var(--blasto-line); border-radius: 16px; background: var(--blasto-surface) }
+/* Names, setup commands, status details and card text stay selectable for copy and paste. */
+:is(main > section:not(.chat), dialog) { -webkit-user-select: text; user-select: text }
+:is(main > section:not(.chat), dialog) :is(button, summary, input, select, textarea, img) { -webkit-user-select: none; user-select: none }
+pre, code { -webkit-user-select: text; user-select: text }
 main > .review-tools { max-height: 45%; overflow: auto; border-radius: 16px 16px 0 0 }
 .track { height: 6px; margin: 4px 0; overflow: hidden; border-radius: 3px; background: var(--blasto-line) }
 .fill { height: 100%; background: var(--blasto-accent) }
