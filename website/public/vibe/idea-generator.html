@@ -13,12 +13,17 @@
 <link rel="stylesheet" href="./app-switcher.css">
 <script type="module" src="./app-switcher.mjs"></script>
 </head>
-<body>
+<body class="idea-generator-app">
 <header class="app-bar blasto-topbar">
   <a class="vibe-brand" href="/vibe/" data-minimal><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></a>
   <div id="app-switcher"><button type="button" class="app-switch" aria-haspopup="menu" aria-expanded="false" aria-controls="app-menu" data-aria-label="switcher_aria_label"><span class="app-grid" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></button></div>
   <nav class="blasto-topbar-nav" data-aria-label="ui.nav">
+    <div class="top-tabs">
+      <a class="top-tab" href="/vibe/" data-copy="coding.title"></a>
+      <a class="top-tab" href="/vibe/idea-generator.html" aria-current="page" data-copy="idea.nav"></a>
+    </div>
     <div class="app-actions">
+      <a class="idea-back" href="/vibe/" data-copy="coding.title"></a>
       <button id="context" data-copy="idea.context"></button>
     </div>
   </nav>

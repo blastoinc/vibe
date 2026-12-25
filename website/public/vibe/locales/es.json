@@ -248,6 +248,7 @@
   "license.denied": "No se pudo verificar su licencia.",
   "license.renew": "Renueve su licencia",
   "idea.title": "Generador de ideas · Blasto Vibe",
+  "idea.nav": "Generador de ideas y hoja de planificación",
   "idea.context": "Contexto del sistema",
   "idea.offline": "Vista previa sin conexión · Los cambios se perderán al recargar la página.",
   "idea.workspace": "Espacio de trabajo",

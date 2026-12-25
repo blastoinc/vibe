@@ -41,6 +41,9 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("coding.html"), /id="filters"/);
   assert.match(read("coding.html"), /id="submit"/);
   assert.match(read("coding.html"), /href="\/vibe\/settings.html"/);
+  assert.match(read("coding.html"), /href="\/vibe\/idea-generator\.html"/);
+  assert.match(read("index.html"), /href="\/vibe\/idea-generator\.html"/);
+  assert.match(read("idea-generator.html"), /href="\/vibe\/"/);
   assert.match(read("coding.html"), /id="repo"[^>]*data-repo-picker/);
   assert.match(read("coding.html"), /name="repos"[^>]*data-repo-picker[^>]*data-multiple="true"/);
   assert.match(read("settings.html"), /name="repos"[^>]*data-repo-picker/);
@@ -512,9 +515,10 @@ test("the focused UI hides the extra controls and one stored choice shows them a
   const tag = id => html.match(new RegExp(`<[^>]*\\sid="${id}"[^>]*>`))?.[0];
   for (const id of ["search", "filters", "counts", "tabs", "kind", "workType", "dependsOn", "repoStatus", "append", "meta", "queueStatus"])
     assert.match(tag(id), /\sdata-extra\b/, id);
-  for (const id of ["railToggle", "projects", "newTask", "newSession", "archivedToggle", "jobs", "account", "spec", "repo", "workPick", "send", "stop", "changes", "prLink", "modelRoute"])
+  for (const id of ["railToggle", "projects", "newTask", "newSession", "archivedToggle", "ideas", "ideasLink", "jobs", "account", "spec", "repo", "workPick", "send", "stop", "changes", "prLink", "modelRoute"])
     assert.doesNotMatch(tag(id), /\sdata-extra\b/, id);
   assert.match(html, /class="blasto-topbar-nav"[^>]*data-extra>[\s\S]*?id="pauseAll"/);
+  assert.match(html, /id="ideasLink"[^>]*data-minimal/);
   // Every element the script looks up is still on the page.
   const js = read("coding.js");
   for (const [, id] of js.matchAll(/(?:\$|click|openForm)\("([\w-]+)"/g)) assert.ok(tag(id), id);
@@ -690,6 +694,24 @@ test("New session leaves a filtered view so the accepted task stays selected", a
     assert.equal(context.selected, "queued", page + " " + filter);
     assert.ok(context.shown.some(item => item.task_id === "queued"));
   }
+});
+
+test("Idea Generator and Planning Worksheet stay reachable from the redesigned Vibe navigation", () => {
+  const coding = read("coding.html"), index = read("index.html"), idea = read("idea-generator.html");
+  const header = html => html.match(/<header[\s\S]*?<\/header>/)[0];
+  const rail = coding.match(/<aside class="rail"[\s\S]*?<\/aside>/)[0];
+  assert.match(header(coding), /class="top-tab" href="\/vibe\/idea-generator\.html" data-copy="idea\.nav"/);
+  assert.match(header(coding), /id="ideasLink" href="\/vibe\/idea-generator\.html" data-copy="idea\.nav" data-minimal/);
+  assert.match(rail, /id="ideas" href="\/vibe\/idea-generator\.html"/);
+  assert.match(rail, /data-copy="idea\.nav"/);
+  assert.match(header(index), /href="\/vibe\/idea-generator\.html" data-copy="idea\.nav"/);
+  assert.match(header(idea), /class="top-tab" href="\/vibe\/" data-copy="coding\.title"/);
+  assert.match(header(idea), /href="\/vibe\/idea-generator\.html" aria-current="page" data-copy="idea\.nav"/);
+  assert.match(header(idea), /class="idea-back" href="\/vibe\/" data-copy="coding\.title"/);
+  assert.match(idea, /href="\/vibe\/"/);
+  assert.equal(t("idea.nav", "en"), "Idea Generator & Planning Worksheet");
+  assert.equal(t("idea.nav", "es"), "Generador de ideas y hoja de planificación");
+  assert.match(read("../../../ai/vibe-server.mjs"), /\["\/vibe\/idea-generator\.html", "text\/html"\]/);
 });
 
 test("Vibe pages, styles and copy contain no long dashes", () => {

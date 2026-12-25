@@ -25,6 +25,7 @@
   <nav class="blasto-topbar-nav" data-aria-label="ui.nav" data-extra>
     <div class="top-tabs">
       <a class="top-tab" href="/vibe/" aria-current="page" data-copy="coding.title"></a>
+      <a class="top-tab" href="/vibe/idea-generator.html" data-copy="idea.nav"></a>
       <a class="top-tab" href="/vibe/settings.html" data-copy="ui.settings"></a>
     </div>
     <div class="app-actions">
@@ -32,6 +33,7 @@
     </div>
   </nav>
   <div class="bar-actions">
+    <a class="top-tab" id="ideasLink" href="/vibe/idea-generator.html" data-copy="idea.nav" data-minimal></a>
     <button type="button" id="changes" hidden></button>
     <a id="prLink" target="_blank" rel="noopener noreferrer" hidden></a>
     <details id="more" hidden>
@@ -51,6 +53,7 @@
     </div>
     <button type="button" id="newTask" class="rail-row"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-copy="coding.new_session"></span></button>
     <button type="button" id="archivedToggle" class="rail-row" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500h16v3H4zM6 10.500h12v8A1.500 1.500 0 0 1 16.500 20h-9A1.500 1.500 0 0 1 6 18.500z"/></svg><span data-copy="coding.archived"></span></button>
+    <a class="rail-row" id="ideas" href="/vibe/idea-generator.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.500 10.900V16h-7v-2.100A6 6 0 0 1 12 3z"/></svg><span data-copy="idea.nav"></span></a>
     <input id="search" type="search" data-placeholder="coding.search_tasks" data-aria-label="coding.search_tasks" data-extra>
     <div class="filters" id="filters" role="group" data-aria-label="coding.title" data-extra>
       <button type="button" class="f" data-filter="all" aria-pressed="true"><span data-copy="coding.filter_all"></span> <b id="allCount"></b></button>

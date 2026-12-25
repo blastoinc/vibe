@@ -248,6 +248,7 @@
   "license.denied": "License verification failed.",
   "license.renew": "Renew license",
   "idea.title": "Idea Generator · Blasto Vibe",
+  "idea.nav": "Idea Generator & Planning Worksheet",
   "idea.context": "System Context",
   "idea.offline": "Offline preview · Changes last until you reload.",
   "idea.workspace": "Workspace",
