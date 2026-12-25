@@ -1,5 +1,5 @@
 import { allows, holds, verdict } from "../blasto/facts.mjs";
-import { checkWrite, coreRequest, discoverCore, guarded, TrustError } from "./trust.mjs";
+import { checkWrite, coreRequest, discoverCore, guarded, safetyOutage, TrustError } from "./trust.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 
@@ -51,6 +51,7 @@ function coreClient(options, userId) {
   async function request(path, method = "GET", body) {
     const response = await coreRequest(options, path, { userId, token, method, body });
     const data = await response.json().catch(() => null);
+    if (safetyOutage(response, data)) throw new TrustError(503, "safety_unavailable");
     if (!response.ok) throw new TrustError(response.status, data?.code, data ?? {});
     if (!record(data)) throw new TrustError();
     return data;

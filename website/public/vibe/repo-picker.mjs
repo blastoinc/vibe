@@ -20,6 +20,22 @@ export function repoUrl(fullName) {
   return "https://github.com/" + fullName;
 }
 
+export function repoName(value) {
+  const text = String(value || "").trim();
+  const github = text.match(/github\.com\/([^/]+\/[^/#?]+)/i);
+  return github ? github[1].replace(/\.git$/, "") : text;
+}
+
+export function storedRepo(name, asUrl = false) {
+  const text = String(name || "").trim();
+  if (!asUrl || /^https?:\/\//i.test(text) || !text.includes("/")) return text;
+  return repoUrl(text);
+}
+
+function configText(value, fallback = "") {
+  return typeof value === "function" ? value() : (value ?? fallback);
+}
+
 export function createdName(data) {
   return data?.full_name || data?.repo?.full_name || "";
 }
@@ -63,8 +79,8 @@ export function enhanceRepoInput(input, options = {}) {
   const multiple = config.multiple === true || input.dataset.multiple === "true";
   const asUrl = config.asUrl === true || input.dataset.asUrl === "true";
   const allowEmpty = () => config.allowEmpty ?? (input.dataset.allowEmpty === "true" || !input.required);
-  const project = () => config.project?.() ?? config.project ?? new URLSearchParams(location.search).get("project") ?? "default";
-  const accountId = () => config.accountId?.() ?? config.accountId ?? "";
+  const project = () => configText(config.project, new URLSearchParams(location.search).get("project") ?? "default");
+  const accountId = () => configText(config.accountId);
   const host = node("div", { className: "repo-picker" + (config.compact || input.dataset.compact === "true" ? " compact" : "") });
   const hidden = input;
   hidden.dataset.repoPicker = "ready";
@@ -95,12 +111,8 @@ export function enhanceRepoInput(input, options = {}) {
   let connected = false;
   let open = false;
 
-  const valueOf = name => asUrl ? repoUrl(name) : name;
-  const nameOf = value => {
-    const text = String(value || "").trim();
-    const match = text.match(/github\.com\/([^/]+\/[^/#?]+)/i);
-    return match ? match[1].replace(/\.git$/, "") : text;
-  };
+  const valueOf = name => storedRepo(name, asUrl);
+  const nameOf = repoName;
 
   function emit() {
     hidden.value = multiple ? selected.map(valueOf).join(", ") : (selected[0] ? valueOf(selected[0]) : "");
@@ -157,10 +169,9 @@ export function enhanceRepoInput(input, options = {}) {
     const items = [];
     if (!multiple && allowEmpty()) items.push(row(label("none"), () => choose("")));
     for (const item of matches) {
-      const badge = node("span", {
-        className: "repo-picker-badge",
-        dataset: { private: item.private === true ? "true" : "false" },
-      }, label(item.private === true ? "privateBadge" : "publicBadge"));
+      const badge = node("span", { className: "repo-picker-badge" },
+        label(item.private === true ? "privateBadge" : "publicBadge"));
+      badge.dataset.private = item.private === true ? "true" : "false";
       items.push(row(item.full_name, () => choose(item.full_name), badge));
     }
     if (!matches.length) items.push(node("p", { className: "repo-picker-empty" }, label("empty")));
@@ -255,7 +266,7 @@ export function enhanceRepoInput(input, options = {}) {
       const typed = field.value.trim();
       const match = filterRepos(repos, typed)[0];
       if (match) choose(match.full_name);
-      else if (typed.includes("/")) choose(nameOf(typed));
+      else if (/^https?:\/\//i.test(typed) || typed.includes("/")) choose(nameOf(typed));
     }
   };
   document.addEventListener("click", event => {
@@ -270,7 +281,7 @@ export function enhanceRepoInput(input, options = {}) {
       connected = true;
       status.textContent = "";
       field.hidden = false;
-      manual.hidden = true;
+      manual.hidden = !asUrl;
     } catch {
       useManual();
     }

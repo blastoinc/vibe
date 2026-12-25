@@ -5,7 +5,7 @@ import { accounts, digest, sessionUser } from "./accounts.mjs";
 import { codingContext, attachContext } from "./system-context.mjs";
 import { readOnly } from "./core-sso.mjs";
 import { denial, suspension } from "./check-in.mjs";
-import { coreRequest, coreUrl, requestSurface, TrustError, trustFailure } from "./trust.mjs";
+import { coreRequest, coreUrl, requestSurface, safetyOutage, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { codingJobs, codingView } from "../blasto/coding-jobs.mjs";
@@ -180,6 +180,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (data === null) throw lost();
       return data;
     }
+    if (safetyOutage(response, data)) throw new TrustError(503, "safety_unavailable");
     const code = ask("codingFailure", { status: String(response.status), write });
     if (code !== "core_token_rejected" && data?.api_version === "v1" && data.ok === false && data.code) {
       throw new TrustError(response.status, data.code, data);
@@ -318,7 +319,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     let online = true;
     try { await refresh(user, token, "projects"); }
     catch (error) {
-      if (error.code !== "core_unavailable" && error.code !== "DATABASE_UNAVAILABLE") throw error;
+      if (!["core_unavailable", "safety_unavailable", "DATABASE_UNAVAILABLE"].includes(error.code)) throw error;
       online = false;
     }
     const { records, ledger, runs } = account(user.email);
@@ -421,10 +422,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         reserved: [...tasks, body?.task].some(task => object(task) && reserved.some(key => Object.hasOwn(task, key))) })) {
         throw new CodingError("invalid_request");
       }
-      if (path === "github/repos") {
-        if (body.private === undefined) body.private = true;
-        if (body.auto_init === undefined) body.auto_init = true;
-      }
+      if (path === "github/repos") Object.assign(body, verdict("githubRepoCreate", body));
     }
     if (path === "repository-status") return ok(await inspect(token, scope, url.searchParams.get("repo")));
     let starter;

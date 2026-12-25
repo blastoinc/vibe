@@ -611,6 +611,8 @@
   "trust.undo_unavailable": "This action can no longer be undone.",
   "trust.cap_exceeded": "Execution blocked. Check usage limits and provider bounds.",
   "trust.unavailable": "Blasto Core could not confirm the operation. Check the audit log before retrying.",
+  "trust.safety_blocked": "Blasto Core Safety blocked this request.",
+  "trust.safety_unavailable": "Blasto Core Safety is unavailable right now. Try again soon.",
   "trust.cancelled": "Action cancelled",
   "trust.run": "Approve and run",
   "trust.deny": "Deny",
