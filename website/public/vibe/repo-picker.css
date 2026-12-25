@@ -1,0 +1,45 @@
+.repo-picker { position: relative; display: grid; gap: 6px; min-width: 0; width: 100% }
+.repo-picker.compact { width: auto; min-width: min(100%, 220px) }
+.repo-picker-value { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.repo-picker-search, .repo-picker-manual {
+  width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--blasto-line);
+  border-radius: 12px; background: var(--blasto-surface); color: var(--blasto-ink);
+}
+.repo-picker.compact .repo-picker-search {
+  min-height: 36px; border: 0; background: transparent; color: var(--blasto-muted); font-size: 14px; font-weight: 500;
+}
+.repo-picker-list {
+  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; max-height: min(50dvh, 280px);
+  overflow: auto; padding: 6px; border: 1px solid var(--blasto-line); border-radius: 12px;
+  background: var(--blasto-surface-raised); box-shadow: var(--blasto-shadow-raised);
+}
+.repo-picker-option {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  min-height: 44px; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent;
+  color: var(--blasto-ink); text-align: left;
+}
+.repo-picker-option:hover, .repo-picker-option:focus { background: var(--blasto-surface-hover) }
+.repo-picker-badge {
+  flex: none; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  background: var(--blasto-neutral-bg); color: var(--blasto-neutral-text);
+}
+.repo-picker-badge[data-private="true"] { background: var(--blasto-warning-bg); color: var(--blasto-warning-text) }
+.repo-picker-empty, .repo-picker-status { margin: 0; color: var(--blasto-muted); font-size: 13px }
+.repo-picker-chips { display: flex; flex-wrap: wrap; gap: 6px }
+.repo-picker-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px 0 10px;
+  border-radius: 999px; background: var(--blasto-accent-soft); color: var(--blasto-ink); font-size: 13px;
+}
+.repo-picker-remove {
+  min-width: 28px; min-height: 28px; padding: 0; border: 0; background: transparent; color: inherit;
+}
+.repo-picker-dialog { width: min(28rem, 94vw); padding: 20px; border: 1px solid var(--blasto-line); border-radius: 16px }
+.repo-picker-dialog label { display: block; margin-top: 10px }
+.repo-picker-dialog label :is(input) { display: block; width: 100%; margin-top: 4px }
+.repo-picker-private { display: flex !important; align-items: center; gap: 8px }
+.repo-picker-private input { width: auto !important }
+.repo-picker-dialog .row { display: flex; gap: 8px; margin-top: 12px }
+@media (max-width: 720px) {
+  .repo-picker.compact { width: 100%; }
+  .repo-picker-list { position: static; max-height: 40dvh }
+}

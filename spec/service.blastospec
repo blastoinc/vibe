@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 28,
+  "revision": 29,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -1664,6 +1664,7 @@
         {"method": "POST", "path": "/api/coding/review", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "action": {"type": "string"}, "items": {"type": "array"}, "value": {"type": "string"}}, "response_fields": {"items": {"type": "array"}}},
         {"method": "GET", "path": "/api/coding/connections", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"accounts": {"type": "array"}}, "notes": "GitHub account IDs, labels and default only."},
         {"method": "GET", "path": "/api/coding/github/repos", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "account_id": {"type": "string"}}, "notes": "Returns a JSON array."},
+        {"method": "POST", "path": "/api/coding/github/repos", "auth": "bearer_or_session", "request_fields": {"name": {"type": "string"}, "org": {"type": "string", "required": false}, "description": {"type": "string", "required": false}, "private": {"type": "boolean", "required": false}, "auto_init": {"type": "boolean", "required": false}, "project": {"type": "string", "required": false}, "account_id": {"type": "string", "required": false}}, "response_fields": {"repo": {"type": "object"}, "full_name": {"type": "string"}, "private": {"type": "boolean"}, "html_url": {"type": "string"}}, "notes": "Creates a GitHub repository through Core. Defaults private and auto_init to true. Returns 201."},
         {"method": "GET", "path": "/api/coding/github/pulls", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "repo": {"type": "string"}, "account_id": {"type": "string"}}, "notes": "Returns a JSON array."},
         {"method": "POST", "path": "/api/coding/github/pulls/link", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "task_id": {"type": "string"}, "repo": {"type": "string"}, "number": {"type": "integer"}, "account_id": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "A null number removes the link."},
         {"method": "POST", "path": "/api/coding/github/pulls/merge", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "repo": {"type": "string"}, "number": {"type": "integer"}, "sha": {"type": "string"}, "account_id": {"type": "string"}}, "response_fields": {"merged": {"type": "boolean"}}},
@@ -1976,6 +1977,8 @@
         { "method": "GET", "path": "/api/state" },
         { "method": "POST", "path": "/api/control" },
         { "method": "POST", "path": "/api/review" },
+        { "method": "GET", "path": "/api/github/repos" },
+        { "method": "POST", "path": "/api/github/repos" },
         { "method": "POST", "path": "/api/github/pulls/link" },
         { "method": "POST", "path": "/api/github/pulls/merge" }
       ],

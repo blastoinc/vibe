@@ -120,6 +120,7 @@ export function codingRoutes(): string {
         "POST;review;project;action items value;jobs",
         "GET;connections;project;;",
         "GET;github/repos;project account_id;;",
+        "POST;github/repos;project;name org description private auto_init project account_id;",
         "GET;github/pulls;project repo account_id;;",
         "POST;github/pulls/link;project;task_id repo number account_id;jobs",
         "POST;github/pulls/merge;project;repo number sha account_id;jobs",

@@ -34,6 +34,8 @@ const files = new Map([
   ["/vibe/settings.css", "text/css"],
   ["/vibe/settings.js", "text/javascript"],
   ["/vibe/schedules.mjs", "text/javascript"],
+  ["/vibe/repo-picker.mjs", "text/javascript"],
+  ["/vibe/repo-picker.css", "text/css"],
   ...Array.from([...helpAssets, ...switcherAssets], ([name, type]) => ["/vibe/" + name, type]),
 ]);
 

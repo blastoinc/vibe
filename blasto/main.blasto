@@ -384,6 +384,8 @@ test(workspaceRoute(sample("method=GET|resource=projects|id=p|section=|extra=tru
 
 // Coding
 test(codingRoute(sample("method=POST|path=jobs/t1/pause")) === `{"found":true,"query":["project"],"fields":[],"sync":"jobs"}`);
+test(codingRoute(sample("method=POST|path=github/repos")) === `{"found":true,"query":["project"],"fields":["name","org","description","private","auto_init","project","account_id"],"sync":""}`);
+test(codingRoute(sample("method=GET|path=github/repos")) === `{"found":true,"query":["project","account_id"],"fields":[],"sync":""}`);
 test(codingRoute(sample("method=GET|path=jobs/../secrets")) === `{"found":false,"query":[],"fields":[],"sync":""}`);
 test(codingRoute(sample("method=GET|path=jobs/.hidden")).includes(`"found":false`) === true);
 test(codingRoute(sample("method=DELETE|path=projects/p")).includes(`"found":false`) === true);

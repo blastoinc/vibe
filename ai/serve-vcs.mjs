@@ -22,7 +22,8 @@ protect(createServer(async (req, res) => {
     const path = url.pathname;
     if (req.method === "GET" && path === "/api/app-switcher") return await serveSwitcher(req, res);
     const name = path.slice("/vibe/".length);
-    const type = helpAssets.get(name) || switcherAssets.get(name);
+    const type = helpAssets.get(name) || switcherAssets.get(name)
+      || ({ "repo-picker.mjs": "text/javascript", "repo-picker.css": "text/css" })[name];
     if (path.startsWith("/vibe/") && type) {
       res.setHeader("Content-Type", type);
       return res.end(await readFile(new URL("../website/public/vibe/" + name, import.meta.url)));
@@ -32,10 +33,12 @@ protect(createServer(async (req, res) => {
       return res.end(JSON.stringify(await discoveryWithTrust({ api_version: "2026-12-22", capabilities: {} })));
     }
     if (path.startsWith("/api/trust/")) return await serveTrust(req, res, url);
-    if (["/", "/vcs.js", "/languages.mjs", "/i18n.mjs", "/locales/en.json", "/locales/es.json"].includes(path)) {
-      const js = path.endsWith("js");
+    if (["/", "/vcs.js", "/languages.mjs", "/i18n.mjs", "/repo-picker.mjs", "/repo-picker.css",
+      "/locales/en.json", "/locales/es.json"].includes(path)) {
+      const js = path.endsWith("js") || path.endsWith(".mjs");
       const asset = new URL("../website/public/vibe" + (path === "/" ? "/vcs.html" : path), import.meta.url);
-      res.setHeader("Content-Type", path.endsWith(".json") ? "application/json" : js ? "text/javascript" : "text/html; charset=utf-8");
+      res.setHeader("Content-Type", path.endsWith(".json") ? "application/json" : path.endsWith(".css") ? "text/css"
+        : js ? "text/javascript" : "text/html; charset=utf-8");
       return res.end(await readFile(asset));
     }
     if (!req.url.startsWith("/api/vcs/")) return res.writeHead(404).end();

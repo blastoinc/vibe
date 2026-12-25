@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/vibe/trust.css">
 <link rel="stylesheet" href="/vibe/help.css">
 <link rel="stylesheet" href="/vibe/coding.css">
+<link rel="stylesheet" href="/vibe/repo-picker.css">
 <link rel="stylesheet" href="/vibe/app-switcher.css">
 <script type="module" src="/vibe/app-switcher.mjs"></script>
 </head>
@@ -133,7 +134,7 @@
               <option value="chat" data-copy="coding.chat"></option>
               <option value="voice" data-copy="coding.voice"></option>
             </select>
-            <select id="repo" data-aria-label="coding.target_repository"></select>
+            <input type="hidden" id="repo" data-repo-picker data-compact="true" data-allow-empty="true" data-aria-label="coding.target_repository">
             <select id="githubAccount" data-aria-label="coding.github_account" hidden></select>
             <input id="dependsOn" list="taskIds" data-placeholder="coding.depends_on_ids" data-aria-label="coding.depends_on_ids" data-extra>
             <datalist id="taskIds"></datalist>
@@ -193,7 +194,7 @@
   <h2></h2>
   <label><span data-copy="coding.name"></span><input name="name" required></label>
   <label><span data-copy="coding.project_id"></span><input name="id" required pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*"></label>
-  <label><span data-copy="coding.repositories"></span><input name="repos" placeholder="owner/api, owner/web"></label>
+  <label><span data-copy="coding.repositories"></span><input name="repos" data-repo-picker data-multiple="true"></label>
   <label><span data-copy="coding.tasks_url"></span><input name="tasks_url" type="url"></label>
   <div><span data-copy="coding.default_model"></span><span class="row" id="projectPick"></span></div>
   <label><span data-copy="coding.max_active_tasks"></span><input name="max_active_tasks" type="number" min="1" step="1" data-placeholder="coding.no_limit"></label>

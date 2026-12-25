@@ -2,6 +2,7 @@ import { action, trackForm } from "./ui.mjs";
 import { t, showSuspension, translatedValue } from "./i18n.mjs";
 import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
+import { enhanceRepoInput } from "./repo-picker.mjs";
 
 function node(tag, ...items) {
   const item = document.createElement(tag);
@@ -79,6 +80,7 @@ export function mountSchedules(host, project, api, lang) {
     const name = field("name", schedule?.name ?? (preset ? label("bugs") : ""));
     const repo = field("repo", schedule?.task.repo ?? project.repo ?? "");
     repo.required = preset;
+    enhanceRepoInput(repo, { allowEmpty: !preset, ariaLabel: label("repo"), project: project.id });
     const prompt = field("prompt", schedule?.task.prompt ?? (preset ? label("bugPrompt") : ""), "textarea");
     const trigger = schedule?.trigger ?? daily;
     const frequency = field("trigger", "", "select");
