@@ -1,5 +1,5 @@
 import { allows, holds, verdict } from "../blasto/facts.mjs";
-import { checkWrite, coreRequest, discoverCore, guarded, safetyOutage, TrustError } from "./trust.mjs";
+import { checkWrite, coreRequest, discoverCore, guarded, jobRoute, safetyOutage, TrustError } from "./trust.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 
@@ -65,9 +65,8 @@ function coreClient(options, userId) {
     if (!allows("scheduleId", run.job_id)) return run;
     // Job reports are read on demand. Never expose the raw job, prompt, logs or patch.
     const query = new URLSearchParams({ project: schedule.project });
-    const { provider, model } = schedule.task ?? {};
-    const route = verdict("coreRoute", { provider, model });
-    const job = await request("/api/jobs/" + run.job_id + "?" + query, "GET", undefined, route).catch(error => {
+    // The schedule may have been edited since this run, so only the run itself can name its model.
+    const job = await request("/api/jobs/" + run.job_id + "?" + query, "GET", undefined, jobRoute(run)).catch(error => {
       if (error.status === 402) throw error;
       return null;
     });

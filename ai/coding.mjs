@@ -5,7 +5,7 @@ import { accounts, digest, sessionUser } from "./accounts.mjs";
 import { codingContext, attachContext } from "./system-context.mjs";
 import { readOnly } from "./core-sso.mjs";
 import { denial, suspension } from "./check-in.mjs";
-import { coreRequest, coreUrl, requestSurface, safetyOutage, TrustError, trustFailure } from "./trust.mjs";
+import { coreRequest, coreUrl, jobRoute, requestSurface, safetyOutage, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { codingJobs, codingView, includeArchived, jobLifecycle, stampJobs } from "../blasto/coding-jobs.mjs";
@@ -184,9 +184,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return Object.hasOwn(records, key) && !ledger[key]?.missing_since ? records[key] : undefined;
   }
 
-  // The provider and model Core resolved for a job. An unknown job is looked up in the listing first.
-  const jobRoute = ({ resolved, result_provider, result_model, provider, model } = {}) =>
-    verdict("coreRoute", { resolved: { provider: resolved?.provider, model: resolved?.model }, result_provider, result_model, provider, model });
+  // An unknown job is looked up in the listing first.
   async function knownRoute(user, token, scope, id) {
     if (!savedJob(user.email, scope, id)) await refresh(user, token, "jobs", scope).catch(() => {});
     return jobRoute(savedJob(user.email, scope, id));

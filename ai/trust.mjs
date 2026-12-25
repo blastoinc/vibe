@@ -45,6 +45,10 @@ export function checkWrite(headers, env) {
 export const safetyOutage = ({ status }, data) =>
   holds("safetyOutage", { status, code: data?.code, error: data?.error });
 
+// The provider and model Core recorded for one job or schedule run.
+export const jobRoute = ({ resolved, result_provider, result_model, provider, model } = {}) =>
+  verdict("coreRoute", { resolved: { provider: resolved?.provider, model: resolved?.model }, result_provider, result_model, provider, model });
+
 export const coreUrl = env => env.CORE_URL || env.VIBE_CORE_URL;
 
 export async function coreRequest({ env = process.env, send = fetch }, path,
