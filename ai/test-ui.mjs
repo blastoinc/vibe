@@ -3,9 +3,9 @@ import test from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { setupComplete, shouldOpenWorkspace } from "../website/public/vibe/onboarding.mjs";
-import { profileTheme } from "../website/public/vibe/ui.mjs";
+import { minimalUi, profileTheme } from "../website/public/vibe/ui.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
-import { activityStep, activitySteps, messageText } from "../website/public/vibe/activity.mjs";
+import { activityStep, activitySteps, messageText, patchFiles } from "../website/public/vibe/activity.mjs";
 
 const web = new URL("../website/public/vibe/", import.meta.url);
 const read = file => readFileSync(new URL(file, web), "utf8");
@@ -395,4 +395,140 @@ test("profile reads never echo a write or overwrite a newer choice, failures off
   profile.stop();
   await choose("dark");
   assert.equal(writes.length, 3);
+});
+
+const pages = ["index", "setup", "coding", "vcs", "idea-generator", "settings", "viewer"];
+const palette = Object.fromEntries([...read("ui.css").matchAll(/--blasto-([\w-]+): light-dark\((#\w{6}), (#\w{6})\)/g)]
+  .map(([, name, light, dark]) => [name, { light, dark }]));
+
+test("Warm Light and Focused Dark set one palette with readable contrast", () => {
+  const css = read("ui.css");
+  assert.match(css, /@supports \(color: light-dark\(#000, #fff\)\) \{\s*:root:root:root\[data-module="vibe"\]/);
+  assert.deepEqual(["bg", "bg-sunken", "surface", "surface-raised", "ink", "accent"].map(name => palette[name]), [
+    { light: "#faf8f5", dark: "#1a1b1e" }, { light: "#f3f0ea", dark: "#222427" }, { light: "#ffffff", dark: "#222427" },
+    { light: "#ffffff", dark: "#2a2d32" }, { light: "#1f1e1b", dark: "#e8e8e6" }, { light: "#c96442", dark: "#f29a75" }]);
+  const luminance = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255)
+    .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+    .reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+  const contrast = (one, two) => {
+    const [high, low] = [luminance(one), luminance(two)].sort((a, b) => b - a);
+    return (high + .05) / (low + .05);
+  };
+  const surfaces = ["bg", "bg-sunken", "surface", "surface-raised", "surface-alt", "surface-hover"];
+  for (const theme of ["light", "dark"]) {
+    for (const [text, backs] of [["ink", surfaces], ["muted", surfaces], ["accent-text", ["bg", "bg-sunken", "surface", "accent-soft"]],
+      ["on-accent", ["accent-strong", "accent-hover"]], ["on-danger", ["danger-solid"]],
+      ...["success", "warning", "danger", "info"].map(kind => [kind + "-text", ["bg", "surface", kind + "-bg"]])]) {
+      for (const back of backs) {
+        const ratio = contrast(palette[text][theme], palette[back][theme]);
+        assert.ok(ratio >= 4.5, `${theme}: ${text} on ${back} is ${ratio.toFixed(2)}`);
+      }
+    }
+  }
+  // Pages share the palette instead of keeping their own colors.
+  for (const file of ["coding.css", "settings.css"]) assert.doesNotMatch(read(file).replace(/url\("[^"]*"\)/g, ""), /#[\da-f]{3,8}\b(?=[;, )])/i, file);
+  for (const file of pages) assert.ok(read(file + ".html").indexOf("/ui.css") > read(file + ".html").indexOf("blasto-ui.css"), file);
+  assert.match(read("settings.html"), /data-panel="appearance"[\s\S]*data-blasto-theme-control/);
+  for (const theme of ["system", "light", "dark"]) for (const lang of ["en", "es"]) assert.ok(t("ui." + theme, lang));
+});
+
+test("the focused UI hides the extra controls and one stored choice shows them again", () => {
+  const css = read("ui.css");
+  assert.match(css, /\[data-vibe-minimal\] \[data-extra\],\s*\[data-vibe-minimal\] :is\(#app-switcher > \.app-brand, #app-menu, #help-entry, #trust-entry\),[\s\S]{0,80}display: none !important/);
+  for (const file of pages) assert.match(read(file + ".html"), /<html data-module="vibe" data-vibe-minimal lang="en"[ >]/, file);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const using = getItem => Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem } });
+  const root = () => ({ dataset: { vibeMinimal: "" } });
+  try {
+    using(() => null);
+    assert.equal(minimalUi(root()), true);
+    using(() => { throw Error("Storage disabled"); });
+    assert.equal(minimalUi(root()), true);
+    using(key => key === "vibe.full_ui" ? "1" : null);
+    const full = root();
+    assert.equal(minimalUi(full), false);
+    assert.deepEqual(full.dataset, {});
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  }
+
+  const html = read("coding.html");
+  const tag = id => html.match(new RegExp(`<[^>]*\\sid="${id}"[^>]*>`))?.[0];
+  for (const id of ["search", "filters", "counts", "tabs", "kind", "workType", "dependsOn", "repoStatus", "append", "meta", "queueStatus"])
+    assert.match(tag(id), /\sdata-extra\b/, id);
+  for (const id of ["railToggle", "projects", "newTask", "newSession", "jobs", "account", "spec", "repo", "workPick", "send", "stop", "changes", "prLink"])
+    assert.doesNotMatch(tag(id), /\sdata-extra\b/, id);
+  assert.match(html, /class="blasto-topbar-nav"[^>]*data-extra>[\s\S]*?id="pauseAll"/);
+  // Every element the script looks up is still on the page.
+  const js = read("coding.js");
+  for (const [, id] of js.matchAll(/(?:\$|click|openForm)\("([\w-]+)"/g)) assert.ok(tag(id), id);
+  // Settings keeps the ways in that left the top bar.
+  assert.match(html, /<a class="rail-row account" id="account" href="\/vibe\/settings\.html">/);
+  for (const entry of ["help-entry", "trust-entry"]) assert.match(read("settings.html"), new RegExp(`data-opens="${entry}"`));
+  assert.match(read("settings.html"), /href="\/\?settings=1" data-copy="setup\.title"/);
+});
+
+test("one responsive layout: a rail on wide screens, a drawer on phones and tablets", () => {
+  const html = read("coding.html"), css = read("coding.css");
+  assert.match(html, /name="viewport" content="[^"]*viewport-fit=cover/);
+  assert.match(css, /--column: 800px;\s*--rail: 264px;/);
+  assert.match(css, /height: 100dvh; min-height: 0; padding: 0; overflow: hidden;/);
+  assert.match(css, /\n\.rail \{\s*position: fixed;[^}]*width: min\(304px, 84vw\)[^}]*visibility: hidden;/);
+  assert.match(css, /@media \(min-width: 1024px\) \{\s*\.rail \{[^}]*position: static; width: var\(--rail\)[^}]*visibility: visible/);
+  assert.match(css, /\.compwrap \{[^}]*env\(safe-area-inset-bottom\)/);
+  assert.match(css, /#spec \{[^}]*font-size: 16px;[^}]*field-sizing: content/);
+  for (const selector of ["\\.rail-row", "\\.job button", "\\.repo-pill", "\\.comp \\.send"])
+    assert.match(css, new RegExp(`\\n${selector} \\{[^}]*min-height: 44px`), selector);
+
+  const source = read("coding.js").match(/const wide = matchMedia[\s\S]*?\nshowRail\(.*\n/)[0];
+  for (const [matches, saved, open] of [[true, null, true], [true, "closed", false], [false, null, false], [false, "open", false]]) {
+    const names = new Set(), store = { rail: saved }, focused = [], nodes = {};
+    const $ = id => nodes[id] ??= { setAttribute(key, value) { this[key] = value; }, focus() { focused.push(id); } };
+    const main = {}, pill = {}, wide = { matches, addEventListener(name, change) { this.change = change; } };
+    const classList = { contains: name => names.has(name), toggle(name, on) { names[on ? "add" : "delete"](name); } };
+    runInNewContext(source, { $, matchMedia: query => { assert.equal(query, "(min-width: 1024px)"); return wide; },
+      document: { body: { classList }, querySelector: () => main }, all: () => [pill],
+      stored: key => store[key], remember: (key, value) => { store[key] = value; } });
+    assert.equal(nodes.railToggle["aria-expanded"], open);
+    assert.equal(Boolean(main.inert), false);
+    nodes.railToggle.onclick();
+    assert.equal(nodes.railToggle["aria-expanded"], !open);
+    if (matches) {
+      assert.equal(names.has("rail-closed"), open);
+      assert.equal(store.rail, open ? "closed" : "open");
+      assert.equal(main.inert, false);
+      // Rotating a tablet to portrait never leaves the drawer open.
+      wide.matches = false;
+      wide.change();
+      assert.equal(nodes.railToggle["aria-expanded"], false);
+    } else {
+      assert.ok(names.has("rail-open") && main.inert && pill.inert);
+      assert.deepEqual(focused, ["newTask"]);
+      assert.equal(store.rail, saved);
+      nodes.scrim.onclick();
+      assert.ok(!names.has("rail-open") && !main.inert && !pill.inert);
+      assert.deepEqual(focused, ["newTask", "railToggle"]);
+    }
+  }
+});
+
+test("changes split into files with counts and new line numbers", () => {
+  const patch = ["diff --git a/src/a.js b/src/a.js", "index 1..2 100644", "--- a/src/a.js", "+++ b/src/a.js", "@@ -4,3 +4,4 @@ function a() {",
+    " one", "-two", "+2", "+--- not a header", " three", "@@ -20 +21 @@", "-x", "+y", "\\ No newline at end of file",
+    "diff --git a/old.md b/old.md", "deleted file mode 100644", "--- a/old.md", "+++ /dev/null", "@@ -1 +0,0 @@", "-gone",
+    "diff --git a/b.txt b/c.txt", "similarity index 100%", "rename from b.txt", "rename to c.txt", ""].join("\n");
+  const files = patchFiles(patch);
+  assert.deepEqual(files.map(({ name, added, removed }) => [name, added, removed]), [["src/a.js", 3, 2], ["old.md", 0, 1], ["c.txt", 0, 0]]);
+  assert.deepEqual(files[0].lines, [
+    { kind: "same", number: 4, text: "one" }, { kind: "del", number: 0, text: "two" }, { kind: "add", number: 5, text: "2" },
+    { kind: "add", number: 6, text: "--- not a header" }, { kind: "same", number: 7, text: "three" },
+    { kind: "hunk", number: 0, text: "" }, { kind: "del", number: 0, text: "x" }, { kind: "add", number: 21, text: "y" }]);
+  assert.deepEqual(patchFiles("+a\n-b").map(({ added, removed }) => [added, removed]), [[1, 1]]);
+  for (const empty of [undefined, null, ""]) assert.deepEqual(patchFiles(empty), []);
+});
+
+test("Vibe pages, styles and copy contain no long dashes", () => {
+  for (const file of [...readdirSync(web).filter(file => /\.(html|css|m?js)$/.test(file) && !/^(blasto-ui|theme-head)\./.test(file)), "locales/en.json", "locales/es.json"])
+    assert.doesNotMatch(read(file), /\u2014|&mdash;|\\u2014/i, file);
 });

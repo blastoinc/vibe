@@ -1029,7 +1029,7 @@
   "settings.schedules_help": "Review project schedules. Open Coding to create or change a schedule.",
   "settings.trust": "Trust & guardrails",
   "settings.trust_help": "Review Core trust flags, approvals and stops for this workspace.",
-  "settings.trust_open": "Use the Trust control in the top bar to review flags, approvals and stops.",
+  "settings.trust_open": "Open Trust controls",
   "settings.ai": "AI",
   "settings.usage_help": "Provider load, remaining quota and recent coding usage.",
   "settings.keys": "AI keys & providers",
@@ -1076,5 +1076,16 @@
   "coding.write_rules": "Write rules in Blasto",
   "coding.job_queued": "Job queued",
   "help.example": "From a rule to a passing test with Blasto + BlastoSpec",
-  "help.rule": "An order needs at least one item. Record the rule in .blastospec, then test both cases in .blasto."
+  "help.rule": "An order needs at least one item. Record the rule in .blastospec, then test both cases in .blasto.",
+  "coding.new_session": "New session",
+  "coding.sessions": "Sessions",
+  "coding.no_sessions": "No sessions yet",
+  "coding.session_actions": "Session actions",
+  "coding.send": "Send",
+  "coding.describe_change": "Describe a change",
+  "coding.describe_next": "Describe a change to start a new session",
+  "coding.files_changed": "Files changed: {{count}}",
+  "coding.show_changes": "Show changes: {{added}} added, {{removed}} removed",
+  "coding.queue_paused": "Work is paused.",
+  "settings.trust_off": "Trust controls are not available here."
 }

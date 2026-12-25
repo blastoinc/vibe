@@ -1,3 +1,100 @@
+/* Vibe palette: Warm Light and Focused Dark. The shared Blasto UI files stay untouched.
+   light-dark() follows color-scheme, which the shared theme sets before the first paint.
+   The repeated :root outranks the shared per-module rules. Older browsers keep the shared palette. */
+@supports (color: light-dark(#000, #fff)) {
+  :root:root:root[data-module="vibe"] {
+    --blasto-bg: light-dark(#faf8f5, #1a1b1e);
+    --blasto-bg-sunken: light-dark(#f3f0ea, #222427);
+    --blasto-surface: light-dark(#ffffff, #222427);
+    --blasto-surface-raised: light-dark(#ffffff, #2a2d32);
+    --blasto-surface-alt: light-dark(#f0ece3, #2a2d32);
+    --blasto-surface-hover: light-dark(#eae6db, #2f3237);
+    --blasto-surface-glass: var(--blasto-surface);
+    --blasto-card-gradient: var(--blasto-surface);
+    --blasto-canvas-gradient: var(--blasto-bg);
+    --blasto-topbar-bg: var(--blasto-bg);
+    --blasto-blur-card: none;
+    --blasto-blur-topbar: none;
+    --blasto-ink: light-dark(#1f1e1b, #e8e8e6);
+    --blasto-muted: light-dark(#66625a, #a3a7ad);
+    --blasto-line: light-dark(#e6e1d6, #2f3237);
+    --blasto-line-strong: light-dark(#d6d0c2, #41454b);
+    --blasto-card-line: var(--blasto-line);
+    --blasto-topbar-line: var(--blasto-line);
+    --blasto-hero-gradient: var(--blasto-bg-sunken);
+    --blasto-hero-line: var(--blasto-line);
+
+    --blasto-accent: light-dark(#c96442, #f29a75);
+    --blasto-accent-strong: light-dark(#b04f2e, #f29a75);
+    --blasto-accent-hover: light-dark(#984225, #f7ad8d);
+    --blasto-accent-active: light-dark(#87391f, #f9bda3);
+    --blasto-accent-text: light-dark(#a34727, #f29a75);
+    --blasto-accent-soft: light-dark(#f6e9e2, #3a2d28);
+    --blasto-accent-soft-hover: light-dark(#f0ddd3, #46352e);
+    --blasto-on-accent: light-dark(#ffffff, #1c1512);
+    --blasto-primary-fill: var(--blasto-accent-strong);
+    --blasto-primary-fill-hover: var(--blasto-accent-hover);
+    --blasto-focus: var(--blasto-accent);
+    --blasto-module-accent: var(--blasto-accent);
+    --blasto-module-accent-text: var(--blasto-accent-text);
+    --blasto-module-soft: var(--blasto-accent-soft);
+    --blasto-module-border: light-dark(#e6c6b8, #5b4036);
+    --blasto-module-on-accent: var(--blasto-on-accent);
+
+    --blasto-success: light-dark(#3f8a56, #86c795);
+    --blasto-success-bg: light-dark(#eaf3e6, #243029);
+    --blasto-success-border: light-dark(#c6dcc0, #3c5a45);
+    --blasto-success-text: light-dark(#2f6f43, #86c795);
+    --blasto-warning: light-dark(#b57a1c, #e0b566);
+    --blasto-warning-bg: light-dark(#faf0dc, #332c20);
+    --blasto-warning-border: light-dark(#e6d2a6, #5d4e30);
+    --blasto-warning-text: light-dark(#80540f, #e0b566);
+    --blasto-danger: light-dark(#b3341c, #ec8f7f);
+    --blasto-danger-bg: light-dark(#fbeae4, #352624);
+    --blasto-danger-border: light-dark(#ecc4b8, #694038);
+    --blasto-danger-text: light-dark(#b3341c, #ec8f7f);
+    --blasto-danger-solid: light-dark(#b3341c, #ec8f7f);
+    --blasto-danger-solid-hover: light-dark(#982a15, #f1a598);
+    --blasto-on-danger: light-dark(#ffffff, #1c1512);
+    --blasto-info: light-dark(#4f7396, #9dbbd6);
+    --blasto-info-bg: light-dark(#e9eff4, #252d34);
+    --blasto-info-border: light-dark(#c5d4e0, #3d4d5b);
+    --blasto-info-text: light-dark(#3c5d7c, #9dbbd6);
+    --blasto-queued: var(--blasto-info);
+    --blasto-queued-bg: var(--blasto-info-bg);
+    --blasto-queued-border: var(--blasto-info-border);
+    --blasto-queued-text: var(--blasto-info-text);
+    --blasto-neutral: var(--blasto-muted);
+    --blasto-neutral-bg: var(--blasto-surface-alt);
+    --blasto-neutral-border: var(--blasto-line-strong);
+    --blasto-neutral-text: var(--blasto-muted);
+
+    --blasto-shadow-card: 0 1px 2px light-dark(rgb(60 50 30 / .05), rgb(0 0 0 / .2));
+    --blasto-shadow-raised: 0 1px 2px light-dark(rgb(60 50 30 / .05), rgb(0 0 0 / .2)), 0 8px 28px light-dark(rgb(60 50 30 / .07), rgb(0 0 0 / .25));
+    --blasto-shadow-overlay: 0 20px 60px light-dark(rgb(60 50 30 / .18), rgb(0 0 0 / .5));
+    --blasto-shadow-topbar: none;
+    --blasto-shadow-primary: none;
+    --blasto-shadow-module: none;
+  }
+}
+:root[data-module="vibe"] {
+  --blasto-font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --blasto-font-heading: var(--blasto-font-body);
+  --blasto-font-display: var(--blasto-font-body);
+  --blasto-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+}
+
+/* The focused UI. data-vibe-minimal on <html> hides everything marked data-extra without removing it.
+   Set localStorage "vibe.full_ui" to "1" to show it all, or drop data-extra from one element to bring it back. */
+[data-vibe-minimal] [data-extra],
+[data-vibe-minimal] :is(#app-switcher > .app-brand, #app-menu, #help-entry, #trust-entry),
+:root:not([data-vibe-minimal]) [data-minimal] { display: none !important }
+.vibe-brand { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--blasto-ink); font-weight: 600; font-size: 16px; text-decoration: none }
+.vibe-brand img { width: 24px; height: 24px }
+/* The switcher still holds the Cmd/Ctrl+K dialog, so it only leaves the layout. */
+[data-vibe-minimal] #app-switcher { position: absolute }
+@media (max-width: 520px) { header .vibe-brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) } }
+
 :root { --blasto-topbar-h: 56px; scroll-padding-top: 72px }
 body { margin: 0; padding-bottom: max(32px, env(safe-area-inset-bottom)); --content: 70rem }
 body > :where(main, h1, p, details, section, output, .project-tools, #tabs, #counts, footer) {

@@ -53,6 +53,14 @@ export function profileTheme(ui, copy, request = fetch) {
   };
 }
 
+// Hides the controls marked data-extra. Nothing is removed, so the full UI stays one stored choice away.
+export function minimalUi(root = document.documentElement) {
+  let full = false;
+  try { full = localStorage.getItem("vibe.full_ui") === "1"; } catch { /* Storage disabled */ }
+  if (full && root.dataset) delete root.dataset.vibeMinimal;
+  return root.dataset?.vibeMinimal !== undefined;
+}
+
 function navigation(header, copy) {
   const actions = header.querySelector(".app-actions");
   const trigger = document.createElement("button");
@@ -127,8 +135,10 @@ if (ui) {
   const keys = ["working", "done", "stillWorking", "failed", "retry", "dismiss", "details", "status", "requestId",
     "more", "close", "dirty", "saving", "savedNow", "savedAt", "saveFailed", "theme", ...themes];
   ui.setStrings(Object.fromEntries(keys.map(key => [key, copy("ui." + key)])));
+  const minimal = minimalUi();
   const header = document.querySelector("header.app-bar");
-  if (header) navigation(header, copy);
+  // Coding and Settings bring their own menu in the focused UI.
+  if (header && !(minimal && header.hasAttribute("data-own-menu"))) navigation(header, copy);
   ui.initTheme();
   const profile = profileTheme(ui, copy);
   window.addEventListener("vibe-signed-in", profile.load);

@@ -1,5 +1,5 @@
 <!doctype html>
-<html data-module="vibe" lang="en">
+<html data-module="vibe" data-vibe-minimal lang="en">
 <head>
 <meta charset="utf-8">
 <script src="/vibe/theme-head.js"></script>
@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/vibe/ui.css">
 <script src="/vibe/blasto-ui.js"></script>
 <script type="module" src="/vibe/ui.mjs"></script>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title data-copy="ui.settings"></title>
 <link rel="stylesheet" href="/vibe/trust.css">
 <link rel="stylesheet" href="/vibe/help.css">
@@ -17,9 +17,10 @@
 <script type="module" src="/vibe/settings.js"></script>
 </head>
 <body class="settings-app">
-<header class="app-bar blasto-topbar">
+<header class="app-bar blasto-topbar" data-own-menu>
+  <a class="vibe-brand" href="/vibe/" data-minimal><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></a>
   <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span><i aria-hidden="true">▾</i></div></div>
-  <nav class="blasto-topbar-nav" data-aria-label="ui.nav">
+  <nav class="blasto-topbar-nav" data-aria-label="ui.nav" data-extra>
     <div class="top-tabs">
       <a class="top-tab" href="/vibe/" data-copy="coding.title"></a>
       <a class="top-tab" href="/vibe/settings.html" aria-current="page" data-copy="ui.settings"></a>
@@ -44,6 +45,8 @@
     <button type="button" class="sitem" data-section="members" data-copy="settings.members"></button>
     <button type="button" class="sitem" data-section="appearance" data-copy="ui.appearance"></button>
     <button type="button" class="sitem" data-section="license" data-copy="license.title"></button>
+    <a class="sitem" href="/?settings=1" data-copy="setup.title"></a>
+    <button type="button" class="sitem" data-opens="help-entry" data-copy="help.open"></button>
   </aside>
   <div class="scontent">
     <button type="button" class="settings-back primary" data-copy="settings.back_to_settings"></button>
@@ -52,7 +55,7 @@
       <div class="shead">
         <div>
           <h1 data-copy="settings.projects"></h1>
-          <p data-copy="settings.projects_help"></p>
+          <p data-copy="settings.projects_help" data-extra></p>
         </div>
         <div class="shead-actions">
           <button type="button" id="pauseAll" data-copy="coding.pause_all"></button>
@@ -102,7 +105,7 @@
       <div class="shead">
         <div>
           <h1 data-copy="settings.machines"></h1>
-          <p data-copy="settings.machines_help"></p>
+          <p data-copy="settings.machines_help" data-extra></p>
         </div>
         <a class="btn primary" href="/vibe/#machines" data-copy="coding.add_machine"></a>
       </div>
@@ -113,7 +116,7 @@
       <div class="shead">
         <div>
           <h1 data-copy="coding.schedules"></h1>
-          <p data-copy="settings.schedules_help"></p>
+          <p data-copy="settings.schedules_help" data-extra></p>
         </div>
         <a class="btn primary" href="/vibe/#schedules" data-copy="coding.schedule_new"></a>
       </div>
@@ -124,17 +127,18 @@
       <div class="shead">
         <div>
           <h1 data-copy="settings.trust"></h1>
-          <p data-copy="settings.trust_help"></p>
+          <p data-copy="settings.trust_help" data-extra></p>
         </div>
       </div>
-      <p data-copy="settings.trust_open"></p>
+      <button type="button" class="primary" data-opens="trust-entry" data-copy="settings.trust_open"></button>
+      <p id="trustOff" data-copy="settings.trust_off" hidden></p>
     </section>
 
     <section data-panel="usage" hidden>
       <div class="shead">
         <div>
           <h1 data-copy="coding.ai_usage_load"></h1>
-          <p data-copy="settings.usage_help"></p>
+          <p data-copy="settings.usage_help" data-extra></p>
         </div>
       </div>
       <div id="usageCards" class="grid"></div>
@@ -144,7 +148,7 @@
       <div class="shead">
         <div>
           <h1 data-copy="settings.keys"></h1>
-          <p data-copy="settings.keys_help"></p>
+          <p data-copy="settings.keys_help" data-extra></p>
         </div>
       </div>
       <div id="providerCards" class="grid"></div>
@@ -154,7 +158,7 @@
       <div class="shead">
         <div>
           <h1 data-copy="settings.members"></h1>
-          <p data-copy="settings.members_help"></p>
+          <p data-copy="settings.members_help" data-extra></p>
         </div>
       </div>
       <div id="memberList"></div>

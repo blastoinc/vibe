@@ -93,3 +93,47 @@ export function activitySteps(job, limit = 12) {
   }
   return lines.slice(-limit);
 }
+
+// Splits a unified diff into files with counts and the line numbers of the new version.
+export function patchFiles(patch) {
+  const files = [];
+  let file, before = 0, after = 0, number = 0;
+  const start = name => { file = { name, added: 0, removed: 0, lines: [] }; files.push(file); before = after = 0; };
+  const path = value => value.replace(/\t.*$/, "").replace(/^"(.*)"$/, "$1").replace(/^[ab]\//, "");
+  const lines = String(patch ?? "").split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  for (const line of lines) {
+    const inside = (before > 0 || after > 0) && !line.startsWith("diff --git "), mark = line[0];
+    if (inside && mark !== "\\") {
+      const kind = mark === "+" ? "add" : mark === "-" ? "del" : "same";
+      if (kind !== "add") before--;
+      if (kind !== "del") after--;
+      if (kind === "add") file.added++;
+      if (kind === "del") file.removed++;
+      file.lines.push({ kind, number: kind === "del" ? 0 : number++, text: line.slice(1) });
+      continue;
+    }
+    const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)/.exec(line);
+    if (hunk) {
+      if (!file) start("");
+      if (file.lines.length) file.lines.push({ kind: "hunk", number: 0, text: hunk[4] });
+      [before, number, after] = [Number(hunk[1] ?? 1), Number(hunk[2]), Number(hunk[3] ?? 1)];
+    } else if (line.startsWith("diff --git ")) start(/ "?b\/(.+?)"?$/.exec(line)?.[1] ?? "");
+    else if (line.startsWith("--- ")) {
+      if (!file || file.lines.length) start("");
+      if (!line.startsWith("--- /dev/null")) file.name ||= path(line.slice(4));
+    } else if (line.startsWith("+++ ") && file) {
+      if (!line.startsWith("+++ /dev/null")) file.name = path(line.slice(4));
+    } else if (line.startsWith("rename to ") && file) file.name = line.slice(10);
+    else if (line.startsWith("Binary files ") && file) file.lines.push({ kind: "hunk", number: 0, text: line });
+    else if (mark !== "\\" && (!file || !file.name)) {
+      // A fragment without headers still shows its changed lines.
+      if (!file) start("");
+      const kind = mark === "+" ? "add" : mark === "-" ? "del" : "same";
+      if (kind === "add") file.added++;
+      if (kind === "del") file.removed++;
+      file.lines.push({ kind, number: 0, text: kind === "same" ? line : line.slice(1) });
+    }
+  }
+  return files;
+}

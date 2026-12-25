@@ -1,5 +1,5 @@
 <!doctype html>
-<html data-module="vibe" lang="en">
+<html data-module="vibe" data-vibe-minimal lang="en">
 <head>
 <meta charset="utf-8">
 <script src="/vibe/theme-head.js"></script>
@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/vibe/ui.css">
 <script src="/vibe/blasto-ui.js"></script>
 <script type="module" src="/vibe/ui.mjs"></script>
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title data-copy="coding.page_title"></title>
 <link rel="stylesheet" href="/vibe/trust.css">
 <link rel="stylesheet" href="/vibe/help.css">
@@ -16,44 +16,49 @@
 <script type="module" src="/vibe/app-switcher.mjs"></script>
 </head>
 <body class="coding-app">
-<header class="app-bar blasto-topbar">
+<header class="app-bar blasto-topbar" data-own-menu>
+  <button type="button" id="railToggle" class="icon-btn" aria-controls="rail" aria-expanded="false" data-aria-label="coding.sessions"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="narrow" d="M4 8h16M4 16h11"/><path class="wide" d="M6.500 4.500h11a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3zM9.500 4.500v15"/></svg></button>
   <div id="app-switcher"><div class="app-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span><i aria-hidden="true">▾</i></div></div>
-  <nav class="blasto-topbar-nav" data-aria-label="ui.nav">
+  <label class="repo-pill"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500A1.500 1.500 0 0 1 5.500 6h4l2 2.200h7A1.500 1.500 0 0 1 20 9.700v7.800a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500z"/></svg><select id="projects" data-aria-label="coding.project"></select><small id="branch"></small></label>
+  <h1 id="title" data-copy="coding.new_session"></h1>
+  <nav class="blasto-topbar-nav" data-aria-label="ui.nav" data-extra>
     <div class="top-tabs">
       <a class="top-tab" href="/vibe/" aria-current="page" data-copy="coding.title"></a>
       <a class="top-tab" href="/vibe/settings.html" data-copy="ui.settings"></a>
     </div>
     <div class="app-actions">
       <button id="pauseAll" data-copy="coding.pause_all"></button>
-      <button id="resumeAll" data-copy="coding.resume_all" hidden></button>
-      <a class="icon-link" href="/vibe/settings.html" data-aria-label="ui.settings">⚙</a>
     </div>
   </nav>
+  <div class="bar-actions">
+    <button type="button" id="changes" hidden></button>
+    <a id="prLink" target="_blank" rel="noopener noreferrer" hidden></a>
+    <details id="more" hidden>
+      <summary class="icon-btn" data-aria-label="coding.session_actions"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></summary>
+      <div id="actions"></div>
+    </details>
+    <button type="button" id="newSession" class="icon-btn" data-aria-label="coding.new_session"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H7.500A2.500 2.500 0 0 0 5 7.500v9A2.500 2.500 0 0 0 7.500 19h9a2.500 2.500 0 0 0 2.500-2.500V12"/><path d="M10 14l.6-2.600 7-7a1.400 1.400 0 0 1 2 2l-7 7z"/></svg></button>
+  </div>
 </header>
 <div class="coding-shell">
-  <aside class="rail">
-    <div class="project-tools">
-      <select id="projects" data-aria-label="coding.project"></select>
+  <aside class="rail" id="rail" data-aria-label="coding.sessions">
+    <a class="vibe-brand" href="/vibe/"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></a>
+    <div class="project-tools" data-extra>
       <button id="editProject" data-copy="coding.edit_project"></button>
       <button id="newProject" data-copy="coding.new_project"></button>
       <span id="github" class="row"></span>
-      <button id="toggle" class="primary" hidden></button>
     </div>
-    <div class="tools">
-      <input id="search" type="search" data-placeholder="coding.search_tasks" data-aria-label="coding.search_tasks">
-      <button type="button" id="newTask" class="newbtn" data-aria-label="coding.new_task">+</button>
-    </div>
-    <div class="filters" id="filters" role="group" data-aria-label="coding.title">
+    <button type="button" id="newTask" class="rail-row"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-copy="coding.new_session"></span></button>
+    <input id="search" type="search" data-placeholder="coding.search_tasks" data-aria-label="coding.search_tasks" data-extra>
+    <div class="filters" id="filters" role="group" data-aria-label="coding.title" data-extra>
       <button type="button" class="f" data-filter="all" aria-pressed="true"><span data-copy="coding.filter_all"></span> <b id="allCount"></b></button>
       <button type="button" class="f" data-filter="active"><span data-copy="ui.active"></span> <b id="activeCount"></b></button>
       <button type="button" class="f" data-filter="input"><span data-copy="coding.needs_your_input"></span> <b id="inputFilterCount"></b></button>
       <button type="button" class="f" data-filter="review"><span data-copy="coding.filter_review"></span> <b id="reviewFilterCount"></b></button>
       <button type="button" class="f" data-filter="done"><span data-copy="coding.done"></span> <b id="doneCount"></b></button>
     </div>
-    <div id="counts" class="status-strip"></div>
-    <p id="notice" role="status" hidden></p>
-    <p id="error" class="bad" role="alert"></p>
-    <nav id="tabs" data-aria-label="coding.title">
+    <div id="counts" class="status-strip" data-extra></div>
+    <nav id="tabs" data-aria-label="coding.title" data-extra>
       <button data-page="work" aria-current="true" data-copy="coding.work"></button>
       <button data-page="input"><span data-copy="coding.needs_your_input"></span> <b id="inputCount"></b></button>
       <button data-page="review"><span data-copy="coding.ready_for_review"></span> <b id="reviewCount"></b></button>
@@ -69,57 +74,56 @@
       <div id="jobs"></div>
       <small id="shortcuts" data-copy="coding.shortcuts" hidden></small>
     </div>
-    <a class="railfoot" href="/vibe/settings.html"><span data-copy="ui.settings"></span></a>
+    <a class="rail-row account" id="account" href="/vibe/settings.html"><b id="avatar" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="9" r="3.500"/><path d="M5.500 19a6.500 6.500 0 0 1 13 0"/></svg></b><span id="accountName" data-copy="ui.settings"></span></a>
   </aside>
+  <div class="scrim" id="scrim"></div>
   <main>
+    <div class="alerts">
+      <p id="error" class="bad" role="alert"></p>
+      <p id="notice" role="status" hidden></p>
+      <button id="toggle" class="primary" hidden></button>
+      <button id="resumeAll" data-copy="coding.resume_all" hidden></button>
+    </div>
     <section class="chat" data-on="work input review">
-      <div class="chead">
-        <div>
-          <h1 id="title" data-copy="coding.select_a_job"></h1>
-          <small id="meta" class="cmeta"></small>
-        </div>
-        <div class="cact">
-          <div class="row" id="reviewActions" hidden>
-            <button data-action="approve" class="primary" data-copy="coding.approve"></button>
-            <button data-action="reopen" data-copy="coding.reopen"></button>
-            <button data-action="restore" data-copy="coding.restore"></button>
-            <button data-action="move" data-copy="coding.move"></button>
-            <button data-action="labels" data-copy="coding.labels"></button>
-            <button data-action="trash" class="bad" data-copy="coding.trash_action"></button>
-          </div>
-          <div class="row" id="actions"></div>
-        </div>
+      <small id="meta" class="cmeta" data-extra></small>
+      <div class="row" id="reviewActions" hidden>
+        <button data-action="approve" class="primary" data-copy="coding.approve"></button>
+        <button data-action="reopen" data-copy="coding.reopen"></button>
+        <button data-action="restore" data-copy="coding.restore"></button>
+        <button data-action="move" data-copy="coding.move"></button>
+        <button data-action="labels" data-copy="coding.labels"></button>
+        <button data-action="trash" class="bad" data-copy="coding.trash_action"></button>
       </div>
       <div class="thread">
         <div class="col">
+          <div id="prompt"></div>
+          <div id="activity"></div>
+          <div id="output"></div>
+          <p id="state" class="step" hidden></p>
           <div id="pull"></div>
           <form id="answer" hidden>
             <p id="question"></p>
             <div class="row" id="options"></div>
-            <div class="row"><input required data-placeholder="coding.your_answer" data-aria-label="coding.your_answer">
+            <div class="row" data-extra><input required data-placeholder="coding.your_answer" data-aria-label="coding.your_answer">
               <button class="primary" data-copy="coding.answer"></button></div>
           </form>
-          <pre id="prompt"></pre>
-          <form id="append" class="row" hidden>
+          <form id="append" class="row" hidden data-extra>
             <textarea rows="2" required data-placeholder="coding.add_instructions" data-aria-label="coding.add_instructions"></textarea>
             <button data-copy="coding.append_to_task"></button>
           </form>
-          <div id="activity"></div>
-          <div id="output"></div>
         </div>
       </div>
       <div class="compwrap">
         <form id="submit" class="comp">
-          <h2 class="sr" data-copy="coding.new_work"></h2>
-          <div class="row" id="repoStatus"></div>
-          <textarea id="spec" rows="3" required data-placeholder="coding.composer_placeholder" data-aria-label="coding.spec"></textarea>
+          <div class="row" id="repoStatus" data-extra></div>
+          <textarea id="spec" rows="1" required data-placeholder="coding.describe_change" data-aria-label="coding.spec"></textarea>
           <div class="crow">
-            <select id="kind" data-aria-label="coding.type_of_work">
+            <select id="kind" data-aria-label="coding.type_of_work" data-extra>
               <option value="code" data-copy="coding.code_change"></option>
               <option value="research" data-copy="coding.research_memo"></option>
               <option value="plan" data-copy="coding.plan"></option>
             </select>
-            <select id="workType" data-aria-label="coding.work_type_for_routing">
+            <select id="workType" data-aria-label="coding.work_type_for_routing" data-extra>
               <option value="auto" data-copy="coding.detect_work_type"></option>
               <option value="ui_ux" data-copy="coding.ui_ux"></option>
               <option value="backend_code" data-copy="coding.backend_code"></option>
@@ -128,17 +132,18 @@
               <option value="chat" data-copy="coding.chat"></option>
               <option value="voice" data-copy="coding.voice"></option>
             </select>
-            <span class="row" id="workPick"></span>
             <select id="repo" data-aria-label="coding.target_repository"></select>
             <select id="githubAccount" data-aria-label="coding.github_account" hidden></select>
-            <input id="dependsOn" list="taskIds" data-placeholder="coding.depends_on_ids" data-aria-label="coding.depends_on_ids">
+            <input id="dependsOn" list="taskIds" data-placeholder="coding.depends_on_ids" data-aria-label="coding.depends_on_ids" data-extra>
             <datalist id="taskIds"></datalist>
-            <label><input type="checkbox" id="serial"> <span data-copy="coding.run_json_tasks_in_order"></span></label>
-            <button class="primary send" data-copy="coding.queue_work"></button>
-            <span id="queueStatus" role="status"></span>
+            <label data-extra><input type="checkbox" id="serial"> <span data-copy="coding.run_json_tasks_in_order"></span></label>
+            <span id="queueStatus" role="status" data-extra></span>
+            <span id="workPick"></span>
+            <button class="primary send" id="send" data-copy="coding.send"></button>
+            <button type="button" class="primary send stop" id="stop" data-copy="coding.stop_task" hidden></button>
           </div>
         </form>
-        <p class="hint" data-copy="coding.composer_hint"></p>
+        <p class="hint" data-copy="coding.composer_hint" data-extra></p>
       </div>
     </section>
 
@@ -179,7 +184,7 @@
       <div class="row"><button id="addSchedule" class="primary" data-copy="coding.schedule_new"></button></div>
       <div id="schedules" class="grid"></div>
     </section>
-    <footer class="row"><small id="copyStatus"></small><button id="migrate" data-copy="coding.copy_now" hidden></button></footer>
+    <footer class="row" data-extra><small id="copyStatus"></small><button id="migrate" data-copy="coding.copy_now" hidden></button></footer>
   </main>
 </div>
 

@@ -215,7 +215,15 @@ dismissed setup opens `/vibe/`. Choose **Open Workspace** in the header or
 walkthrough to enter earlier. **Settings** returns to `/?settings=1`, where
 you can reopen the walkthrough and change email notifications.
 
-Under **Appearance**, choose **System**, **Light** or **Dark**. System follows
+The coding page opens as a focused chat: sessions on the left, the transcript
+in the middle and the composer at the bottom. Sessions slide over the chat on
+phones and tablets. **Settings** opens from your account at the bottom of the
+session list and links to setup, Help & Docs and Trust. Controls marked
+`data-extra` are hidden by default. To show the full UI in one browser, run
+`localStorage.setItem("vibe.full_ui", "1")` in its console and reload. Remove
+the entry to return to the focused UI.
+
+Under **Appearance** in Settings, choose **System**, **Light** or **Dark**. System follows
 the device. The site reads the shared `blasto_theme_preference` cookie and
 `blasto.theme_preference` in local storage before drawing the page. Verified
 accounts sync with Core through `GET` and `PUT /api/profile/theme`. Configure

@@ -145,6 +145,15 @@ window.addEventListener("hashchange", syncSection);
 mobile.addEventListener("change", syncSection);
 syncSection();
 
+// Help and Trust add their own controls to the top bar. Settings opens them from its list.
+for (const item of document.querySelectorAll("[data-opens]")) {
+  item.onclick = () => {
+    const entry = document.getElementById(item.dataset.opens);
+    if (entry) return entry.click();
+    if (item.dataset.opens === "trust-entry") document.querySelector("#trustOff").hidden = false;
+  };
+}
+
 async function coding(path, body, method = body ? "POST" : "GET") {
   const url = new URL("/api/coding/" + path, location.origin);
   if (!/^(?:v1\/|trust\/|projects|status)/.test(path) || path === "projects" && method === "GET") {
