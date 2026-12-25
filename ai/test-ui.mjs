@@ -304,6 +304,7 @@ test("machine panel text stays selectable for copy and paste", () => {
   assert.match(css, /\.line \.n \{[^}]*user-select: none/);
   assert.match(css, /\.line \.s \{[^}]*user-select: none/);
   assert.match(js, /function selectingIn\(root\)/);
+  assert.match(js, /intersectsNode\(root\)/);
   assert.match(js, /machineText = replaceUnlessSelecting\(\$\("nodes"\)/);
   assert.match(js, /browserText = replaceUnlessSelecting\(\$\("browsers"\)/);
   assert.match(js, /workspaceText = replaceUnlessSelecting\(\$\("workspaces"\)/);

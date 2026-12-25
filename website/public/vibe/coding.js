@@ -845,8 +845,10 @@ function quotaReset(value) {
 function selectingIn(root) {
   const selection = document.getSelection?.();
   if (!root || !selection || selection.isCollapsed || !selection.rangeCount) return false;
-  return [selection.anchorNode, selection.focusNode].some(node =>
-    node && root.contains(node.nodeType === Node.TEXT_NODE ? node.parentNode : node));
+  for (let index = 0; index < selection.rangeCount; index++) {
+    if (selection.getRangeAt(index).intersectsNode(root)) return true;
+  }
+  return false;
 }
 let usageText = "";
 function renderUsage() {
