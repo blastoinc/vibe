@@ -3,9 +3,9 @@ import test from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { setupComplete, shouldOpenWorkspace } from "../website/public/vibe/onboarding.mjs";
-import { profileTheme } from "../website/public/vibe/ui.mjs";
+import { minimalUi, profileTheme } from "../website/public/vibe/ui.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
-import { activityStep, activitySteps, messageText } from "../website/public/vibe/activity.mjs";
+import { activityStep, activitySteps, messageText, patchFiles } from "../website/public/vibe/activity.mjs";
 
 const web = new URL("../website/public/vibe/", import.meta.url);
 const read = file => readFileSync(new URL(file, web), "utf8");
@@ -58,7 +58,6 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.doesNotMatch(read("settings.js"), /workspaceProjects\[0\]/);
   assert.match(read("settings.js"), /record\.primary_repo/);
   assert.match(read("settings.js"), /health\(item\.status\)/);
-  assert.match(read("coding.js"), /if \(!\["work", "input", "review"\]\.includes\(page\)\)/);
   assert.equal(t("coding.online", "es"), "En línea");
   assert.equal(t("coding.offline", "es"), "Sin conexión");
   assert.equal(t("coding.stale", "es"), "Sin actualizar");
@@ -395,4 +394,248 @@ test("profile reads never echo a write or overwrite a newer choice, failures off
   profile.stop();
   await choose("dark");
   assert.equal(writes.length, 3);
+});
+
+const pages = ["index", "setup", "coding", "vcs", "idea-generator", "settings", "viewer"];
+const palette = Object.fromEntries([...read("ui.css").matchAll(/--blasto-([\w-]+): light-dark\((#\w{6}), (#\w{6})\)/g)]
+  .map(([, name, light, dark]) => [name, { light, dark }]));
+
+test("Warm Light and Focused Dark set one palette with readable contrast", () => {
+  const css = read("ui.css");
+  assert.match(css, /@supports \(color: light-dark\(#000, #fff\)\) \{\s*:root:root:root\[data-module="vibe"\]/);
+  assert.deepEqual(["bg", "bg-sunken", "surface", "surface-raised", "ink", "accent"].map(name => palette[name]), [
+    { light: "#faf8f5", dark: "#1a1b1e" }, { light: "#f3f0ea", dark: "#222427" }, { light: "#ffffff", dark: "#222427" },
+    { light: "#ffffff", dark: "#2a2d32" }, { light: "#1f1e1b", dark: "#e8e8e6" }, { light: "#c96442", dark: "#f29a75" }]);
+  const luminance = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255)
+    .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+    .reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+  const contrast = (one, two) => {
+    const [high, low] = [luminance(one), luminance(two)].sort((a, b) => b - a);
+    return (high + .05) / (low + .05);
+  };
+  const surfaces = ["bg", "bg-sunken", "surface", "surface-raised", "surface-alt", "surface-hover"];
+  for (const theme of ["light", "dark"]) {
+    for (const [text, backs] of [["ink", surfaces], ["muted", surfaces], ["accent-text", ["bg", "bg-sunken", "surface", "accent-soft"]],
+      ["on-accent", ["accent-strong", "accent-hover"]], ["on-danger", ["danger-solid"]],
+      ...["success", "warning", "danger", "info"].map(kind => [kind + "-text", ["bg", "surface", kind + "-bg"]])]) {
+      for (const back of backs) {
+        const ratio = contrast(palette[text][theme], palette[back][theme]);
+        assert.ok(ratio >= 4.5, `${theme}: ${text} on ${back} is ${ratio.toFixed(2)}`);
+      }
+    }
+  }
+  // Pages share the palette instead of keeping their own colors.
+  for (const file of ["coding.css", "settings.css"]) assert.doesNotMatch(read(file).replace(/url\("[^"]*"\)/g, ""), /#[\da-f]{3,8}\b(?=[;, )])/i, file);
+  for (const file of pages) assert.ok(read(file + ".html").indexOf("/ui.css") > read(file + ".html").indexOf("blasto-ui.css"), file);
+  assert.match(read("settings.html"), /data-panel="appearance"[\s\S]*data-blasto-theme-control/);
+  for (const theme of ["system", "light", "dark"]) for (const lang of ["en", "es"]) assert.ok(t("ui." + theme, lang));
+});
+
+test("the focused UI hides the extra controls and one stored choice shows them again", () => {
+  const css = read("ui.css");
+  assert.match(css, /\[data-vibe-minimal\] \[data-extra\],\s*\[data-vibe-minimal\] :is\(#app-switcher > \.app-brand, #app-menu, #help-entry, #trust-entry\),[\s\S]{0,80}display: none !important/);
+  for (const file of pages) assert.match(read(file + ".html"), /<html data-module="vibe" data-vibe-minimal lang="en"[ >]/, file);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const using = getItem => Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem } });
+  const root = () => ({ dataset: { vibeMinimal: "" } });
+  try {
+    using(() => null);
+    assert.equal(minimalUi(root()), true);
+    using(() => { throw Error("Storage disabled"); });
+    assert.equal(minimalUi(root()), true);
+    using(key => key === "vibe.full_ui" ? "1" : null);
+    const full = root();
+    assert.equal(minimalUi(full), false);
+    assert.deepEqual(full.dataset, {});
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+    else delete globalThis.localStorage;
+  }
+
+  const html = read("coding.html");
+  const tag = id => html.match(new RegExp(`<[^>]*\\sid="${id}"[^>]*>`))?.[0];
+  for (const id of ["search", "filters", "counts", "tabs", "kind", "workType", "dependsOn", "repoStatus", "append", "meta", "queueStatus"])
+    assert.match(tag(id), /\sdata-extra\b/, id);
+  for (const id of ["railToggle", "projects", "newTask", "newSession", "jobs", "account", "spec", "repo", "workPick", "send", "stop", "changes", "prLink", "modelRoute"])
+    assert.doesNotMatch(tag(id), /\sdata-extra\b/, id);
+  assert.match(html, /class="blasto-topbar-nav"[^>]*data-extra>[\s\S]*?id="pauseAll"/);
+  // Every element the script looks up is still on the page.
+  const js = read("coding.js");
+  for (const [, id] of js.matchAll(/(?:\$|click|openForm)\("([\w-]+)"/g)) assert.ok(tag(id), id);
+  // Settings keeps the ways in that left the top bar.
+  assert.match(html, /<a class="rail-row account" id="account" href="\/vibe\/settings\.html">/);
+  for (const entry of ["help-entry", "trust-entry"]) assert.match(read("settings.html"), new RegExp(`data-opens="${entry}"`));
+  assert.match(read("settings.html"), /href="\/\?settings=1" data-copy="setup\.title"/);
+});
+
+test("the focused UI always shows the resolved model of the selected task", async () => {
+  const html = read("coding.html"), css = read("coding.css"), js = read("coding.js");
+  // Neither the line nor the section around it is hidden with the extra controls.
+  assert.match(html, /<section class="chat" data-on="work input review">\s*<small id="meta" class="cmeta" data-extra><\/small>\s*<small id="modelRoute" class="cmeta" data-minimal hidden><\/small>/);
+  assert.match(css, /\n#modelRoute \{[^}]*overflow-wrap: anywhere/);
+  assert.doesNotMatch(css, /#modelRoute[^{]*\{[^}]*(display:|nowrap|ellipsis)/);
+
+  const nodes = {}, jobs = {};
+  const $ = id => nodes[id] ??= { hidden: true, textContent: "", replaceChildren(...items) { if (!items.length) this.textContent = ""; }, reset() {} };
+  const nothing = () => {}, label = lang => (key, values) => t("coding." + key, lang, values);
+  const context = { $, state: { jobs: [] }, page: "work", selected: "", inspection: 0, inspected: undefined, shownJob: {}, offline: false,
+    minimal: true, taskActions: {}, api: async path => jobs[path.slice(5)], c: label("en"), node: nothing, statusText: job => job.status,
+    titleOf: job => job.task_id, workTypes: [], pick: nothing, showPull: nothing, taskButton: nothing, showActivity: nothing, showOutput: nothing,
+    updateComposer: nothing, selectionChanged: nothing };
+  const part = pattern => js.match(pattern)[0];
+  runInNewContext([part(/const join = .*\n/), part(/const routeText = .*\n/), part(/function modelText[\s\S]*?\n\}\n/),
+    part(/async function inspect\(\)[\s\S]*?\n\}\n/)].join(""), context);
+  const show = async (job, lang = "en") => {
+    context.c = label(lang);
+    context.selected = job ? "job" : "";
+    context.shownJob = job ? context.shownJob : {};
+    jobs.job = { task_id: "job", status: "running", ...job };
+    await context.inspect();
+    return nodes.modelRoute.hidden ? null : nodes.modelRoute.textContent;
+  };
+  const resolved = { model: "sonnet", family: "claude", speed: "standard" };
+  assert.equal(await show({ resolved }), "Model: sonnet · claude · standard");
+  assert.equal(await show({ provider: "anthropic", model: "auto", resolved }), "Model: anthropic / sonnet · claude · standard");
+  assert.equal(await show({ result_provider: "anthropic", result_model: "sonnet", resolved }, "es"), "Modelo: anthropic / sonnet · claude · standard");
+  // A fallback shows both the model that ran and the route.
+  assert.equal(await show({ provider: "anthropic", result_provider: "local", result_model: "qwen", resolved }), "Model: local / qwen · sonnet · claude · standard");
+  assert.equal(await show({ provider: "anthropic", model: "opus" }), "Model: anthropic / opus");
+  assert.equal(await show({}), null);
+  await show({ resolved });
+  assert.equal(await show(null), null);
+  assert.equal(nodes.modelRoute.textContent, "");
+});
+
+test("one responsive layout: a rail on wide screens, a drawer on phones and tablets", () => {
+  const html = read("coding.html"), css = read("coding.css");
+  assert.match(html, /name="viewport" content="[^"]*viewport-fit=cover/);
+  assert.match(css, /--column: 800px;\s*--rail: 264px;/);
+  assert.match(css, /height: 100dvh; min-height: 0; padding: 0; overflow: hidden;/);
+  assert.match(css, /\n\.rail \{\s*position: fixed;[^}]*width: min\(304px, 84vw\)[^}]*visibility: hidden;/);
+  assert.match(css, /@media \(min-width: 1024px\) \{\s*\.rail \{[^}]*position: static; width: var\(--rail\)[^}]*visibility: visible/);
+  assert.match(css, /\.compwrap \{[^}]*env\(safe-area-inset-bottom\)/);
+  assert.match(css, /#spec \{[^}]*font-size: 16px;[^}]*field-sizing: content/);
+  for (const selector of ["\\.rail-row", "\\.job button", "\\.repo-pill", "\\.comp \\.send"])
+    assert.match(css, new RegExp(`\\n${selector} \\{[^}]*min-height: 44px`), selector);
+
+  const source = read("coding.js").match(/const wide = matchMedia[\s\S]*?\nshowRail\(.*\n/)[0];
+  for (const [matches, saved, open] of [[true, null, true], [true, "closed", false], [false, null, false], [false, "open", false]]) {
+    const names = new Set(), store = { rail: saved }, focused = [], nodes = {};
+    const $ = id => nodes[id] ??= { setAttribute(key, value) { this[key] = value; }, focus() { focused.push(id); } };
+    const main = {}, pill = {}, wide = { matches, addEventListener(name, change) { this.change = change; } };
+    const classList = { contains: name => names.has(name), toggle(name, on) { names[on ? "add" : "delete"](name); } };
+    runInNewContext(source, { $, matchMedia: query => { assert.equal(query, "(min-width: 1024px)"); return wide; },
+      document: { body: { classList }, querySelector: () => main }, all: () => [pill],
+      stored: key => store[key], remember: (key, value) => { store[key] = value; } });
+    assert.equal(nodes.railToggle["aria-expanded"], open);
+    assert.equal(Boolean(main.inert), false);
+    nodes.railToggle.onclick();
+    assert.equal(nodes.railToggle["aria-expanded"], !open);
+    if (matches) {
+      assert.equal(names.has("rail-closed"), open);
+      assert.equal(store.rail, open ? "closed" : "open");
+      assert.equal(main.inert, false);
+      // Rotating a tablet to portrait never leaves the drawer open.
+      wide.matches = false;
+      wide.change();
+      assert.equal(nodes.railToggle["aria-expanded"], false);
+    } else {
+      assert.ok(names.has("rail-open") && main.inert && pill.inert);
+      assert.deepEqual(focused, ["newTask"]);
+      assert.equal(store.rail, saved);
+      nodes.scrim.onclick();
+      assert.ok(!names.has("rail-open") && !main.inert && !pill.inert);
+      assert.deepEqual(focused, ["newTask", "railToggle"]);
+    }
+  }
+});
+
+test("changes split into files with counts and new line numbers", () => {
+  const patch = ["diff --git a/src/a.js b/src/a.js", "index 1..2 100644", "--- a/src/a.js", "+++ b/src/a.js", "@@ -4,3 +4,4 @@ function a() {",
+    " one", "-two", "+2", "+--- not a header", " three", "@@ -20 +21 @@", "-x", "+y", "\\ No newline at end of file",
+    "diff --git a/old.md b/old.md", "deleted file mode 100644", "--- a/old.md", "+++ /dev/null", "@@ -1 +0,0 @@", "-gone",
+    "diff --git a/b.txt b/c.txt", "similarity index 100%", "rename from b.txt", "rename to c.txt", ""].join("\n");
+  const files = patchFiles(patch);
+  assert.deepEqual(files.map(({ name, added, removed }) => [name, added, removed]), [["src/a.js", 3, 2], ["old.md", 0, 1], ["c.txt", 0, 0]]);
+  assert.deepEqual(files[0].lines, [
+    { kind: "same", number: 4, text: "one" }, { kind: "del", number: 0, text: "two" }, { kind: "add", number: 5, text: "2" },
+    { kind: "add", number: 6, text: "--- not a header" }, { kind: "same", number: 7, text: "three" },
+    { kind: "hunk", number: 0, text: "" }, { kind: "del", number: 0, text: "x" }, { kind: "add", number: 21, text: "y" },
+    { kind: "mode", number: 0, text: "\\ No newline at end of file" }]);
+  assert.deepEqual(patchFiles("+a\n-b").map(({ added, removed }) => [added, removed]), [[1, 1]]);
+  for (const empty of [undefined, null, ""]) assert.deepEqual(patchFiles(empty), []);
+});
+
+test("changes keep file mode lines, alone or next to an edit", () => {
+  const modes = ["old mode 100644", "new mode 100755"], kept = modes.map(text => ({ kind: "mode", number: 0, text }));
+  const only = ["diff --git a/run.sh b/run.sh", ...modes];
+  assert.deepEqual(patchFiles(only.join("\n")), [{ name: "run.sh", added: 0, removed: 0, lines: kept }]);
+  const edited = [...only, "index 1..2", "--- a/run.sh", "+++ b/run.sh", "@@ -1 +1 @@", "-a", "+b"];
+  assert.deepEqual(patchFiles([...edited, ...only].join("\n")), [
+    { name: "run.sh", added: 1, removed: 1, lines: [...kept, { kind: "del", number: 0, text: "a" }, { kind: "add", number: 1, text: "b" }] },
+    { name: "run.sh", added: 0, removed: 0, lines: kept }]);
+});
+
+test("changes keep the source path of renamed and copied files, alone or next to an edit", () => {
+  const moved = verb => [`${verb} from src/old name.js`, `${verb} to lib/new name.js`];
+  const kept = verb => moved(verb).map(text => ({ kind: "mode", number: 0, text }));
+  const only = (verb, score = 100) => ["diff --git a/src/old name.js b/lib/new name.js", `similarity index ${score}%`, ...moved(verb)];
+  for (const verb of ["rename", "copy"]) {
+    const alone = { name: "lib/new name.js", added: 0, removed: 0, lines: kept(verb) };
+    assert.deepEqual(patchFiles(only(verb).join("\n")), [alone]);
+    const edited = [...only(verb, 80), "index 1..2 100644", "--- a/src/old name.js", "+++ b/lib/new name.js", "@@ -1,2 +1,3 @@", " same", "-a", "+b", "+c"];
+    assert.deepEqual(patchFiles([...edited, ...only(verb)].join("\n")), [
+      { name: "lib/new name.js", added: 2, removed: 1, lines: [...kept(verb), { kind: "same", number: 1, text: "same" },
+        { kind: "del", number: 0, text: "a" }, { kind: "add", number: 2, text: "b" }, { kind: "add", number: 3, text: "c" }] },
+      alone]);
+  }
+});
+
+test("changes keep end-of-file newline markers so adding and removing a final newline differ", () => {
+  const marker = { kind: "mode", number: 0, text: "\\ No newline at end of file" };
+  const head = ["diff --git a/note.txt b/note.txt", "index 1..2 100644", "--- a/note.txt", "+++ b/note.txt", "@@ -1 +1 @@"];
+  const removed = patchFiles([...head, "-hello", marker.text, "+hello", ""].join("\n"));
+  const added = patchFiles([...head, "-hello", "+hello", marker.text, ""].join("\n"));
+  assert.deepEqual(removed[0].lines, [{ kind: "del", number: 0, text: "hello" }, marker, { kind: "add", number: 1, text: "hello" }]);
+  assert.deepEqual(added[0].lines, [{ kind: "del", number: 0, text: "hello" }, { kind: "add", number: 1, text: "hello" }, marker]);
+  assert.notDeepEqual(removed, added);
+  assert.deepEqual([added[0].added, added[0].removed], [1, 1]);
+  // A marker with no file header still belongs to the fragment it follows.
+  assert.deepEqual(patchFiles("+a\n" + marker.text)[0].lines, [{ kind: "add", number: 0, text: "a" }, marker]);
+});
+
+test("New session leaves a filtered view so the accepted task stays selected", async () => {
+  const js = read("coding.js"), part = pattern => js.match(pattern)[0];
+  const source = [/const activeStatus = .*\n/, /const doneStatus = .*\n/, /function renderJobs\(\) \{[\s\S]*?\n\}\n/, /function select\(id\) \{[\s\S]*?\n\}\n/,
+    /function open\(name\) \{[\s\S]*?\n\}\n/, /\$\("newTask"\)\.onclick = [\s\S]*?\n\};\n/, /\$\("newSession"\)\.onclick = .*\n/].map(part).join("");
+  const nothing = () => {}, job = (task_id, status) => ({ task_id, status, prompt: task_id });
+  for (const [page, filter] of [["input", "input"], ["review", "review"], ["work", "done"], ["machines", "all"], ["work", "all"]]) {
+    const nodes = {}, focused = [];
+    const $ = id => nodes[id] ??= { value: "", children: [], replaceChildren: nothing, querySelector: () => null,
+      focus() { focused.push(id); }, click() { this.onclick(); } };
+    const old = [job("question", "needs_human"), { ...job("result", "review"), review: {} }, job("finished", "completed")];
+    const context = { $, page, filter, view: "ready", selected: "question", drafting: false, listed: "", shown: old, shownJob: {}, minimal: true,
+      state: { jobs: old }, chatPages: ["work", "input", "review"], checked: new Map(), document: { body: { dataset: {} } }, all: () => [],
+      CSS: { escape: String }, matches: () => true, reviewList: () => context.state.jobs.filter(item => item.review), titleOf: item => item.task_id,
+      groupOf: () => "active", node: nothing, copy: nothing, number: String, option: nothing, c: String, join: nothing, statusText: nothing,
+      routeText: nothing, kindText: nothing, jobRow: nothing, inspect: nothing, selectionChanged: nothing, closeDrawer: nothing,
+      refresh: nothing, run: (control, task) => task() };
+    runInNewContext(source, context);
+    nodes.newSession.click();
+    assert.deepEqual([context.page, context.filter, context.selected, context.drafting], ["work", "all", "", true], page);
+    assert.deepEqual(focused, ["spec"]);
+    context.renderJobs();
+    assert.equal(context.selected, "", "a refresh keeps the draft open");
+    // The task is accepted and selected, then the next refresh arrives.
+    context.state = { jobs: [...old, job("queued", "waiting")] };
+    context.select("queued");
+    context.renderJobs();
+    assert.equal(context.selected, "queued", page + " " + filter);
+    assert.ok(context.shown.some(item => item.task_id === "queued"));
+  }
+});
+
+test("Vibe pages, styles and copy contain no long dashes", () => {
+  for (const file of [...readdirSync(web).filter(file => /\.(html|css|m?js)$/.test(file) && !/^(blasto-ui|theme-head)\./.test(file)), "locales/en.json", "locales/es.json"])
+    assert.doesNotMatch(read(file), /\u2014|&mdash;|\\u2014/i, file);
 });

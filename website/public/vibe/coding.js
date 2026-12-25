@@ -3,7 +3,7 @@ import { localizePage, showSuspension, translatedValue } from "./i18n.mjs";
 import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
-import { activitySteps } from "./activity.mjs";
+import { activitySteps, patchFiles } from "./activity.mjs";
 
 const { copy, lang } = localizePage();
 const c = (key, values) => copy("coding." + key, values);
@@ -20,10 +20,13 @@ const stored = key => { try { return localStorage.getItem("vibe.coding." + key);
 const remember = (key, value) => { try { localStorage.setItem("vibe.coding." + key, value); } catch { /* Storage disabled */ } };
 const project = params.get("project") || stored("project") || "default";
 
+// ui.mjs sets this before the page starts. Controls marked data-extra are hidden but stay wired.
+const minimal = document.documentElement.hasAttribute("data-vibe-minimal");
+const chatPages = ["work", "input", "review"];
 let page = "work", sequence = 0, inspection = 0, saving = false;
 let state = { jobs: [], nodes: [], counts: {}, provider_metrics: {} };
 let starters = [], scan = 0;
-let current, providers = {}, paused, selected = "", shownJob = "", offline = false;
+let current, providers = {}, paused, selected = "", shownJob = "", offline = false, drafting = false;
 
 function node(tag, props = {}, ...children) {
   const item = document.createElement(tag);
@@ -101,6 +104,26 @@ function openForm(id) {
 }
 
 // Projects
+function modelNames(info) {
+  const served = info.type === "model_server" ? state.nodes.filter(item => item.role === "model_server").flatMap(item => item.models) : [];
+  const family = info.type === "claude" ? ["opus", "sonnet", "haiku"] : [];
+  return [...new Set([info.model, ...served, ...family].filter(Boolean))];
+}
+// The composer offers every model in one menu. Rebuild it only when the choices change.
+function modelMenu() {
+  const box = $("workPick"), old = box.querySelector("select");
+  const choices = Object.entries(providers).map(([name, info]) => [name, modelNames(info)]);
+  const automatic = current?.model || current?.provider || c("automatic");
+  const key = JSON.stringify([automatic, choices]);
+  if (box.dataset.key === key || (old && old === document.activeElement)) return;
+  box.dataset.key = key;
+  const menu = node("select", { ariaLabel: c("model") }, option(automatic, ""), ...choices.map(([name, models]) =>
+    node("optgroup", { label: name }, ...(models.length ? models : [null]).map(model =>
+      option(model ?? name, JSON.stringify({ provider: name, model }))))));
+  menu.value = old?.value ?? "";
+  if (menu.selectedIndex < 0) menu.value = "";
+  box.replaceChildren(menu);
+}
 function picker(id, blank, chosen = {}) {
   const names = [...new Set([...Object.keys(providers), chosen.provider].filter(Boolean))];
   const provider = node("select", { ariaLabel: c("provider") }, option(blank, ""), ...names.map(name => option(name)));
@@ -111,9 +134,7 @@ function picker(id, blank, chosen = {}) {
     const info = providers[provider.value] ?? {};
     model.disabled = !provider.value;
     model.placeholder = provider.value && info.model ? c("model_default", { model: info.model }) : c("model");
-    const served = info.type === "model_server" ? state.nodes.filter(item => item.role === "model_server").flatMap(item => item.models) : [];
-    const family = info.type === "claude" ? ["opus", "sonnet", "haiku"] : [];
-    options.replaceChildren(...[...new Set([info.model, ...served, ...family].filter(Boolean))].map(name => option(name)));
+    options.replaceChildren(...modelNames(info).map(name => option(name)));
   };
   provider.value = chosen.provider ?? "";
   model.value = chosen.model ?? "";
@@ -124,6 +145,7 @@ function picker(id, blank, chosen = {}) {
 }
 function picked(id) {
   const [provider, model] = $(id).children;
+  if (!model) return provider?.value ? JSON.parse(provider.value) : { provider: null, model: null };
   return { provider: provider.value || null, model: model.value.trim() || null };
 }
 function openProject(id) {
@@ -148,7 +170,8 @@ async function loadProjects(data) {
   $("projects").value = project;
   $("editProject").disabled = !current;
   const own = [current?.provider, current?.model].filter(Boolean).join(" / ");
-  picker("workPick", own ? c("project_default", { model: own }) : c("automatic"));
+  if (minimal) modelMenu();
+  else picker("workPick", own ? c("project_default", { model: own }) : c("automatic"));
   $("github").replaceChildren(...(current?.repos ?? []).map(repo => node("a", { href: "https://github.com/" + repo,
     target: "_blank", rel: "noopener noreferrer" }, repo + " ↗")));
   const key = "vibe.starter." + project;
@@ -159,6 +182,7 @@ async function loadProjects(data) {
     sessionStorage.removeItem(key);
   } catch { /* Storage disabled */ }
   if (!spec.value) spec.value = starter ?? current?.tasks_url ?? "";
+  updateComposer();
   showRepos(current?.repos ?? []);
 }
 function showRepos(repos) {
@@ -174,6 +198,7 @@ $("repo").onchange = () => {
 };
 
 async function repositoryStatus() {
+  if (minimal) return;
   const request = ++scan, repo = $("repo").value, box = $("repoStatus");
   box.replaceChildren();
   const data = await api("repository-status?repo=" + encode(repo)).catch(() => ({}));
@@ -248,10 +273,49 @@ click("newProject", async () => projectForm());
 click("editProject", async () => projectForm(current));
 
 // New work
+// The focused composer also answers a question or adds to a queued task. Anything else starts a new session.
+function replyTo() {
+  const job = minimal && selected && inspected?.task_id === selected ? inspected : null;
+  return { needs_human: "answer", waiting: "append" }[job?.status];
+}
+function updateComposer() {
+  const box = $("spec"), reply = replyTo();
+  if (minimal) box.placeholder = c(reply === "answer" ? "your_answer" : reply ? "add_instructions" : selected ? "describe_next" : "describe_change");
+  if (!CSS.supports("field-sizing", "content")) {
+    box.style.height = "auto";
+    box.style.height = box.scrollHeight + "px";
+  }
+  const running = minimal && inspected?.task_id === selected && inspected?.status === "running" && !box.value.trim();
+  $("stop").hidden = !running;
+  $("send").hidden = running;
+}
+$("spec").addEventListener("input", updateComposer);
+$("spec").addEventListener("keydown", event => {
+  // On touch keyboards Enter adds a line, as people expect there.
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing || matchMedia("(pointer: coarse)").matches) return;
+  event.preventDefault();
+  if ($("spec").value.trim() && !$("send").disabled) $("submit").requestSubmit($("send"));
+});
+$("stop").onclick = event => {
+  const id = selected;
+  run(event.currentTarget, async () => {
+    await api("jobs/" + id + "/stop", {});
+    await refresh();
+  }, c("confirm_interrupt", { id: titleOf(inspected) }));
+};
 submit($("submit"), async () => {
   const status = $("queueStatus"), spec = $("spec").value.trim();
   status.textContent = "";
   if (!spec) return;
+  const reply = replyTo();
+  if (reply) {
+    $("spec").readOnly = true;
+    try { await api("jobs/" + selected + "/" + reply, reply === "answer" ? { answer: spec } : { text: spec }); }
+    finally { $("spec").readOnly = false; }
+    $("spec").value = "";
+    updateComposer();
+    return refresh();
+  }
   const repo = $("repo").value, choice = picked("workPick");
   let body = { spec, kind: $("kind").value, work_type: $("workType").value, repo, ...choice };
   if (/^[[{]/.test(spec)) {
@@ -272,12 +336,14 @@ submit($("submit"), async () => {
     if (!body.tasks) throw Error(c("paste_a_json_task_array"));
     body.serial = true;
   }
+  let queued;
   $("spec").readOnly = true;
   try {
     const { task_ids, routes } = await api("tasks/submit", body);
     status.className = "good";
     status.textContent = join(c("queued_count", { count: number(task_ids.length) }), routes?.length === 1 && routeText(routes[0]));
-    BlastoUI.toast(status.textContent, { kind: "success" });
+    queued = task_ids[0];
+    if (!minimal) BlastoUI.toast(status.textContent, { kind: "success" });
     $("spec").value = $("dependsOn").value = "";
     $("serial").checked = false;
   } catch (error) {
@@ -286,6 +352,10 @@ submit($("submit"), async () => {
     throw error;
   } finally { $("spec").readOnly = false; }
   await refresh();
+  // Open the session that just started.
+  const job = minimal && state.jobs.find(item => [item.task_id, item.id].includes(queued));
+  if (job) select(job.task_id);
+  updateComposer();
 });
 
 // Jobs
@@ -294,6 +364,14 @@ const statuses = ["running", "waiting", "needs_human", "review", "completed", "b
 const statusText = job => job.review?.cleared ? c("cleared") : statuses.includes(job.status) ? c("status." + job.status) : job.status;
 const workTypes = ["ui_ux", "backend_code", "quick_edit", "review_analysis", "chat", "voice"];
 const routeText = route => route?.model ? join(route.model, route.family, route.speed, pick(route.work_type, workTypes)) : "";
+// What ran the task, or what it resolved to before a result, with its family and speed.
+function modelText(job) {
+  const route = job.resolved ?? {};
+  const [provider, model] = job.result_provider ? [job.result_provider, job.result_model] : [job.provider, route.model || job.model];
+  return join([provider, model].filter(Boolean).join(" / "), route.model !== model && route.model, route.family, route.speed);
+}
+// A task without a title is named after the first line of its prompt.
+const titleOf = job => (job.title !== job.task_id && job.title) || job.prompt?.trim().split("\n")[0].slice(0, 80) || job.task_id;
 const kindText = kind => c({ research: "memo", plan: "plan" }[kind] ?? "code");
 const reviewView = job => job.review.trashed ? "trash" : job.review.cleared ? "cleared" : "ready";
 const taskActions = { waiting: ["pause", "stop"], running: ["pause", "stop"], paused: ["resume", "stop"], stopped: ["resume"], needs_human: ["stop"] };
@@ -311,14 +389,14 @@ function renderJobs() {
   const query = $("search").value.trim().toLowerCase(), previous = shown.findIndex(job => job.task_id === selected);
   const reviewing = page === "review";
   if (reviewing) shown = reviewList(query);
-  else shown = state.jobs.filter(job => !job.review?.trashed && (page === "work" || job.status === "needs_human") && matches(job, query)
+  else shown = state.jobs.filter(job => !job.review?.trashed && (page !== "input" || job.status === "needs_human") && matches(job, query)
     && (filter === "all" || filter === "input" || filter === "review" || (filter === "active" && activeStatus(job.status))
       || (filter === "done" && doneStatus(job.status))));
   const fleet = new Map(state.jobs.filter(job => job.id).map(job => [job.id, job]));
   $("taskIds").replaceChildren(...Array.from(fleet, ([id, job]) => option((job.title || job.prompt).slice(0, 60), id)));
   const rows = shown.map(job => {
     const waiting = job.status === "waiting" ? (job.depends_on ?? []).filter(id => !["review", "completed"].includes(fleet.get(id)?.status)) : [];
-    return { id: job.task_id, version: job.review?.version, title: job.title || job.task_id, status: job.status, text: statusText(job),
+    return { id: job.task_id, version: job.review?.version, title: titleOf(job), status: job.status, text: statusText(job),
       detail: join(job.title && job.title !== job.task_id && job.task_id, reviewing ? kindText(job.kind) : job.node_id || job.provider || job.stream,
         !reviewing && routeText(job.resolved), waiting.length && c("waiting_for", { ids: waiting.join(", ") })),
       snippet: reviewing ? job.prompt : "", tags: reviewing ? [job.review.folder, ...job.review.labels].filter(Boolean) : [] };
@@ -326,8 +404,8 @@ function renderJobs() {
   const key = JSON.stringify([page, view, filter, rows]);
   if (key !== listed) {
     listed = key;
-    if (!rows.length) $("jobs").textContent = reviewing ? c(query || $("folder").value || $("label").value ? "no_matching_work" : "empty." + view) : c("no_jobs_here_yet");
-    else if (page === "work" && filter === "all") {
+    if (!rows.length) $("jobs").textContent = reviewing ? c(query || $("folder").value || $("label").value ? "no_matching_work" : "empty." + view) : c(minimal ? "no_sessions" : "no_jobs_here_yet");
+    else if (!reviewing && filter === "all") {
       const groups = [["active", "coding.group_active"], ["input", "coding.group_input"], ["review", "coding.group_review"], ["done", "coding.group_done"]];
       $("jobs").replaceChildren(...groups.flatMap(([name, label]) => {
         const items = shown.filter(job => groupOf(job) === name);
@@ -338,15 +416,15 @@ function renderJobs() {
     } else $("jobs").replaceChildren(...rows.map(jobRow));
   }
   if (!shown.some(job => job.task_id === selected)) {
-    selected = shown[Math.min(Math.max(0, previous), shown.length - 1)]?.task_id ?? "";
+    selected = drafting || !chatPages.includes(page) ? "" : shown[Math.min(Math.max(0, previous), shown.length - 1)]?.task_id ?? "";
   }
   selectionChanged();
   return inspect();
 }
 function jobRow(item) {
   const open = node("button", { type: "button" }, node("b", {}, item.title), " ", page === "review" ? null : badge(item.text, item.status),
-    node("small", {}, item.detail), item.snippet && node("span", { className: "snippet" }, item.snippet), ...item.tags.map(tag => badge(tag)));
-  open.onclick = () => select(item.id);
+    node("small", { dataset: { extra: "" } }, item.detail), item.snippet && node("span", { className: "snippet" }, item.snippet), ...item.tags.map(tag => badge(tag)));
+  open.onclick = () => { select(item.id); closeDrawer(); };
   const line = node("div", { className: "job", dataset: { id: item.id } });
   if (page === "review") {
     const check = node("input", { type: "checkbox", ariaLabel: c("select_item", { id: item.id }) });
@@ -361,6 +439,8 @@ function jobRow(item) {
   return line;
 }
 function select(id) {
+  if (!chatPages.includes(page)) open("work");
+  drafting = !id;
   selected = id;
   selectionChanged();
   $("jobs").querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
@@ -373,10 +453,13 @@ async function inspect() {
   if (shownJob.id !== id) {
     shownJob = { id };
     inspected = undefined;
-    $("title").textContent = id || c("select_a_job");
-    for (const key of ["meta", "pull", "actions", "prompt", "activity", "output"]) $(key).replaceChildren();
-    $("answer").hidden = $("append").hidden = true;
+    $("title").textContent = id ? titleOf(state.jobs.find(job => job.task_id === id) ?? { task_id: id })
+      : c({ usage: "ai_usage_load", machines: "machines", schedules: "schedules" }[page] ?? (minimal ? "new_session" : "select_a_job"));
+    for (const key of ["meta", "modelRoute", "pull", "actions", "prompt", "activity", "output", "branch", "changes"]) $(key).replaceChildren();
+    for (const key of ["modelRoute", "answer", "append", "state", "changes", "prLink", "more"]) $(key).hidden = true;
+    $("more").open = false;
     $("append").reset();
+    updateComposer();
   }
   if (!id) return;
   const job = offline ? (await api("copy?job=" + encode(id))).job : await api("jobs/" + id);
@@ -387,14 +470,22 @@ async function inspect() {
   inspected = job;
   const ran = job.result_provider ? [job.result_provider, job.result_model] : [job.provider, job.model];
   const route = routeText(job.resolved);
-  $("title").textContent = job.title || job.task_id;
+  $("title").textContent = titleOf(job);
+  $("branch").textContent = job.branch ?? "";
   $("meta").textContent = join(statusText(job), job.title && job.title !== job.task_id && job.task_id, job.repo, job.node_id || job.stream,
     ran.filter(Boolean).join(" / "), route && c("model_route", { route }), job.routing_reason);
+  const used = modelText(job);
+  $("modelRoute").textContent = used && c("model_route", { route: used });
+  $("modelRoute").hidden = !used;
   showPull(job);
   $("actions").replaceChildren(...[...taskActions[job.status] ?? [], "delete"].map(action =>
     taskButton(job, action)));
-  $("prompt").textContent = [job.depends_on?.length && c("depends_on", { ids: job.depends_on.join(", ") }), job.prompt,
-    ...(job.additions ?? []).map(item => c("added_note", { text: item.text }))].filter(Boolean).join("\n\n");
+  $("more").hidden = false;
+  $("prompt").replaceChildren(...[job.prompt, ...(job.additions ?? []).map(item => item.text)].filter(Boolean)
+    .map(text => node("p", { className: "you" }, text)),
+    ...(job.depends_on?.length ? [node("small", { dataset: { extra: "" } }, c("depends_on", { ids: job.depends_on.join(", ") }))] : []));
+  $("state").hidden = !["waiting", "paused", "stopped", "blocked"].includes(job.status);
+  $("state").textContent = statusText(job);
   $("append").hidden = job.status !== "waiting";
   showActivity(job);
   showOutput(job);
@@ -402,11 +493,12 @@ async function inspect() {
   $("answer").hidden = job.status !== "needs_human";
   if (!$("answer").hidden && shownJob.asked !== asked) {
     shownJob.asked = asked;
-    const input = $("answer").querySelector("input");
-    input.value = "";
+    const input = minimal ? $("spec") : $("answer").querySelector("input");
+    if (!minimal) input.value = "";
     $("question").textContent = [question.question, question.context].filter(Boolean).join("\n");
-    $("options").replaceChildren(...(question.options ?? []).map(value => button(value, async () => { input.value = value; })));
+    $("options").replaceChildren(...(question.options ?? []).map(value => button(value, async () => { input.value = value; input.focus(); updateComposer(); })));
   }
+  updateComposer();
   selectionChanged();
 }
 function showActivity(job) {
@@ -420,20 +512,39 @@ function showActivity(job) {
     ...(job.error ? [node("p", { className: "bad" }, c("task_failed"))] : []),
     ...(raw.length ? [node("details", { open }, node("summary", {}, c("technical_details")), ...raw)] : []));
 }
+const counts = ({ added, removed }) => node("span", { className: "pm" }, node("span", { className: "plus" }, "+" + number(added)), " ",
+  node("span", { className: "minus" }, "-" + number(removed)));
+function diffCard(files, opened) {
+  return node("section", { className: "diffs" },
+    node("header", {}, c("files_changed", { count: number(files.length) }), counts(total(files))),
+    ...files.map(file => node("details", { open: opened ? opened.has(file.name) : files.length === 1 || file.lines.length <= 40, dataset: { file: file.name } },
+      node("summary", {}, node("span", { className: "name" }, file.name || c("patch")), counts(file)),
+      node("pre", { className: "diff", tabIndex: 0 }, ...file.lines.map(line => node("span", { className: "line " + line.kind },
+        node("span", { className: "n" }, line.number ? String(line.number) : ""), node("span", { className: "s" }, { add: "+", del: "-" }[line.kind] ?? ""),
+        node("code", {}, line.text + "\n")))))));
+}
+const total = files => ({ added: files.reduce((sum, file) => sum + file.added, 0), removed: files.reduce((sum, file) => sum + file.removed, 0) });
 function showOutput(job) {
-  const parts = [];
+  const box = $("output"), parts = [];
   if (job.pr_error) parts.push(node("p", { className: "bad" }, c("pr_error")));
-  if (job.patch) {
-    parts.push(node("div", { className: "prcard" }, node("h3", {}, c("patch")), node("pre", {}, ...job.patch.split("\n").map(line =>
-      node("span", { className: { "+": "plus", "-": "minus", "@": "hunk" }[line[0]] ?? "" }, line + "\n")))));
-  }
   for (const line of job.report?.split("\n") ?? []) {
     parts.push(node(/^#/.test(line) ? "h3" : /^[-*] /.test(line) ? "li" : "p", {}, line.replace(/^(#+|[-*]) /, "")));
   }
   if (job.tasks) parts.push(node("h3", {}, c("plan")), node("pre", {}, typeof job.tasks === "string" ? job.tasks : JSON.stringify(job.tasks, null, 2)));
+  const files = patchFiles(job.patch);
+  $("changes").hidden = !files.length;
+  if (files.length) {
+    // A refresh keeps the files the user opened or closed.
+    const card = box.querySelector(".diffs");
+    parts.push(diffCard(files, card && new Set([...card.querySelectorAll("details[open]")].map(item => item.dataset.file))));
+    const { added, removed } = total(files);
+    $("changes").replaceChildren(counts({ added, removed }));
+    $("changes").setAttribute("aria-label", c("show_changes", { added: number(added), removed: number(removed) }));
+  }
   if (page === "review" && !parts.length) parts.push(node("p", {}, c("no_output")));
-  $("output").replaceChildren(...parts);
+  box.replaceChildren(...parts);
 }
+$("changes").onclick = () => $("output").querySelector(".diffs")?.scrollIntoView({ block: "start" });
 function taskButton(job, action) {
   const question = action === "delete" ? "confirm_delete" : job.status === "running" ? "confirm_interrupt" : "";
   return button(c(action + "_task"), async () => {
@@ -468,6 +579,7 @@ function mergeButton(repo, pull, sha, onMerged) {
 function showPull(job) {
   const box = $("pull"), task_id = job.task_id;
   const url = job.pr || (job.pr_unlinked ? "" : job.pr_url);
+  $("prLink").hidden = true;
   const editable = job.id && (job.kind ?? "code") === "code" && ["review", "completed"].includes(job.status);
   async function link(repo, pull) {
     await api("github/pulls/link", { task_id, repo, number: pull, ...github() });
@@ -482,23 +594,32 @@ function showPull(job) {
     const target = job.repo || $("repo").value;
     const hint = target ? c("pr_number_or_url", { repo: target }) : c("pr_url_hint");
     const field = node("input", { placeholder: hint, ariaLabel: hint });
-    box.append(row(field, button(c("pr_link"), async () => {
+    box.append(node("details", { className: "prlink", open: !minimal }, node("summary", {}, c("pr_link")), row(field, button(c("add"), async () => {
       const value = field.value.trim(), match = parsePull(value);
       const pull = Number(match?.[2] ?? /^#?([1-9]\d*)$/.exec(value)?.[1]);
       if (!Number.isSafeInteger(pull) || (!target && !match)) throw Error(c("pr_invalid"));
       if (match && job.repo && match[1].toLowerCase() !== job.repo.toLowerCase()) throw Error(c("pr_wrong_repo", { repo: job.repo }));
       await link(job.repo || match?.[1] || target, pull);
-    })));
+    }))));
     return;
   }
   box.dataset.task = task_id;
   const match = parsePull(url), status = pullState(job);
   const refs = join(job.pr_title, job.branch, job.pr_head && c(editable ? "pr_head" : "pr_tested_head", { sha: job.pr_head.slice(0, 8) }),
     job.merge_commit && c("pr_commit", { sha: job.merge_commit.slice(0, 8) }));
+  const label = ["open", "merged", "closed"].includes(status) ? c("pr_" + status) : c("pr_unknown");
+  if (match) {
+    $("prLink").hidden = false;
+    $("prLink").href = match[0];
+    $("prLink").textContent = "#" + match[2];
+    $("prLink").title = label;
+    $("prLink").dataset.status = status;
+    $("prLink").setAttribute("aria-label", match[1] + "#" + match[2] + ", " + label);
+  }
   const card = node("div", { className: "prcard" },
-    row(badge(["open", "merged", "closed"].includes(status) ? c("pr_" + status) : c("pr_unknown")),
+    row(badge(label),
       match ? node("a", { href: match[0], target: "_blank", rel: "noopener noreferrer" }, match[1] + "#" + match[2] + " ↗") : url),
-    node("small", {}, refs));
+    node("small", { dataset: { extra: "" } }, refs));
   box.replaceChildren(card);
   if (!editable || !match) return;
   const [, repo] = match, pull = Number(match[2]);
@@ -965,7 +1086,13 @@ async function refresh() {
   offline = lost;
   $("notice").hidden = !lost;
   paused = state.paused;
-  $("toggle").hidden = lost;
+  // The focused UI shows this control only while work is held, so nobody waits on a paused queue.
+  const held = minimal && paused && !lost;
+  if (held) {
+    $("notice").textContent = c("queue_paused");
+    $("notice").hidden = false;
+  }
+  $("toggle").hidden = lost || minimal && !paused;
   // Keep the mutable toggle label intact while runAction temporarily replaces it.
   toggleLabel.textContent = c(paused ? "start" : "pause");
   BlastoUI.statusStrip.update($("counts"), {
@@ -982,7 +1109,10 @@ async function refresh() {
   if ($("reviewFilterCount")) $("reviewFilterCount").textContent = $("reviewCount").textContent;
   if ($("doneCount")) $("doneCount").textContent = number(live.filter(job => doneStatus(job.status)).length);
   for (const chip of $("filters")?.children ?? []) chip.setAttribute("aria-pressed", chip.dataset.filter === filter);
-  if (["work", "input", "review"].includes(page)) return renderJobs();
+  if (minimal) modelMenu();
+  if (chatPages.includes(page)) return renderJobs();
+  // The session list stays in the rail next to the other pages.
+  if (minimal) await renderJobs();
   if (page === "usage") return renderUsage();
   if (page === "machines") return lost ? undefined : renderMachines(request);
   renderSchedules(lost ? state.schedules : (await api("v1/schedules")).schedules);
@@ -995,9 +1125,11 @@ function open(name) {
   else if (name === "work" && !["all", "active", "done"].includes(filter)) filter = "all";
   selected = "";
   listed = "";
+  shownJob = {};
+  document.body.dataset.page = page;
   checked.clear();
   for (const tab of $("tabs").children) tab.setAttribute("aria-current", tab.dataset.page === page);
-  for (const section of all("[data-on]")) section.hidden = !section.dataset.on.split(" ").includes(page);
+  for (const section of all("[data-on]")) section.hidden = !section.dataset.on.split(" ").includes(page) && !(minimal && section === $("panes"));
   $("reviewNotice").hidden = true;
   run(null, refresh);
 }
@@ -1007,13 +1139,62 @@ for (const chip of $("filters").children) chip.onclick = () => {
   open(filter === "input" ? "input" : filter === "review" ? "review" : "work");
 };
 $("newTask").onclick = () => {
-  if (!["work", "input", "review"].includes(page)) {
+  // A filtered list would hide the task that this session starts.
+  if (page !== "work" || filter !== "all") {
     filter = "all";
     open("work");
   }
+  select("");
+  closeDrawer();
   $("spec").focus();
-  $("submit").scrollIntoView({ block: "nearest" });
 };
+$("newSession").onclick = () => $("newTask").click();
+
+// The session rail collapses on wide screens and slides over the chat on phones and tablets.
+const wide = matchMedia("(min-width: 1024px)");
+const railShown = () => wide.matches ? !document.body.classList.contains("rail-closed") : document.body.classList.contains("rail-open");
+function showRail(shown) {
+  const drawer = !wide.matches;
+  document.body.classList.toggle("rail-open", drawer && shown);
+  if (!drawer) document.body.classList.toggle("rail-closed", !shown);
+  $("railToggle").setAttribute("aria-expanded", shown);
+  // Keep the keyboard in the open drawer and its toggle. The app switcher holds the Cmd/Ctrl+K dialog.
+  for (const item of [document.querySelector("main"), ...all("header.app-bar > :not(#app-switcher, #railToggle)")]) item.inert = drawer && shown;
+}
+function closeDrawer() {
+  if (!document.body.classList.contains("rail-open")) return;
+  showRail(false);
+  $("railToggle").focus();
+}
+$("railToggle").onclick = () => {
+  const shown = !railShown();
+  showRail(shown);
+  if (wide.matches) remember("rail", shown ? "open" : "closed");
+  else if (shown) $("newTask").focus();
+};
+$("scrim").onclick = closeDrawer;
+wide.addEventListener("change", () => showRail(wide.matches && stored("rail") !== "closed"));
+showRail(wide.matches && stored("rail") !== "closed");
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+  if ($("more").open) {
+    $("more").open = false;
+    $("more").querySelector("summary").focus();
+  } else closeDrawer();
+});
+document.addEventListener("click", event => {
+  if (!$("more").contains(event.target) || event.target.closest("#actions button")) $("more").open = false;
+});
+
+// Settings sits behind the account at the bottom of the rail.
+async function loadAccount() {
+  const response = await fetch("/api/auth/me", { cache: "no-store" });
+  const name = (await response.json()).user?.email?.split("@")[0];
+  if (!response.ok || !name) return;
+  $("accountName").textContent = name;
+  $("avatar").textContent = name.split(/[._-]+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+  $("account").setAttribute("aria-label", name + ", " + copy("ui.settings"));
+}
 
 let copying = false;
 async function loadStatus() {
@@ -1036,7 +1217,7 @@ fetch("/api/capabilities?view=workspace").then(response => response.json()).then
 run(null, async () => {
   try { await loadProjects(); } catch (error) { if (error.code !== "core_unavailable") throw error; }
   open(["work", "input", "review", "usage", "machines", "schedules"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "work");
-  for (const load of [loadStatus, loadGitHub, loadStops]) load().catch(() => {});
+  for (const load of [loadStatus, loadGitHub, loadStops, loadAccount]) load().catch(() => {});
   let busy = false, failed = false;
   setInterval(async () => {
     if (busy || document.hidden || saving || document.querySelector("dialog[open]")) return;

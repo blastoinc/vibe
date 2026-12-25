@@ -1029,7 +1029,7 @@
   "settings.schedules_help": "Revise las programaciones del proyecto. Abra Programación para crear o cambiar una programación.",
   "settings.trust": "Confianza y salvaguardas",
   "settings.trust_help": "Revise los indicadores de confianza de Core, las aprobaciones y las detenciones de este espacio de trabajo.",
-  "settings.trust_open": "Use el control de confianza de la barra superior para revisar indicadores, aprobaciones y detenciones.",
+  "settings.trust_open": "Abrir los controles de confianza",
   "settings.ai": "IA",
   "settings.usage_help": "Carga de proveedores, cuota restante y uso reciente de programación.",
   "settings.keys": "Claves y proveedores de IA",
@@ -1076,5 +1076,16 @@
   "coding.write_rules": "Escribir reglas en Blasto",
   "coding.job_queued": "Tarea en cola",
   "help.example": "De una regla a una prueba exitosa con Blasto + BlastoSpec",
-  "help.rule": "Un pedido requiere al menos un artículo. Registre la regla en .blastospec y pruebe ambos casos en .blasto."
+  "help.rule": "Un pedido requiere al menos un artículo. Registre la regla en .blastospec y pruebe ambos casos en .blasto.",
+  "coding.new_session": "Nueva sesión",
+  "coding.sessions": "Sesiones",
+  "coding.no_sessions": "Todavía no hay sesiones",
+  "coding.session_actions": "Acciones de la sesión",
+  "coding.send": "Enviar",
+  "coding.describe_change": "Describa un cambio",
+  "coding.describe_next": "Describa un cambio para iniciar una sesión nueva",
+  "coding.files_changed": "Archivos modificados: {{count}}",
+  "coding.show_changes": "Mostrar cambios: {{added}} líneas agregadas, {{removed}} eliminadas",
+  "coding.queue_paused": "El trabajo está en pausa.",
+  "settings.trust_off": "Los controles de confianza no están disponibles aquí."
 }
