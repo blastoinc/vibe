@@ -108,14 +108,24 @@ body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
 }
 #avatar .icon { width: 18px; height: 18px }
 .list { flex: 1; min-height: 0; margin-top: 6px; overflow-y: auto; overscroll-behavior: contain }
+.list:has(.job-menu[open]) { overflow: visible }
 #jobs { color: var(--blasto-muted); font-size: 14px }
 #jobs:not(:has(*)) { padding: 10px }
 .grp { display: flex; gap: 7px; padding: 14px 10px 6px; font-size: 12px; font-weight: 500 }
-.job { display: flex; align-items: center; gap: 6px }
+.job { display: flex; align-items: center; gap: 6px; position: relative }
+.job-menu { flex: none; position: relative }
+.job-menu summary { list-style: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; color: var(--blasto-muted); cursor: pointer }
+.job-menu summary::-webkit-details-marker { display: none }
+.job-menu summary:hover, .job-menu[open] summary { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
+.job-menu .menu { position: absolute; right: 0; z-index: 5; min-width: 148px; padding: 6px; border: 1px solid var(--blasto-line); border-radius: 12px; background: var(--blasto-bg); box-shadow: var(--blasto-shadow-overlay) }
+#archivedToggle[aria-pressed="true"] { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
 .job button {
   flex: 1; min-width: 0; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 10px;
   background: transparent; color: var(--blasto-muted); font-size: 14px; font-weight: 400; text-align: left;
 }
+.job-menu .menu button { display: flex; flex: none; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--blasto-ink); font-size: 14px; font-weight: 500; text-align: left }
+.job-menu .menu button:hover { background: var(--blasto-surface-hover) }
+.job-menu .menu button.bad { color: var(--blasto-danger) }
 .job button[aria-current="true"] { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
 .job b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400 }
 .job button[aria-current="true"] b { font-weight: 500 }
@@ -303,6 +313,8 @@ dialog#browserDialog { width: min(70rem, 96vw) }
 @media (min-width: 1024px) and (pointer: fine) {
   .rail-row, .job button { min-height: 38px }
   .job button { padding-block: 6px }
+  .job-menu summary { width: 38px; height: 38px }
+  .job-menu .menu button { min-height: 38px; padding-block: 0 }
 }
 /* Smaller text makes iOS zoom into a focused field. */
 @media (pointer: coarse) {

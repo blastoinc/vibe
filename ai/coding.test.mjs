@@ -31,7 +31,16 @@ function setup() {
     if (path === "projects") return Response.json({ projects: core.projects, active_project: "default", providers: {} });
     if (path === "state") return Response.json({ jobs: core.jobs, counts: { running: 9, waiting: 9, needs_human: 9, review: 9 }, nodes: core.nodes, paused: false });
     if (path === "v1/schedules") return Response.json({ schedules: [{ id: "s", name: "Nightly" }] });
-    if (path.startsWith("jobs/") && init.method === "GET") return Response.json({ ...core.jobs[0], patch: "+line" });
+    if (path.startsWith("jobs/") && init.method === "GET") {
+      const id = path.slice(5).split("?")[0];
+      const job = core.jobs.find(row => row.task_id === id || row.id === id);
+      return job ? Response.json({ ...job, patch: "+line" }) : Response.json({ error: "missing" }, { status: 404 });
+    }
+    if (path.startsWith("jobs/") && path.endsWith("/delete") && init.method === "POST") {
+      const id = path.slice(5, -7).split("?")[0];
+      core.jobs = core.jobs.filter(row => row.task_id !== id && row.id !== id);
+      return Response.json({ ok: true });
+    }
     if (init.method === "POST" || init.method === "DELETE") return Response.json({ ok: true });
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -218,4 +227,75 @@ test("project starters stay local and repository contracts follow the selected r
   assert.match(body.spec, /GET .*orders/);
   core.github = () => Response.error();
   assert.equal((await status("team/sample")).spec_status, "unknown");
+});
+
+test("coding jobs can be archived, restored and deleted for the owning account", async () => {
+  const { api, code, core, documents, env } = setup();
+  env.VIBE_CORE_USER_TOKENS = JSON.stringify({
+    "owner@example.org": "personal", "member@example.org": "member-token", "bot@example.org": "robot",
+  });
+  core.jobs = [
+    { id: "a", task_id: "a", status: "review", prompt: "A", review: { version: 1, folder: "", labels: [] } },
+    { id: "b", task_id: "b", status: "waiting", prompt: "B" },
+  ];
+  const post = (path, extra = {}) => api(path, { method: "POST", body: {}, ...extra });
+  const read = () => JSON.parse(documents.document.text || "{}").accounts?.["owner@example.org"];
+
+  assert.equal((await api("jobs/a/archive", { method: "POST", body: {}, as: null })).status, 401);
+  assert.equal(await code("jobs/a/archive", { method: "POST", body: {}, as: "bot@example.org" }), "bot_account");
+  assert.equal(await code("jobs/missing/archive", { method: "POST", body: {} }), "not_found");
+  assert.equal(await code("jobs/a/archive", { method: "POST", body: { reason: "no" } }), "invalid_request");
+  assert.equal(await code("jobs/a/archive?extra=1", { method: "POST", body: {} }), "invalid_request");
+  assert.equal(await code("jobs/a/pause?include_archived=1", { method: "POST", body: {} }), "invalid_request");
+
+  const archived = await (await post("jobs/a/archive")).json();
+  assert.equal(archived.job.task_id, "a");
+  assert.equal(typeof archived.job.archived_at, "string");
+  assert.equal((await (await post("jobs/a/archive")).json()).job.archived_at, archived.job.archived_at);
+  assert.deepEqual((await (await api("state")).json()).jobs.map(job => job.task_id), ["b"]);
+  assert.equal((await (await api("state")).json()).jobs[0].archived_at, null);
+  const listed = await (await api("state?include_archived=1")).json();
+  assert.deepEqual(listed.jobs.map(job => job.task_id).sort(), ["a", "b"]);
+  assert.equal(listed.jobs.find(job => job.task_id === "a").archived_at, archived.job.archived_at);
+  assert.equal((await (await api("jobs/a")).json()).archived_at, archived.job.archived_at);
+  assert.equal(await code("jobs/a/pause", { method: "POST", body: {} }), "archived");
+  assert.equal((await api("jobs/a/pause", { method: "POST", body: {} })).status, 409);
+
+  const copy = await (await api("copy")).json();
+  assert.deepEqual(copy.jobs.map(job => job.task_id), ["b"]);
+  const saved = await (await api("copy?include_archived=1")).json();
+  assert.deepEqual(saved.jobs.map(job => job.task_id).sort(), ["a", "b"]);
+  assert.equal((await (await api("copy?job=a")).json()).job.archived_at, archived.job.archived_at);
+
+  assert.deepEqual((await (await api("state", { as: "member@example.org" })).json()).jobs.map(job => job.task_id).sort(), ["a", "b"]);
+  assert.equal((await api("jobs/a/archive", { method: "POST", body: {}, as: "member@example.org" })).status, 200);
+  assert.deepEqual((await (await api("state")).json()).jobs.map(job => job.task_id), ["b"]);
+  assert.deepEqual((await (await api("state", { as: "member@example.org" })).json()).jobs.map(job => job.task_id), ["b"]);
+
+  const restored = await (await post("jobs/a/unarchive")).json();
+  assert.equal(restored.job.archived_at, null);
+  assert.equal((await (await post("jobs/a/unarchive")).json()).job.archived_at, null);
+  assert.deepEqual((await (await api("state")).json()).jobs.map(job => job.task_id).sort(), ["a", "b"]);
+
+  await post("jobs/a/archive");
+  assert.equal((await post("jobs/a/delete")).status, 200);
+  assert.ok(core.calls.some(call => call.path === "jobs/a/delete" && call.method === "POST" && call.token === "Bearer personal"));
+  assert.deepEqual((await (await api("state?include_archived=1")).json()).jobs.map(job => job.task_id), ["b"]);
+  assert.equal(await code("jobs/a"), "not_found");
+  assert.equal(read()?.archived?.["default/a"], undefined);
+  assert.equal(read()?.records?.["jobs/default/a"], undefined);
+
+  await post("jobs/b/archive");
+  assert.equal((await api("jobs/b", { method: "DELETE" })).status, 200);
+  assert.ok(core.calls.some(call => call.path === "jobs/b/delete" && call.method === "POST"));
+  assert.deepEqual((await (await api("state?include_archived=1")).json()).jobs, []);
+  assert.equal(await code("jobs/b/delete", { method: "POST", body: {}, as: "bot@example.org" }), "bot_account");
+
+  const policy = readFileSync(new URL("../blasto/coding.blasto", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./coding.mjs", import.meta.url), "utf8");
+  assert.match(policy, /function jobLifecycle/);
+  assert.match(policy, /function jobRoute/);
+  assert.match(server, /jobRoute/);
+  assert.match(server, /forgetJob/);
+  assert.doesNotMatch(server, /archived_at = new Date/);
 });

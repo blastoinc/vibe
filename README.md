@@ -407,6 +407,15 @@ database. With local files on a server they are `vibe-state-coding.json` and
 Activity, patches and reports of finished jobs are saved up to 1 MB per job and
 8 MB in total. Larger ones stay in Core only.
 
+Archive a session with `POST /api/coding/jobs/{id}/archive` and restore it with
+`POST /api/coding/jobs/{id}/unarchive`. Both take `?project=` and an empty JSON
+object. Archived sessions stay readable and leave the default list. Pass
+`include_archived=1` on `GET /api/coding/state` or `GET /api/coding/copy` to
+include them. Each job then has `archived_at`. Delete with
+`POST /api/coding/jobs/{id}/delete` or `DELETE /api/coding/jobs/{id}`. Delete
+asks Core to remove the job and then drops Vibe's copy. Only the signed-in
+account that owns the session can archive or delete it.
+
 ## Trust & Guardrails
 
 Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.

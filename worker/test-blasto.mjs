@@ -47,6 +47,10 @@ const shapes = {
   projectAccess: [{ owner: false, here: true, share: "", archived: false, includeArchived: false }],
   botsChatJob: { title: "", prompt: "", kind: "", work_type: "", mode: "", bot_id: "", source: "", labels: [], status: "" },
   codingView: [],
+  jobLifecycle: { method: "POST", section: "archive", archived: false, includeArchived: false, canWrite: false },
+  jobListed: { archived: true, includeArchived: false },
+  jobPath: {},
+  jobRoute: {},
 };
 
 test("the shipped program answers every operation on one line", () => {
@@ -62,7 +66,8 @@ test("access rules refuse without evidence", () => {
     gate: "denied", session: "anonymous", workspace: "unauthorized", projectListed: "false",
     projectAccess: '[{"role":"","listed":true}]', roleAllows: "false", accountAdmin: "false", attemptAllowed: "false",
     passwordAllowed: "false", signupRefusal: "400", themeRefusal: "403", heartbeatService: "false", codingAccess: "sign_in",
-    codingCredentials: "core_not_connected", codingQuery: "false", codingBody: "false", turnstileInput: "TURNSTILE_REQUIRED",
+    codingCredentials: "core_not_connected", codingQuery: "false", codingBody: "false", jobListed: "false",
+    turnstileInput: "TURNSTILE_REQUIRED",
     turnstileVerdict: "false", credentialShape: "false", checkInReady: "missing_key", licenseReply: "invalid", licensedApps: "[]",
     ssoCallback: "SIGN_IN_FAILED", ssoClaims: "false", ssoAccessToken: "false", ssoSession: "none", ssoLogoutToken: "false",
     ssoPassword: "false", trustCredential: "forbidden", stopScope: "false", scheduleUser: "false", scheduleOwned: "false",
@@ -70,6 +75,8 @@ test("access rules refuse without evidence", () => {
   };
   for (const [op, refusal] of Object.entries(refusals)) assert.equal(invoke(op, JSON.stringify(shapes[op] ?? {})), refusal, op);
   assert.equal(JSON.parse(invoke("projectLifecycle", JSON.stringify(shapes.projectLifecycle))).allow, false);
+  assert.equal(JSON.parse(invoke("jobLifecycle", JSON.stringify(shapes.jobLifecycle))).allow, false);
+  assert.equal(JSON.parse(invoke("jobRoute", JSON.stringify(shapes.jobRoute))).found, false);
   for (const op of ["licenseManifest", "ssoAccess", "trustOutcome", "codingRoute", "workspaceRoute"]) {
     const { valid, allowed, found, status } = verdict(op, {});
     assert.ok(valid === false || allowed === false || found === false || status >= 400, op);

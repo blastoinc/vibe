@@ -110,7 +110,7 @@ export function codingRoutes(): string {
         "GET;repository-status;project repo;;",
         `POST;projects;;id starter_preset ${project};projects`,
         `PUT;projects/*;;${project};projects`,
-        "GET;state;project;;",
+        "GET;state;project include_archived;;",
         "POST;control;project;action;jobs",
         `POST;tasks/submit;project;spec spec_url prompt tasks id serial ${taskFields()};jobs`,
         "GET;jobs/*;project;;",
@@ -218,7 +218,7 @@ export function codingStatus(code: string): u32 {
     if (code === "sign_in") { return 401; }
     if (code === "LICENSE_SUSPENDED") { return 402; }
     if (code === "not_found") { return 404; }
-    if (code === "conflict") { return 409; }
+    if (code === "conflict" || code === "archived") { return 409; }
     if (code === "too_large") { return 413; }
     if (code === "rate_limited") { return 429; }
     if (code === "unconfirmed" || code === "core_unavailable") { return 502; }
@@ -266,6 +266,97 @@ export function repoStatus(input: string): string {
     const status = spec === "" ? absent : "present";
     const action = status === "missing" ? "Generate spec/service.blastospec v5 from existing routes, capabilities and business rules. Keep the current stack." : (status === "present" ? "Check BlastoSpec coverage against the repository and report missing routes and rules." : "");
     return `{"spec_status":"${status}","blasto_status":"${language}","spec":${JSON.stringify(spec)},"action":${JSON.stringify(action)},"rules":"Write business rules and passing tests in Blasto."}`;
+}
+
+/// Archived coding jobs stay out of the default session list.
+export function jobListed(archived: boolean, includeArchived: boolean): boolean {
+    return includeArchived || !archived;
+}
+
+export function includeArchived(value: string): boolean {
+    return value === "1" || value === "true";
+}
+
+export interface JobListedFacts {
+    archived: boolean;
+    includeArchived: boolean;
+}
+
+export interface JobLifecycleFacts {
+    method: string;
+    section: string;
+    archived: boolean;
+    includeArchived: boolean;
+    canWrite: boolean;
+}
+
+export interface JobDecision {
+    allow: boolean;
+    status: u32;
+    reason: string;
+    archive: string;
+    listed: boolean;
+}
+
+/// Archive, restore, delete and write access for one coding job owned by the caller.
+export function jobLifecycle(facts: JobLifecycleFacts): JobDecision {
+    const listed = jobListed(facts.archived, facts.includeArchived);
+    if (facts.method === "POST" && (facts.section === "archive" || facts.section === "unarchive")) {
+        if (!facts.canWrite) {
+            return { allow: false, status: 403, reason: "read_only", archive: "keep", listed: listed };
+        }
+        if (facts.section === "archive") {
+            return { allow: true, status: 200, reason: "ok", archive: facts.archived ? "keep" : "set", listed: listed };
+        }
+        return { allow: true, status: 200, reason: "ok", archive: "clear", listed: listed };
+    }
+    const removing = (facts.method === "POST" && facts.section === "delete") || (facts.method === "DELETE" && facts.section === "");
+    if (facts.archived && facts.method !== "GET" && !removing) {
+        return { allow: false, status: 409, reason: "archived", archive: "keep", listed: listed };
+    }
+    if (removing && !facts.canWrite) {
+        return { allow: false, status: 403, reason: "read_only", archive: "keep", listed: listed };
+    }
+    return { allow: true, status: 200, reason: "ok", archive: "keep", listed: listed };
+}
+
+export function jobLifecycleOp(input: string): string {
+    const facts: JobLifecycleFacts = JSON.parse(input);
+    return JSON.stringify(jobLifecycle(facts));
+}
+
+export interface JobPath {
+    found: boolean;
+    id: string;
+    section: string;
+}
+
+/// A coding job path: jobs/{id} or jobs/{id}/{section}.
+export function jobPath(input: string): string {
+    const m = parsed(input);
+    const path = text(m, "/path");
+    const count = partCount(path, "/");
+    const missing = `{"found":false,"id":"","section":""}`;
+    if (count !== 2 && count !== 3) { return missing; }
+    if (part(path, "/", 0) !== "jobs") { return missing; }
+    const id = part(path, "/", 1);
+    if (!plainId(id)) { return missing; }
+    const section = count === 3 ? part(path, "/", 2) : "";
+    if (count === 3 && !plainId(section)) { return missing; }
+    return `{"found":true,"id":${JSON.stringify(id)},"section":${JSON.stringify(section)}}`;
+}
+
+/// Archive and unarchive stay in Vibe. DELETE jobs/{id} is the REST alias of Core delete.
+export function jobRoute(input: string): string {
+    const m = parsed(input);
+    const method = text(m, "/method");
+    const row: JobPath = JSON.parse(jobPath(input));
+    const archive = method === "POST" && (row.section === "archive" || row.section === "unarchive");
+    const remove = method === "DELETE" && row.section === "";
+    if (!row.found || (!archive && !remove)) {
+        return `{"found":false,"id":"","section":"","local":false}`;
+    }
+    return `{"found":true,"id":${JSON.stringify(row.id)},"section":${JSON.stringify(row.section)},"local":${archive}}`;
 }
 
 /// Only inspect repositories listed by Core for this account and project.
