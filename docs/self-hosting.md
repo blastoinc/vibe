@@ -196,10 +196,11 @@ carry this permission, including owner sessions.
 
 Every Vibe page uses the same sticky 56px top bar. A compact 9-dot control
 with the accessible name Switch Blasto app stays in that bar on desktop and
-on mobile web, including the focused UI. It opens a popover of Command
+on mobile web, including the focused UI. It opens a popover of the entitled apps among Command
 Center, Blasto Vibe, Blasto Pulse, Blasto Bots and Blasto Admin, with a short
 description for each app and Blasto Vibe marked as current. Configured public
-URLs win. On `*.blasto.dev` or `*.dev.blasto.dev`, missing URLs fall back to
+URLs win. Fallback origins fill missing URLs for those entitled apps only.
+On `*.blasto.dev` or `*.dev.blasto.dev`, missing URLs fall back to
 sibling origins on the same environment domain. Localhost and other hosts use
 a configured origin when present and otherwise the matching prod URL.
 Product links sit in `.blasto-topbar-nav`. Signed-in pages pin Sign out to

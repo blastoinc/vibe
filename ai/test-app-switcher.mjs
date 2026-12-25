@@ -169,12 +169,15 @@ test("Blasto hosts fill missing switcher URLs from sibling origins", () => {
     "https://bots.blasto.dev", "https://admin.blasto.dev",
   ]);
   assert.deepEqual(resolveApps([{ id: "core", name: "Blasto Core", icon_key: "core", web_url: instance_urls.core }],
-    "vibe.dev.blasto.dev").map(app => app.id), webIds);
+    "vibe.dev.blasto.dev").map(app => app.id), ["vibe"]);
+  assert.deepEqual(resolveApps(apps.filter(app => app.id !== "admin" && app.id !== "core"),
+    "vibe.blasto.dev").map(app => app.id), ["command-center", "vibe", "pulse", "bots"]);
   assert.equal(resolveApps([{ id: "vibe", name: "Blasto Vibe", icon_key: "vibe" }],
     "vibe.dev.blasto.dev").find(app => app.id === "vibe").web_url, "https://vibe.dev.blasto.dev");
   assert.equal(resolveApps([{ id: "bots", web_url: instance_urls.bots }],
     "localhost", "http://localhost:8787").find(app => app.id === "bots").web_url, instance_urls.bots);
-  assert.deepEqual(resolveApps([], "vibe.blasto.dev").map(app => app.id), webIds);
+  assert.deepEqual(resolveApps([], "vibe.blasto.dev").map(app => app.id), ["vibe"]);
+  assert.equal(resolveApps([], "localhost", "http://localhost:8787")[0].web_url, "http://localhost:8787");
 });
 
 test("session and bearer lookup reject spoofed identity, scopes and operator status", async () => {
@@ -246,7 +249,7 @@ test("grid switcher, menu focus, current row, modal search, new tab and teardown
   assert.equal(root.firstElementChild.attrs["aria-haspopup"], "menu");
   assert.equal(root.firstElementChild.attrs["aria-label"], "Cambiar de aplicación de Blasto");
   assert.equal(root.firstElementChild.attrs.class, "app-switch");
-  assert.equal(root.children[1].children[2].attrs["aria-current"], "page");
+  assert.equal(root.children[1].children[1].attrs["aria-current"], "page");
   one();
   const clear = render(root, apps, "es");
   const [trigger, menu, dialog] = root.children;
@@ -304,7 +307,8 @@ test("grid switcher, menu focus, current row, modal search, new tab and teardown
   response = Response.json(payload(apps, { product_scopes: ["vibe"] }, {}));
   await events.get("entitlements-changed")();
   assert.equal(root.firstElementChild.tag, "button");
-  assert.equal(root.children[1].children[2].attrs["aria-current"], "page");
+  assert.equal(root.children[1].children[1].attrs["aria-current"], "page");
+  assert.equal(root.children[1].children.length, 3);
   response = Response.json({}, { status: 503 });
   await events.get("entitlements-changed")();
   response = Response.json(payload(apps, {}, operator));
@@ -317,7 +321,7 @@ test("grid switcher, menu focus, current row, modal search, new tab and teardown
   assert.equal(root.children[1].children.length, 7);
   response = new Error("offline");
   await events.get("entitlements-changed")();
-  assert.equal(root.children[1].children.length, 7);
+  assert.equal(root.children[1].children.length, 3);
   response = Response.json(entitled);
   await events.get("entitlements-changed")();
   assert.equal(root.children[1].children.length, 7);

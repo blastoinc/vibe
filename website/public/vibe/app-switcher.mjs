@@ -52,11 +52,17 @@ export function fallbackApps(hostname = globalThis.location?.hostname, current =
 export function resolveApps(entitled, hostname = globalThis.location?.hostname, current = globalThis.location?.origin) {
   const payload = Array.isArray(entitled) ? entitled.filter(app => app?.id) : [];
   const byId = new Map(payload.map(app => [app.id, app]));
-  return fallbackApps(hostname, current).map(app => {
-    const extra = byId.get(app.id);
-    const web_url = extra?.web_url || app.web_url;
-    return web_url ? { ...app, ...extra, name: extra?.name || app.name, icon_key: extra?.icon_key || app.id, web_url } : app;
-  }).filter(app => app.web_url);
+  const fallback = new Map(fallbackApps(hostname, current).map(app => [app.id, app]));
+  const resolved = webCatalog.flatMap(([id, name]) => {
+    const app = byId.get(id);
+    if (!app) return [];
+    const web_url = app.web_url || fallback.get(id)?.web_url;
+    return web_url ? [{ ...fallback.get(id), ...app, name: app.name || name, icon_key: app.icon_key || id, web_url }] : [];
+  });
+  if (resolved.length) return resolved;
+  const vibe = fallback.get("vibe");
+  if (vibe) return [vibe];
+  return [{ id: "vibe", name: "Blasto Vibe", icon_key: "vibe", web_url: current || "" }].filter(app => app.web_url);
 }
 
 function element(tag, attributes = {}, text = "") {
