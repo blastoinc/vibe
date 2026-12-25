@@ -28,8 +28,16 @@ function setup() {
     if (core.suspended) return Response.json({ code: "LICENSE_SUSPENDED", renewUrl: "https://blasto.dev/renew" }, { status: 402 });
     if (core.refusal) return Response.json(core.refusal.body, { status: core.refusal.status });
     const path = url.pathname.slice("/api/".length);
-    core.calls.push({ path, method: init.method, body: init.body && JSON.parse(init.body), token: init.headers.Authorization });
-    if (path === "projects") return Response.json({ projects: core.projects, active_project: "default", providers: {} });
+    core.calls.push({ path, method: init.method, body: init.body && JSON.parse(init.body), token: init.headers.Authorization,
+      route: [init.headers["X-Blasto-Provider"], init.headers["X-Blasto-Model"]] });
+    if (core.failing?.has(path)) return Response.json({}, { status: 500 });
+    if (core.blocked?.has(path) && init.method === "GET") {
+      return Response.json({ ok: false, api_version: "v1", code: "safety_blocked", error: "private reason" }, { status: 403 });
+    }
+    if (path === "projects") {
+      return Response.json({ projects: core.projects, active_project: "default", providers: core.providers ?? {} });
+    }
+    if (path === "ai/models" && core.smart !== undefined) return Response.json({ auto_model_selection: core.smart });
     if (path === "github/repos" && init.method === "GET") {
       return Response.json([{ full_name: "team/sample", name: "sample", private: true }]);
     }
@@ -390,4 +398,129 @@ test("coding lists stamp archive state in one Blasto batch", () => {
   assert.match(policy, /function jobsListed/);
   assert.match(bridge, /invoke\("jobsListed"/);
   assert.doesNotMatch(bridge, /jobListed\(\!\!archived_at/);
+});
+
+const claude = { type: "claude", connected: true, model: null,
+  models: ["haiku", "sonnet", "opus", "claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5-6"].map(model => ({ model })) };
+const codex = { type: "codex", connected: true, model: "gpt-6.2-sol", models: [{ model: "gpt-6.2-sol" }] };
+const ollama = { type: "ollama", connected: true, model: "qwen3", models: [{ model: "qwen3" }] };
+
+test("new jobs name the resolved provider and model in the headers and the body", async () => {
+  const submit = async (body, { providers = { codex, claude, ollama }, project = {}, smart = false, headers } = {}) => {
+    const { api, core } = setup();
+    Object.assign(core, { providers, smart });
+    Object.assign(core.projects[0], project);
+    const response = await api("tasks/submit", { method: "POST", body, headers });
+    const call = core.calls.find(row => row.path === "tasks/submit");
+    return { status: response.status, call };
+  };
+  const names = ({ provider, model }) => [provider, model];
+  for (const [label, pick, options, expected] of [
+    ["null means auto", { provider: null, model: null }, {}, ["claude", undefined]],
+    ["auto by name", { provider: "auto", model: "auto" }, {}, ["claude", undefined]],
+    ["auto uses the configured model", {}, { providers: { claude: { ...claude, model: "sonnet" } } }, ["claude", "claude-sonnet-5-6"]],
+    ["smart routing keeps its own model choice", {}, { providers: { claude: { ...claude, model: "sonnet" } }, smart: true }, ["claude", undefined]],
+    ["an older Core does not tell", {}, { providers: { claude: { ...claude, model: "sonnet" } }, smart: null }, ["claude", undefined]],
+    ["auto without Claude", {}, { providers: { claude: { ...claude, connected: false }, codex } }, ["codex", "gpt-6.2-sol"]],
+    ["auto never guesses", {}, { providers: { codex, ollama } }, [undefined, undefined]],
+    ["the project decides auto", {}, { project: { provider: "ollama", model: "qwen3" } }, ["ollama", "qwen3"]],
+    ["a short Claude name", { provider: "claude", model: "opus" }, {}, ["claude", "claude-opus-5-6"]],
+    ["an explicit pick", { provider: "ollama", model: "qwen3" }, {}, ["ollama", "qwen3"]],
+  ]) {
+    const { status, call } = await submit({ prompt: "x", ...pick }, options);
+    assert.equal(status, 200, label);
+    assert.deepEqual(call.route, expected, label);
+    assert.deepEqual(names(call.body), expected, label);
+  }
+
+  // The browser cannot claim a model for a job that runs elsewhere.
+  const forged = await submit({ prompt: "x", provider: "ollama", model: "qwen3" },
+    { headers: { "x-blasto-provider": "claude", "x-blasto-model": "claude-opus-5-6" } });
+  assert.deepEqual(forged.call.route, ["ollama", "qwen3"]);
+  assert.equal((await submit({ prompt: "x", provider: ["claude"] })).status, 400);
+
+  const same = await submit({ tasks: [{ prompt: "a" }, { prompt: "b", provider: "claude" }] });
+  assert.deepEqual([same.call.route, names(same.call.body), same.call.body.tasks.map(names)],
+    [["claude", undefined], ["claude", undefined], [["claude", undefined], ["claude", undefined]]]);
+  // Core Safety reads only the top of a batch, so a mixed one must not name a frontier model there.
+  const mixed = await submit({ provider: "claude", model: "opus", tasks: [{ prompt: "a" }, { prompt: "b", provider: "ollama", model: "qwen3" }] });
+  assert.deepEqual([mixed.call.route, names(mixed.call.body), mixed.call.body.tasks.map(names)],
+    [[undefined, undefined], [undefined, undefined], [["claude", "claude-opus-5-6"], ["ollama", "qwen3"]]]);
+});
+
+test("follow-ups and job reads name the model that Core resolved", async () => {
+  const { api, core } = setup();
+  const auto = { provider: null, model: null };
+  core.jobs = [
+    { task_id: "a", status: "needs_human", prompt: "A", ...auto, resolved: { provider: "claude", model: "claude-sonnet-5-6" } },
+    { task_id: "short", status: "waiting", prompt: "B", ...auto, resolved: { provider: "claude", model: "sonnet" } },
+    { task_id: "plain", status: "waiting", prompt: "C", ...auto, resolved: { provider: "claude", model: "default" } },
+    { task_id: "ran", status: "review", prompt: "D", provider: "claude", model: null, result_provider: "codex", result_model: "gpt-6.2-sol" },
+    { task_id: "local", status: "waiting", prompt: "E", provider: "ollama", model: "qwen3", resolved: { provider: "ollama", model: "qwen3" } },
+    { task_id: "unknown", status: "waiting", prompt: "F", provider: "auto", model: "auto" },
+  ];
+  const expected = { a: ["claude", "claude-sonnet-5-6"], short: ["claude", "claude-sonnet"], plain: ["claude", undefined],
+    ran: ["codex", "gpt-6.2-sol"], local: ["ollama", "qwen3"], unknown: [undefined, undefined] };
+  // The first request for a job that Vibe has not seen looks it up first.
+  for (const [id, route] of Object.entries(expected)) {
+    for (const [path, body] of [["", undefined], ["/append", { text: "more" }], ["/answer", { answer: "yes" }], ["/stop", {}], ["/resume", {}]]) {
+      core.calls.length = 0;
+      const response = await api("jobs/" + id + path + "?project=default", { method: body ? "POST" : "GET", body });
+      assert.equal(response.status, 200, id + path);
+      const call = core.calls.find(row => row.path === "jobs/" + id + path);
+      assert.deepEqual(call.route, route, id + path);
+      if (path === "/append" || path === "/answer") {
+        assert.deepEqual(call.body, { ...body, ...JSON.parse(JSON.stringify({ provider: route[0], model: route[1] })) }, id + path);
+      } else assert.deepEqual(call.body, body, id + path);
+    }
+  }
+  core.calls.length = 0;
+  await api("jobs/local/delete", { method: "POST", body: {} });
+  assert.deepEqual(core.calls.find(row => row.path === "jobs/local/delete").route, ["ollama", "qwen3"]);
+  assert.equal((await api("jobs/a/append", { method: "POST", body: { text: "x", provider: "claude" } })).status, 400);
+});
+
+test("the detail copy reads a blocked job once and still copies the others", async () => {
+  const { api, core, documents } = setup();
+  const resolved = { provider: "claude", model: "claude-opus-5-6" };
+  core.jobs = ["a", "b"].map(id => ({ task_id: id, status: "review", prompt: id, resolved }));
+  core.blocked = new Set(["jobs/a"]);
+  const settle = async () => { for (let turn = 0; turn < 50; turn++) await tick(); };
+  const poll = async () => { assert.equal((await api("state")).status, 200); await settle(); };
+  const reads = id => core.calls.filter(call => call.path === "jobs/" + id && call.method === "GET" && call.token === "Bearer personal");
+  const rows = () => JSON.parse(documents.details.text).accounts["owner@example.org"];
+  for (let turn = 0; turn < 5; turn++) await poll();
+  assert.deepEqual([reads("a").length, reads("b").length], [1, 1]);
+  assert.deepEqual(reads("a")[0].route, ["claude", "claude-opus-5-6"]);
+  assert.equal(rows()["jobs/default/a"].blocked, true);
+  assert.equal(rows()["jobs/default/b"].data.patch, "+line");
+  assert.equal((await (await api("status")).json()).migration.pending_details, 0);
+
+  // A new turn changes the job in Core, which allows one more read.
+  core.jobs[0] = { ...core.jobs[0], status: "completed" };
+  for (let turn = 0; turn < 3; turn++) await poll();
+  assert.equal(reads("a").length, 2);
+
+  // A retry by a person goes through, and its details replace the mark.
+  assert.equal((await api("jobs/a")).status, 403);
+  core.blocked.clear();
+  assert.equal((await api("jobs/a")).status, 200);
+  assert.equal(rows()["jobs/default/a"].data.patch, "+line");
+
+  // A gateway that names the block only in its text gets the same answer. Other refusals keep their code.
+  core.refusal = { status: 403, body: { error: "safety_blocked: policy" } };
+  assert.equal((await (await api("jobs/a")).json()).code, "safety_blocked");
+  core.refusal = { status: 403, body: { error: "Forbidden" } };
+  assert.equal((await (await api("jobs/a")).json()).code, "forbidden");
+});
+
+test("the detail copy tries again after a transient error", async () => {
+  const { api, core, documents } = setup();
+  const poll = async () => { await api("state"); for (let turn = 0; turn < 50; turn++) await tick(); };
+  core.failing = new Set(["jobs/a"]);
+  await poll();
+  assert.doesNotMatch(documents.details.text ?? "", /blocked|\+line/);
+  core.failing.clear();
+  await poll();
+  assert.match(documents.details.text, /\+line/);
 });

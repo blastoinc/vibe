@@ -48,8 +48,8 @@ function scheduleInput(body, project, previous, lang) {
 function coreClient(options, userId) {
   const token = (options.env ?? process.env).CORE_API_TOKEN;
   if (!token?.trim()) throw new TrustError(503);
-  async function request(path, method = "GET", body) {
-    const response = await coreRequest(options, path, { userId, token, method, body });
+  async function request(path, method = "GET", body, route) {
+    const response = await coreRequest(options, path, { userId, token, method, body, route });
     const data = await response.json().catch(() => null);
     if (safetyOutage(response, data)) throw new TrustError(503, "safety_unavailable");
     if (!response.ok) throw new TrustError(response.status, data?.code, data ?? {});
@@ -65,7 +65,9 @@ function coreClient(options, userId) {
     if (!allows("scheduleId", run.job_id)) return run;
     // Job reports are read on demand. Never expose the raw job, prompt, logs or patch.
     const query = new URLSearchParams({ project: schedule.project });
-    const job = await request("/api/jobs/" + run.job_id + "?" + query).catch(error => {
+    const { provider, model } = schedule.task ?? {};
+    const route = verdict("coreRoute", { provider, model });
+    const job = await request("/api/jobs/" + run.job_id + "?" + query, "GET", undefined, route).catch(error => {
       if (error.status === 402) throw error;
       return null;
     });

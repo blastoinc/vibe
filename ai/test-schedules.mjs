@@ -113,6 +113,7 @@ test("project and history refresh findings from matching Core jobs only", async 
   const data = await api(path);
   assert.equal(calls[0].url.searchParams.get("vibe_project_id"), source.vibe_project_id);
   assert.equal(calls[1].url.pathname + calls[1].url.search, "/api/jobs/job?project=default");
+  assert.equal(calls[1].headers["X-Blasto-Provider"], undefined);
   assert.deepEqual(data.runs, [{ ...run, findings: job.report, job_status: "review" }]);
   for (const change of [{ report: "Updated" }, { owner_user_id: other }, { schedule_id: "wrong" },
     { schedule_run_id: "wrong" }, { source_context: { kind: "vibe", vibe_project_id: "wrong" } }]) {
@@ -122,6 +123,10 @@ test("project and history refresh findings from matching Core jobs only", async 
     assert.equal(history.runs[0].findings, change.report);
     assert.equal(calls.at(-2).url.pathname, base + "/s1/runs");
   }
+  schedule.task = { ...schedule.task, provider: "claude", model: "sonnet" };
+  replies.push(ok({ schedule }), ok({ runs: [run] }), Response.json(job));
+  await api(path + "/s1/runs");
+  assert.deepEqual([calls.at(-1).headers["X-Blasto-Provider"], calls.at(-1).headers["X-Blasto-Model"]], ["claude", "claude-sonnet"]);
 });
 
 test("global listing and individual routes isolate account, project, workspace and origin", async () => {
