@@ -1139,11 +1139,12 @@ for (const chip of $("filters").children) chip.onclick = () => {
   open(filter === "input" ? "input" : filter === "review" ? "review" : "work");
 };
 $("newTask").onclick = () => {
-  drafting = true;
-  if (!["work", "input", "review"].includes(page)) {
+  // A filtered list would hide the task that this session starts.
+  if (page !== "work" || filter !== "all") {
     filter = "all";
     open("work");
-  } else select("");
+  }
+  select("");
   closeDrawer();
   $("spec").focus();
 };

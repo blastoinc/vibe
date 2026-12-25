@@ -58,7 +58,6 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.doesNotMatch(read("settings.js"), /workspaceProjects\[0\]/);
   assert.match(read("settings.js"), /record\.primary_repo/);
   assert.match(read("settings.js"), /health\(item\.status\)/);
-  assert.match(read("coding.js"), /if \(!\["work", "input", "review"\]\.includes\(page\)\)/);
   assert.equal(t("coding.online", "es"), "En línea");
   assert.equal(t("coding.offline", "es"), "Sin conexión");
   assert.equal(t("coding.stale", "es"), "Sin actualizar");
@@ -564,6 +563,47 @@ test("changes split into files with counts and new line numbers", () => {
     { kind: "hunk", number: 0, text: "" }, { kind: "del", number: 0, text: "x" }, { kind: "add", number: 21, text: "y" }]);
   assert.deepEqual(patchFiles("+a\n-b").map(({ added, removed }) => [added, removed]), [[1, 1]]);
   for (const empty of [undefined, null, ""]) assert.deepEqual(patchFiles(empty), []);
+});
+
+test("changes keep file mode lines, alone or next to an edit", () => {
+  const modes = ["old mode 100644", "new mode 100755"], kept = modes.map(text => ({ kind: "mode", number: 0, text }));
+  const only = ["diff --git a/run.sh b/run.sh", ...modes];
+  assert.deepEqual(patchFiles(only.join("\n")), [{ name: "run.sh", added: 0, removed: 0, lines: kept }]);
+  const edited = [...only, "index 1..2", "--- a/run.sh", "+++ b/run.sh", "@@ -1 +1 @@", "-a", "+b"];
+  assert.deepEqual(patchFiles([...edited, ...only].join("\n")), [
+    { name: "run.sh", added: 1, removed: 1, lines: [...kept, { kind: "del", number: 0, text: "a" }, { kind: "add", number: 1, text: "b" }] },
+    { name: "run.sh", added: 0, removed: 0, lines: kept }]);
+});
+
+test("New session leaves a filtered view so the accepted task stays selected", async () => {
+  const js = read("coding.js"), part = pattern => js.match(pattern)[0];
+  const source = [/const activeStatus = .*\n/, /const doneStatus = .*\n/, /function renderJobs\(\) \{[\s\S]*?\n\}\n/, /function select\(id\) \{[\s\S]*?\n\}\n/,
+    /function open\(name\) \{[\s\S]*?\n\}\n/, /\$\("newTask"\)\.onclick = [\s\S]*?\n\};\n/, /\$\("newSession"\)\.onclick = .*\n/].map(part).join("");
+  const nothing = () => {}, job = (task_id, status) => ({ task_id, status, prompt: task_id });
+  for (const [page, filter] of [["input", "input"], ["review", "review"], ["work", "done"], ["machines", "all"], ["work", "all"]]) {
+    const nodes = {}, focused = [];
+    const $ = id => nodes[id] ??= { value: "", children: [], replaceChildren: nothing, querySelector: () => null,
+      focus() { focused.push(id); }, click() { this.onclick(); } };
+    const old = [job("question", "needs_human"), { ...job("result", "review"), review: {} }, job("finished", "completed")];
+    const context = { $, page, filter, view: "ready", selected: "question", drafting: false, listed: "", shown: old, shownJob: {}, minimal: true,
+      state: { jobs: old }, chatPages: ["work", "input", "review"], checked: new Map(), document: { body: { dataset: {} } }, all: () => [],
+      CSS: { escape: String }, matches: () => true, reviewList: () => context.state.jobs.filter(item => item.review), titleOf: item => item.task_id,
+      groupOf: () => "active", node: nothing, copy: nothing, number: String, option: nothing, c: String, join: nothing, statusText: nothing,
+      routeText: nothing, kindText: nothing, jobRow: nothing, inspect: nothing, selectionChanged: nothing, closeDrawer: nothing,
+      refresh: nothing, run: (control, task) => task() };
+    runInNewContext(source, context);
+    nodes.newSession.click();
+    assert.deepEqual([context.page, context.filter, context.selected, context.drafting], ["work", "all", "", true], page);
+    assert.deepEqual(focused, ["spec"]);
+    context.renderJobs();
+    assert.equal(context.selected, "", "a refresh keeps the draft open");
+    // The task is accepted and selected, then the next refresh arrives.
+    context.state = { jobs: [...old, job("queued", "waiting")] };
+    context.select("queued");
+    context.renderJobs();
+    assert.equal(context.selected, "queued", page + " " + filter);
+    assert.ok(context.shown.some(item => item.task_id === "queued"));
+  }
 });
 
 test("Vibe pages, styles and copy contain no long dashes", () => {

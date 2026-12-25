@@ -214,7 +214,7 @@ pre.minus { background: var(--blasto-danger-bg); color: var(--blasto-danger-text
 .line.add .s { color: var(--blasto-success-text) }
 .line.del { background: var(--blasto-danger-bg) }
 .line.del .s { color: var(--blasto-danger-text) }
-.line.hunk { min-height: 1.65em; background: var(--blasto-surface-alt); color: var(--blasto-muted) }
+.line.hunk, .line.mode { min-height: 1.65em; background: var(--blasto-surface-alt); color: var(--blasto-muted) }
 
 /* Pull request and questions */
 .prcard, #answer:not([hidden]) { padding: 12px 16px; border: 1px solid var(--blasto-line); border-radius: 16px; background: var(--blasto-surface) }
