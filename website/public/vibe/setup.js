@@ -114,6 +114,7 @@ let sso = false;
 let passwordResetUrl = "";
 function show(next) {
   el("loading").hidden = true;
+  el("retry").hidden = true;
   action = next;
   el("workspace").hidden = el("openWorkspace").hidden = el("logout").hidden = true;
   el("auth").hidden = false;
@@ -244,6 +245,7 @@ async function deliveryStatus() {
   }
 }
 async function load() {
+  el("retry").hidden = true;
   const { user, ownerNeeded, help_scope, turnstile_site_key, sso_enabled, sso_logout_url, password_reset_url } = await api("auth/me");
   sso = sso_enabled === true;
   passwordResetUrl = typeof password_reset_url === "string" ? password_reset_url : "";
@@ -279,6 +281,17 @@ async function load() {
   for (const box of el("preferences").querySelectorAll("input")) box.checked = prefs[box.name];
   el("preferences").hidden = false;
 }
+on("retry", async () => {
+  el("retry").hidden = true;
+  el("loading").hidden = false;
+  notice("");
+  try { await load(); }
+  catch (error) {
+    el("loading").hidden = true;
+    el("retry").hidden = false;
+    throw error;
+  }
+});
 on("dismiss", () => refresh(true));
 on("open", () => refresh(false));
 on("refresh", async () => { if (!await refresh()) await deliveryStatus(); });
@@ -315,6 +328,8 @@ else if (links.has("email_verification")) show("verify-email/confirm");
 else if (links.has("invite")) show("signup");
 else load().catch(error => {
   if (!el("workspace").hidden) return notice(error.message);
-  show(action || "login");
-  showAuthFailure(error.message);
+  // Keep the sign-in card hidden until /api/auth/me confirms there is no session.
+  el("loading").hidden = true;
+  notice(error.message);
+  el("retry").hidden = false;
 });

@@ -99,7 +99,7 @@
     },
     {
       "id": "workspace-entry",
-      "rule": "At /, signed-out users see sign-in or signup. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, explicit /?settings=1, Help and account recovery flows accessible. Signed-in setup offers Open Workspace in the header and walkthrough. Workspace links back to /?settings=1. Settings at /vibe/settings.html holds projects and repos, machines, schedules, trust, AI usage, providers, members, appearance and license.",
+      "rule": "At /, a valid session never shows the sign-in card. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. If auth/me cannot confirm the session, keep the sign-in card hidden and offer Retry. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, explicit /?settings=1, Help and account recovery flows accessible. Signed-out users without Core sign-in see sign-in or signup. Signed-in setup offers Open Workspace in the header and walkthrough. Workspace links back to /?settings=1. Settings at /vibe/settings.html holds projects and repos, machines, schedules, trust, AI usage, providers, members, appearance and license.",
       "severity": "must"
     },
     {
@@ -149,7 +149,7 @@
     },
     {
       "id": "core-sso",
-      "rule": "Core sign-in is active only when CORE_SSO_URL is set. Otherwise local accounts are unchanged. Unauthenticated browser visits open Vibe sign-in with Sign in with Blasto Core and Forgot password. Forgot password opens Core recovery at password_reset_url. CORE_SSO_CLIENT_ID defaults to vibe, CORE_SSO_CLIENT_SECRET is a secret and CORE is an optional service binding for server calls. Accept only RS256 tokens from this issuer for this client. Confirm the session and Vibe access by introspection at sign-in and at most every 15 seconds. Refuse with 503 and keep sessions while Core is unavailable. Never fall back to local passwords. Core owners map to owner, vibe:admin to admin, vibe:chat or vibe:code to member and anything else to viewer. Viewers cannot change workspaces, Coding or Trust settings. The session decides the workspace identity, not X-Blasto-User-Id. Link an account by Core subject, then by email, and never relink one that belongs to another subject. Failed browser callbacks return to setup with sso_error so the login banner can show. The Docker image serves the account server with the workspace while CORE_SSO_URL is set. Heartbeat and worker tokens never depend on Core sign-in. Never log passwords, tokens or the client secret.",
+      "rule": "Core sign-in is active only when CORE_SSO_URL is set. Otherwise local accounts are unchanged. A valid Vibe session never shows or flashes Sign in with Blasto Core. Unauthenticated browser visits first try a silent Core check with prompt=none. After explicit sign-out, an sso_error, a Core outage, or a silent check that did not create a session, Vibe shows the sign-in card with Sign in with Blasto Core and Forgot password. Forgot password opens Core recovery at password_reset_url. CORE_SSO_CLIENT_ID defaults to vibe, CORE_SSO_CLIENT_SECRET is a secret and CORE is an optional service binding for server calls. Accept only RS256 tokens from this issuer for this client. Confirm the session and Vibe access by introspection at sign-in and at most every 15 seconds. Refuse with 503 and keep sessions while Core is unavailable. Never fall back to local passwords. Core owners map to owner, vibe:admin to admin, vibe:chat or vibe:code to member and anything else to viewer. Viewers cannot change workspaces, Coding or Trust settings. The session decides the workspace identity, not X-Blasto-User-Id. Link an account by Core subject, then by email, and never relink one that belongs to another subject. Failed browser callbacks return to setup with sso_error so the login banner can show, except login_required from a silent check, which returns to /. The Docker image serves the account server with the workspace while CORE_SSO_URL is set. Heartbeat and worker tokens never depend on Core sign-in. Never log passwords, tokens or the client secret.",
       "severity": "must"
     },
     {
@@ -378,7 +378,7 @@
             "sso_logout_url": { "type": "string" },
             "password_reset_url": { "type": "string", "description": "Core recovery page when Core sign-in manages passwords." }
           },
-          "notes": "sso_login_url, sso_logout_url and password_reset_url are present only when sso_enabled is true. With Core sign-in, user also holds app_role, permissions and read_only. Unauthenticated GET / serves Vibe sign-in."
+          "notes": "sso_login_url, sso_logout_url and password_reset_url are present only when sso_enabled is true. With Core sign-in, user also holds app_role, permissions and read_only. GET / with a valid session serves setup without the sign-in card. Unauthenticated GET / with Core sign-in starts a silent prompt=none check unless sign-out, sso_error or a prior silent attempt requires the sign-in card. When Core sign-in is on and the request host differs from VIBE_URL, GET / and GET /vibe/setup.html redirect to that canonical host before any SSO cookie is set."
         },
         {
           "method": "GET",
@@ -397,7 +397,7 @@
           "method": "GET",
           "path": "/api/auth/sso/login",
           "auth": "none",
-          "notes": "Requires CORE_SSO_URL. Returns 302 to Core /authorize with state, nonce and S256 PKCE and sets a five-minute state cookie."
+          "notes": "Requires CORE_SSO_URL. Returns 302 to Core /authorize with state, nonce and S256 PKCE and sets a five-minute state cookie. prompt=none asks Core for a silent check and sets a ten-minute auto cookie. A click omits prompt and clears the skip cookie from sign-out."
         },
         {
           "method": "GET",
@@ -408,7 +408,7 @@
             "state": { "type": "string", "required": true },
             "error": { "type": "string", "required": false }
           },
-          "notes": "Requires CORE_SSO_URL. Query parameters from Core. Returns 302 to / with the vibe cookie. Browser failures redirect to /?sso_error=CODE. JSON clients get 400 SIGN_IN_FAILED, 403 ACCESS_DENIED, 409 ACCOUNT_CONFLICT or 503 CORE_UNAVAILABLE."
+          "notes": "Requires CORE_SSO_URL. Query parameters from Core. Returns 302 to / with the vibe cookie. Browser login_required from a silent check returns 302 to / without sso_error. Other browser failures redirect to /?sso_error=CODE. JSON clients get 400 SIGN_IN_FAILED, 403 ACCESS_DENIED, 409 ACCOUNT_CONFLICT or 503 CORE_UNAVAILABLE."
         },
         {
           "method": "POST",
@@ -430,7 +430,7 @@
             "ok": { "type": "boolean" },
             "logout_url": { "type": "string" }
           },
-          "notes": "Ends the Vibe session. With CORE_SSO_URL also revokes the Core session, clears the vibe cookie and returns logout_url. Browsers open logout_url to finish global sign-out. Setup and signed-in /vibe/ workspace headers use this route."
+          "notes": "Ends the Vibe session. With CORE_SSO_URL also revokes the Core session, clears the vibe cookie, sets a skip cookie so the next visit shows sign-in, and returns logout_url. Browsers open logout_url to finish global sign-out. Setup and signed-in /vibe/ workspace headers use this route."
         },
         {
           "method": "GET",

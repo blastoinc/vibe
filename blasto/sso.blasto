@@ -43,8 +43,22 @@ export function ssoCookie(input: string): string {
     const secure = yes(m, "/secure") ? "; Secure" : "";
     if (is(m, "/kind", "local")) { return "; Path=/; HttpOnly; SameSite=Strict" + secure; }
     // Lax, because the browser arrives from Core's site right after sign-in.
-    const age = !yes(m, "/set") ? "0" : is(m, "/kind", "state") ? "300" : "604800";
+    // auto lasts ten minutes so a failed silent check cannot loop. skip lasts as long as a session.
+    let age = "0";
+    if (yes(m, "/set")) {
+        if (is(m, "/kind", "state")) { age = "300"; }
+        else if (is(m, "/kind", "auto")) { age = "600"; }
+        else { age = "604800"; }
+    }
     return "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + age + secure;
+}
+
+/// A browser visit to sign-in: keep the page, or try Core once without a click.
+export function ssoVisit(input: string): string {
+    const m = parsed(input);
+    if (yes(m, "/signed_in") || yes(m, "/unavailable") || !yes(m, "/sso")) { return "page"; }
+    if (yes(m, "/error") || yes(m, "/skip") || yes(m, "/attempted")) { return "page"; }
+    return "silent";
 }
 
 /// Core cannot confirm anything now, or this client is not set up there.
@@ -64,6 +78,8 @@ export function ssoCallback(input: string): string {
     const m = parsed(input);
     if (!yes(m, "/state")) { return "SIGN_IN_FAILED"; }
     if (is(m, "/error", "access_denied")) { return "ACCESS_DENIED"; }
+    if (is(m, "/error", "login_required")) { return "SIGN_IN_REQUIRED"; }
+    if (is(m, "/error", "interaction_required")) { return "MFA_REQUIRED"; }
     return yes(m, "/code") ? "" : "SIGN_IN_FAILED";
 }
 

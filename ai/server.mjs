@@ -13,9 +13,9 @@ import { pathToFileURL } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 import { accounts, digest, lifetimes, passwordHash, preferences, secret } from "./accounts.mjs";
 import { catalog, allows, ask, holds, plain, verdict } from "../blasto/facts.mjs";
-import { handleBackchannelLogout, handleCallback, localCookie, logoutUrl, passwordLogin, readOnly, revokeAndLogout, sessionCookie,
-  ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath, ssoSetupError, ssoUser, startLogin, stateCookie,
-  tokenSession } from "./core-sso.mjs";
+import { autoCookie, cookieNamed, handleBackchannelLogout, handleCallback, localCookie, logoutUrl, passwordLogin, readOnly,
+  revokeAndLogout, sessionCookie, skipCookie, ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath, ssoSetupError, ssoUser,
+  startLogin, stateCookie, tokenSession } from "./core-sso.mjs";
 import { databaseSetup, openDatabase } from "./database.mjs";
 import { createMailer } from "./email.mjs";
 
@@ -155,7 +155,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
     let target;
     switch (plain("ssoRoute", req.method + " " + pathname.slice(ssoPath.length))) {
       case "login":
-        target = await startLogin(req, env, base);
+        target = await startLogin(req, env, base, new URL(req.url, base).searchParams.get("prompt") === "none");
         break;
       case "callback":
         // The state works once, also when sign-in fails.
@@ -234,12 +234,13 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
         user.preferred_language = language;
         save();
       }
-      res.setHeader("Set-Cookie", sessionCookie(base, token));
+      res.setHeader("Set-Cookie", [sessionCookie(base, token), skipCookie(base), autoCookie(base)]);
       return { ...ok, user: publicUser(user), token };
     }
     // Works without asking Core, so that people can always sign out.
     if (sso && action === "logout") {
-      res.setHeader("Set-Cookie", sessionCookie(base));
+      // skip stops the next visit from signing the same Core session back in.
+      res.setHeader("Set-Cookie", [sessionCookie(base), skipCookie(base, "1"), autoCookie(base)]);
       return revokeAndLogout(database, session ?? tokenSession(bearer, env), env, base, sendCore);
     }
     if (action === "signup" || action === "login") {
@@ -374,6 +375,29 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
       const url = new URL(req.url, origin);
       const file = setupAssets.get(url.pathname);
       if (req.method === "GET" && file) {
+        if (url.pathname === "/" || url.pathname === "/vibe/setup.html") {
+          if (document) await document.ready();
+          const header = req.headers?.cookie;
+          const token = header?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
+          const session = lookup(state.sessions, token);
+          let user = null, unavailable = false;
+          try {
+            user = sso ? await ssoUser(database, { cookie: token }, env, sendCore) : session && find(session.email);
+          } catch (error) {
+            if (!(error.ssoError && error.code === "CORE_UNAVAILABLE")) throw error;
+            unavailable = true;
+          }
+          const visit = ask("ssoVisit", { sso, signed_in: !!user, unavailable,
+            error: url.searchParams.has("sso_error"), skip: !!cookieNamed(header, "blasto_sso_skip"),
+            attempted: !!cookieNamed(header, "blasto_sso_auto") });
+          if (visit === "silent") {
+            try {
+              const target = await startLogin(req, env, emailOrigin(req), true);
+              res.writeHead(302, { Location: target.location, "Set-Cookie": target.cookies, "Cache-Control": "no-store" });
+              return res.end();
+            } catch { /* Core is unreachable, so the sign-in card stays available. */ }
+          }
+        }
         res.setHeader("Content-Type", file.endsWith(".svg") ? "image/svg+xml" : file.endsWith(".json") ? "application/json" : file.endsWith("js") ? "text/javascript" :
           file.endsWith("css") ? "text/css" : "text/html; charset=utf-8");
         return res.end(await readFile(new URL("../website/public/vibe" + file, import.meta.url)));

@@ -31,7 +31,8 @@ export function publicBase(protocol: string, hostname: string): string {
 }
 
 export function route(path: string, view: string, asset: boolean, method: string, sso: boolean, moved: boolean): string {
-    if (sso && method === "GET" && path === "/api/auth/sso/login" && moved) return "canonical";
+    if (sso && method === "GET" && moved &&
+        (path === "/api/auth/sso/login" || path === "/" || path === "/vibe/setup.html")) return "canonical";
     return account(path, view, asset) ? "account" : "session";
 }
 

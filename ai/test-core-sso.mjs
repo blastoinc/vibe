@@ -149,6 +149,8 @@ test("sign-in uses PKCE, state and nonce and creates a session tied to Core", as
   assert.equal(done.headers.get("location"), "/");
   assert.match(done.cookies[0], /^vibe=[a-f0-9]{64}; Path=\/; HttpOnly; SameSite=Lax;.*Secure$/);
   assert.match(done.cookies[1], /^blasto_sso_state=;.*Max-Age=0/);
+  assert.ok(done.cookies.some(value => /^blasto_sso_auto=;.*Max-Age=0/.test(value)));
+  assert.ok(done.cookies.some(value => /^blasto_sso_skip=;.*Max-Age=0/.test(value)));
   assert.deepEqual(await me({ cookie: session }), { email: "owner@example.org", role: "owner", verified: true,
     app_role: "admin", permissions: roles.admin, read_only: false });
   const saved = state();
@@ -273,6 +275,7 @@ test("sign-out revokes the Core session and returns the global sign-out address"
   const result = await app("/api/auth/logout", { cookie, body: {} });
   assert.deepEqual(result.data, { ok: true, logout_url });
   assert.match(result.cookies[0], /^vibe=;.*Max-Age=0/);
+  assert.ok(result.cookies.some(value => /^blasto_sso_skip=1;.*Max-Age=604800/.test(value)));
   assert.equal(idp.sessions[sid], undefined);
   assert.equal(await me({ cookie }), null);
 
@@ -364,6 +367,12 @@ test("without CORE_SSO_URL the local accounts work as before", async () => {
   await app("/api/auth/sso/login", { status: 401 });
   await workspace("/api/projects");
   assert.equal(idp.calls.length, 0);
+  const start = await app("/", { status: 200, accept: "text/html" });
+  assert.match(start.text, /id="auth"[^>]*hidden/);
+  const local = await app("/api/auth/login", { body: { ...account, mobile: true } });
+  const signed = await app("/", { status: 200, accept: "text/html", cookie: "vibe=" + local.data.token });
+  assert.equal(signed.headers.get("location"), null);
+  assert.match(signed.text, /id="sso" hidden/);
 });
 
 test("discovery tells clients about Core sign-in", async () => {
@@ -380,14 +389,81 @@ test("discovery tells clients about Core sign-in", async () => {
 
 test("unauthenticated visits show Vibe sign-in and password recovery", async () => {
   const { app, signIn } = await setup();
-  const start = await app("/", { status: 200, accept: "text/html" });
-  assert.match(start.text, /id="forgot"/);
-  assert.match(start.text, /data-copy="signup.forgot"/);
+  const start = await app("/", { status: 302, accept: "text/html" });
+  const silent = new URL(start.headers.get("location"));
+  assert.equal(silent.origin + silent.pathname, core + "/authorize");
+  assert.equal(silent.searchParams.get("prompt"), "none");
+  assert.ok(start.cookies.some(value => /^blasto_sso_auto=1;.*Max-Age=600/.test(value)));
   const login = await app("/api/auth/sso/login", { status: 302 });
   assert.ok(login.headers.get("location").startsWith(core + "/authorize?"));
+  assert.equal(new URL(login.headers.get("location")).searchParams.get("prompt"), null);
   const { cookie } = await signIn("dev");
   const home = await app("/", { status: 200, cookie, accept: "text/html" });
+  assert.match(home.text, /id="auth"[^>]*hidden/);
   assert.match(home.text, /id="authAlert"/);
+  assert.doesNotMatch(home.text, /id="auth" class="card"(?! hidden)/);
+});
+
+test("a Core outage keeps a signed-in session and does not start silent sign-in", async () => {
+  const { app, signIn, idp, wait } = await setup();
+  const { cookie } = await signIn("dev");
+  wait(15000);
+  idp.down = true;
+  const home = await app("/", { status: 200, cookie, accept: "text/html" });
+  assert.equal(home.headers.get("location"), null);
+  assert.match(home.text, /id="auth"[^>]*hidden/);
+  assert.match(home.text, /id="retry"/);
+  assert.equal((await app("/api/auth/me", { cookie, status: 503 })).data.code, "CORE_UNAVAILABLE");
+});
+
+test("a signed-in session never starts silent Core sign-in", async () => {
+  const { app, signIn } = await setup();
+  const { cookie } = await signIn("dev");
+  const home = await app("/", { status: 200, cookie, accept: "text/html" });
+  assert.equal(home.headers.get("location"), null);
+  assert.match(home.text, /id="loading"/);
+  assert.match(home.text, /id="sso" hidden/);
+  const page = await app("/vibe/setup.html", { status: 200, cookie, accept: "text/html" });
+  assert.equal(page.headers.get("location"), null);
+});
+
+test("silent Core sign-in falls back to the sign-in card without looping", async () => {
+  const { app, authorize } = await setup();
+  const first = await app("/", { status: 302, accept: "text/html" });
+  const auto = first.cookies.find(value => value.startsWith("blasto_sso_auto=")).split(";")[0];
+  const again = await app("/", { status: 200, accept: "text/html", cookie: auto });
+  assert.match(again.text, /id="forgot"/);
+  assert.match(again.text, /data-copy="sso.button"/);
+  const failed = await app("/?sso_error=ACCESS_DENIED", { status: 200, accept: "text/html" });
+  assert.match(failed.text, /id="ssoOther"/);
+
+  const { query, state } = await authorize("dev");
+  const silent = await app("/api/auth/sso/login?prompt=none", { status: 302 });
+  assert.equal(new URL(silent.headers.get("location")).searchParams.get("prompt"), "none");
+  const silentState = silent.cookies[0].split(";")[0];
+  const silentQuery = Object.fromEntries(new URL(silent.headers.get("location")).searchParams);
+  const refused = await app("/api/auth/sso/callback?error=login_required&state=" + silentQuery.state, {
+    status: 302, cookie: silentState, accept: "text/html" });
+  assert.equal(refused.headers.get("location"), "/");
+  const page = await app("/", { status: 200, accept: "text/html",
+    cookie: refused.cookies.map(value => value.split(";")[0]).join("; ") });
+  assert.match(page.text, /data-copy="signup.forgot"/);
+
+  const denied = await app("/api/auth/sso/callback?error=interaction_required&state=" + query.state, {
+    status: 302, cookie: state, accept: "text/html" });
+  assert.equal(denied.headers.get("location"), "/?sso_error=MFA_REQUIRED");
+});
+
+test("explicit sign-out shows the sign-in card instead of silent Core sign-in", async () => {
+  const { app, signIn } = await setup();
+  const { cookie } = await signIn("dev");
+  const logout = await app("/api/auth/logout", { cookie, body: {} });
+  const skip = logout.cookies.find(value => value.startsWith("blasto_sso_skip=")).split(";")[0];
+  const home = await app("/", { status: 200, accept: "text/html", cookie: skip });
+  assert.match(home.text, /data-copy="sso.button"/);
+  const click = await app("/api/auth/sso/login", { status: 302, cookie: skip });
+  assert.equal(new URL(click.headers.get("location")).searchParams.get("prompt"), null);
+  assert.ok(click.cookies.some(value => /^blasto_sso_skip=;.*Max-Age=0/.test(value)));
 });
 
 test("the cross-app switcher recognizes a Core SSO session", async () => {

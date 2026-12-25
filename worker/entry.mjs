@@ -195,7 +195,7 @@ export class VibeDO extends DurableObject {
       moved: new URL(target).host !== url.host,
     });
     if (route === "canonical") {
-      return new Response(null, { status: 302, headers: { Location: target + path, ...noStore() } });
+      return new Response(null, { status: 302, headers: { Location: target + path + url.search, ...noStore() } });
     }
     if (route === "account") return accountsApp(this.env).fetch(accountRequest(request, target, url.host));
 

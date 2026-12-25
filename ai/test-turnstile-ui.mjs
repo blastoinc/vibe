@@ -123,7 +123,7 @@ function installDom() {
     "forgot", "forgotRow", "choices", "requestInvite",
     "waitlist", "workspace", "identity", "verify", "open", "guide", "steps", "refresh", "dismiss",
     "database", "databaseCurrent", "databaseChoices", "admin", "delivery", "test", "invite",
-    "preferences", "logout", "openWorkspace", "progress", "loading",
+    "preferences", "logout", "openWorkspace", "progress", "loading", "retry",
   ];
   const byId = new Map();
   const documentElement = createNode("html");
@@ -154,12 +154,12 @@ function installDom() {
   };
   for (const id of ids) {
     const tag = ["access", "waitlist", "invite", "preferences"].includes(id) ? "form"
-      : ["login", "signup", "forgot", "submit", "verify", "open", "refresh", "dismiss", "test", "logout"].includes(id) ? "button"
+      : ["login", "signup", "forgot", "submit", "verify", "open", "refresh", "dismiss", "test", "logout", "retry"].includes(id) ? "button"
       : ["auth", "workspace", "guide", "database", "admin"].includes(id) ? "section"
       : id === "forgotRow" ? "p"
       : "div";
     const node = createNode(tag, id);
-    node.hidden = ["auth", "authAlert", "workspace", "logout", "requestInvite", "database", "admin", "sso", "ssoOther"].includes(id);
+    node.hidden = ["auth", "authAlert", "workspace", "logout", "requestInvite", "database", "admin", "sso", "ssoOther", "retry"].includes(id);
     byId.set(id, node);
   }
   const access = byId.get("access");
