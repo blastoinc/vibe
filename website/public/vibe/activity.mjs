@@ -125,9 +125,10 @@ export function patchFiles(patch) {
       if (!line.startsWith("--- /dev/null")) file.name ||= path(line.slice(4));
     } else if (line.startsWith("+++ ") && file) {
       if (!line.startsWith("+++ /dev/null")) file.name = path(line.slice(4));
-    } else if (line.startsWith("rename to ") && file) file.name = line.slice(10);
-    else if (/^(old|new) mode /.test(line) && file) file.lines.push({ kind: "mode", number: 0, text: line });
-    else if (line.startsWith("Binary files ") && file) file.lines.push({ kind: "hunk", number: 0, text: line });
+    } else if (/^(?:(?:old|new) mode|(?:rename|copy) (?:from|to)) /.test(line) && file) {
+      file.name = /^(?:rename|copy) to (.+)/.exec(line)?.[1] ?? file.name;
+      file.lines.push({ kind: "mode", number: 0, text: line });
+    } else if (line.startsWith("Binary files ") && file) file.lines.push({ kind: "hunk", number: 0, text: line });
     else if (mark !== "\\" && (!file || !file.name)) {
       // A fragment without headers still shows its changed lines.
       if (!file) start("");

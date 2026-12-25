@@ -575,6 +575,21 @@ test("changes keep file mode lines, alone or next to an edit", () => {
     { name: "run.sh", added: 0, removed: 0, lines: kept }]);
 });
 
+test("changes keep the source path of renamed and copied files, alone or next to an edit", () => {
+  const moved = verb => [`${verb} from src/old name.js`, `${verb} to lib/new name.js`];
+  const kept = verb => moved(verb).map(text => ({ kind: "mode", number: 0, text }));
+  const only = (verb, score = 100) => ["diff --git a/src/old name.js b/lib/new name.js", `similarity index ${score}%`, ...moved(verb)];
+  for (const verb of ["rename", "copy"]) {
+    const alone = { name: "lib/new name.js", added: 0, removed: 0, lines: kept(verb) };
+    assert.deepEqual(patchFiles(only(verb).join("\n")), [alone]);
+    const edited = [...only(verb, 80), "index 1..2 100644", "--- a/src/old name.js", "+++ b/lib/new name.js", "@@ -1,2 +1,3 @@", " same", "-a", "+b", "+c"];
+    assert.deepEqual(patchFiles([...edited, ...only(verb)].join("\n")), [
+      { name: "lib/new name.js", added: 2, removed: 1, lines: [...kept(verb), { kind: "same", number: 1, text: "same" },
+        { kind: "del", number: 0, text: "a" }, { kind: "add", number: 2, text: "b" }, { kind: "add", number: 3, text: "c" }] },
+      alone]);
+  }
+});
+
 test("New session leaves a filtered view so the accepted task stays selected", async () => {
   const js = read("coding.js"), part = pattern => js.match(pattern)[0];
   const source = [/const activeStatus = .*\n/, /const doneStatus = .*\n/, /function renderJobs\(\) \{[\s\S]*?\n\}\n/, /function select\(id\) \{[\s\S]*?\n\}\n/,
