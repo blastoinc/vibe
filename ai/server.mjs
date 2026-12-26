@@ -18,6 +18,8 @@ import { cookieNamed, handleBackchannelLogout, handleCallback, localCookie, logo
   ssoSetupError, ssoUser, startLogin, stateCookie, tokenSession } from "./core-sso.mjs";
 import { databaseSetup, openDatabase } from "./database.mjs";
 import { createMailer } from "./email.mjs";
+import { accounts as workspaceAccounts, createVibeServer, keepSending } from "./vibe-server.mjs";
+import { fileDocument } from "./coding.mjs";
 
 import { reviewSamples } from "./vibe.mjs";
 import { normalizeLanguage, resolveLanguage } from "../website/public/vibe/languages.mjs";
@@ -457,7 +459,17 @@ async function newPassword(password) {
 
 if (/(^|\/)server\.mjs$/.test(process.argv[1] || "") && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv.includes("--viewer")) {
-    protect(createServer(handleRequest)).listen(3000, "127.0.0.1");
+    const file = process.env.VIBE_STATE || "vibe-state.json";
+    const database = await openDatabase();
+    const server = createVibeServer(file, database ? {
+      document: await database.document("workspace", existsSync(file) ? readFileSync(file, "utf8") : undefined),
+      database: async () => workspaceAccounts({ text: await database.read("accounts") }, Date.now, true),
+      coding: { document: await database.document("coding"), details: await database.document("coding-details") },
+    } : {
+      coding: { document: fileDocument(file.replace(/(\.json)?$/, "-coding.json")),
+        details: fileDocument(file.replace(/(\.json)?$/, "-coding-details.json")) },
+    });
+    protect(keepSending(server)).listen(Number(process.env.PORT || 3000), "127.0.0.1");
   } else {
     const env = { VIBE_OWNER_KEY: secret(), ...process.env };
     const file = env.VIBE_DB || ".vibe.json";

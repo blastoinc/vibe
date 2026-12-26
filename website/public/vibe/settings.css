@@ -60,6 +60,13 @@ body.settings-app > :where(main, h1, p, details, section, output, footer) {
 .pcard .sub, .mini span { font-size: 12.5px; color: var(--studio-muted); }
 .sect { margin-top: 18px; overflow: hidden; }
 .sect h3, .danger h3 { font-size: 14.5px; margin: 0; padding: 14px 18px; border-bottom: 1px solid var(--studio-line); }
+#projectActivity { margin-top: 14px; }
+#projectActivity .row, #projectActivity form { padding: 12px 18px; }
+#projectActivity h3 { border-bottom: 0; padding: 0; }
+#activityFeed { padding: 0 18px 14px; }
+#activityFeed .entry { padding: 10px 0; border-top: 1px solid var(--studio-line); }
+#activityFeed .entry:first-child { border-top: 0; }
+#activityFeed .bot { color: var(--studio-acc); }
 .row, .heading, .form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
 .grid > article, .mini { padding: 14px 16px; }

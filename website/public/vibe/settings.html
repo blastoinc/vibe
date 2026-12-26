@@ -75,6 +75,14 @@
         </form>
         <label class="row"><input type="checkbox" id="showArchived"> <span data-copy="workspace.showArchived"></span></label>
         <div id="workspaceProjects"></div>
+        <section id="projectActivity" hidden>
+          <div class="row"><h3 id="activityTitle" data-copy="workspace.activity"></h3><label><input type="checkbox" id="markedActivity"> <span data-copy="workspace.marked"></span></label></div>
+          <form id="postActivity" class="row">
+            <input name="message" data-placeholder="workspace.update" data-aria-label="workspace.update" required>
+            <button class="primary" data-copy="workspace.post"></button>
+          </form>
+          <div id="activityFeed" aria-live="polite"></div>
+        </section>
       </div>
       <div class="danger">
         <h3 data-copy="settings.danger"></h3>

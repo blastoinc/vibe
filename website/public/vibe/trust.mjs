@@ -2,6 +2,7 @@ import { action } from "./ui.mjs";
 import { t } from "./i18n.mjs";
 import { browserLanguage, localeFor } from "./languages.mjs";
 import { formatDateTime } from "./datetime.mjs";
+import { defaultCoreHome } from "./core-home.mjs";
 
 const language = browserLanguage();
 const label = (key, values) => t("trust." + key, language, values);
@@ -115,12 +116,12 @@ export async function mountTrust(info) {
   if (flags?.api_version !== "v1" || flags.base !== "/api/trust" || refresh) return;
   if (!["kill_switch", "approvals"].some(k => flags[k])) return;
   document.querySelector("#guide")?.append(node("p", label("setup")));
-  let home = "https://core.blasto.dev";
+  let home = defaultCoreHome();
   try {
     const data = await fetch("/api/app-switcher", { cache: "no-store" }).then(response => response.json());
     const url = data.switcher?.entitled_apps?.find(app => app.id === "core")?.web_url;
     if (typeof url === "string" && /^https?:\/\//.test(url)) home = url.replace(/\/$/, "");
-  } catch { /* Keep the public Core address. */ }
+  } catch { /* Keep the Core address for this host. */ }
   const entry = node("a", label("title"));
   entry.href = home + "/";
   entry.id = "trust-entry";

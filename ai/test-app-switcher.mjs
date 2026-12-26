@@ -5,6 +5,7 @@ import { accounts, digest } from "./accounts.mjs";
 import { candidates, origin, payload, serveSwitcher, siblingDomain, siblingOrigin, switcherAssets } from "./app-switcher.mjs";
 import "../website/public/vibe/blasto-ui.js";
 import { defaultApps, describe, iconSrc, matches, mountSignOut, move, resolveApps } from "../website/public/vibe/app-switcher.mjs";
+import { defaultCoreHome } from "../website/public/vibe/core-home.mjs";
 import { t as copy } from "../website/public/vibe/i18n.mjs";
 import { openPage, settle } from "./test-dom.mjs";
 import { createVibe, handleRequest } from "./server.mjs";
@@ -170,6 +171,9 @@ test("browser fallbacks list all six apps for the page's environment", () => {
   assert.deepEqual(defaultApps("vibe.blasto.dev", "https://vibe.blasto.dev").map(app => app.id), ids);
   assert.deepEqual(urls("vibe.blasto.dev", "https://vibe.blasto.dev"), production);
   assert.deepEqual(urls("vibe.dev.blasto.dev", "https://vibe.dev.blasto.dev"), development);
+  assert.equal(defaultCoreHome("vibe.blasto.dev"), "https://core.blasto.dev");
+  assert.equal(defaultCoreHome("vibe.dev.blasto.dev"), "https://core.dev.blasto.dev");
+  assert.equal(defaultCoreHome("localhost"), "https://core.blasto.dev");
   // Elsewhere Vibe stays on this server.
   assert.deepEqual(urls("localhost", "http://localhost:8787"), production.with(2, "http://localhost:8787"));
   assert.deepEqual(urls("notblasto.dev", "https://notblasto.dev"), production.with(2, "https://notblasto.dev"));

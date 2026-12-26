@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 33,
+  "revision": 34,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -99,7 +99,7 @@
     },
     {
       "id": "workspace-entry",
-      "rule": "At /, a valid session never shows the sign-in card. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. If auth/me cannot confirm the session, keep the sign-in card hidden and offer Retry. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, Help and account recovery flows accessible. Signed-out users without Core sign-in see sign-in or signup. Signed-in setup offers Open Workspace in the header and walkthrough. A signed-in visit to /?settings=1 opens Settings Setup. /vibe/index.html opens Settings Projects and repos. A signed-out page visit redirects to /?next=PATH, or to / when there is nothing to return to. Blasto returnPath accepts only a plain path below /vibe/ with the optional parameters project, locale and preferred_language, up to 512 characters, and refuses other sites, schemes, encoded or parent paths and unknown parameters. The browser follows only the return_path the server answers, also when setup is incomplete. Settings at /vibe/settings.html holds projects and repos, members, setup, appearance and license, and links machines, AI keys, usage, schedules and Trust to Blasto Core.",
+      "rule": "At /, a valid session never shows the sign-in card. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. If auth/me cannot confirm the session, keep the sign-in card hidden and offer Retry. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, Help and account recovery flows accessible. Signed-out users without Core sign-in see sign-in or signup. Signed-in setup offers Open Workspace in the header and walkthrough. A signed-in visit to /?settings=1 opens Settings Setup. /vibe/index.html opens Settings Projects and repos, including each project's activity, bot updates and marks. Settings Core links use the app-switcher Core address, or the Core address for this host. Settings Setup hides the local invite form when Core sign-in is on. A signed-out page visit redirects to /?next=PATH, or to / when there is nothing to return to. Blasto returnPath accepts only a plain path below /vibe/ with the optional parameters project, locale and preferred_language, up to 512 characters, and refuses other sites, schemes, encoded or parent paths and unknown parameters. The browser follows only the return_path the server answers, also when setup is incomplete. Settings at /vibe/settings.html holds projects and repos, members, setup, appearance and license, and links machines, AI keys, usage, schedules and Trust to Blasto Core.",
       "severity": "must"
     },
     {
@@ -234,7 +234,7 @@
     },
     {
       "id": "attributed-bot-activity",
-      "rule": "Bots post activity and mark or tag items and milestones only within their tenant and granted scopes; each is attributed server-side and shown in web, vibe-mobile and bots-mobile.",
+      "rule": "Bots post activity and mark or tag items and milestones only within their tenant and granted scopes; each is attributed server-side and shown in web Settings Projects, vibe-mobile and bots-mobile.",
       "severity": "must"
     },
     {
@@ -920,7 +920,7 @@
         {"method": "POST", "path": "/api/auth/reset-password", "auth": "bearer_or_session", "request_fields": {"password": {"type": "string", "required": true}, "token": {"type": "string", "required": true}, "cf-turnstile-response": {"type": "string", "required": false}}, "notes": "Implemented. Sets a new password from a reset token. When Turnstile is enabled, cf-turnstile-response is required and verified first."},
         {"method": "POST", "path": "/api/auth/verify-email/request", "auth": "bearer_or_session", "notes": "Implemented. Sends an email verification message."},
         {"method": "POST", "path": "/api/auth/verify-email/confirm", "auth": "bearer_or_session", "notes": "Implemented. Confirms an email verification token."},
-        {"method": "POST", "path": "/api/invites", "auth": "bearer_or_session", "notes": "Implemented. Creates an invite."},
+        {"method": "POST", "path": "/api/invites", "auth": "bearer_or_session", "notes": "Implemented. Creates an invite. With CORE_SSO_URL set this returns 403 MANAGED_BY_CORE, and Settings Setup hides the local invite form."},
         {"method": "GET", "path": "/api/vibe/capabilities", "auth": "bearer_or_session", "notes": "Implemented. Same discovery as GET /api/capabilities."},
         {"method": "GET", "path": "/api/vibe/projects", "auth": "bearer_or_session", "notes": "Implemented. Lists projects shared with the caller."},
         {"method": "POST", "path": "/api/vibe/projects", "auth": "bearer_or_session", "request_fields": {"name": {"type": "string", "required": true}, "slug": {"type": "string", "required": false}, "description": {"type": "string", "required": false}, "status": {"type": "string", "required": false}, "parent_id": {"type": "string", "required": false}, "origin": {"type": "string", "required": false}, "bot_id": {"type": "string", "required": false}, "thread_id": {"type": "string", "required": false}}, "response_fields": {"project": {"type": "object"}}, "notes": "Implemented. Creates a shared project and returns 201. parent_id makes it a subproject. origin is vibe or bots."},
@@ -1604,7 +1604,7 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Lists the project's activity updates, each attributed to its author and identified as human or bot. Shown in web, vibe-mobile and bots-mobile."
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Lists the project's activity updates, each attributed to its author and identified as human or bot. Shown in web Settings Projects, vibe-mobile and bots-mobile."
         },
         {
           "method": "POST",
@@ -1700,7 +1700,7 @@
         {"method": "POST", "path": "/api/email/test", "auth": "bearer_or_session", "notes": "Implemented. Sends a test email."},
         {"method": "DELETE", "path": "/api/projects/{id}", "auth": "bearer_or_session", "response_fields": {"ok": {"type": "boolean"}, "project_id": {"type": "string"}}, "notes": "Implemented. Admin only. Permanently removes a workspace project."},
         {"method": "DELETE", "path": "/api/projects/{id}/shares/{userId}", "auth": "bearer_or_session", "notes": "Implemented. Removes a project share."},
-        {"method": "PATCH", "path": "/api/projects/{id}/activity/{activityId}/mark", "auth": "bearer_or_session", "notes": "Implemented. Marks or unmarks an activity entry."}
+        {"method": "PATCH", "path": "/api/projects/{id}/activity/{activityId}/mark", "auth": "bearer_or_session", "notes": "Implemented. Marks or unmarks an activity entry. Settings Projects shows the mark."}
       ]
     },
     {

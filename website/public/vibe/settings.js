@@ -4,6 +4,7 @@ import { formatDate, formatDateTime } from "./datetime.mjs";
 import { t, translatedValue, showSuspension } from "./i18n.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
 import { enhanceRepoInput, mountRepoPickers } from "./repo-picker.mjs";
+import { defaultCoreHome } from "./core-home.mjs";
 
 const locale = browserLanguage();
 const label = (key, values) => t("license." + key, locale, values);
@@ -131,6 +132,8 @@ async function coding(path, body, method = body ? "POST" : "GET") {
 let currentProject = "default";
 let projects = [], starters = [];
 let workspaceProjects = [];
+let workspaceCurrent;
+let activityRevision = 0;
 
 function card(title, sub, extra) {
   const article = document.createElement("article");
@@ -273,8 +276,8 @@ async function coreHome() {
     const data = await fetch("/api/app-switcher", { cache: "no-store" }).then(response => response.json());
     const url = data.switcher?.entitled_apps?.find(app => app.id === "core")?.web_url;
     if (typeof url === "string" && /^https?:\/\//.test(url)) return url.replace(/\/$/, "");
-  } catch { /* Keep the public Core address. */ }
-  return "https://core.blasto.dev";
+  } catch { /* Keep the Core address for this host. */ }
+  return defaultCoreHome();
 }
 
 async function linkCore() {
@@ -295,13 +298,86 @@ async function workspaceApi(path = "", method = "GET", body) {
   return data;
 }
 
-async function loadWorkspace() {
+function activityRole(role) {
+  return ["collaborator", "editor"].includes(role) ? copy("workspace." + role)
+    : ["admin", "viewer"].includes(role) ? copy("setup.role." + role) : role;
+}
+
+async function showActivity(project) {
+  workspaceCurrent = project;
+  const section = document.querySelector("#projectActivity");
+  section.hidden = !project;
+  if (!project) return;
+  document.querySelector("#activityTitle").textContent = project.name + " · " + copy("workspace.activity");
+  const archived = Boolean(project.archived_at);
+  document.querySelector("#postActivity").hidden = archived || project.role === "viewer";
+  const version = ++activityRevision;
+  const path = "/" + encodeURIComponent(project.id);
+  const filter = document.querySelector("#markedActivity").checked ? "?marked=true" : "";
+  const feed = document.querySelector("#activityFeed");
+  feed.textContent = copy("ui.loading");
+  const { activity } = await workspaceApi(path + "/activity" + filter);
+  if (activityRevision !== version) return;
+  feed.replaceChildren();
+  if (!activity.length) {
+    feed.textContent = copy("workspace.noActivity");
+    return;
+  }
+  for (const entry of activity) {
+    const node = document.createElement("div");
+    node.className = "entry";
+    const bot = entry.author?.kind === "bot";
+    const kind = document.createElement("span");
+    kind.className = bot ? "bot" : "human";
+    kind.textContent = bot ? "◆ " + copy("workspace.bot") : copy("workspace.human");
+    const author = document.createElement("strong");
+    author.textContent = entry.author?.name || "";
+    const when = document.createElement("small");
+    when.textContent = formatDateTime(entry.created_at, locale);
+    const message = document.createElement("p");
+    message.textContent = entry.message;
+    node.append(kind, author, " · " + (entry.kind || "") + " · ", when, message);
+    if (entry.marked) {
+      const mark = document.createElement("strong");
+      mark.textContent = "★ " + (entry.mark_label || copy("workspace.star"));
+      node.append(mark);
+    }
+    if (!archived && project.role !== "viewer") {
+      const row = document.createElement("div");
+      row.className = "row";
+      const label = document.createElement("input");
+      label.placeholder = copy("workspace.label");
+      label.setAttribute("aria-label", label.placeholder);
+      if (!entry.marked) row.append(label);
+      const mark = document.createElement("button");
+      mark.type = "button";
+      mark.textContent = copy(entry.marked ? "workspace.unmark" : "workspace.mark");
+      mark.onclick = async () => {
+        try {
+          await workspaceApi(path + "/activity/" + encodeURIComponent(entry.id) + "/mark", "PATCH",
+            { marked: !entry.marked, mark_label: label.value.trim() });
+          await showActivity(workspaceCurrent);
+        } catch (error) { errorBox.textContent = error.message; }
+      };
+      row.append(mark);
+      node.append(row);
+    }
+    feed.append(node);
+  }
+}
+
+async function loadWorkspace(preferred) {
   const archived = document.querySelector("#showArchived").checked;
   const data = await workspaceApi(archived ? "?include_archived=1" : "");
   workspaceProjects = data.projects || [];
   document.querySelector("#workspaceProjects").replaceChildren(...workspaceProjects.map(item => {
     const extra = document.createElement("div");
     extra.className = "row";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = copy("workspace.activity");
+    open.onclick = () => showActivity(item).catch(error => { errorBox.textContent = error.message; });
+    extra.append(open);
     if (item.role === "admin") {
       const archive = document.createElement("button");
       archive.type = "button";
@@ -309,12 +385,12 @@ async function loadWorkspace() {
       archive.onclick = async () => {
         try {
           await workspaceApi("/" + encodeURIComponent(item.id) + (item.archived_at ? "/unarchive" : "/archive"), "POST", {});
-          await loadWorkspace();
+          await loadWorkspace(item.id);
         } catch (error) { errorBox.textContent = error.message; }
       };
       extra.append(archive);
     }
-    return card(item.name, [item.repo, item.role, item.archived_at && copy("workspace.archived")].filter(Boolean).join(" · "), extra);
+    return card(item.name, [item.repo, activityRole(item.role), item.archived_at && copy("workspace.archived")].filter(Boolean).join(" · "), extra);
   }));
   const select = document.querySelector("#deleteWorkspace");
   const chosen = select.value;
@@ -350,17 +426,30 @@ async function loadWorkspace() {
     } catch { /* Skip projects the account cannot list. */ }
   }
   document.querySelector("#memberList").replaceChildren(...(members.length ? members : [card(copy("settings.no_members"), "")]));
+  const selected = preferred || new URLSearchParams(location.search).get("project") || workspaceCurrent?.id;
+  await showActivity(workspaceProjects.find(item => item.id === selected) ?? workspaceProjects.at(0));
 }
 
 document.querySelector("#showArchived").onchange = () => loadWorkspace().catch(error => { errorBox.textContent = error.message; });
+document.querySelector("#markedActivity").onchange = () => showActivity(workspaceCurrent).catch(error => { errorBox.textContent = error.message; });
+document.querySelector("#postActivity").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  if (!workspaceCurrent) return;
+  try {
+    await workspaceApi("/" + encodeURIComponent(workspaceCurrent.id) + "/activity", "POST", { message: form.message.value });
+    form.reset();
+    await showActivity(workspaceCurrent);
+  } catch (error) { errorBox.textContent = error.message; }
+};
 
 document.querySelector("#createWorkspace").onsubmit = async event => {
   event.preventDefault();
   const form = event.target;
   try {
-    await workspaceApi("", "POST", { name: form.name.value, repo: form.repo.value || undefined });
+    const created = await workspaceApi("", "POST", { name: form.name.value, repo: form.repo.value || undefined });
     form.reset();
-    await loadWorkspace();
+    await loadWorkspace(created.project?.id);
   } catch (error) { errorBox.textContent = error.message; }
 };
 
@@ -389,6 +478,7 @@ async function loadSetup() {
   const me = await setupApi("auth/me");
   const admin = ["owner", "admin"].includes(me.user?.role);
   document.querySelector("#setupAdmin").hidden = !admin;
+  document.querySelector("#inviteMember").hidden = me.sso_enabled === true;
   if (admin) {
     try {
       const status = await setupApi("email/status");

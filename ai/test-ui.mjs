@@ -61,6 +61,17 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.doesNotMatch(read("settings.js"), /workspaceProjects\[0\]/);
   assert.match(read("settings.js"), /record\.primary_repo/);
   assert.match(read("settings.js"), /linkCore/);
+  assert.match(read("settings.html"), /id="projectActivity"/);
+  assert.match(read("settings.html"), /id="markedActivity"/);
+  assert.match(read("settings.html"), /id="postActivity"/);
+  assert.match(read("settings.js"), /\/activity/);
+  assert.match(read("settings.js"), /marked=true/);
+  assert.match(read("settings.js"), /inviteMember"\)\.hidden = me\.sso_enabled === true/);
+  assert.match(read("settings.js"), /defaultCoreHome/);
+  assert.match(read("trust.mjs"), /defaultCoreHome/);
+  assert.doesNotMatch(read("settings.js"), /https:\/\/core\.blasto\.dev/);
+  assert.doesNotMatch(read("trust.mjs"), /https:\/\/core\.blasto\.dev/);
+  assert.match(readFileSync(new URL("./server.mjs", import.meta.url), "utf8"), /--viewer[\s\S]*createVibeServer/);
   assert.equal(t("coding.online", "es"), "En línea");
   assert.equal(t("coding.offline", "es"), "Sin conexión");
   assert.equal(t("coding.stale", "es"), "Sin actualizar");
