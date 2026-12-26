@@ -1,5 +1,5 @@
 // Passwords and keys that a project needs from other services. Blasto Core keeps the values; these rules name them and say who may change one.
-import { parsed, text, units, is, item, digits, lower, trimmed, isText, filled, listHas, quoted } from "./facts.blasto";
+import { parsed, given, yes, text, amount, units, is, isList, item, digits, lower, trimmed, isText, filled, listHas, quoted } from "./facts.blasto";
 
 /// Words that say nothing about a key, in the supported languages. They stay out of its name.
 export function keyFillers(): string { return " the my our your a an for of to and el la los las mi mis su sus de del para y un una "; }
@@ -7,8 +7,10 @@ export function keyFillers(): string { return " the my our your a an for of to a
 /// The variable that holds a key: APP_ and up to six plain words of its label, for example APP_STRIPE_KEY.
 /// The prefix keeps it apart from names that computers and AI tools read for themselves, such as PATH or OPENAI_API_KEY.
 /// The host removes accents first. A taken name gets a number.
+/// Nothing means that the names in use could not be checked.
 export function keyName(input: string): string {
     const m = parsed(input);
+    if (given(m, "/taken") && !isList(m, "/taken")) { return ""; }
     const allowed = lower() + digits();
     const label = text(m, "/label").toLowerCase();
     let plain = "";
@@ -34,10 +36,11 @@ export function keyName(input: string): string {
     return "";
 }
 
-/// What the user sent for a key, or false. A new key needs a label and a value, a replacement only the value.
+/// Whether a key can be saved. A new one needs a label and a value, a replacement only the value.
+/// The value itself never enters this program. The host reports whether it is text, whether it is blank and its length.
 export function keyRequest(input: string): boolean {
     const m = parsed(input);
-    if (!isText(m, "/value") || !filled(m, "/value") || units(m, "/value") > 20000) { return false; }
+    if (!yes(m, "/typed") || yes(m, "/blank") || amount(m, "/size", 20001.0) > 20000.0) { return false; }
     return is(m, "/action", "replace") || isText(m, "/label") && filled(m, "/label") && text(m, "/label").chars() <= 80;
 }
 

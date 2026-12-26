@@ -32,6 +32,12 @@ test("a new key gets a name of its own for this project only, and no answer repe
   assert.deepEqual(await ask({ method: "POST", body: { label: " Stripe ", value: secret } }), { name: "APP_STRIPE_2" });
   assert.deepEqual(writes(), [["POST", "connections", { provider: "custom", name: "APP_STRIPE_2", value: secret, account_label: "Stripe", projects: ["shop"] }]]);
   assert.equal((await ask({ method: "POST", body: { label: "Contraseña del panel", value: "x" } })).name, "APP_CONTRASENA_PANEL");
+  // However many keys an account has, a name that is in use is never used again.
+  const many = Array.from({ length: 700 }, (_, index) => ({ provider: "custom", env_vars: ["OTHER_" + index], projects: ["*"] }));
+  const crowded = async names => projectKeys({ scope: "shop", method: "POST", body: { label: "Stripe", value: "x" }, fail: code => Object.assign(Error(code), { code }),
+    call: async () => ({ connections: [...many, ...names.map(name => ({ provider: "custom", env_vars: [name], projects: ["*"] }))] }) });
+  assert.equal((await crowded(["APP_STRIPE"])).name, "APP_STRIPE_2");
+  await assert.rejects(crowded(Array.from({ length: 700 }, (_, index) => "APP_STRIPE_" + index)), { code: "conflict" });
   for (const body of [{ value: "x" }, { label: "A", value: " " }, { label: "A" }, { label: 1, value: "x" }]) {
     await assert.rejects(ask({ method: "POST", body }), { code: "invalid_request" });
   }
