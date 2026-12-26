@@ -249,6 +249,19 @@ test("clear epochs and version-first merges prevent resurrection in both scopes"
   }
 });
 
+test("rows of one snapshot that match each other settle in order", () => {
+  const store = new SystemContextStore();
+  const row = (id, content, version, fields) => ({ ...legacy, id, content, version, ...fields });
+  store.sync({ entries: [row("a", "One", 1), row("b", "Two", 1)] }, { remote: true });
+  const result = store.sync({ entries: [
+    row("a", "Three", 2), row("a", "Four", 4), row("a", "Late", 3),
+    row("c", "four", 5), row("d", "One", 1), row("e", " ONE ", 2, { active: false }), row("b", "Two", 1),
+  ] }, { remote: true });
+  assert.deepEqual(result.entries.map(({ id, content, version, active }) => [id, content, version, active]),
+    [["a", "four", 5, true], ["b", "Two", 1, true], ["d", " ONE ", 2, false]]);
+  assert.equal(result.merged_count, 2);
+});
+
 test("same-state ties, reserved ids, source list and optional fields", async t => {
   const store = new SystemContextStore();
   const call = await api(t, store);

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { accounts, digest } from "./accounts.mjs";
 import { createVibeServer as standalone } from "./idea-generator.mjs";
+import { SystemContextStore } from "./system-context.mjs";
 import { createVibeServer as hosted } from "./vibe-server.mjs";
 import { zip } from "./zip-fixture.test-helper.mjs";
 
@@ -328,4 +329,80 @@ test("edited company contacts are removed and forgotten exports stay opt-in and 
   assert.deepEqual(contents(await api("member", "/export?include_inactive=true")), []);
   assert.equal((await api("owner", "/export?scope=all&include_forgotten=true&format=markdown")).markdown,
     "- [global, convention] " + text);
+});
+
+test("a preview stays spent when its removal is not saved after the memory was", async t => {
+  const saved = new Map();
+  let failing = "";
+  // A database that saves each document on flush. The named document is refused.
+  const openDocument = name => {
+    let next;
+    return { get text() { return saved.get(name); }, onRestore() {}, async ready() {},
+      write(text) { next = text; },
+      async flush() {
+        if (next === undefined) return;
+        if (failing && name.startsWith(failing)) throw new Error("Stopped");
+        saved.set(name, next);
+        next = undefined;
+      } };
+  };
+  const start = async () => {
+    const store = new SystemContextStore({ openDocument, actor: { sub: "lee", role: "member" } });
+    await Promise.all([store.global.ready(), store.personal().ready()]);
+    return store;
+  };
+  const first = await start();
+  const { preview_id } = await first.importPreview({ text: "I prefer green\nI love skiing" });
+  const request = { preview_id, items: [0], sync: false };
+
+  // The memory write fails. Nothing was imported, so the same preview still works after a restart.
+  failing = "system-context:";
+  await assert.rejects(first.importCommit(request), /Stopped/);
+  failing = "memory-import";
+  const second = await start();
+  assert.equal((await second.importCommit(request)).imported_count, 1);
+  const [name] = [...saved.keys()].filter(key => key.startsWith("memory-import"));
+  assert.ok(JSON.parse(saved.get(name))[preview_id], "the removal was not saved");
+
+  const third = await start();
+  const [row] = third.list().entries;
+  await third.update(row.id, {}, true);
+  await assert.rejects(third.importCommit({ ...request, items: [0, 1] }), { code: "not_found" });
+  assert.deepEqual(third.list().entries, []);
+  assert.doesNotMatch(JSON.stringify(third.list({ include_inactive: true })), /"imports"/);
+
+  // Markers leave with the next import after their preview has expired.
+  third.personal().state.imports.old = Date.now() - 1;
+  failing = "";
+  const later = await third.importPreview({ text: "Keep a journal" });
+  await third.importCommit({ ...request, preview_id: later.preview_id });
+  assert.deepEqual(Object.keys(third.personal().state.imports).sort(), [preview_id, later.preview_id].sort());
+});
+
+test("a large import, sync and clear share a few runs of the rules", async t => {
+  const store = new SystemContextStore();
+  const run = t.mock.method(WebAssembly, "Instance", WebAssembly.Instance);
+  const count = async work => {
+    const before = run.mock.callCount();
+    const result = await work();
+    assert.ok(run.mock.callCount() - before < 60, "runs: " + (run.mock.callCount() - before));
+    return result;
+  };
+  const text = Array.from({ length: 2000 }, (_, i) => "I prefer option " + i).join("\n");
+  const result = await count(() => store.importPreview({ text }));
+  assert.equal(result.counts.new, 2000);
+  assert.equal(result.items[1999].category, "preference");
+  // Two edits of different items to the same text become one memory. Repeated selections count once.
+  const items = [...result.items.map(item => item.index), 0, 1, { index: 5000 }];
+  items[7] = { index: 7, content: "i PREFER  option 8" };
+  const saved = await count(() => store.importCommit({ preview_id: result.preview_id, items }));
+  assert.deepEqual([saved.imported_count, saved.merged_count, saved.skipped_count], [1999, 1, 3]);
+  const { entries } = store.list();
+  assert.equal(entries.length, 1999);
+  assert.equal(new Set(entries.map(row => row.id)).size, 1999);
+  const peer = new SystemContextStore();
+  assert.equal((await count(() => peer.sync({ entries }, { remote: true }))).merged_count, 1999);
+  assert.equal((await count(() => peer.sync({ entries }, { remote: true }))).merged_count, 0);
+  assert.equal((await count(() => store.clear({ confirm: "CLEAR" }))).cleared_count, 1999);
+  assert.deepEqual(store.list().entries, []);
 });

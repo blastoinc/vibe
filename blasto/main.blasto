@@ -952,6 +952,8 @@ test(contextVisible(sample("active=true|matches=true|status=suggested|suggested=
 test(contextVisible(sample("active=true|matches=true|status=suggested|suggested=true|admin=true")) === true);
 test(contextEach(JSON.stringify(["contextVisible", sample("active=true|matches=true"), sample("matches=true"), "{}"])) === `["true","false","false"]`);
 test(contextEach(`["contextVisible"]`) === "[]");
+test(contextEach(`["contextImportSelected","{}","{}"]`) === `["false","false"]`);
+test(contextEach(`["contextEntry","{}"]`) === `["Provide a non-empty id."]`);
 test(contextEach(`["unknown","{}"]`) === `[""]`);
 test(systemContextRoute(sample("method=PATCH|path=/api/context/system/notes%2Fone|id=notes/one")) === routeStep("update", "notes/one"));
 test(systemContextRoute(sample("method=POST|path=/api/context/system/notes%2Fone/pin|id=notes/one")) === routeStep("pin", "notes/one"));

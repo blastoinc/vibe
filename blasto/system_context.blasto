@@ -255,6 +255,20 @@ export function contextPeer(input: string): boolean {
     return yes(m, "/parses") && (value.startsWith("http://") || value.startsWith("https://")) && !hasAny(value, "?#");
 }
 
+export function contextRule(rule: string, row: string): string {
+    return match (rule) {
+        "contextVisible" => `${contextVisible(row)}`,
+        "contextEntry" => contextEntry(row),
+        "contextFlags" => contextFlags(row),
+        "contextNewer" => `${contextNewer(row)}`,
+        "contextEdit" => contextEdit(row),
+        "contextImportCategory" => contextImportCategory(row),
+        "contextImportReview" => contextImportReview(row),
+        "contextImportSelected" => `${contextImportSelected(row)}`,
+        _ => ""
+    };
+}
+
 /// One rule applied to many rows in a single run of the program. The first item names the rule.
 /// Each other item is the evidence of one row. Answers keep the order of the rows.
 export function contextEach(input: string): string {
@@ -263,7 +277,7 @@ export function contextEach(input: string): string {
     const rule = rows[0] ?? "";
     for (let i: u32 = 1; i < rows.length; i++) {
         const row = rows[i] ?? "{}";
-        answers.push(rule === "contextVisible" ? `${contextVisible(row)}` : "");
+        answers.push(contextRule(rule, row));
     }
     return JSON.stringify(answers);
 }
