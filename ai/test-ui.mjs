@@ -50,14 +50,14 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("settings.html"), /data-section="setup"/);
   assert.match(read("settings.html"), /data-section="appearance"/);
   assert.match(read("settings.html"), /data-section="license"/);
-  assert.doesNotMatch(read("settings.html"), /data-section="machines"|data-section="schedules"|data-section="trust"|data-section="usage"|data-section="keys"|data-section="chat"/);
-  assert.match(read("settings.html"), /id="coreMachines"/);
-  assert.match(read("settings.html"), /id="addMachine" href="https:\/\/blasto\.dev\/node\/#add-machine" data-copy="settings\.add_machine"/);
-  assert.match(read("settings.html"), /id="coreMachines"[^\n]*\n[^\n]*id="addMachine"/);
+  assert.doesNotMatch(read("settings.html"), /id="coreMachines"|data-section="schedules"|data-section="trust"|data-section="usage"|data-section="keys"|data-section="chat"/);
+  assert.match(read("settings.html"), /data-section="machines"/);
+  assert.doesNotMatch(read("settings.html") + read("settings.js"), /coreUsage|coreTrust/);
+  assert.doesNotMatch(read("settings.html") + read("settings.js") + read("coding.js"), /archiveProject|vibe\.coding\.archived/);
+  assert.match(read("settings.html"), /data-section="machines"[^\n]*\n[^\n]*id="nodeSetup" href="https:\/\/blasto\.dev\/node\/#add-machine" data-copy="settings\.add_machine"/);
+  assert.match(read("settings.html"), /<details class="core-disclosure">[\s\S]*id="coreKeys"[\s\S]*id="coreSchedules"[\s\S]*?<\/details>/);
   assert.equal(t("settings.add_machine", "en"), "Add machine · Blasto Node setup");
   assert.equal(t("settings.add_machine", "es"), "Añadir máquina · Configurar Blasto Node");
-  assert.match(read("settings.html"), /id="coreTrust"/);
-  assert.match(read("settings.html"), /id="archiveProject"/);
   assert.match(read("settings.html"), /id="deleteProject"/);
   assert.match(read("settings.html"), /id="deleteWorkspace"/);
   assert.match(read("settings.js"), /guardedFetch/);
@@ -286,14 +286,14 @@ test("coding sessions can be archived, restored and deleted with confirmation", 
   assert.match(server, /includeArchived/);
 });
 
-test("coding keeps one session list and leaves machines to Blasto Core", () => {
+test("coding keeps one session list and leaves machines to Settings", () => {
   const js = read("coding.js"), html = read("coding.html");
   assert.doesNotMatch(js, /coding-jobs\.mjs|botsChatJob|codingView\(/);
   assert.match(js, /state\?include_archived=1" : "state"/);
   assert.match(js, /copy\?include_archived=1" : "copy"/);
   assert.doesNotMatch(html, /id="tabs"|id="filters"|id="search"|id="sort"|id="pauseAll"|class="project-tools"/);
   assert.doesNotMatch(js, /nodes\/" \+ item\.node_id/);
-  assert.match(read("settings.html"), /id="coreMachines"/);
+  assert.match(read("settings.html"), /data-panel="machines"/);
   assert.equal(t("coding.pause", "en"), "Pause");
   assert.equal(t("coding.pause_task", "en"), "Pause task");
   assert.equal(t("coding.resume_task", "en"), "Resume task");
@@ -620,13 +620,46 @@ test("the page follows a queued message into the next turn", () => {
   assert.doesNotMatch(js, /pr_link|technical_details/);
 });
 
+test("Settings lists machines with the actions their state allows", async () => {
+  const source = read("settings.js").match(/function machineCard[\s\S]*?(?=\nconst machineDialog)/)[0];
+  const element = tag => ({ tag, children: [], append(...items) { this.children.push(...items); },
+    replaceChildren(...items) { this.children = items; }, get childElementCount() { return this.children.length; } });
+  const list = element("div"), errorBox = {}, calls = [];
+  let nodes = [
+    { node_id: "mac", status: "online", hostname: "studio", max_concurrency: 2, active_leases: [{}],
+      telemetry: { disk_free_pct: 5, disk_free_bytes: 2 ** 30, disk_total_bytes: 2 ** 34 } },
+    { node_id: "old", status: "offline", revoked: true },
+    { node_id: "gpu", role: "model_server", status: "online", paused: true, max_concurrency: 4, active_requests: 1 },
+  ];
+  const context = { locale: "en", localeFor: () => "en-US", copy: (key, values) => t(key, "en", values), errorBox, Intl,
+    document: { createElement: element, querySelector: () => list }, confirm: () => true, encodeURIComponent,
+    coding: async (path, body) => { calls.push([path, body]); return { nodes }; } };
+  runInNewContext(source, context);
+  await context.loadMachines();
+  const text = card => card.children.filter(item => item.tag !== "div").map(item => item.textContent);
+  const buttons = card => card.children.at(-1).children;
+  assert.deepEqual(list.children.map(text), [["mac · Online", "studio", "Active: 1 of 2", "Low disk space: 1 GiB free of 16 GiB"],
+    ["old · Offline · Revoked"], ["gpu · Online · Paused", "Model server", "Active: 1 of 4"]]);
+  assert.deepEqual(list.children.map(card => buttons(card).map(item => item.textContent)),
+    [["Pause", "Revoke"], ["Delete"], ["Resume", "Revoke"]]);
+  await buttons(list.children[0])[0].onclick();
+  assert.deepEqual(calls.slice(1).map(([path, body]) => [path, JSON.stringify(body)]), [["nodes/mac/pause", "{}"], ["state", undefined]]);
+  nodes = [];
+  list.children = [];
+  await context.loadMachines();
+  assert.equal(list.textContent, t("coding.no_machines", "en"));
+  // The one-time join secret is cleared with the dialog.
+  assert.match(read("settings.js"), /machineDialog\.onclose = \(\) => \{\s*joinCommand\.textContent = "";/);
+});
+
 test("one responsive layout: a rail on wide screens, a drawer on phones and tablets", () => {
   const html = read("coding.html"), css = read("coding.css");
   assert.match(html, /name="viewport" content="[^"]*viewport-fit=cover/);
   assert.match(css, /--column: 800px;\s*--rail: 264px;/);
   assert.match(css, /height: 100dvh; min-height: 0; padding: 0; overflow: hidden;/);
   assert.match(css, /\n\.rail \{\s*position: fixed;[^}]*width: min\(304px, 84vw\)[^}]*visibility: hidden;/);
-  assert.match(css, /@media \(min-width: 1024px\) \{\s*\.rail \{[^}]*position: static; width: var\(--rail\)[^}]*visibility: visible/);
+  assert.match(css, /@media \(min-width: 1024px\) \{\s*\.rail \{[^}]*position: static; width: var\(--rail\)[^}]*z-index: auto;[^}]*visibility: visible/);
+  assert.match(css, /\.comp \.send \{[^}]*place-content: center;[^}]*margin-left: auto;/);
   assert.match(css, /\.compwrap \{[^}]*env\(safe-area-inset-bottom\)/);
   assert.match(css, /#spec \{[^}]*font-size: 16px;[^}]*field-sizing: content/);
   for (const selector of ["\\.rail-row", "\\.job button", "\\.repo-pill", "\\.comp \\.send"])

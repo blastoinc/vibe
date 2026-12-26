@@ -142,20 +142,15 @@ function openProject(id) {
   const home = location.pathname.endsWith("/coding.html") ? "/vibe/coding.html" : "/vibe/";
   location.assign(home + "?project=" + encode(id));
 }
-const archivedProjects = () => {
-  try { return JSON.parse(localStorage.getItem("vibe.coding.archived") || "[]"); } catch { return []; }
-};
 $("projects").onchange = event => openProject(event.target.value);
 
 async function loadProjects(data) {
   data ??= await api("projects");
   starters = data.starter_presets ?? [];
   providers = data.providers ?? providers;
-  const hidden = new Set(archivedProjects());
-  const visible = data.projects.filter(item => !hidden.has(item.id) || item.id === project);
-  current = visible.find(item => item.id === project);
-  if (!current && visible.length) return openProject(visible[0].id);
-  $("projects").replaceChildren(...visible.map(item => option(item.name, item.id)));
+  current = data.projects.find(item => item.id === project);
+  if (!current && data.projects.length) return openProject(data.projects[0].id);
+  $("projects").replaceChildren(...data.projects.map(item => option(item.name, item.id)));
   $("projects").value = project;
   const key = "vibe.starter." + project;
   const spec = $("spec");
