@@ -44,6 +44,9 @@ export function fileDocument(file) {
 const canonical = value => JSON.stringify(value, (key, item) => key === "lease_expires_at" ? undefined :
   object(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : 1)) : item);
 
+// Only job details carry attachments, and a routing change is not work on the job.
+const activity = ({ attachments, resolved, ...job }) => canonical(job);
+
 function split({ events, patch, report, tasks, ...summary }) {
   return { summary, detail: { events, patch, report, tasks } };
 }
@@ -114,8 +117,10 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
           ledger[key] = present;
         } else {
           counts[entry ? "updated" : "imported"]++;
+          const same = entry && records[key] && activity(records[key]) === activity(data);
           records[key] = data;
-          ledger[key] = { source: "core", source_version, imported_at: time(),
+          ledger[key] = { source: "core", source_version, imported_at: time(), created_at: entry ? entry.created_at : time(),
+            updated_at: same ? entry.updated_at ?? entry.imported_at : time(),
             source_updated_at: data.updated_at ?? data.review?.updated_at ?? data.created_at ?? null };
         }
         changed = true;
@@ -148,6 +153,16 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     document.write(JSON.stringify(next));
     state = next;
     await document.flush();
+  }
+
+  // Core does not date its jobs. The ledger knows when Vibe first saw a job and when it last changed.
+  function dated(email, scope, jobs) {
+    const { ledger } = account(email);
+    return jobs.map(job => {
+      const entry = ledger["jobs/" + scope + "/" + job.task_id];
+      return { ...job, created_at: job.created_at ?? entry?.created_at ?? null,
+        updated_at: job.updated_at ?? entry?.updated_at ?? entry?.imported_at ?? null };
+    });
   }
 
   const archiveKey = (scope, id) => scope + "/" + id;
@@ -409,7 +424,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const showArchived = includeArchived(query.get("include_archived") ?? "");
     if (name === null) {
       const jobs = visible ? stampJobs(codingJobs(rows("jobs/" + scope + "/")), account(user.email).archived, scope, showArchived) : [];
-      return { ...result, projects, jobs, schedules: rows("schedules/") };
+      return { ...result, projects, jobs: dated(user.email, scope, jobs), schedules: rows("schedules/") };
     }
     const key = "jobs/" + scope + "/" + name;
     if (!visible || !Object.hasOwn(records, key) || ledger[key].missing_since) throw new CodingError("not_found");
@@ -671,7 +686,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (path === "connections") return { accounts: githubAccounts(data, scope) };
       if (path === "state") {
         if (!bot && !viewer) void chat.sendReady({ user, token, scope });
-        return codingView(data, account(user.email).archived, scope, includeArchived(url.searchParams.get("include_archived") ?? ""));
+        const view = codingView(data, account(user.email).archived, scope, includeArchived(url.searchParams.get("include_archived") ?? ""));
+        return Array.isArray(view?.jobs) ? { ...view, jobs: dated(user.email, scope, view.jobs) } : view;
       }
       if (job.found && data && typeof data === "object") {
         data.archived_at = archivedAt(user.email, scope, job.id);

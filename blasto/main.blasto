@@ -307,6 +307,7 @@ test(account("/api/capabilities", "", false) === true);
 test(account("/api/profile/theme", "", false) === true);
 test(account("/api/profile/theme/extra", "", false) === false);
 test(account("/vibe/theme-head.js", "", false) === true);
+test(account("/vibe/markdown.mjs", "", false) === true);
 test(account("/api/auth", "", false) === false);
 test(account("/api/auth/me", "", false) === true);
 test(account("/api/invites/new", "", false) === true);

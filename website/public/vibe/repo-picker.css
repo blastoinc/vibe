@@ -25,6 +25,7 @@
 }
 .repo-picker-badge[data-private="true"] { background: var(--blasto-warning-bg); color: var(--blasto-warning-text) }
 .repo-picker-empty, .repo-picker-status { margin: 0; color: var(--blasto-muted); font-size: 13px }
+.repo-picker-status button { margin-left: 4px }
 .repo-picker-chips { display: flex; flex-wrap: wrap; gap: 6px }
 .repo-picker-chip {
   display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px 0 10px;

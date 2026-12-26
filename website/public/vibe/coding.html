@@ -73,6 +73,12 @@
       <button data-page="schedules" data-copy="coding.schedules"></button>
     </nav>
     <div class="list" id="panes" data-on="work input review">
+      <select id="sort" data-aria-label="coding.sort">
+        <option value="recent" data-copy="coding.sort_recent"></option>
+        <option value="created" data-copy="coding.sort_created"></option>
+        <option value="oldest" data-copy="coding.sort_oldest"></option>
+        <option value="name" data-copy="coding.sort_name"></option>
+      </select>
       <div class="row" id="selection" hidden>
         <label><input type="checkbox" id="selectAll"> <span data-copy="coding.select_all"></span></label>
         <small id="selected"></small>
@@ -111,7 +117,7 @@
           <button type="button" id="nextTurn" data-copy="coding.next_message" hidden></button>
           <div id="pull"></div>
           <form id="answer" hidden>
-            <p id="question"></p>
+            <div id="question"></div>
             <div class="row" id="options"></div>
             <div class="row" data-extra><input required data-placeholder="coding.your_answer" data-aria-label="coding.your_answer">
               <button class="primary" data-copy="coding.answer"></button></div>

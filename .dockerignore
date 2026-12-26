@@ -28,6 +28,9 @@
 !website/public/vibe/coding.css
 !website/public/vibe/help.mjs
 !website/public/vibe/help.css
+!website/public/vibe/markdown.mjs
+!website/public/vibe/repo-picker.mjs
+!website/public/vibe/repo-picker.css
 !website/public/vibe/i18n.mjs
 !website/public/vibe/datetime.mjs
 !website/public/vibe/languages.mjs

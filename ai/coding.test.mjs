@@ -4,6 +4,7 @@ import { setImmediate as tick } from "node:timers/promises";
 import { accounts, digest } from "./accounts.mjs";
 import { createCoding } from "./coding.mjs";
 import { botsChatJob, codingJobs, codingView, jobCounts, stampJobs } from "../blasto/coding-jobs.mjs";
+import { notConnected } from "../website/public/vibe/repo-picker.mjs";
 import { readFileSync } from "node:fs";
 
 const memory = text => ({ text, onRestore() {}, async ready() {}, async flush() {}, write(value) { this.text = value; } });
@@ -28,7 +29,7 @@ function setup() {
     if (core.suspended) return Response.json({ code: "LICENSE_SUSPENDED", renewUrl: "https://blasto.dev/renew" }, { status: 402 });
     if (core.refusal) return Response.json(core.refusal.body, { status: core.refusal.status });
     const path = url.pathname.slice("/api/".length);
-    core.calls.push({ path, method: init.method, body: init.body && JSON.parse(init.body), token: init.headers.Authorization,
+    core.calls.push({ path, query: Object.fromEntries(url.searchParams), method: init.method, body: init.body && JSON.parse(init.body), token: init.headers.Authorization,
       route: [init.headers["X-Blasto-Provider"], init.headers["X-Blasto-Model"]] });
     if (core.failing?.has(path)) return Response.json({}, { status: 500 });
     if (core.blocked?.has(path) && init.method === "GET") {
@@ -37,6 +38,7 @@ function setup() {
     if (path === "projects") {
       return Response.json({ projects: core.projects, active_project: "default", providers: core.providers ?? {} });
     }
+    if (path === "connections" && core.connections) return Response.json({ connections: core.connections });
     if (path === "ai/models" && core.smart !== undefined) return Response.json({ auto_model_selection: core.smart });
     if (path === "github/repos" && init.method === "GET") {
       return Response.json([{ full_name: "team/sample", name: "sample", private: true }]);
@@ -66,12 +68,13 @@ function setup() {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
   const documents = { document: memory(), details: memory() };
-  const { handle } = createCoding({ env, database, send, coding: documents });
+  const clock = {};
+  const { handle } = createCoding({ env, database, send, now: () => clock.now ?? Date.now(), coding: documents });
   const api = (path, { method = "GET", body, as = "owner@example.org", headers } = {}) => handle(
     new Request("https://vibe.example.org/api/coding/" + path, { method, body: body && JSON.stringify(body),
       headers: { host: "vibe.example.org", "content-type": "application/json", ...(as && { authorization: "Bearer " + as }), ...headers } }));
   const code = async (...args) => (await (await api(...args)).json()).code;
-  return { api, code, core, documents, env };
+  return { api, code, core, documents, env, clock };
 }
 const migrate = async api => (await api("migrate", { method: "POST", body: {} })).json();
 
@@ -222,6 +225,65 @@ test("GitHub repository create forwards to Core and returns 201", async () => {
   assert.equal(await code("github/repos", { method: "POST", body: { name: "fresh", token: "no" } }), "invalid_request");
   core.down = true;
   assert.equal(await code("github/repos", { method: "POST", body: { name: "fresh" } }), "unconfirmed");
+});
+
+test("GitHub accounts and repositories reach the page, and a failure keeps its cause", async () => {
+  const { api, core } = setup();
+  const read = async path => { const response = await api(path); return [response.status, await response.json()]; };
+  core.connections = [
+    { id: "gh-1", provider: "github", account_label: "team", is_default: true, projects: ["default"] },
+    { id: "gh-2", provider: "github", account_label: "all", projects: ["*"] },
+    { id: "gh-3", provider: "github", account_label: "other", projects: ["elsewhere"] },
+    { id: "gl-1", provider: "gitlab", account_label: "lab" },
+  ];
+  const [status, { accounts: found }] = await read("connections?project=default");
+  assert.equal(status, 200);
+  assert.deepEqual(found.map(item => [item.id, item.account_label]), [["gh-1", "team"], ["gh-2", "all"]]);
+  assert.equal(found[0].is_default, true);
+
+  assert.deepEqual(await read("github/repos?project=default&account_id=gh-1"), [200, [{ full_name: "team/sample", name: "sample", private: true }]]);
+  assert.deepEqual(core.calls.findLast(call => call.path === "github/repos").query, { project: "default", account_id: "gh-1" });
+
+  // The page says GitHub is not connected only for the first of these.
+  core.refusal = { status: 403, body: { error: "Forbidden" } };
+  let [refused, body] = await read("github/repos?project=default");
+  assert.deepEqual([refused, body.code], [403, "forbidden"]);
+  assert.equal(notConnected({ status: refused, code: body.code }), true);
+  for (const code of [500, 503]) {
+    core.refusal = { status: code, body: {} };
+    [refused, body] = await read("github/repos?project=default");
+    assert.ok(refused >= 500, String(refused));
+    assert.equal(notConnected({ status: refused, code: body.code }), false);
+  }
+  core.refusal = null;
+  core.down = true;
+  [refused, body] = await read("github/repos?project=default");
+  assert.deepEqual([refused, body.code], [502, "core_unavailable"]);
+  assert.equal(notConnected({ status: refused, code: body.code }), false);
+});
+
+test("jobs say when Vibe first saw them and when they last changed", async () => {
+  const { api, core, clock } = setup();
+  const dates = async (path = "state") => (await (await api(path)).json()).jobs.map(job => [job.task_id, job.created_at, job.updated_at]);
+  const at = value => { clock.now = Date.parse(value); return new Date(value).toISOString(); };
+  const first = at("2099-01-01T00:00:00Z");
+  assert.deepEqual(await dates(), [["a", first, first]]);
+  const second = at("2099-01-02T00:00:00Z");
+  core.jobs.push({ id: "b", task_id: "b", status: "waiting", prompt: "B" });
+  assert.deepEqual(await dates(), [["a", first, first], ["b", second, second]]);
+  const third = at("2099-01-03T00:00:00Z");
+  core.jobs[0] = { ...core.jobs[0], status: "completed" };
+  assert.deepEqual(await dates(), [["a", first, third], ["b", second, second]]);
+  // Opening a job, a new lease and another model for it are not activity.
+  at("2099-01-04T00:00:00Z");
+  core.jobs[1] = { ...core.jobs[1], attachments: [{ name: "a.png" }] };
+  assert.equal((await api("jobs/b")).status, 200);
+  core.jobs[1] = { ...core.jobs[1], attachments: undefined, lease_expires_at: 5, resolved: { model: "next" } };
+  assert.deepEqual(await dates(), [["a", first, third], ["b", second, second]]);
+  // The saved copy has the same dates, and dates from Core win.
+  assert.deepEqual(await dates("copy"), [["a", first, third], ["b", second, second]]);
+  core.jobs[1] = { ...core.jobs[1], created_at: "2098-01-01T00:00:00Z", updated_at: "2098-01-02T00:00:00Z" };
+  assert.deepEqual((await dates())[1], ["b", "2098-01-01T00:00:00Z", "2098-01-02T00:00:00Z"]);
 });
 
 test("a suspended Core license is reported as 402 with its renewal link", async () => {
