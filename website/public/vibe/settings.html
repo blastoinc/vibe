@@ -37,14 +37,12 @@
     <h2 data-copy="ui.settings"></h2>
     <button type="button" class="sitem" data-section="projects" aria-current="true" data-copy="settings.projects"></button>
     <button type="button" class="sitem" data-section="members" data-copy="settings.members"></button>
+    <button type="button" class="sitem" data-section="machines" data-copy="settings.machines"></button>
     <button type="button" class="sitem" data-section="setup" data-copy="setup.title"></button>
     <button type="button" class="sitem" data-section="appearance" data-copy="ui.appearance"></button>
     <button type="button" class="sitem" data-section="license" data-copy="license.title"></button>
     <p class="slabel" data-copy="settings.core"></p>
-    <a class="sitem" id="coreMachines" href="https://core.blasto.dev/" data-copy="settings.machines"></a>
     <a class="sitem" id="coreKeys" href="https://core.blasto.dev/" data-copy="settings.keys"></a>
-    <a class="sitem" id="coreUsage" href="https://core.blasto.dev/" data-copy="coding.ai_usage_load"></a>
-    <a class="sitem" id="coreTrust" href="https://core.blasto.dev/" data-copy="settings.trust"></a>
     <a class="sitem" id="coreSchedules" href="https://core.blasto.dev/" data-copy="coding.schedules"></a>
     <button type="button" class="sitem" data-opens="help-entry" data-copy="help.open"></button>
   </aside>
@@ -118,6 +116,19 @@
       <div id="memberList"></div>
     </section>
 
+    <section data-panel="machines" hidden>
+      <div class="shead">
+        <div>
+          <h1 data-copy="settings.machines"></h1>
+          <p data-copy="settings.machines_help"></p>
+        </div>
+        <div class="shead-actions">
+          <button type="button" class="primary" id="addMachine" data-copy="coding.add_machine"></button>
+        </div>
+      </div>
+      <div id="machineList" class="grid" aria-live="polite"></div>
+    </section>
+
     <section data-panel="setup" hidden>
       <div class="shead">
         <div>
@@ -180,5 +191,14 @@
   <p class="bad" role="alert"></p>
   <div class="row"><button class="primary" data-copy="coding.save"></button><button type="button" value="close" data-copy="coding.cancel"></button></div>
 </form></dialog>
+<dialog id="machineDialog">
+  <h2 data-copy="coding.add_machine"></h2>
+  <p data-copy="coding.machine_steps"></p>
+  <pre>codex login
+claude auth login</pre>
+  <p data-copy="coding.machine_secret"></p>
+  <pre id="joinCommand"></pre>
+  <div class="row"><button type="button" id="copyJoin" class="primary" data-copy="coding.copy_command"></button><button type="button" id="closeMachine" data-copy="coding.done"></button></div>
+</dialog>
 </body>
 </html>
