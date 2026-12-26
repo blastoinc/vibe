@@ -806,7 +806,15 @@ function follow() {
     const changed = inspected?.status !== mine.job.status;
     inspect().then(() => changed && !sending && refresh()).catch(() => {});
   });
-  source.addEventListener("end", () => stop(5));
+  source.addEventListener("end", event => {
+    const current = live === mine;
+    stop(5);
+    // Core Safety refused the details, so no later update may read them again. Any answer still on its way is dropped.
+    if (!current || JSON.parse(event.data).code !== "safety_blocked") return;
+    inspection++;
+    blocked.add(id);
+    showBlocked(id);
+  });
   source.onerror = () => {
     // The browser connects again on its own, unless the server refused the stream.
     if (source.readyState === EventSource.CLOSED) stop(30);

@@ -378,6 +378,24 @@ test("polling returns while a stream reconnects, is refused or goes silent", asy
   assert.deepEqual([sources[2].closed, sources.length], [true, 4]);
 });
 
+test("a stream that ends with a safety refusal hides the details at once and never reads them again", async () => {
+  for (const lang of ["en", "es"]) {
+    const { $, sources, count, poll, choose } = await page({ lang });
+    assert.notEqual($("prompt").textContent, "");
+    const reads = count("GET jobs/a");
+    sources[0].heard.end({ data: '{"reason":"error","code":"safety_blocked"}' });
+    assert.ok($("activity").textContent.includes(t("coding.details_blocked", lang)));
+    assert.equal($("prompt").textContent, "");
+    await poll(12);
+    assert.equal(count("GET jobs/a"), reads, "live updates skip the blocked session");
+    assert.equal(sources.length, 1);
+    choose("a");
+    await settle();
+    assert.equal(count("GET jobs/a"), reads + 1, "opening it again allows one new read");
+    assert.notEqual($("prompt").textContent, "");
+  }
+});
+
 test("a change reads the session again instead of trusting the stream's last word", async () => {
   const { $, jobs, sources, count, replies, respond, press } = await page();
   sources[0].send("job", jobs[0]);
