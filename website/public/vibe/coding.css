@@ -173,7 +173,7 @@ main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min
 .skeleton > :last-child { width: 58% }
 .col:has(#sending:not([hidden])) .skeleton, body:has(#error:not(:empty)) .skeleton { display: none }
 #state::before { content: ""; flex: none; width: 8px; height: 8px; margin: 4px; border-radius: 50%; background: var(--blasto-warning) }
-:is(#activity, .activity) details > summary, .prlink > summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--blasto-muted); font-size: 13.5px; font-weight: 500 }
+:is(#activity, .activity) details > summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--blasto-muted); font-size: 13.5px; font-weight: 500 }
 pre {
   max-height: 60vh; margin: 6px 0; padding: 10px 12px; overflow: auto; border-radius: 10px;
   background: var(--blasto-bg-sunken); font: 12.5px/1.55 var(--blasto-font-mono); white-space: pre-wrap;
@@ -213,7 +213,6 @@ pre.minus { background: var(--blasto-danger-bg); color: var(--blasto-danger-text
 /* Pull request and questions */
 .prcard, #answer:not([hidden]) { padding: 12px 16px; border: 1px solid var(--blasto-line); border-radius: 16px; background: var(--blasto-surface) }
 .prcard .row + .row { margin-top: 10px }
-.prlink input { flex: 1 1 200px }
 #question { margin: 0 }
 #options:not(:empty) { margin-top: 10px }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 8px; background: var(--blasto-surface-alt); font-size: 12px; font-weight: 600 }
@@ -248,16 +247,12 @@ pre.minus { background: var(--blasto-danger-bg); color: var(--blasto-danger-text
 }
 .send.stop::before { width: 13px; height: 13px; border-radius: 3px; mask: none }
 .send:is([data-state="busy"], [data-state="pending"], [data-state="success"])::before { display: none }
-.comp #sendOther { flex: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--blasto-muted); font-size: 14px; font-weight: 500 }
-.comp #sendOther:hover { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
 #queued:not([hidden]) { display: grid; gap: 4px; max-width: calc(var(--column) - 32px); max-height: 30dvh; margin: 0 auto 6px; padding: 0; overflow-y: auto; list-style: none }
 #queued li { display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: 12px; border: 1px solid var(--blasto-line); border-radius: 14px; background: var(--blasto-surface) }
 #queued .badge { flex: none }
 #queued .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px }
 #queued button { flex: none; min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: var(--blasto-muted); font-size: 13.5px; font-weight: 500 }
 #queued button:hover { color: var(--blasto-ink) }
-#repoStatus:not(:empty) { padding: 10px 14px 0 }
-.hint { margin: 8px auto 0; color: var(--blasto-muted); font-size: 12px; text-align: center }
 
 /* Dialogs */
 dialog:not(.trust, #vibe-help, #app-jump) { width: min(34rem, 94vw); max-height: 90dvh; padding: 20px; border: 1px solid var(--blasto-line); border-radius: 16px }
@@ -265,10 +260,6 @@ dialog::backdrop { background: rgb(20 19 18 / .5) }
 dialog label { display: block; margin-top: 10px }
 dialog label :is(input, select, textarea) { display: block; width: 100% }
 dialog .row { margin-top: 12px }
-dialog#browserDialog { width: min(70rem, 96vw) }
-#frame { display: block; width: 100% }
-#choices { max-height: 35vh; overflow: auto }
-#choices span { flex: 1 }
 
 @media (max-width: 699px) {
   /* The pill names the project here. The session title stays available to screen readers. */
