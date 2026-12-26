@@ -8,7 +8,7 @@ import { denial, suspension } from "./check-in.mjs";
 import { coreRequest, coreUrl, jobRoute, requestSurface, safetyOutage, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
-import { codingJobs, codingView, includeArchived, jobLifecycle, stampJobs } from "../blasto/coding-jobs.mjs";
+import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stampJobs } from "../blasto/coding-jobs.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
 
@@ -16,8 +16,8 @@ const api_version = "2026-12-23";
 export const migrationVersion = 1;
 const base = "/api/coding/";
 // blasto/coding.blasto owns the forwarded routes, access rules, limits and error codes.
-const { body: maxBody, detail: maxDetail, details: maxDetails, batch: detailBatch, retry: retryDelay, runs: maxRuns, open } =
-  catalog("codingPolicy");
+const { body: maxBody, detail: maxDetail, details: maxDetails, batch: detailBatch, retry: retryDelay, runs: maxRuns, open,
+  scan: scanLife, scans: maxScans, stream: live } = catalog("codingPolicy");
 const reserved = catalog("reservedFields");
 
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -52,6 +52,7 @@ function split({ events, patch, report, tasks, ...summary }) {
   return { summary, detail: { events, patch, report, tasks } };
 }
 const settled = job => !open.includes(job.status);
+const pause = delay => new Promise(resolve => setTimeout(resolve, delay));
 
 const paths = {
   projects: () => "projects",
@@ -83,7 +84,8 @@ function loadCoding(text) {
   return dropSendMode({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) });
 }
 
-export function createCoding({ env = process.env, database, send = fetch, now = Date.now, coding: { document, details } }) {
+export function createCoding({ env = process.env, database, send = fetch, now = Date.now, wait = pause, passes,
+  coding: { document, details } }) {
   const parse = text => ({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) });
   const loaded = loadCoding(document.text);
   let state = loaded.state;
@@ -485,13 +487,32 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (headers.get("content-type")?.split(";")[0].trim() !== "application/json") throw new CodingError("invalid_request");
   }
 
-  // Names one provider and model on every new task, so the headers and the body say what Core will run.
-  async function pickRoute(token, scope, body, { projects, providers }) {
-    const project = projects?.find(row => row.id === scope);
-    const settings = await call(token, "ai/models?project=" + encodeURIComponent(scope)).catch(error => {
+  // Successful repository scans and model settings by account. Concurrent readers share one request.
+  const recent = new Map();
+  function remembered(email, key, read) {
+    const name = email + "\n" + key;
+    const row = recent.get(name);
+    if (row && now() - row.at < scanLife) return row.value;
+    const entry = { at: now(), value: read() };
+    recent.delete(name);
+    recent.set(name, entry);
+    if (recent.size > maxScans) recent.delete(recent.keys().next().value);
+    entry.value.catch(() => { if (recent.get(name) === entry) recent.delete(name); });
+    return entry.value;
+  }
+  function forgetScans(email) {
+    for (const name of recent.keys()) if (name.startsWith(email + "\n")) recent.delete(name);
+  }
+
+  const modelSettings = (user, token, scope) =>
+    remembered(user.email, "models\n" + scope, () => call(token, "ai/models?project=" + encodeURIComponent(scope))).catch(error => {
       if (error.license) throw error;
       return {}; // Older Core versions do not tell whether smart routing is on.
     });
+
+  // Names one provider and model on every new task, so the headers and the body say what Core will run.
+  function pickRoute(scope, body, { projects, providers }, settings) {
+    const project = projects?.find(row => row.id === scope);
     const known = Object.entries(providers ?? {}).map(([name, row]) => ({ name, type: row?.type, model: row?.model,
       connected: row?.connected, models: (row?.models ?? []).map(item => item?.model).join(" ") }));
     const batch = Array.isArray(body.tasks);
@@ -512,34 +533,42 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return jobRoute(shared);
   }
 
-  async function inspect(token, scope, selected, context = false, listed) {
-    let status = verdict("repoStatus", {});
+  // Reads the default branch of one repository. status keeps what was learned before a failure.
+  async function scanTree(value, context, status) {
+    // Anonymous GitHub reads only. Never forward account credentials to a repository.
+    const signal = AbortSignal.timeout(5000);
+    async function read(path) {
+      const response = await send(new URL("https://api.github.com/repos/" + value + "/git/" + path),
+        { signal, redirect: "error", headers: { "User-Agent": "Blasto-Vibe" } });
+      if (!response.ok) throw Error("Repository unavailable");
+      return response.json();
+    }
+    const { tree, truncated } = await read("trees/HEAD?recursive=1");
+    const blobs = tree.filter(row => row.type === "blob");
+    // Keep each batch within the facts bridge's map limit.
+    for (let index = 0; index <= blobs.length; index += 256) {
+      Object.assign(status, verdict("repoStatus", { files: blobs.slice(index, index + 256).map(row => row.path),
+        previous: status.blasto_status, spec: status.spec, complete: truncated === false }));
+    }
+    if (context && status.spec) {
+      const file = blobs.find(row => row.path === status.spec);
+      const { content } = await read("blobs/" + encodeURIComponent(file.sha));
+      const bytes = Uint8Array.from(atob(content), char => char.charCodeAt(0));
+      status.context = codingContext(status.spec_status, JSON.parse(new TextDecoder().decode(bytes)));
+    }
+    return status;
+  }
+
+  // Core's listing decides on every request whether the repository may be read. Only a submission reuses a recent scan.
+  async function inspect(user, token, scope, selected, listed) {
+    const status = verdict("repoStatus", {});
     try {
       const { projects } = listed ?? await call(token, "projects?project=" + encodeURIComponent(scope));
       const project = projects.find(row => row.id === scope);
       const value = ask("scanRepo", { repo: selected, primary: project?.primary_repo, repos: project?.repos });
       if (!holds("repositoryName", { value })) return status;
-      // Anonymous GitHub reads only. Never forward account credentials to a repository.
-      const signal = AbortSignal.timeout(5000);
-      async function read(path) {
-        const response = await send(new URL("https://api.github.com/repos/" + value + "/git/" + path),
-          { signal, redirect: "error", headers: { "User-Agent": "Blasto-Vibe" } });
-        if (!response.ok) throw Error("Repository unavailable");
-        return response.json();
-      }
-      const { tree, truncated } = await read("trees/HEAD?recursive=1");
-      const blobs = tree.filter(row => row.type === "blob");
-      // Keep each batch within the facts bridge's map limit.
-      for (let index = 0; index <= blobs.length; index += 256) {
-        status = verdict("repoStatus", { files: blobs.slice(index, index + 256).map(row => row.path),
-          previous: status.blasto_status, spec: status.spec, complete: truncated === false });
-      }
-      if (context && status.spec) {
-        const file = blobs.find(row => row.path === status.spec);
-        const { content } = await read("blobs/" + encodeURIComponent(file.sha));
-        const bytes = Uint8Array.from(atob(content), char => char.charCodeAt(0));
-        status.context = codingContext(status.spec_status, JSON.parse(new TextDecoder().decode(bytes)));
-      }
+      if (!listed) return await scanTree(value, false, status);
+      return await remembered(user.email, "scan\n" + scope + "\n" + value, () => scanTree(value, true, status));
     } catch (error) {
       if (error.license) throw error;
       // Missing access, malformed files and network failures must not block ordinary work.
@@ -548,19 +577,20 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   // Text tasks carry a short summary of the contracts in their repository. Answers the names for the headers.
-  async function prepare(token, scope, body) {
-    const listed = await call(token, "projects?project=" + encodeURIComponent(scope)).catch(error => {
-      if (error.license) throw error;
-      return {}; // The submission itself reports an unreachable Core.
-    });
-    const scans = new Map();
-    for (const task of Array.isArray(body.tasks) ? body.tasks : [body]) {
-      if (!object(task)) continue;
-      const repo = task.repo ?? body.repo;
-      if (!scans.has(repo)) scans.set(repo, await inspect(token, scope, repo, true, listed));
-      attachContext(task, scans.get(repo).context);
-    }
-    return pickRoute(token, scope, body, listed);
+  async function prepare(user, token, scope, body) {
+    const [listed, settings] = await Promise.all([
+      call(token, "projects?project=" + encodeURIComponent(scope)).catch(error => {
+        if (error.license) throw error;
+        return {}; // The submission itself reports an unreachable Core.
+      }),
+      modelSettings(user, token, scope),
+    ]);
+    const tasks = (Array.isArray(body.tasks) ? body.tasks : [body]).filter(object);
+    const repoOf = task => task.repo ?? body.repo;
+    const scans = new Map(await Promise.all(Array.from(new Set(tasks.map(repoOf)),
+      async repo => [repo, await inspect(user, token, scope, repo, listed)])));
+    for (const task of tasks) attachContext(task, scans.get(repoOf(task)).context);
+    return pickRoute(scope, body, listed, settings);
   }
 
   const chat = createChat({ account, saveAccount, saveDetails, archived: archivedAt, call, time, report,
@@ -569,7 +599,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       const { length } = JSON.stringify(data);
       return length <= maxDetail && savedSize + length <= maxDetails;
     },
-    prepare: ({ token, scope }, task) => prepare(token, scope, task),
+    prepare: ({ user, token, scope }, task) => prepare(user, token, scope, task),
     knownRoute: ({ user, token, scope }, id) => knownRoute(user, token, scope, id),
     saveJob: ({ user, scope }, job) => keep(user, "jobs/" + job.task_id, scope, job, ++clock),
     refresh: ({ user, token, scope }) => refresh(user, token, "jobs", scope),
@@ -596,16 +626,112 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return queued();
   }
 
+  const ok = data => ({ ok: true, api_version, ...data });
+  const refusalFor = (user, method) => ask("codingAccess", { signed_in: !!user, verified: !!user?.verified,
+    viewer: !!user && readOnly(user, env), method });
+
   async function dispatch(request) {
     await persistDrop();
+    const user = await sessionUser(request.headers, database, env, send, passes);
+    const refusal = refusalFor(user, request.method);
+    if (refusal) throw new CodingError(refusal);
+    const url = new URL(request.url);
+    const page = verdict("pageRoute", { method: request.method, path: url.pathname.slice(base.length) });
+    if (!page.action) return serve(user, request);
+    const scope = url.searchParams.get("project") ?? "default";
+    if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: page.query, scope })) throw new CodingError("invalid_request");
+    // Every part goes through the same rules as its own request.
+    const read = (path, query) => serve(user, new Request(new URL(base + path + (query ? "?" + new URLSearchParams(query) : ""), url),
+      { headers: request.headers }));
+    if (page.action === "bootstrap") return bootstrap(read, scope, url.searchParams);
+    return streamJob(user, request.headers, () => read("jobs/" + page.id, { project: scope }));
+  }
+
+  // What the coding page needs to start, in one answer. Without the projects there is no page, so only that failure counts.
+  // Any other part is null after a failure, and the page asks for it again.
+  async function bootstrap(read, scope, query) {
+    const optional = part => part.catch(error => {
+      if (error.license) throw error;
+      return null;
+    });
+    const archived = query.get("include_archived");
+    const listing = read("state", { project: scope, ...(archived !== null && { include_archived: archived }) });
+    const openJob = async () => {
+      const id = query.get("job") ?? openingJob((await listing).jobs)?.task_id;
+      return id ? read("jobs/" + encodeURIComponent(id), { project: scope }) : null;
+    };
+    const [projects, state, job] = await Promise.all([read("projects", { project: scope }),
+      ...[listing, openJob()].map(optional)]);
+    return ok({ project: scope, projects, state, job });
+  }
+
+  // One open job as server-sent events. Core has no push, so one reader here replaces the polls of the browser.
+  // It sends the job when it changes, a comment while nothing does, and the reason when the page should stop following.
+  const watchers = new Map();
+  async function streamJob(user, headers, read) {
+    const count = (watchers.get(user.email) ?? 0) + 1;
+    if (count > live.each) throw new CodingError("rate_limited");
+    watchers.set(user.email, count);
+    let open = true;
+    function leave() {
+      if (!open) return;
+      open = false;
+      const left = watchers.get(user.email) - 1;
+      if (left) watchers.set(user.email, left);
+      else watchers.delete(user.email);
+    }
+    // The first read decides whether there is a stream at all, so a refusal keeps its usual status and message.
+    let job;
+    try { job = await read(); } catch (error) { leave(); throw error; }
+    const encoder = new TextEncoder();
+    async function follow(put) {
+      const event = (name, data) => put("event: " + name + "\ndata: " + JSON.stringify(data) + "\n\n");
+      const started = now();
+      let shown, spoken = started, confirmed = started;
+      put("retry: " + live.retry + "\n\n");
+      while (open) {
+        const text = JSON.stringify(job);
+        if (text !== shown) {
+          event("job", job);
+          shown = text;
+          spoken = now();
+        } else if (now() - spoken >= live.heartbeat) {
+          put(": waiting\n\n");
+          spoken = now();
+        }
+        if (settled(job)) return event("end", { reason: "settled" });
+        // The browser connects again on its own, which repeats the license and session checks.
+        if (now() - started >= live.life) return;
+        await wait(live.every);
+        if (!open) return;
+        try {
+          if (now() - confirmed >= live.session) {
+            if (refusalFor(await sessionUser(headers, database, env, send), "GET")) return event("end", { reason: "session" });
+            confirmed = now();
+          }
+          job = await read();
+        } catch (error) { return event("end", { reason: "error", code: error.code ?? "unavailable" }); }
+      }
+    }
+    const body = new ReadableStream({
+      start(controller) {
+        follow(text => { if (open) controller.enqueue(encoder.encode(text)); }).catch(report).finally(() => {
+          if (!open) return;
+          leave();
+          controller.close();
+        });
+      },
+      cancel: leave,
+    });
+    return new Response(body, { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store",
+      "X-Accel-Buffering": "no" } });
+  }
+
+  async function serve(user, request) {
     const url = new URL(request.url);
     const path = url.pathname.slice(base.length);
     const { method, headers } = request;
-    const user = await sessionUser(headers, database, env, send);
-    const viewer = !!user && readOnly(user, env);
-    const refusal = ask("codingAccess", { signed_in: !!user, verified: !!user?.verified, viewer, method });
-    if (refusal) throw new CodingError(refusal);
-    const ok = data => ({ ok: true, api_version, ...data });
+    const viewer = readOnly(user, env);
 
     if (method === "GET" && path === "status") {
       let connection = { connected: true, can_write: true };
@@ -694,7 +820,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         canWrite: !bot && !viewer });
       if (!decision.allow) throw new CodingError(decision.reason);
     }
-    if (path === "repository-status") return ok(await inspect(token, scope, url.searchParams.get("repo")));
+    if (path === "repository-status") return ok(await inspect(user, token, scope, url.searchParams.get("repo")));
     let starter;
     if (path === "projects" && method === "POST") {
       starter = verdict("starter", { starter_preset: body.starter_preset });
@@ -702,7 +828,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
     let names;
     if (path === "tasks/submit") {
-      names = await prepare(token, scope, body);
+      names = await prepare(user, token, scope, body);
     } else if (job.found) {
       names = await knownRoute(user, token, scope, job.id);
       if (route.fields.length) Object.assign(body, names);
@@ -710,7 +836,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
     if (now() >= nextRun) migrate().catch(report);
     const order = ++clock;
-    const data = await call(token, path + url.search, { method, body, surface: requestSurface(headers, body), route: names });
+    const data = await call(token, path + url.search, { method, body, surface: requestSurface(headers, body), route: names })
+      .finally(() => { if (holds("forgetsScans", { method, path })) forgetScans(user.email); });
     if (path === "projects" && method === "GET") data.starter_presets = catalog("starters");
     if (starter) Object.assign(data, starter);
     // View tokens open a browser session without signing in, so they stay on the server.
@@ -745,6 +872,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const accept = request.headers.get("accept-language");
     try {
       const data = await dispatch(request);
+      if (data instanceof Response) return data;
       const created = request.method === "POST" && new URL(request.url).pathname === base + "github/repos";
       return Response.json(data, { status: created ? 201 : 200, headers: { "Cache-Control": "no-store" } });
     } catch (error) {
@@ -780,5 +908,10 @@ export async function serveCoding(req, res, url, coding) {
     : await coding.handle(new Request(url, { method: req.method, headers, body: size && req.method !== "GET" ? Buffer.concat(chunks) : undefined }));
   res.statusCode = response.status;
   response.headers.forEach((value, name) => res.setHeader(name, value));
-  res.end(await response.text());
+  if (!response.headers.get("content-type")?.startsWith("text/event-stream")) return res.end(await response.text());
+  const reader = response.body.getReader();
+  res.on("close", () => reader.cancel().catch(() => {}));
+  res.flushHeaders?.();
+  for (let part; !(part = await reader.read()).done;) res.write(part.value);
+  res.end();
 }

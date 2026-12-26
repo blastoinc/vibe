@@ -50,6 +50,7 @@ const shapes = {
   jobLifecycle: { method: "POST", section: "archive", archived: false, includeArchived: false, canWrite: false },
   jobListed: { archived: true, includeArchived: false },
   jobsListed: [{ archived: true, includeArchived: false }],
+  openingJob: [{ hidden: true, active: 0 }],
   jobPath: {},
   jobRoute: {},
 };
@@ -67,7 +68,7 @@ test("access rules refuse without evidence", () => {
     gate: "denied", session: "anonymous", workspace: "unauthorized", projectListed: "false",
     projectAccess: '[{"role":"","listed":true}]', roleAllows: "false", accountAdmin: "false", attemptAllowed: "false",
     passwordAllowed: "false", signupRefusal: "400", themeRefusal: "403", heartbeatService: "false", codingAccess: "sign_in",
-    codingCredentials: "core_not_connected", codingQuery: "false", codingBody: "false", chatMessage: "invalid_request", chatStep: "hold", chatRetry: "false", chatUncertain: "false", jobListed: "false",
+    codingCredentials: "core_not_connected", codingQuery: "false", codingBody: "false", chatMessage: "invalid_request", chatStep: "hold", chatRetry: "false", chatUncertain: "false", jobListed: "false", openingJob: "-1",
     turnstileInput: "TURNSTILE_REQUIRED",
     turnstileVerdict: "false", credentialShape: "false", checkInReady: "missing_key", licenseReply: "invalid", licensedApps: "[]",
     ssoCallback: "SIGN_IN_FAILED", ssoClaims: "false", ssoAccessToken: "false", ssoSession: "none", ssoLogoutToken: "false",

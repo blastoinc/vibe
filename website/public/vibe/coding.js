@@ -6,6 +6,7 @@ import { guardedFetch, mountTrust } from "./trust.mjs";
 import { activitySteps, patchFiles } from "./activity.mjs";
 import { markdown } from "./markdown.mjs";
 import { enhanceRepoInput, mountRepoPickers } from "./repo-picker.mjs";
+import { sharedRead } from "./shared-fetch.mjs";
 
 const { copy, lang } = localizePage();
 const c = (key, values) => copy("coding." + key, values);
@@ -22,7 +23,13 @@ const project = params.get("project") || stored("project") || "default";
 
 const chatPages = ["work"];
 let page = "work", sequence = 0, inspection = 0, saving = false;
-let state = { jobs: [], nodes: [], counts: {}, provider_metrics: {} };
+// The last answer of each opened session, so going back to one shows it at once.
+const sessions = new Map(), maxSessions = 20;
+let state = { jobs: [], nodes: [], counts: {}, provider_metrics: {}, sessions };
+// Answers the page received before it asked for them. Each one is used once.
+const early = new Map();
+// The live stream of the open session and the message on its way to the server.
+let live, sending;
 let starters = [];
 let current, providers = {}, paused, selected = "", shownJob = "", offline = false, drafting = false, showArchived = false;
 let pendingDelete = "";
@@ -41,7 +48,26 @@ const row = (...children) => node("div", { className: "row" }, ...children);
 const badge = (text, status) => node("span", { className: "badge", dataset: status ? { status } : {} }, text);
 const option = (text, value = text) => new Option(text, value);
 
+// The open stream already holds the current session, so reading it again would only cost time.
+function known(path) {
+  if (live?.job && path === "jobs/" + live.id) return live.job;
+  const data = early.get(path);
+  early.delete(path);
+  return data;
+}
+function keepSession(path, data) {
+  const id = /^jobs\/([^/]+)$/.exec(path)?.[1];
+  if (!id) return;
+  sessions.delete(id);
+  sessions.set(id, data);
+  if (sessions.size > maxSessions) sessions.delete(sessions.keys().next().value);
+}
 async function api(path, body, method = body ? "POST" : "GET") {
+  const ready = method === "GET" && known(path);
+  if (ready) {
+    keepSession(path, ready);
+    return ready;
+  }
   const url = new URL("/api/coding/" + path, location.origin);
   if (!/^(?:v1\/|trust\/|projects|status|migrate)/.test(path) || path === "projects" && method === "GET") {
     url.searchParams.set("project", project);
@@ -60,7 +86,11 @@ async function api(path, body, method = body ? "POST" : "GET") {
       { status: response.status, code: data.code, data });
   }
   // A new turn or any other change can make blocked details readable again.
-  if (method !== "GET") blocked.clear();
+  if (method !== "GET") {
+    blocked.clear();
+    early.clear();
+    if (live) live.job = undefined;
+  } else keepSession(path, data);
   return data;
 }
 
@@ -204,17 +234,39 @@ async function steering(task) {
     throw error;
   }
 }
-async function reply(kind) {
-  const box = $("spec"), id = selected, text = box.value.trim();
-  if (!text) return;
-  const send = () => ["queue", "steer"].includes(kind) ? api("jobs/" + id + "/messages", { text, mode: kind })
-    : api("jobs/" + id + "/" + kind, kind === "answer" ? { answer: text } : { text });
-  box.readOnly = true;
-  try { await (kind === "steer" ? steering(send) : send()); }
-  finally { box.readOnly = false; }
+// Shows a message and a short status before the server answers. The task sets sent once the message is accepted.
+// A message that was not accepted goes back into the composer, above anything typed since.
+async function sendMessage(text, task, status = "activity.working") {
+  const box = $("spec"), message = sending = { id: selected, sent: false };
+  $("sending").replaceChildren(node("p", { className: "you" }, text), node("p", { className: "good", role: "status" }, c(status)));
   box.value = "";
   updateComposer();
-  await refresh();
+  showSending();
+  $("sending").scrollIntoView({ block: "end" });
+  try { await task(message); }
+  catch (error) {
+    if (!message.sent) box.value = [text, box.value].filter(part => part.trim()).join("\n\n");
+    throw error;
+  } finally {
+    sending = undefined;
+    showSending();
+    updateComposer();
+  }
+}
+function showSending() {
+  const box = $("sending");
+  box.hidden = sending?.id !== selected;
+  if (!sending) box.replaceChildren();
+}
+async function reply(kind) {
+  const id = selected, text = $("spec").value.trim();
+  if (!text || sending) return;
+  await sendMessage(text, async message => {
+    await (["queue", "steer"].includes(kind) ? api("jobs/" + id + "/messages", { text, mode: kind })
+      : api("jobs/" + id + "/" + kind, kind === "answer" ? { answer: text } : { text }));
+    message.sent = true;
+    await refresh();
+  }, kind === "steer" ? "steering" : undefined);
 }
 $("spec").addEventListener("input", updateComposer);
 $("spec").addEventListener("keydown", event => {
@@ -232,32 +284,34 @@ $("stop").onclick = event => {
 };
 submit($("submit"), async () => {
   const spec = $("spec").value.trim();
-  if (!spec) return;
+  if (!spec || sending) return;
   const kind = replyTo();
   if (kind) return reply(kind);
   const repo = $("repo").value;
   const body = { spec, kind: "code", work_type: "auto", repo };
-  let queued;
-  $("spec").readOnly = true;
-  try {
-    const { task_ids } = await api("tasks/submit", body);
-    queued = task_ids[0];
-    $("spec").value = "";
-  } catch (error) {
-    if (error.code === "conflict") throw Error(c("duplicate_task_id"));
-    if (error.code === "invalid_request") throw Error(c("could_not_queue_work"));
-    throw error;
-  } finally { $("spec").readOnly = false; }
-  // A new session belongs in the active list, including when the composer started it from Archived.
-  if (showArchived) {
-    showArchived = false;
-    $("archivedToggle").setAttribute("aria-pressed", "false");
-  }
-  await refresh();
-  // Open the session that just started.
-  const job = state.jobs.find(item => [item.task_id, item.id].includes(queued));
-  if (job) select(job.task_id);
-  updateComposer();
+  await sendMessage(spec, async message => {
+    let queued;
+    try {
+      const { task_ids } = await api("tasks/submit", body);
+      message.sent = true;
+      queued = task_ids[0];
+    } catch (error) {
+      if (error.code === "conflict") throw Error(c("duplicate_task_id"));
+      if (error.code === "invalid_request") throw Error(c("could_not_queue_work"));
+      throw error;
+    }
+    // A new session belongs in the active list, including when the composer started it from Archived.
+    if (showArchived) {
+      showArchived = false;
+      $("archivedToggle").setAttribute("aria-pressed", "false");
+    }
+    await refresh();
+    // Open the session that just started. The message stays on screen until the session shows it.
+    const job = state.jobs.find(item => [item.task_id, item.id].includes(queued));
+    if (!job) return;
+    message.id = job.task_id;
+    await select(job.task_id);
+  });
 });
 
 // Jobs
@@ -336,10 +390,11 @@ function select(id) {
   blocked.delete(id);
   selectionChanged();
   $("jobs").querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
-  run(null, inspect);
+  return run(null, inspect);
 }
 function showBlocked(id) {
   if (shownJob.text === "blocked") return;
+  sessions.delete(id);
   shownJob = { id, text: "blocked" };
   inspected = undefined;
   clearJob();
@@ -355,18 +410,25 @@ function clearJob() {
 }
 async function inspect() {
   const request = ++inspection, id = selected;
+  let job;
   if (shownJob.id !== id) {
     shownJob = { id };
     inspected = undefined;
     $("title").textContent = id ? titleOf(state.jobs.find(job => job.task_id === id) ?? { task_id: id })
       : c("new_session");
     clearJob();
+    if (id && !blocked.has(id)) {
+      job = state.sessions?.get(id);
+      if (!job) $("activity").replaceChildren(node("div", { className: "skeleton", role: "status", ariaLabel: c("loading") },
+        node("i"), node("i"), node("i")));
+    }
   }
   if (!id) return;
   if (!offline && blocked.has(id)) return showBlocked(id);
-  let job;
-  try { job = offline ? (await api("copy?job=" + encode(id))).job : await api("jobs/" + id); }
+  const kept = !!job;
+  if (!kept) try { job = offline ? (await api("copy?job=" + encode(id))).job : await api("jobs/" + id); }
   catch (error) {
+    if (request === inspection && !shownJob.text) $("activity").replaceChildren();
     if (error.code !== "safety_blocked") throw error;
     // A refusal that arrives after a retry or a new turn must not stop the newer read.
     if (request !== inspection || id !== selected) return;
@@ -416,6 +478,10 @@ async function inspect() {
   }
   updateComposer();
   selectionChanged();
+  if (!kept) return;
+  // The kept copy is on screen, so now read the current one. Only that one tells whether this is the latest turn.
+  shownJob.latest = false;
+  return inspect();
 }
 // Earlier turns of the session, with what an interrupted turn had shown.
 function showHistory(job) {
@@ -563,6 +629,8 @@ function selectionChanged() {
   const ready = inspected?.review && inspected.task_id === selected && !inspected.review.cleared && !inspected.review.trashed;
   $("reviewActions").hidden = !ready;
   for (const item of $("reviewActions").children) item.disabled = saving;
+  showSending();
+  follow();
 }
 async function approveReview() {
   if (saving || !inspected?.review) return;
@@ -592,17 +660,20 @@ async function savedState() {
 }
 // The saved copy also helps while Core Safety cannot pass requests on.
 const coreLost = error => ["core_unavailable", "safety_unavailable"].includes(error.code);
+let reached = false;
 async function refresh() {
   const request = ++sequence;
   let next, lost = false;
+  reached = false;
   try { next = await api(showArchived ? "state?include_archived=1" : "state"); }
   catch (error) {
     if (!coreLost(error)) throw error;
     next = await savedState();
     lost = true;
   }
+  reached = !lost;
   if (request !== sequence || saving) return;
-  state = { nodes: [], provider_metrics: {}, ...next };
+  state = { nodes: [], provider_metrics: {}, sessions, ...next };
   offline = lost;
   $("notice").hidden = !lost;
   paused = state.paused;
@@ -650,6 +721,7 @@ $("confirmDelete").onclick = () => {
     $("deleteDialog").close();
     pendingDelete = "";
     await api("jobs/" + id + "/delete", {});
+    sessions.delete(id);
     if (selected === id) selected = "";
     await refresh();
   });
@@ -700,25 +772,90 @@ document.addEventListener("click", event => {
 
 // Settings sits behind the account at the bottom of the rail.
 async function loadAccount() {
-  const response = await fetch("/api/auth/me", { cache: "no-store" });
-  const name = (await response.json()).user?.email?.split("@")[0];
-  if (!response.ok || !name) return;
+  const { ok, data } = await sharedRead("/api/auth/me");
+  const name = data?.user?.email?.split("@")[0];
+  if (!ok || !name) return;
   $("accountName").textContent = name;
   $("avatar").textContent = name.split(/[._-]+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
   $("account").setAttribute("aria-label", name + ", " + copy("ui.settings"));
 }
 
+// The open session streams its changes while it can still change. Polling covers every moment without a stream.
+let rest = 0;
+const following = status => ["waiting", "running", "needs_human"].includes(status);
+function follow() {
+  const id = !offline && !document.hidden && chatPages.includes(page) && inspected?.task_id === selected && following(inspected?.status) ? selected : "";
+  if ((live?.id ?? "") === id) return;
+  live?.source.close();
+  live = undefined;
+  if (!id || rest || !globalThis.EventSource) return;
+  const source = new EventSource("/api/coding/jobs/" + encode(id) + "/stream?project=" + encode(project));
+  const mine = live = { id, source, age: 0 };
+  // Another attempt starts after a pause in seconds.
+  const stop = pause => {
+    source.close();
+    if (live !== mine) return;
+    live = undefined;
+    rest = pause;
+  };
+  source.addEventListener("job", event => {
+    if (live !== mine) return;
+    mine.age = 0;
+    mine.job = JSON.parse(event.data);
+    if (document.querySelector("dialog[open]")) return;
+    const changed = inspected?.status !== mine.job.status;
+    inspect().then(() => changed && !sending && refresh()).catch(() => {});
+  });
+  source.addEventListener("end", event => {
+    const current = live === mine;
+    stop(5);
+    // Core Safety refused the details, so no later update may read them again. Any answer still on its way is dropped.
+    if (!current || JSON.parse(event.data).code !== "safety_blocked") return;
+    inspection++;
+    blocked.add(id);
+    showBlocked(id);
+  });
+  source.onerror = () => {
+    // The browser connects again on its own, unless the server refused the stream.
+    if (source.readyState === EventSource.CLOSED) stop(30);
+    else mine.job = undefined;
+  };
+}
+const working = () => reached && chatPages.includes(page) &&
+  state.jobs.some(job => !job.archived_at && (job.status === "running" || job.status === "waiting" && !paused));
+
+// One request brings everything the first screen needs. Without it, each part loads on its own.
+async function loadFirst() {
+  const first = await api("bootstrap");
+  for (const key of ["projects", "state"]) if (first[key]) early.set(key, first[key]);
+  if (first.job) early.set("jobs/" + first.job.task_id, first.job);
+}
+
 mountRepoPickers();
 import("./help.mjs");
 fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
+loadAccount().catch(() => {});
 run(null, async () => {
+  await loadFirst().catch(() => {});
   try { await loadProjects(); } catch (error) { if (!coreLost(error)) throw error; }
   open();
-  for (const load of [loadGitHub, loadAccount]) load().catch(() => {});
-  let busy = false, failed = false;
-  setInterval(async () => {
-    if (busy || document.hidden || saving || document.querySelector("dialog[open]")) return;
+  loadGitHub().catch(() => {});
+  let busy = false, failed = false, seconds = 0;
+  async function update() {
+    seconds++;
+    if (rest) rest--;
+    // A stream lasts under a minute before the browser opens the next one, so a quiet older one is lost.
+    if (live && ++live.age > 60) {
+      live.source.close();
+      live = undefined;
+    }
+    follow();
+    if (busy || document.hidden || saving || sending || document.querySelector("dialog[open]")) return;
+    // Active work refreshes every second. A quiet page, or one that streams its open session, does so every fifth.
+    const slow = seconds % 5 !== 0;
+    if (slow && (live?.job || !working())) return;
     busy = true;
+    early.clear();
     try {
       await refresh();
       if (failed) $("error").textContent = "";
@@ -728,5 +865,12 @@ run(null, async () => {
       show($("error"), error);
     }
     busy = false;
-  }, 5000);
+  }
+  setInterval(update, 1000);
+  document.addEventListener("visibilitychange", () => {
+    follow();
+    if (document.hidden) return;
+    seconds = 4;
+    update();
+  });
 });
