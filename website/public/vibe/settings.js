@@ -1,5 +1,5 @@
 import { starterChoices } from "./ui.mjs";
-import { browserLanguage } from "./languages.mjs";
+import { browserLanguage, localeFor } from "./languages.mjs";
 import { formatDate, formatDateTime } from "./datetime.mjs";
 import { t, translatedValue, showSuspension } from "./i18n.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
@@ -120,7 +120,7 @@ async function coding(path, body, method = body ? "POST" : "GET") {
   if (!/^(?:v1\/|trust\/|projects|status)/.test(path) || path === "projects" && method === "GET") {
     url.searchParams.set("project", currentProject);
   }
-  const response = await fetch(url, {
+  const response = await guardedFetch(url, {
     method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
@@ -270,6 +270,96 @@ async function loadCoding() {
   renderProjects();
 }
 
+function machineCard(item) {
+  const number = value => new Intl.NumberFormat(localeFor(locale), { maximumFractionDigits: 1 }).format(value);
+  const join = (...parts) => parts.flat().filter(Boolean).join(" · ");
+  const status = { online: copy("coding.online"), offline: copy("coding.offline"), stale: copy("coding.stale") }[item.status] ?? item.status;
+  const { telemetry = {}, active_leases: leases = [] } = item;
+  const server = item.role === "model_server";
+  const article = document.createElement("article");
+  const line = (tag, text, className = "") => {
+    if (text) article.append(Object.assign(document.createElement(tag), { textContent: text, className }));
+  };
+  line("strong", join(item.node_id, status, item.paused === true && copy("coding.status.paused"), item.revoked && copy("coding.revoked")));
+  line("p", server ? join(copy("coding.model_server"), item.backend, item.endpoint_url, item.models)
+    : join(item.managed ? "Cloudflare Container" : item.hostname, item.version, item.repo, item.labels, item.providers));
+  if (item.max_concurrency) {
+    line("p", copy("coding.active_of", { active: number(server ? item.active_requests ?? 0 : leases.length), max: number(item.max_concurrency) }));
+  }
+  if (telemetry.disk_free_pct < 10) {
+    const gib = bytes => number(bytes / 2 ** 30);
+    line("p", copy("coding.low_disk", { free: gib(telemetry.disk_free_bytes), total: gib(telemetry.disk_total_bytes) }), "bad");
+  }
+  const actions = document.createElement("div");
+  actions.className = "row";
+  const act = (text, verb, question) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    if (question) button.className = "del";
+    button.onclick = async () => {
+      if (question && !confirm(question)) return;
+      button.disabled = true;
+      errorBox.textContent = "";
+      try {
+        await coding("nodes/" + encodeURIComponent(item.node_id) + "/" + verb, {});
+        await loadMachines();
+      } catch (error) { errorBox.textContent = error.message; }
+      finally { button.disabled = false; }
+    };
+    actions.append(button);
+  };
+  if (item.revoked) act(copy("coding.delete"), "delete", copy("coding.confirm_delete_machine", { id: item.node_id }));
+  else {
+    if (item.paused === true) act(copy("coding.resume"), "resume");
+    else act(copy("coding.pause"), "pause");
+    act(copy("coding.revoke"), "revoke", copy("coding.confirm_revoke", { id: item.node_id }));
+  }
+  article.append(actions);
+  return article;
+}
+
+async function loadMachines() {
+  const list = document.querySelector("#machineList");
+  if (!list.childElementCount) list.textContent = copy("ui.loading");
+  try {
+    const { nodes = [] } = await coding("state");
+    if (nodes.length) list.replaceChildren(...nodes.map(machineCard));
+    else list.textContent = copy("coding.no_machines");
+  } catch (error) {
+    if (!list.childElementCount) list.textContent = "";
+    throw error;
+  }
+}
+
+const machineDialog = document.querySelector("#machineDialog");
+const joinCommand = document.querySelector("#joinCommand");
+const showMachines = () => {
+  if (activeSection?.dataset.section !== "machines") return;
+  loadMachines().catch(error => { errorBox.textContent = error.message; });
+};
+document.querySelector("#addMachine").onclick = async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  errorBox.textContent = "";
+  try {
+    const { join_command } = await coding("nodes/tokens", {});
+    joinCommand.textContent = join_command.replace(/^\S+ /, "blasto ");
+    machineDialog.showModal();
+  } catch (error) { errorBox.textContent = error.message; }
+  finally { button.disabled = false; }
+};
+document.querySelector("#copyJoin").onclick = async () => {
+  await navigator.clipboard.writeText(joinCommand.textContent);
+  globalThis.BlastoUI.toast(copy("coding.copied"), { kind: "success" });
+};
+document.querySelector("#closeMachine").onclick = () => machineDialog.close();
+// The command holds a one-time secret, so it leaves the page with the dialog.
+machineDialog.onclose = () => {
+  joinCommand.textContent = "";
+  showMachines();
+};
+
 async function coreHome() {
   try {
     const data = await fetch("/api/app-switcher", { cache: "no-store" }).then(response => response.json());
@@ -281,8 +371,7 @@ async function coreHome() {
 
 async function linkCore() {
   const home = await coreHome();
-  for (const [id, path] of [["coreMachines", "/"], ["coreKeys", "/"],
-    ["coreSchedules", "/"], ["coreSetup", "/"]]) {
+  for (const [id, path] of [["coreKeys", "/"], ["coreSchedules", "/"], ["coreSetup", "/"]]) {
     const link = document.querySelector("#" + id);
     if (link) link.href = home + path;
   }
@@ -520,7 +609,10 @@ if (location.protocol !== "file:") {
   mountRepoPickers();
   loadStatus();
   fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
-  loadCoding().catch(error => { errorBox.textContent = error.message; });
+  // Machines need the current project, so a direct link waits for it.
+  loadCoding().catch(error => { errorBox.textContent = error.message; }).then(showMachines);
+  document.querySelector("[data-section=machines]").addEventListener("click", showMachines);
+  window.addEventListener("hashchange", showMachines);
   loadWorkspace().catch(() => {});
   loadSetup().catch(() => {});
   linkCore().catch(() => {});
