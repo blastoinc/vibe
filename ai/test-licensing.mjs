@@ -45,10 +45,15 @@ test("only issuance tolerates five minutes of clock skew", t => {
     assert.equal(result.valid, true);
     assert.equal(result.grace_until, trial.expires_at);
   }
-  for (const fields of [{ issuedAt: at(300001) }, { expires_at: at(0) },
+  for (const fields of [{ issuedAt: at(300001) }, { expires_at: at(0), is_trial: false },
     { nextCheckInAt: at(-hour), offlineGraceHours: 1 }]) {
     assert.equal(verifyOffline(sign({ ...trial, ...fields }), spki).valid, false);
   }
+  const ended = verifyOffline(sign({ ...trial, expires_at: at(0) }), spki);
+  assert.equal(ended.valid, true);
+  assert.equal(ended.plan, "free");
+  assert.equal(ended.fallback, true);
+  assert.deepEqual([ended.entitlements.max_projects, ended.entitlements.max_workers, ended.entitlements.max_users], [1, 1, 1]);
 });
 
 test("a live check shares the request but never accepts fallback or extends expiry", async t => {
@@ -56,7 +61,7 @@ test("a live check shares the request but never accepts fallback or extends expi
   t.mock.method(Date, "now", () => now);
   const env = { ...config, BLASTO_LICENSE_KEY: "short-lived" };
   const expires_at = new Date(now + 1000).toISOString();
-  const fetch = t.mock.fn(async () => reply({ expires_at }));
+  const fetch = t.mock.fn(async () => reply({ expires_at, is_trial: false }));
   assert.equal((await checkIn({ env, fetch })).valid, true);
   fetch.mock.mockImplementation(async () => new Response(null, { status: 429 }));
   const [live, poll] = await Promise.all([checkIn({ env, fetch, liveOnly: true }), checkIn({ env, fetch })]);
@@ -139,7 +144,8 @@ test("Node and Worker HTTP gates return 402 for missing, invalid and expired lic
   const url = "http://127.0.0.1:" + server.address().port + "/api/projects";
   const adminReply = async () => {
     if (env.BLASTO_LICENSE_KEY === "invalid") return new Response(null, { status: 403 });
-    if (env.BLASTO_LICENSE_KEY === "expired") return reply({ expires_at: time(-1) });
+    if (env.BLASTO_LICENSE_KEY === "expired") return reply({ expires_at: time(-1), is_trial: false });
+    if (env.BLASTO_LICENSE_KEY === "trial-ended") return reply({ expires_at: time(-1), is_trial: true });
     return reply({ expires_at: null, entitlements: { products: ["*"] } });
   };
   options.fetch = adminReply;
@@ -151,6 +157,8 @@ test("Node and Worker HTTP gates return 402 for missing, invalid and expired lic
       assert.equal(response.status, 402);
       assert.equal((await response.json()).code, "LICENSE_SUSPENDED");
     }
+    env.BLASTO_LICENSE_KEY = "trial-ended";
+    assert.equal(await (await request()).text(), "allowed");
     env.BLASTO_LICENSE_KEY = key;
     assert.equal(await (await request()).text(), "allowed");
   }
@@ -295,4 +303,26 @@ test("switcher consumes only signed tenant origins during grace and stops on sus
   assert.equal(body.code, "LICENSE_SUSPENDED");
   assert.equal(body.renewUrl, trial.renewUrl);
   assert.equal(body.switcher, undefined);
+});
+
+test("a permanent free plan and an ended trial keep Free entitlements without public prices", async t => {
+  const options = setup(t, { ...config, BLASTO_LICENSE_KEY: "free-plan" });
+  options.fetch = async () => reply({ plan: "free", is_trial: false, expires_at: null,
+    entitlements: { products: ["vibe"], max_projects: 9, max_workers: 9, max_users: 9 } });
+  const free = await getLicenseStatus(options);
+  assert.equal(free.valid, true);
+  assert.equal(free.plan, "free");
+  assert.deepEqual([free.entitlements.max_projects, free.entitlements.max_workers, free.entitlements.max_users, free.entitlements.byok],
+    [1, 1, 1, true]);
+  assert.equal(free.pricing_announced, false);
+  assert.equal(free.upgrade_url, "https://blasto.dev/");
+  options.env.BLASTO_PRICING_ANNOUNCED = "true";
+  options.fetch = async () => reply({ plan: "free", is_trial: false, expires_at: null });
+  assert.equal((await getLicenseStatus(options)).pricing_announced, true);
+  options.fetch = async () => reply({ expires_at: time(-1), is_trial: true });
+  const ended = await getLicenseStatus({ ...options, liveOnly: true });
+  assert.equal(ended.valid, true);
+  assert.equal(ended.plan, "free");
+  assert.equal(ended.is_trial, false);
+  assert.equal(ended.fallback, true);
 });

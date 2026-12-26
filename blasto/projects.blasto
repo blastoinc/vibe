@@ -59,6 +59,20 @@ export function assetProblem(input: string): string {
     return yes(m, "/seen") ? invalidAsset() : "";
 }
 
+export interface ActiveLimit {
+    max_projects: float;
+    active: float;
+}
+
+/// Active-project capacity. A limit of 0 is unlimited. Archived projects are not counted by the host.
+export function activeProjectLimit(input: string): string {
+    const row: ActiveLimit = JSON.parse(input);
+    const max = row.max_projects;
+    const active = row.active;
+    const allow = max <= 0.0 || active < max;
+    return `{"allow":${allow},"status":${allow ? 200 : 403},"reason":"${allow ? "ok" : "project_limit"}"}`;
+}
+
 /// The first problem of one project, without its assets and subprojects.
 export function projectProblem(input: string): string {
     const m = parsed(input);

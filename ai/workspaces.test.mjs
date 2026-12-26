@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { generateKeyPairSync, sign as signBytes } from "node:crypto";
 import { accounts, digest } from "./accounts.mjs";
 import { createVibeHandler } from "./vibe-server.mjs";
 import { t as translate } from "../website/public/vibe/i18n.mjs";
@@ -317,4 +318,29 @@ test("a service import passes Core trust with the named account's own credential
   assert.equal(calls.length, 2);
   answer = { decision: "deny", code: "forbidden" };
   await service("core-ann")("projects/import", "POST", bundle(), 403, "v1");
+});
+
+test("a free license allows one active workspace project and archive frees the slot", async t => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64url");
+  const hour = 3600000;
+  const time = hours => new Date(Date.now() + hours * hour).toISOString();
+  const manifest = { plan: "free", is_trial: false, license_id: "id", tenant_id: "tenant",
+    issuedAt: time(-1), nextCheckInAt: time(1), expires_at: null, offlineGraceHours: 72,
+    state: "active", access: "active", entitlements: { products: ["vibe"] } };
+  const payload = Buffer.from(JSON.stringify(manifest)).toString("base64url");
+  const signed = payload + "." + signBytes(null, Buffer.from(payload), privateKey).toString("base64url");
+  const env = { BLASTO_ADMIN_URL: "https://admin.example", LICENSE_ED25519_PUBLIC_KEY: spki, BLASTO_LICENSE_KEY: "free-key" };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ ok: true, api_version: "1", ...manifest, signed }));
+  const handler = createVibeHandler(null, { env });
+  const api = client(handler, "alex", "work");
+  const first = await api("projects", "POST", { name: "One" });
+  await api("projects", "POST", { name: "Two" }, 403);
+  await api("projects/" + first.project.id + "/archive", "POST", {});
+  const second = await api("projects", "POST", { name: "Two" });
+  await api("projects/" + first.project.id + "/unarchive", "POST", {}, 403);
+  await api("projects/" + second.project.id + "/archive", "POST", {});
+  await api("projects/" + first.project.id + "/unarchive", "POST", {});
+  const listed = await api("projects?include_archived=1");
+  assert.equal(listed.projects.filter(project => !project.archived_at).length, 1);
 });

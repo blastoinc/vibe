@@ -16,6 +16,7 @@
 <script type="module" src="/vibe/app-switcher.mjs"></script>
 </head>
 <body hidden>
+<div id="trialNotice" class="trial-notice" hidden role="status"></div>
 <header class="app-bar blasto-topbar">
   <button type="button" class="icon-btn blasto-topbar-menu" aria-controls="vibe-nav" aria-expanded="false" data-aria-label="ui.menu">☰</button>
   <div id="app-switcher" class="blasto-app-switcher"><button type="button" class="blasto-app-switcher-btn" data-blasto-app-switcher aria-haspopup="menu" aria-expanded="false" data-aria-label="switcher_aria_label"></button></div>
@@ -44,6 +45,7 @@
       <input name="name" data-placeholder="workspace.placeholder" data-aria-label="workspace.name" required>
       <button data-copy="workspace.create"></button>
     </form>
+    <div id="projectCap" class="quiet-note" hidden></div>
     <nav data-view="bridge" data-aria-label="workspace.projects"></nav>
     <h2 data-view="workspace" data-copy="workspace.shared"></h2>
     <nav data-view="workspace" id="shared" data-aria-label="workspace.shared"></nav>

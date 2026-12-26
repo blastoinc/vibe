@@ -52,6 +52,7 @@ const shapes = {
   jobsListed: [{ archived: true, includeArchived: false }],
   jobPath: {},
   jobRoute: {},
+  activeProjectLimit: { max_projects: 0, active: 0 },
 };
 
 test("the shipped program answers every operation on one line", () => {

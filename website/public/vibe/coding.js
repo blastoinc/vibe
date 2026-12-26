@@ -6,6 +6,7 @@ import { guardedFetch, mountTrust } from "./trust.mjs";
 import { activitySteps, patchFiles } from "./activity.mjs";
 import { markdown } from "./markdown.mjs";
 import { enhanceRepoInput, mountRepoPickers } from "./repo-picker.mjs";
+import { fillProjectCap, loadLicense, mountTrialBanner } from "./upsell.mjs";
 
 const { copy, lang } = localizePage();
 const c = (key, values) => copy("coding." + key, values);
@@ -163,17 +164,23 @@ function openProject(id) {
   const home = location.pathname.endsWith("/coding.html") ? "/vibe/coding.html" : "/vibe/";
   location.assign(home + "?project=" + encode(id));
 }
-const archivedProjects = () => {
-  try { return JSON.parse(localStorage.getItem("vibe.coding.archived") || "[]"); } catch { return []; }
-};
+let licenseStatus = null;
+async function migrateArchivedProjects() {
+  let ids = [];
+  try { ids = JSON.parse(localStorage.getItem("vibe.coding.archived") || "[]"); } catch { ids = []; }
+  if (!Array.isArray(ids) || !ids.length) return;
+  for (const id of ids) {
+    try { await api("projects/" + encode(id) + "/archive", {}); } catch { /* Keep going. */ }
+  }
+  try { localStorage.removeItem("vibe.coding.archived"); } catch { /* Storage disabled */ }
+}
 $("projects").onchange = event => openProject(event.target.value);
 
 async function loadProjects(data) {
-  data ??= await api("projects");
+  data ??= await api("projects?include_archived=1");
   starters = data.starter_presets ?? [];
   providers = data.providers ?? providers;
-  const hidden = new Set(archivedProjects());
-  const visible = data.projects.filter(item => !hidden.has(item.id) || item.id === project);
+  const visible = data.projects.filter(item => !item.archived_at || item.id === project);
   current = visible.find(item => item.id === project);
   if (!current && visible.length) return openProject(visible[0].id);
   $("projects").replaceChildren(...visible.map(item => option(item.name, item.id)));
@@ -256,7 +263,7 @@ $("githubAccount").onchange = event => run(event.target, async () => {
   await loadRepos();
 });
 
-function projectForm(record) {
+async function projectForm(record) {
   const form = openForm("projectDialog"), fields = form.elements;
   form.querySelector("h2").textContent = c(record ? "edit_project" : "new_project");
   fields.id.disabled = !!record;
@@ -268,6 +275,21 @@ function projectForm(record) {
     repoPicker.value = [record.primary_repo, ...record.repos.filter(repo => repo !== record.primary_repo)].filter(Boolean).join(", ");
   } else repoPicker.value = "";
   picker("projectPick", c("automatic"), record);
+  if (!record) {
+    licenseStatus ??= await loadLicense();
+    const listed = await api("projects?include_archived=1").catch(() => ({ projects: [] }));
+    fillProjectCap($("projectCap"), licenseStatus, lang, {
+      active: (listed.projects || []).filter(item => !item.archived_at).length,
+      currentId: project,
+      onArchive: async id => {
+        try {
+          await api("projects/" + encode(id) + "/archive", {});
+          $("projectDialog").close();
+          await loadProjects();
+        } catch (error) { form.querySelector("[role=alert]").textContent = error.message; }
+      },
+    });
+  } else $("projectCap").hidden = true;
   submit(form, async () => {
     const repos = list(fields.repos.value);
     const body = { name: fields.name.value, repos, primary_repo: repos[0] ?? null, tasks_url: fields.tasks_url.value || null,
@@ -1409,7 +1431,9 @@ mountRepoPickers();
 import("./help.mjs");
 fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
 run(null, async () => {
-  try { await loadProjects(); } catch (error) { if (!coreLost(error)) throw error; }
+  licenseStatus = await loadLicense();
+  mountTrialBanner(licenseStatus, lang);
+  try { await migrateArchivedProjects(); await loadProjects(); } catch (error) { if (!coreLost(error)) throw error; }
   open(["work", "input", "review", "usage", "machines", "schedules"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "work");
   for (const load of [loadStatus, loadGitHub, loadStops, loadAccount, loadSendMode]) load().catch(() => {});
   let busy = false, failed = false;

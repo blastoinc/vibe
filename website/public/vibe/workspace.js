@@ -6,6 +6,7 @@ import { guardedFetch } from "./trust.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { formatDateTime } from "./datetime.mjs";
 import { enhanceRepoInput } from "./repo-picker.mjs";
+import { fillProjectCap, loadLicense, mountTrialBanner } from "./upsell.mjs";
 
 const locale = browserLanguage();
 const word = key => t("workspace." + key, locale);
@@ -83,6 +84,16 @@ async function load(preferred) {
   byId("identity").textContent = user_id + " / " + workspace;
   starterChoices(byId("create"), starter_presets, locale);
   const mine = projects.filter(p => p.owner_user_id === user_id && p.workspace_id === workspace);
+  const license = await loadLicense();
+  mountTrialBanner(license, locale);
+  fillProjectCap(byId("projectCap"), license, locale, {
+    active: mine.filter(item => !item.archived_at).length,
+    currentId: mine.find(item => !item.archived_at)?.id,
+    onArchive: async id => {
+      await api("/" + encodeURIComponent(id) + "/archive", "POST", {});
+      await load();
+    },
+  });
   list("mine", mine);
   list("shared", shared);
   const project = projects.find(p => p.id === preferred) || mine[0] || shared[0];

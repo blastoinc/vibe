@@ -3,7 +3,15 @@
 // asset IDs are each unique across the tree. references lists the IDs of assets
 // stored on other projects in the same tree. blasto/projects.blasto owns the field rules.
 import { ask } from "../blasto/facts.mjs";
+import { invoke } from "../blasto/blasto-runtime.mjs";
 import { requireThat } from "./context.mjs";
+
+// Active-project capacity lives in blasto/projects.blasto. A limit of 0 is unlimited.
+export function activeProjectLimit(maxProjects, active) {
+  return JSON.parse(invoke("activeProjectLimit", JSON.stringify({
+    max_projects: Number(maxProjects) || 0, active: Number(active) || 0,
+  })));
+}
 
 const invalidReference = "Reference an existing asset once, from a project that does not store it.";
 const unknownProject = "Use a project ID from this tree.";

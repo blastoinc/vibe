@@ -4,7 +4,8 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { accounts, digest, sessionUser } from "./accounts.mjs";
 import { codingContext, attachContext } from "./system-context.mjs";
 import { readOnly } from "./core-sso.mjs";
-import { denial, suspension } from "./check-in.mjs";
+import { checkIn, denial, suspension } from "./check-in.mjs";
+import { activeProjectLimit } from "../blasto/projects.mjs";
 import { coreRequest, coreUrl, jobRoute, requestSurface, safetyOutage, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
@@ -169,10 +170,35 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   const archiveKey = (scope, id) => scope + "/" + id;
+  const projectArchiveKey = id => "project/" + id;
   const archivedAt = (email, scope, id) => {
     const value = account(email).archived?.[archiveKey(scope, id)];
     return typeof value === "string" && value ? value : null;
   };
+  const projectArchivedAt = (email, id) => {
+    const value = account(email).archived?.[projectArchiveKey(id)];
+    return typeof value === "string" && value ? value : null;
+  };
+  const stampProjects = (email, projects, showArchived = false) => (projects ?? []).flatMap(project => {
+    const archived_at = projectArchivedAt(email, project.id);
+    return showArchived || !archived_at ? [{ ...project, archived_at }] : [];
+  });
+  async function licenseLimit() {
+    const license = await checkIn({ env });
+    return license.valid ? license : null;
+  }
+  async function refuseProjectLimit(user, token, restoring) {
+    const license = await licenseLimit();
+    if (!license) return;
+    let projects = [];
+    try { ({ projects } = await call(token, "projects")); }
+    catch { projects = Object.keys(account(user.email).records).filter(key => key.startsWith("projects/"))
+      .map(key => account(user.email).records[key]); }
+    const active = stampProjects(user.email, projects).length;
+    const decision = activeProjectLimit(license.entitlements?.max_projects, active);
+    if (!decision.allow) throw new CodingError("project_limit");
+    return restoring;
+  }
 
   async function forgetJob(email, scope, id) {
     const key = "jobs/" + scope + "/" + id;
@@ -418,13 +444,14 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const { records, ledger, runs } = account(user.email);
     const rows = prefix => Object.keys(records).filter(key => key.startsWith(prefix) && !ledger[key].missing_since)
       .map(key => records[key]);
-    const projects = rows("projects/");
+    const savedProjects = rows("projects/");
     const scope = query.get("project") ?? "default";
-    const visible = projects.some(row => row.id === scope);
+    const visible = savedProjects.some(row => row.id === scope);
     const last = synced.get(user.email);
     const result = { online, synced_at: last ? new Date(last).toISOString() : runs.at(-1)?.finished_at ?? null };
     const name = query.get("job");
     const showArchived = includeArchived(query.get("include_archived") ?? "");
+    const projects = stampProjects(user.email, savedProjects, showArchived);
     if (name === null) {
       const jobs = visible ? stampJobs(codingJobs(rows("jobs/" + scope + "/")), account(user.email).archived, scope, showArchived) : [];
       return { ...result, projects, jobs: dated(user.email, scope, jobs), schedules: rows("schedules/") };
@@ -641,6 +668,31 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       refresh(user, token, "jobs", scope).catch(report);
       return data;
     }
+    const localProject = verdict("projectRoute", { method, path });
+    if (localProject.found) {
+      if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: [], scope })) throw new CodingError("invalid_request");
+      checkWrite(request);
+      if (bot) throw new CodingError("bot_account");
+      const body = await request.json().catch(() => ({}));
+      if (!holds("codingBody", { path, record: object(body), names: Object.keys(body ?? {}), allowed: [], reserved: false })) {
+        throw new CodingError("invalid_request");
+      }
+      let projects = [];
+      try { ({ projects } = await call(token, "projects")); }
+      catch { projects = Object.keys(account(user.email).records).filter(key => key.startsWith("projects/"))
+        .map(key => account(user.email).records[key]); }
+      if (!projects.some(row => row.id === localProject.id)) throw new CodingError("not_found");
+      const archived = !!projectArchivedAt(user.email, localProject.id);
+      if (localProject.section === "unarchive" && archived) await refuseProjectLimit(user, token);
+      await saveAccount(user.email, previous => {
+        const next = { ...previous.archived };
+        const key = projectArchiveKey(localProject.id);
+        if (localProject.section === "archive" && !next[key]) next[key] = time();
+        if (localProject.section === "unarchive") delete next[key];
+        return { archived: next };
+      });
+      return ok({ project: { id: localProject.id, archived_at: projectArchivedAt(user.email, localProject.id) } });
+    }
     const route = verdict("codingRoute", { method, path });
     if (!route.found) throw new CodingError("not_found");
     if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: route.query, scope })) throw new CodingError("invalid_request");
@@ -666,6 +718,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (path === "repository-status") return ok(await inspect(token, scope, url.searchParams.get("repo")));
     let starter;
     if (path === "projects" && method === "POST") {
+      await refuseProjectLimit(user, token);
       starter = verdict("starter", { starter_preset: body.starter_preset });
       delete body.starter_preset;
     }
@@ -679,8 +732,14 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
     if (now() >= nextRun) migrate().catch(report);
     const order = ++clock;
-    const data = await call(token, path + url.search, { method, body, surface: requestSurface(headers, body), route: names });
-    if (path === "projects" && method === "GET") data.starter_presets = catalog("starters");
+    const forwarded = new URLSearchParams(url.searchParams);
+    if (path === "projects" && method === "GET") forwarded.delete("include_archived");
+    const query = forwarded.toString();
+    const data = await call(token, path + (query ? "?" + query : ""), { method, body, surface: requestSurface(headers, body), route: names });
+    if (path === "projects" && method === "GET") {
+      data.starter_presets = catalog("starters");
+      data.projects = stampProjects(user.email, data.projects, includeArchived(url.searchParams.get("include_archived") ?? ""));
+    }
     if (starter) Object.assign(data, starter);
     // View tokens open a browser session without signing in, so they stay on the server.
     if (path.endsWith("/stream")) delete data.view_token;

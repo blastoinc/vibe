@@ -1,5 +1,5 @@
 // License rules. The host verifies the Ed25519 signature and parses dates. Keys and codes stay there.
-import { parsed, given, yes, text, is, isNull, isList, isNumber, amount, listHas, choice } from "./facts.blasto";
+import { parsed, given, yes, text, is, isNull, isList, isNumber, amount, listHas, choice, madeOf, alnum } from "./facts.blasto";
 
 export function licenseRoute(path: string): string {
     return match (path) {
@@ -56,6 +56,7 @@ export function verdictOf(status: string, valid: boolean, days: string): string 
 }
 
 /// Judges a manifest whose signature is already verified. There is no grace beyond the signed hours.
+/// An expired 14-day evaluation falls back to Blasto Free instead of locking the workspace.
 export function licenseManifest(input: string): string {
     const m = parsed(input);
     const tenant = text(m, "/tenant");
@@ -67,18 +68,39 @@ export function licenseManifest(input: string): string {
     const due = amount(m, "/due", 0.0);
     const dated = isNumber(m, "/expires");
     const expires = amount(m, "/expires", 0.0);
-    if (is(m, "/state", "expired") || (dated && now >= expires)) { return verdictOf("expired", false, "null"); }
+    const trial = yes(m, "/trial");
+    const expired = is(m, "/state", "expired") || (dated && now >= expires);
+    if (expired && !trial) { return verdictOf("expired", false, "null"); }
     if (is(m, "/state", "revoked")) { return verdictOf("revoked", false, "null"); }
     const deadline = due + hours * 3600000.0;
+    const issued = isNumber(m, "/issued") && amount(m, "/issued", 0.0) <= now + 300000.0;
+    if (trial && expired) {
+        if (is(m, "/state", "suspended_unpaid") || !issued) {
+            return verdictOf(is(m, "/state", "suspended_unpaid") ? "suspended_unpaid" : "expired", false, "null");
+        }
+        const status = now < due ? "active" : "grace";
+        return `{"status":"${status}","valid":true,"days":null,"end":${deadline},"fallback":true}`;
+    }
     const end = dated && expires < deadline ? expires : deadline;
-    const current = (dated || isNull(m, "/expires")) && isNumber(m, "/issued") && amount(m, "/issued", 0.0) <= now + 300000.0 &&
-        now < end;
+    const current = (dated || isNull(m, "/expires")) && issued && now < end;
     if (yes(m, "/blocked") || !is(m, "/access", "active") || !choice(m, "/state", "active grace") || !current) {
         return verdictOf(is(m, "/state", "suspended_unpaid") ? "suspended_unpaid" : "suspended", false, "null");
     }
-    const days = yes(m, "/trial") && dated ? `${Math.ceil((expires - now) / 86400000.0)}` : "null";
+    const days = trial && dated ? `${Math.ceil((expires - now) / 86400000.0)}` : "null";
     const status = now < due ? "active" : "grace";
     return `{"status":"${status}","valid":true,"days":${days},"end":${end}}`;
+}
+
+/// Permanent Blasto Free defaults, or the signed limits of another plan. A limit of 0 means unlimited.
+export function licenseEntitlements(input: string): string {
+    const m = parsed(input);
+    const fallback = yes(m, "/fallback") || is(m, "/plan", "free");
+    const named = text(m, "/plan");
+    const plan = fallback ? "free" : (named !== "" && madeOf(named, alnum() + "_") ? named : "licensed");
+    const projects = fallback ? 1.0 : amount(m, "/max_projects", 0.0);
+    const workers = fallback ? 1.0 : amount(m, "/max_workers", 0.0);
+    const users = fallback ? 1.0 : amount(m, "/max_users", 0.0);
+    return `{"plan":"${plan}","max_projects":${projects},"max_workers":${workers},"max_users":${users},"byok":true,"fallback":${fallback}}`;
 }
 
 /// Reuse only a recent check-in. The signed manifest still has to pass licenseManifest.

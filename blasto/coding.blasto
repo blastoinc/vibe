@@ -106,7 +106,7 @@ export function codingRoutes(): string {
     const project = projectFields();
     const schedule = scheduleFields();
     return [
-        "GET;projects;project;;",
+        "GET;projects;project include_archived;;",
         "GET;repository-status;project repo;;",
         `POST;projects;;id starter_preset ${project};projects`,
         `PUT;projects/*;;${project};projects`,
@@ -225,7 +225,7 @@ export function codingStatus(code: string): u32 {
     if (code === "unconfirmed" || code === "core_unavailable") { return 502; }
     if (code === "core_not_connected") { return 503; }
     const refused: string[] = ["unverified", "read_only", "owner_only", "bot_account", "forbidden", "cross_site",
-        "core_token_missing", "core_token_rejected"];
+        "core_token_missing", "core_token_rejected", "project_limit"];
     return refused.includes(code) ? 403 : 500;
 }
 
@@ -493,6 +493,19 @@ export function jobPath(input: string): string {
     if (!plainId(id)) { return missing; }
     const section = count === 3 ? part(path, "/", 2) : "";
     if (count === 3 && !plainId(section)) { return missing; }
+    return `{"found":true,"id":${JSON.stringify(id)},"section":${JSON.stringify(section)}}`;
+}
+
+/// Archive and unarchive of a coding project stay in Vibe. Core still owns the project record.
+export function projectRoute(input: string): string {
+    const m = parsed(input);
+    const method = text(m, "/method");
+    const path = text(m, "/path");
+    const missing = `{"found":false,"id":"","section":""}`;
+    if (partCount(path, "/") !== 3 || part(path, "/", 0) !== "projects") { return missing; }
+    const id = part(path, "/", 1);
+    const section = part(path, "/", 2);
+    if (method !== "POST" || !plainId(id) || (section !== "archive" && section !== "unarchive")) { return missing; }
     return `{"found":true,"id":${JSON.stringify(id)},"section":${JSON.stringify(section)}}`;
 }
 

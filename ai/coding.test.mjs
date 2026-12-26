@@ -586,3 +586,22 @@ test("the detail copy tries again after a transient error", async () => {
   await poll();
   assert.match(documents.details.text, /\+line/);
 });
+
+test("archiving a coding project hides it and keeps the record exportable", async () => {
+  const { api, code, core } = setup();
+  const post = (path, extra = {}) => api(path, { method: "POST", body: {}, ...extra });
+  assert.equal((await post("projects/default/archive", { as: null })).status, 401);
+  assert.equal(await code("projects/default/archive", { method: "POST", body: {}, as: "bot@example.org" }), "bot_account");
+  assert.equal(await code("projects/missing/archive", { method: "POST", body: {} }), "not_found");
+  const archived = await (await post("projects/default/archive")).json();
+  assert.equal(archived.project.id, "default");
+  assert.equal(typeof archived.project.archived_at, "string");
+  assert.deepEqual((await (await api("projects")).json()).projects, []);
+  const listed = await (await api("projects?include_archived=1")).json();
+  assert.equal(listed.projects[0].id, "default");
+  assert.equal(listed.projects[0].archived_at, archived.project.archived_at);
+  assert.equal(core.calls.filter(row => row.path === "projects" && row.method === "GET").at(-1).query.include_archived, undefined);
+  const restored = await (await post("projects/default/unarchive")).json();
+  assert.equal(restored.project.archived_at, null);
+  assert.equal((await (await api("projects")).json()).projects[0].id, "default");
+});

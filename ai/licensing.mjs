@@ -28,9 +28,20 @@ function save(settings, file, value) {
   }
 }
 
+function offer(result, env) {
+  if (result?.valid !== true) return result;
+  let upgrade_url = "https://blasto.dev/";
+  try {
+    const url = new URL(env.BLASTO_UPGRADE_URL || upgrade_url);
+    if (url.protocol === "https:" && !url.username && !url.password) upgrade_url = url.href;
+  } catch { /* Keep the public site. */ }
+  const offered = { ...result, pricing_announced: env.BLASTO_PRICING_ANNOUNCED === "true", upgrade_url };
+  return Object.defineProperty(offered, "instance_urls", { value: result.instance_urls });
+}
+
 export async function getLicenseStatus(options) {
   const settings = config(options);
-  return checkIn({ ...settings, liveOnly: options?.liveOnly }, settings.key || read(settings.activation)?.key);
+  return offer(await checkIn({ ...settings, liveOnly: options?.liveOnly }, settings.key || read(settings.activation)?.key), settings.env);
 }
 
 export async function allowRequest(req, res, options) {
@@ -53,7 +64,7 @@ export async function activateLicense(key, options) {
   if (!credential(key)) return failure("invalid");
   const result = await checkIn({ ...settings, liveOnly: true }, key.trim());
   if (result.valid) save(settings, settings.activation, { key: key.trim() });
-  return result;
+  return offer(result, settings.env);
 }
 
 export async function redeemCode(code, options) {

@@ -17,7 +17,7 @@ import {
 import {
     scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, recordDates, jobPick, sharedPick, coreRoute, codingAccount, githubRepoCreate, JobFact,
-    jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts,
+    jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, projectRoute, includeArchived, JobListedFacts,
 } from "./coding.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
 import {
@@ -29,7 +29,7 @@ import { waitlistPath, signupStatus, signupReply, waitlistRequest, emailAddress 
 import { turnstileMode, turnstileInput, turnstileVerdict } from "./turnstile.blasto";
 import {
     licenseRoute, credentialShape, checkInReady, serviceUrl, renewable, licenseFresh, licenseReply, verdictOf, licenseManifest,
-    licenseAnswer,
+    licenseAnswer, licenseEntitlements,
 } from "./licensing.blasto";
 import {
     ssoStatus, ssoPolicy, ssoRoute, ssoIssuer, ssoCookie, markers, ssoMarkers, ssoVisit, ssoOutage, ssoExchange, ssoCallback,
@@ -45,7 +45,7 @@ import {
 } from "./schedules.blasto";
 import { switcherCatalog, switcherOrigin, siblingDomain, licensedApps, entitledApps } from "./switcher.blasto";
 import { helpArticles, helpRoute, helpQuestion, helpReply, ln, helpRank } from "./help.blasto";
-import { shortId, lineName, safePath, invalidAsset, invalidProject, assetProblem, projectProblem } from "./projects.blasto";
+import { shortId, lineName, safePath, invalidAsset, invalidProject, assetProblem, projectProblem, activeProjectLimit } from "./projects.blasto";
 import { registrationKind, registrationProblem, notificationProblem } from "./notifications.blasto";
 import {
     vcsCatalog, vcsHost, vcsRemote, vcsPath, vcsSegment, vcsProvider, vcsWebHost, vcsStep, vcsRoute, vcsPlan,
@@ -132,6 +132,7 @@ function main(op: string, input: string): void {
     if (op === "jobsListed") console.log(jobsListed(input));
     if (op === "jobPath") console.log(jobPath(input));
     if (op === "jobRoute") console.log(jobRoute(input));
+    if (op === "projectRoute") console.log(projectRoute(input));
     if (op === "includeArchived") console.log(`${includeArchived(input)}`);
     if (op === "githubRepoCreate") console.log(githubRepoCreate(input));
     if (op === "chatPolicy") console.log(chatPolicy());
@@ -175,6 +176,7 @@ function main(op: string, input: string): void {
     if (op === "licenseFresh") console.log(`${licenseFresh(input)}`);
     if (op === "licenseReply") console.log(licenseReply(input));
     if (op === "licenseManifest") console.log(licenseManifest(input));
+    if (op === "licenseEntitlements") console.log(licenseEntitlements(input));
     if (op === "licenseAnswer") console.log(`${licenseAnswer(input)}`);
     // Core sign-in
     if (op === "ssoStatus") console.log(`${ssoStatus(input)}`);
@@ -237,6 +239,7 @@ function main(op: string, input: string): void {
     if (op === "shortId") console.log(`${shortId(input)}`);
     if (op === "assetProblem") console.log(assetProblem(input));
     if (op === "projectProblem") console.log(projectProblem(input));
+    if (op === "activeProjectLimit") console.log(activeProjectLimit(input));
     if (op === "registrationKind") console.log(`${registrationKind(input)}`);
     if (op === "registrationProblem") console.log(registrationProblem(input));
     if (op === "notificationProblem") console.log(notificationProblem(input));
@@ -557,6 +560,11 @@ test(jobLifecycleOp(`{"method":"POST","section":"pause","archived":true,"include
 test(jobLifecycleOp(`{"method":"POST","section":"delete","archived":true,"includeArchived":false,"canWrite":true}`).includes(`"allow":true`) === true);
 test(jobLifecycleOp(`{"method":"POST","section":"archive","archived":false,"includeArchived":false,"canWrite":false}`).includes(`"status":403`) === true);
 test(codingRoute(sample("method=GET|path=state")).includes(`"include_archived"`) === true);
+test(codingRoute(sample("method=GET|path=projects")).includes(`"include_archived"`) === true);
+test(projectRoute(sample("method=POST|path=projects/default/archive")) === `{"found":true,"id":"default","section":"archive"}`);
+test(projectRoute(sample("method=POST|path=projects/default/unarchive")) === `{"found":true,"id":"default","section":"unarchive"}`);
+test(projectRoute(sample("method=GET|path=projects/default/archive")).includes(`"found":false`) === true);
+test(codingStatus("project_limit") === 403);
 test(githubRepoCreate(sample("name=fresh")) === `{"private":true,"auto_init":true}`);
 test(githubRepoCreate(sample("name=fresh|private=false|auto_init=false")) === `{"private":false,"auto_init":false}`);
 test(githubRepoCreate(sample("name=fresh|private=true|auto_init=true")) === `{"private":true,"auto_init":true}`);
@@ -680,6 +688,15 @@ test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=10
 test(licenseManifest(sample("tenant=t1|tenant_id=t2|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("invalid", false, "null"));
 test(licenseManifest(sample("tenant=|products=[1]|products/0=bots|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("invalid", false, "null"));
 test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1000|state=active|access=active")) === verdictOf("expired", false, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1000|state=active|access=active|trial=true")) === `{"status":"active","valid":true,"days":null,"end":3602000,"fallback":true}`);
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1000|state=expired|access=active|trial=true|blocked=true")) === `{"status":"active","valid":true,"days":null,"end":3602000,"fallback":true}`);
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=4000000|due=2000|issued=500|expires=1000|state=expired|access=active|trial=true")) === `{"status":"grace","valid":true,"days":null,"end":3602000,"fallback":true}`);
+test(licenseEntitlements(sample("plan=free")) === `{"plan":"free","max_projects":1,"max_workers":1,"max_users":1,"byok":true,"fallback":true}`);
+test(licenseEntitlements(sample("plan=team|fallback=true|max_projects=25")) === `{"plan":"free","max_projects":1,"max_workers":1,"max_users":1,"byok":true,"fallback":true}`);
+test(licenseEntitlements(sample("plan=solo|max_projects=0|max_workers=3|max_users=1")) === `{"plan":"solo","max_projects":0,"max_workers":3,"max_users":1,"byok":true,"fallback":false}`);
+test(activeProjectLimit(`{"max_projects":1,"active":0}`) === `{"allow":true,"status":200,"reason":"ok"}`);
+test(activeProjectLimit(`{"max_projects":1,"active":1}`) === `{"allow":false,"status":403,"reason":"project_limit"}`);
+test(activeProjectLimit(`{"max_projects":0,"active":8}`) === `{"allow":true,"status":200,"reason":"ok"}`);
 test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=suspended_unpaid|access=active")) === verdictOf("suspended_unpaid", false, "null"));
 test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active|blocked=true")) === verdictOf("suspended", false, "null"));
 test(licenseFresh(sample("now=60999|checkedAt=1000")) === true);

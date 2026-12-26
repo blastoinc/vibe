@@ -50,6 +50,7 @@ async function page(lang = "en") {
     BlastoUI: { toast() {}, statusStrip: { update() {} } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
     enhanceRepoInput: () => ({ setRepos() {} }), activitySteps, patchFiles, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
+    fillProjectCap() {}, loadLicense: async () => null, mountTrialBanner() {},
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
     fetch: async () => respond(200, {}),
     guardedFetch: async (url, { method }) => {

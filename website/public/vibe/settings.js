@@ -4,6 +4,7 @@ import { formatDate, formatDateTime } from "./datetime.mjs";
 import { t, translatedValue, showSuspension } from "./i18n.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
 import { enhanceRepoInput, mountRepoPickers } from "./repo-picker.mjs";
+import { fillCapNote, fillProjectCap, freeCapacity, loadLicense, mountTrialBanner, upgradeHref } from "./upsell.mjs";
 
 const locale = browserLanguage();
 const label = (key, values) => t("license." + key, locale, values);
@@ -12,14 +13,7 @@ const badge = document.querySelector("#status");
 const detail = document.querySelector("#detail");
 const message = document.querySelector("#message");
 const errorBox = document.querySelector("#error");
-const archivedKey = "vibe.coding.archived";
-
-const archived = () => {
-  try { return JSON.parse(localStorage.getItem(archivedKey) || "[]"); } catch { return []; }
-};
-const saveArchived = ids => {
-  try { localStorage.setItem(archivedKey, JSON.stringify(ids)); } catch { /* Storage disabled */ }
-};
+let licenseStatus = null;
 
 function enableForms(enabled) {
   for (const fields of document.querySelectorAll("[data-panel=license] fieldset")) fields.disabled = !enabled;
@@ -46,6 +40,19 @@ function display(data) {
     info.push(label(data.status === "unavailable" ? "retry" : "prompt"));
   }
   detail.textContent = info.join(" · ");
+  const planBadge = document.querySelector("#planBadge");
+  const upgradeLink = document.querySelector("#upgradeLink");
+  if (planBadge) {
+    planBadge.hidden = !freeCapacity(data);
+    planBadge.textContent = freeCapacity(data) ? label("planFree") : "";
+  }
+  if (upgradeLink) {
+    upgradeLink.hidden = !(data.valid && (freeCapacity(data) || data.is_trial));
+    upgradeLink.href = upgradeHref(data);
+  }
+  mountTrialBanner(data, locale);
+  fillCapNote(document.querySelector("#workerCap"), data, locale, "workers");
+  fillCapNote(document.querySelector("#memberCap"), data, locale, "members");
 }
 
 async function loadStatus() {
@@ -54,6 +61,7 @@ async function loadStatus() {
     if (!response.ok && response.status !== 402) return;
     const data = await response.json();
     if (data.api_version !== "1" || typeof data.valid !== "boolean") return;
+    licenseStatus = data;
     display(data);
     enableForms(true);
   } catch { /* Keep the static, disabled view. */ }
@@ -186,8 +194,7 @@ function card(title, sub, extra) {
 }
 
 function renderProjects() {
-  const hidden = new Set(archived());
-  const visible = projects.filter(item => !hidden.has(item.id));
+  const visible = projects.filter(item => !item.archived_at);
   document.querySelector("#projectCards").replaceChildren(...(visible.length ? visible.map(item => {
     const extra = document.createElement("div");
     extra.className = "row";
@@ -208,7 +215,7 @@ function renderProjects() {
     return line;
   }) : [Object.assign(document.createElement("p"), { textContent: copy("settings.no_projects") })]));
   const archivedBox = document.querySelector("#archivedList");
-  const hiddenProjects = projects.filter(item => hidden.has(item.id));
+  const hiddenProjects = projects.filter(item => item.archived_at);
   archivedBox.replaceChildren(...hiddenProjects.map(item => {
     const row = document.createElement("div");
     row.className = "drow";
@@ -222,9 +229,11 @@ function renderProjects() {
     const restore = document.createElement("button");
     restore.type = "button";
     restore.textContent = copy("settings.restore");
-    restore.onclick = () => {
-      saveArchived(archived().filter(id => id !== item.id));
-      renderProjects();
+    restore.onclick = async () => {
+      try {
+        await coding("projects/" + encodeURIComponent(item.id) + "/unarchive", {});
+        await loadCoding();
+      } catch (error) { errorBox.textContent = error.message; }
     };
     row.append(text, restore);
     return row;
@@ -247,6 +256,17 @@ function openProjectForm(record) {
     picker.value = [record.primary_repo, ...(record.repos || []).filter(repo => repo !== record.primary_repo)]
       .filter(Boolean).join(", ");
   } else picker.value = "";
+  const active = projects.filter(item => !item.archived_at).length;
+  fillProjectCap(dialog.querySelector("#projectCap"), licenseStatus, locale, {
+    active: record ? 0 : active, currentId: currentProject,
+    onArchive: async id => {
+      try {
+        await coding("projects/" + encodeURIComponent(id) + "/archive", {});
+        dialog.close();
+        await loadCoding();
+      } catch (error) { form.querySelector("[role=alert]").textContent = error.message; }
+    },
+  });
   dialog.showModal();
   form.onsubmit = async event => {
     event.preventDefault();
@@ -277,12 +297,14 @@ function openProjectForm(record) {
 document.querySelector("#projectDialog button[value=close]").onclick = () => document.querySelector("#projectDialog").close();
 document.querySelector("#newProject").onclick = () => openProjectForm();
 
-document.querySelector("#archiveProject").onclick = () => {
+document.querySelector("#archiveProject").onclick = async () => {
   const id = currentProject;
-  if (!id || archived().includes(id)) return;
+  if (!id || projects.find(item => item.id === id)?.archived_at) return;
   if (!confirm(copy("settings.confirm_archive", { id }))) return;
-  saveArchived([...archived(), id]);
-  renderProjects();
+  try {
+    await coding("projects/" + encodeURIComponent(id) + "/archive", {});
+    await loadCoding();
+  } catch (error) { errorBox.textContent = error.message; }
 };
 document.querySelector("#deleteProject").onclick = async () => {
   const id = document.querySelector("#deleteWorkspace").value;
@@ -342,7 +364,7 @@ async function loadSendMode() {
 }
 
 async function loadCoding() {
-  const data = await coding("projects");
+  const data = await coding("projects?include_archived=1");
   starters = data.starter_presets ?? [];
   projects = data.projects || [];
   currentProject = data.active_project || projects[0]?.id || "default";

@@ -21,6 +21,12 @@ export function projectListed(archived, includeArchived = false) {
   return invoke("projectListed", JSON.stringify(facts({ archived, includeArchived }))) === "true";
 }
 
+export function activeProjectLimit(maxProjects, active) {
+  return JSON.parse(invoke("activeProjectLimit", JSON.stringify({
+    max_projects: Number(maxProjects) || 0, active: Number(active) || 0,
+  })));
+}
+
 const batchSize = 500;
 
 // The caller's role in each project, or "", and whether lists show it. No workspace means any workspace of the owner.

@@ -17,6 +17,7 @@
 <script type="module" src="/vibe/app-switcher.mjs"></script>
 </head>
 <body class="coding-app">
+<div id="trialNotice" class="trial-notice" hidden role="status"></div>
 <header class="app-bar blasto-topbar" data-account-in-menu>
   <button type="button" class="icon-btn blasto-topbar-menu" aria-controls="vibe-nav" aria-expanded="false" data-aria-label="ui.menu">☰</button>
   <div id="app-switcher" class="blasto-app-switcher"><button type="button" class="blasto-app-switcher-btn" data-blasto-app-switcher aria-haspopup="menu" aria-expanded="false" data-aria-label="switcher_aria_label"></button></div>
@@ -226,6 +227,7 @@
   <label><span data-copy="coding.tasks_url"></span><input name="tasks_url" type="url"></label>
   <div><span data-copy="coding.default_model"></span><span class="row" id="projectPick"></span></div>
   <label><span data-copy="coding.max_active_tasks"></span><input name="max_active_tasks" type="number" min="1" step="1" data-placeholder="coding.no_limit"></label>
+  <div id="projectCap" class="quiet-note" hidden></div>
   <p class="bad" role="alert"></p>
   <div class="row"><button class="primary" data-copy="coding.save"></button><button type="button" value="close" data-copy="coding.cancel"></button></div>
 </form></dialog>

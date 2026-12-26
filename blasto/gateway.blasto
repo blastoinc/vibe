@@ -19,7 +19,7 @@ export function account(path: string, view: string, asset: boolean): boolean {
         "/vibe/ui.mjs", "/vibe/ui.css", "/vibe/onboarding.mjs",
         "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css", "/vibe/help.css",
         "/vibe/help.mjs", "/vibe/markdown.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs",
-        "/vibe/languages.mjs", "/vibe/datetime.mjs", "/vibe/auth-alert.mjs",
+        "/vibe/languages.mjs", "/vibe/datetime.mjs", "/vibe/auth-alert.mjs", "/vibe/upsell.mjs",
         "/vibe/locales/en.json", "/vibe/locales/es.json"];
     if (pages.includes(path)) return true;
     const prefixes = ["/api/capabilities", "/api/help/", "/api/trust", "/api/auth/",

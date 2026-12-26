@@ -1,10 +1,10 @@
-import { projectAccess, projectLifecycle } from "../blasto/projects.mjs";
+import { activeProjectLimit, projectAccess, projectLifecycle } from "../blasto/projects.mjs";
 import { catalog, ask, holds, plain, verdict } from "../blasto/facts.mjs";
 import { decide } from "../blasto/policy.mjs";
 import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
 import { accounts, importCaller, serviceTokenValid, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
-import { protect } from "./licensing.mjs";
+import { handleLicenseRequest, protect } from "./licensing.mjs";
 
 import { discoveryWithTrust, guarded, serveTrust, TrustError, trustFailure, workspaceUser } from "./trust.mjs";
 import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from "./signup.mjs";
@@ -307,6 +307,9 @@ export function createVibeHandler(file, options = {}) {
       const write = request.method !== "GET";
       if (write) check(request.headers["sec-fetch-site"] !== "cross-site", "Cross-site write denied", 403);
       if (request.method === "GET" && url.pathname === "/api/app-switcher") return await serveSwitcher(request, response, options);
+      if (url.pathname.startsWith("/api/license/") && await handleLicenseRequest(request, response, {
+        env: options.env ?? process.env, dataDir: options.dataDir,
+      })) return;
       if (url.pathname.startsWith("/api/help/")) return await serveHelp(request, response, url, options);
       if (url.pathname.startsWith("/api/trust/")) return await serveTrust(request, response, url, options);
       if (coding && url.pathname.startsWith("/api/coding/")) return await serveCoding(request, response, url, coding);
@@ -357,6 +360,23 @@ export function createVibeHandler(file, options = {}) {
         const result = apply(input, user);
         if (write && document) await document.flush();
         return result;
+      }
+      if (projects && write) {
+        const license = await checkIn({ env: options.env ?? process.env });
+        const action = plan.action;
+        const restoring = action === "archive" && decodeURIComponent(parts[4] ?? "") === "unarchive";
+        if (license.valid && (action === "create" || action === "import" || restoring)) {
+          const user = (account?.email ?? request.headers["x-blasto-user-id"] ?? body.user_id ?? "default");
+          const workspace = request.headers["x-blasto-workspace-id"] ?? body.workspace_id ?? "default";
+          const current = restoring ? state.projects.find(project => project.id === decodeURIComponent(parts[3] ?? "")) : null;
+          if (!restoring || current?.archived_at) {
+            const active = state.projects.filter(project => project.owner_user_id === user &&
+              project.workspace_id === workspace && !project.archived_at).length;
+            const decision = activeProjectLimit(license.entitlements?.max_projects, active);
+            check(decision.allow, t("workspace.projectLimit", resolveLanguage({
+              acceptLanguage: request.headers["accept-language"] })), decision.status);
+          }
+        }
       }
       let result;
       response.setHeader("Content-Type", "application/json");

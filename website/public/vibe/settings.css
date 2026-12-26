@@ -1,4 +1,8 @@
 html, body.settings-app { height: 100%; }
+.trial-notice, .quiet-note { padding: 8px 16px; color: var(--blasto-muted); font-size: 13.5px; }
+.trial-notice { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border-bottom: 1px solid var(--blasto-line); }
+.trial-notice[hidden], .quiet-note[hidden] { display: none; }
+.trial-notice p { margin: 0; }
 body.settings-app {
   /* The palette lives in ui.css. */
   --studio-panel: var(--blasto-bg);

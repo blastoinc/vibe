@@ -20,17 +20,24 @@ function normalize(data, mode, tenant, blocked = false) {
   const date = value => typeof value === "string" ? Date.parse(value) : NaN;
   const due = date(data.nextCheckInAt);
   const expires = data.expires_at;
-  const { status, valid, days, end } = verdict("licenseManifest", {
+  const { status, valid, days, end, fallback } = verdict("licenseManifest", {
     tenant: tenant || "", tenant_id: data.tenant_id, products: data.entitlements?.products, hours: data.offlineGraceHours,
     now, due, issued: date(data.issuedAt), expires: expires === null ? null : date(expires),
     state: data.state, access: data.access, blocked, trial: !!data.is_trial,
   });
   if (!valid) return status === "invalid" ? failure(status) : suspension(data, status);
+  const limits = verdict("licenseEntitlements", {
+    plan: data.plan ?? "licensed", fallback: fallback === true,
+    max_projects: data.entitlements?.max_projects, max_workers: data.entitlements?.max_workers,
+    max_users: data.entitlements?.max_users,
+  });
   const result = {
-    ok: true, api_version: "1", mode, valid: true, status, plan: data.plan ?? "licensed",
-    is_comped: data.is_comped === true, is_trial: data.is_trial === true,
-    trial_days_remaining: days, expires_at: expires,
-    entitlements: data.entitlements, grace_until: new Date(end).toISOString(),
+    ok: true, api_version: "1", mode, valid: true, status, plan: limits.plan,
+    is_comped: data.is_comped === true, is_trial: fallback === true ? false : data.is_trial === true,
+    trial_days_remaining: fallback === true ? null : days, expires_at: fallback === true ? null : expires,
+    entitlements: { ...data.entitlements, max_projects: limits.max_projects, max_workers: limits.max_workers,
+      max_users: limits.max_users, byok: true },
+    fallback: fallback === true, grace_until: new Date(end).toISOString(),
   };
   // Signed tenant configuration stays out of public license status responses.
   return Object.defineProperty(result, "instance_urls", { value: data.tenant?.instance_urls ?? data.instance_urls });
