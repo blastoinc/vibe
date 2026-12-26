@@ -113,7 +113,7 @@ function request(url, header) {
     end(body) { return { body, headers }; },
   });
 }
-assert.match(request("/vibe/", "es-419").body, /<html data-module="vibe" data-vibe-minimal lang="es" dir="ltr">/);
+assert.match(request("/vibe/", "es-419").body, /<html data-module="vibe" data-vibe-minimal lang="es"/);
 const spanish = request("/vibe/api", "fr, es;q=0.9");
 assert.equal(spanish.headers["Content-Language"], "es");
 const { reviews, reviewed } = JSON.parse(spanish.body);

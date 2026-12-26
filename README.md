@@ -11,7 +11,7 @@ paste a key. Start with [Install Blasto Vibe](docs/SETUP.md#install-blasto-vibe)
   technical setup, with windows or on the command line. It is still in development.
 - [Blasto Node](https://github.com/blastoinc/node-desktop) installs compute and the
   AI worker.
-- Setup offers **Hyperdrive with MySQL (recommended)** or **D1**.
+- The installer chooses Hyperdrive with MySQL. App screens do not offer a database choice.
 
 The rest of this README is for developers and administrators.
 
@@ -67,10 +67,11 @@ node ai/vibe.mjs shop build
 node ai/test-vibe.mjs
 ```
 
-## Local System Health & Recovery
+## Local recovery APIs
 
-With Node 22 or later, run `node ai/vibe.mjs --serve` and open
-[Settings](http://127.0.0.1:3000/settings). The server listens on loopback.
+With Node 22 or later, run `node ai/vibe.mjs --serve`. The server listens on
+loopback and answers operator recovery APIs such as `/api/health`. Users do
+not get a System Health page.
 For embedding, use `createRecoveryServer()` for the default directory or
 `createVibeServer(dir)` with a directory string. Calling `createVibeServer()`
 without arguments or with workspace options starts an unbound workspace server.
@@ -90,10 +91,10 @@ Startup migrates automatically. A verified pre-migration snapshot is the
 rollback target until startup has stayed healthy for one minute or the server
 closes cleanly. Creating a snapshot in normal mode also promotes it. Three
 early crashes or crash reports within one minute trigger recovery. After
-a failed migration or a crash loop, inspect Settings and select **Run migrations**
-to retry. **Rollback** restores the selected version exactly. Older versions
-remain in safe mode until you run migrations. If verification fails, preserve
-the data directory and choose another verified snapshot.
+a failed migration or a crash loop, call `POST /api/migrations/run` to retry.
+`POST /api/recovery/rollback` restores the selected version exactly. Older
+versions remain in safe mode until migrations run. If verification fails,
+preserve the data directory and choose another verified snapshot.
 
 API version `2026-12-22` accepts JSON objects for POST requests.
 
@@ -109,16 +110,16 @@ API version `2026-12-22` accepts JSON objects for POST requests.
 
 Run `node --test ai/test-migrations.mjs` and `node ai/test-vibe.mjs` to verify both modes.
 
-## Localized sample viewer
+## Localized Coding page
 
-Run `node ai/server.mjs --viewer` on Node 22 and open http://127.0.0.1:3000/vibe/.
+Run `node ai/server.mjs --viewer` on Node 22 and open http://127.0.0.1:3000/vibe/ to reach Coding.
 The language selector saves your choice in this browser. The page and
 `GET /vibe/api` accept optional `preferred_language` or `locale` query
 parameters such as `es-MX`. Without a preference the browser uses device
 languages and the server negotiates Accept-Language, falling back to English.
 Each review includes the unchanged offline view alongside localized display
 fields. The API returns the review time in milliseconds and in server local
-time. The viewer formats the timestamp in your own time zone.
+time. Coding formats the timestamp in your own time zone.
 
 Run `node ai/test-i18n.mjs` to check translations and date formatting.
 
@@ -213,16 +214,16 @@ For embedding, pass a Fetch `Request` and a reusable `createVibeStore()` to
 
 On the combined account and workspace server, sign in at `/`. Completed or
 dismissed setup opens `/vibe/`. Choose **Open Workspace** in the header or
-walkthrough to enter earlier. **Settings** returns to `/?settings=1`, where
-you can reopen the walkthrough and change email notifications.
+walkthrough to enter earlier. A signed-in visit to `/?settings=1` opens
+Settings Setup, where you can change email notifications. The setup checklist
+itself lives in Blasto Core.
 
 The coding page opens as a focused chat: sessions on the left, the transcript
 in the middle and the composer at the bottom. Sessions slide over the chat on
 phones and tablets. **Settings** opens from your account at the bottom of the
-session list and links to setup, Help & Docs and Trust. Controls marked
-`data-extra` are hidden by default. To show the full UI in one browser, run
-`localStorage.setItem("vibe.full_ui", "1")` in its console and reload. Remove
-the entry to return to the focused UI.
+session list. Settings holds projects and repos, members, setup, appearance
+and the license. Machines, AI keys, usage, schedules and Trust open in Blasto
+Core.
 
 Under **Appearance** in Settings, choose **System**, **Light** or **Dark**. System follows
 the device. The site reads the shared `blasto_theme_preference` cookie and

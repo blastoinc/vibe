@@ -27,8 +27,8 @@ const root = new URL("../website/public/vibe/", import.meta.url);
 const assets = new Map([
   ...uiAssets,
   ...switcherAssets,
-  ["index.html", "text/html"], ["viewer.css", "text/css"],
-  ...["viewer", "review", "languages", "datetime", "i18n"].map(name => [name + ".mjs", "text/javascript"]),
+  ["index.html", "text/html"], ["coding.html", "text/html"],
+  ...["review", "languages", "datetime", "i18n"].map(name => [name + ".mjs", "text/javascript"]),
   ["locales/en.json", "application/json"], ["locales/es.json", "application/json"],
 ]);
 
@@ -61,9 +61,10 @@ export function handleRequest(req, res) {
       res.writeHead(404);
       return res.end();
     }
-    const body = readFileSync(new URL(file === "index.html" ? "viewer.html" : file, root), "utf8");
+    const page = file === "index.html" ? "coding.html" : file;
+    const body = readFileSync(new URL(page, root), "utf8");
     res.setHeader("Content-Type", assets.get(file) + "; charset=utf-8");
-    return res.end(file === "index.html" ? body.replace('lang="en"', `lang="${locale}"`) : body);
+    return res.end(page === "coding.html" ? body.replace('lang="en"', `lang="${locale}"`) : body);
   } catch {
     res.writeHead(500, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ locale, error: t("failure", locale) }));

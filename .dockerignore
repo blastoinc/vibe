@@ -20,8 +20,6 @@
 !ai/storage.mjs
 !ai/vcs.mjs
 !website/public/vibe/index.html
-!website/public/vibe/workspace.js
-!website/public/vibe/workspace.css
 !website/public/vibe/coding.html
 !website/public/vibe/coding.js
 !website/public/vibe/activity.mjs

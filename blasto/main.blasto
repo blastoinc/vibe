@@ -492,6 +492,8 @@ test(codingQuery(sample("names=[0]|allowed=[0]|scope=../x")) === false);
 test(codingBody(sample("record=true|names=[2]|names/0=action|names/1=approval_id|allowed=[1]|allowed/0=action|path=control")) === true);
 test(codingBody(sample("record=true|reserved=true|names=[0]|allowed=[0]|path=tasks/submit")) === false);
 test(codingBody(sample("record=true|names=[0]|allowed=[0]|path=trust/kill-switch/pause|scope=org")) === false);
+test(codingBody(sample("record=true|names=[1]|names/0=strategy|allowed=[1]|allowed/0=strategy|path=github/pulls/merge|strategy=squash")) === true);
+test(codingBody(sample("record=true|names=[1]|names/0=strategy|allowed=[1]|allowed/0=strategy|path=github/pulls/merge|strategy=rebase")) === false);
 test(codingAccess(sample("signed_in=true|verified=true|viewer=true|method=POST")) === "read_only");
 test(codingAccess(sample("signed_in=true|verified=true|viewer=true|method=GET")) === "");
 test(codingAccess(sample("signed_in=true|verified=false|method=GET")) === "unverified");

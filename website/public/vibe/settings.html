@@ -25,13 +25,8 @@
   <span class="blasto-topbar-title" data-copy="ui.settings"></span>
   <span class="blasto-topbar-spacer"></span>
   <nav class="blasto-topbar-nav blasto-topbar-actions" data-aria-label="ui.nav">
-    <div class="top-tabs" data-extra>
-      <a class="top-tab" href="/vibe/" data-copy="coding.title"></a>
-      <a class="top-tab" href="/vibe/settings.html" aria-current="page" data-copy="ui.settings"></a>
-    </div>
     <div class="app-actions">
       <a href="/vibe/" data-copy="coding.title" data-menu-only></a>
-      <a href="/?settings=1" data-copy="setup.title" data-extra></a>
     </div>
   </nav>
   <div class="blasto-topbar-account"></div>
@@ -41,18 +36,16 @@
     <a class="back" href="/vibe/" data-copy="settings.back"></a>
     <h2 data-copy="ui.settings"></h2>
     <button type="button" class="sitem" data-section="projects" aria-current="true" data-copy="settings.projects"></button>
-    <button type="button" class="sitem" data-section="machines" data-copy="settings.machines"></button>
-    <button type="button" class="sitem" data-section="schedules" data-copy="coding.schedules"></button>
-    <button type="button" class="sitem" data-section="trust" data-copy="settings.trust"></button>
-    <p class="slabel" data-copy="settings.ai"></p>
-    <button type="button" class="sitem" data-section="usage" data-copy="coding.ai_usage_load"></button>
-    <button type="button" class="sitem" data-section="keys" data-copy="settings.keys"></button>
-    <p class="slabel" data-copy="settings.workspace"></p>
     <button type="button" class="sitem" data-section="members" data-copy="settings.members"></button>
-    <button type="button" class="sitem" data-section="chat" data-copy="coding.chat"></button>
+    <button type="button" class="sitem" data-section="setup" data-copy="setup.title"></button>
     <button type="button" class="sitem" data-section="appearance" data-copy="ui.appearance"></button>
     <button type="button" class="sitem" data-section="license" data-copy="license.title"></button>
-    <a class="sitem" href="/?settings=1" data-copy="setup.title"></a>
+    <p class="slabel" data-copy="settings.core"></p>
+    <a class="sitem" id="coreMachines" href="https://core.blasto.dev/" data-copy="settings.machines"></a>
+    <a class="sitem" id="coreKeys" href="https://core.blasto.dev/" data-copy="settings.keys"></a>
+    <a class="sitem" id="coreUsage" href="https://core.blasto.dev/" data-copy="coding.ai_usage_load"></a>
+    <a class="sitem" id="coreTrust" href="https://core.blasto.dev/" data-copy="settings.trust"></a>
+    <a class="sitem" id="coreSchedules" href="https://core.blasto.dev/" data-copy="coding.schedules"></a>
     <button type="button" class="sitem" data-opens="help-entry" data-copy="help.open"></button>
   </aside>
   <div class="scontent">
@@ -62,12 +55,9 @@
       <div class="shead">
         <div>
           <h1 data-copy="settings.projects"></h1>
-          <p data-copy="settings.projects_help" data-extra></p>
+          <p data-copy="settings.projects_help"></p>
         </div>
         <div class="shead-actions">
-          <button type="button" id="pauseAll" data-copy="coding.pause_all"></button>
-          <button type="button" id="resumeAll" data-copy="coding.resume_all" hidden></button>
-          <a class="btn" href="/vibe/#machines" data-copy="coding.machines"></a>
           <button type="button" class="primary" id="newProject" data-copy="coding.new_project"></button>
         </div>
       </div>
@@ -83,6 +73,7 @@
           <input name="repo" data-repo-picker data-allow-empty="true" data-placeholder="schedules.optionalRepo" data-aria-label="schedules.optionalRepo">
           <button class="primary" data-copy="workspace.create"></button>
         </form>
+        <label class="row"><input type="checkbox" id="showArchived"> <span data-copy="workspace.showArchived"></span></label>
         <div id="workspaceProjects"></div>
       </div>
       <div class="danger">
@@ -108,83 +99,56 @@
       </div>
     </section>
 
-    <section data-panel="machines" hidden>
-      <div class="shead">
-        <div>
-          <h1 data-copy="settings.machines"></h1>
-          <p data-copy="settings.machines_help" data-extra></p>
-        </div>
-        <a class="btn primary" href="/vibe/#machines" data-copy="coding.add_machine"></a>
-      </div>
-      <div id="machineCards" class="grid"></div>
-    </section>
-
-    <section data-panel="schedules" hidden>
-      <div class="shead">
-        <div>
-          <h1 data-copy="coding.schedules"></h1>
-          <p data-copy="settings.schedules_help" data-extra></p>
-        </div>
-        <a class="btn primary" href="/vibe/#schedules" data-copy="coding.schedule_new"></a>
-      </div>
-      <div id="scheduleCards" class="grid"></div>
-    </section>
-
-    <section data-panel="trust" hidden>
-      <div class="shead">
-        <div>
-          <h1 data-copy="settings.trust"></h1>
-          <p data-copy="settings.trust_help" data-extra></p>
-        </div>
-      </div>
-      <button type="button" class="primary" data-opens="trust-entry" data-copy="settings.trust_open"></button>
-      <p id="trustOff" data-copy="settings.trust_off" hidden></p>
-    </section>
-
-    <section data-panel="usage" hidden>
-      <div class="shead">
-        <div>
-          <h1 data-copy="coding.ai_usage_load"></h1>
-          <p data-copy="settings.usage_help" data-extra></p>
-        </div>
-      </div>
-      <div id="usageCards" class="grid"></div>
-    </section>
-
-    <section data-panel="keys" hidden>
-      <div class="shead">
-        <div>
-          <h1 data-copy="settings.keys"></h1>
-          <p data-copy="settings.keys_help" data-extra></p>
-        </div>
-      </div>
-      <div id="providerCards" class="grid"></div>
-    </section>
-
     <section data-panel="members" hidden>
       <div class="shead">
         <div>
           <h1 data-copy="settings.members"></h1>
-          <p data-copy="settings.members_help" data-extra></p>
+          <p data-copy="settings.members_help"></p>
         </div>
       </div>
+      <form id="shareProject" class="row">
+        <select name="project" id="shareTarget" data-aria-label="settings.share_project"></select>
+        <input name="recipient" data-placeholder="workspace.recipient" data-aria-label="workspace.recipient" required>
+        <select name="role" data-aria-label="workspace.role">
+          <option value="viewer" data-copy="setup.role.viewer"></option>
+          <option value="collaborator" data-copy="workspace.collaborator"></option>
+          <option value="editor" data-copy="workspace.editor"></option>
+          <option value="admin" data-copy="setup.role.admin"></option>
+        </select>
+        <button class="primary" data-copy="workspace.share"></button>
+      </form>
       <div id="memberList"></div>
     </section>
 
-    <section data-panel="chat" hidden>
+    <section data-panel="setup" hidden>
       <div class="shead">
         <div>
-          <h1 data-copy="coding.chat"></h1>
-          <p data-copy="coding.send_mode_help"></p>
+          <h1 data-copy="setup.title"></h1>
+          <p data-copy="settings.setup_help"></p>
         </div>
       </div>
-      <div class="form-actions">
-        <label for="sendMode" data-copy="coding.send_mode"></label>
-        <select id="sendMode">
-          <option value="queue" data-copy="coding.queue"></option>
-          <option value="steer" data-copy="coding.steer"></option>
-        </select>
-        <span id="sendModeStatus" role="status"></span>
+      <p><a class="btn primary" id="coreSetup" href="https://core.blasto.dev/" data-copy="settings.open_core_setup"></a></p>
+      <div class="sect" id="setupAdmin" hidden>
+        <h3 data-copy="setup.email"></h3>
+        <p id="delivery"></p>
+        <button type="button" id="testEmail" data-copy="setup.test"></button>
+        <form id="inviteMember">
+          <label><span data-copy="setup.member"></span><input required type="email" name="email"></label>
+          <button data-copy="setup.invite"></button>
+        </form>
+      </div>
+      <div class="sect">
+        <h3 data-copy="setup.notifications"></h3>
+        <form id="preferences" hidden>
+          <label><input type="checkbox" name="human_needed"> <span data-copy="setup.worksheets"></span></label>
+          <label><input type="checkbox" name="bot_activity"> <span data-copy="setup.bots"></span></label>
+          <label><input type="checkbox" name="worker_health"> <span data-copy="setup.alerts"></span></label>
+          <p data-copy="setup.security"></p>
+          <div class="form-actions">
+            <button class="primary" data-copy="setup.save"></button>
+            <span class="form-status" role="status"></span>
+          </div>
+        </form>
       </div>
     </section>
 
@@ -203,20 +167,7 @@
         <span id="status" role="status" data-copy="ui.offline"></span>
       </div>
       <p id="detail" data-copy="license.connect"></p>
-      <form>
-        <fieldset disabled>
-          <label for="key" data-copy="license.key"></label>
-          <input id="key" type="password" autocomplete="off" maxlength="8192" required placeholder="BLASTO-…">
-          <button class="primary" data-copy="license.activate"></button>
-        </fieldset>
-      </form>
-      <form>
-        <fieldset disabled>
-          <label for="code" data-copy="license.code"></label>
-          <input id="code" type="password" autocomplete="off" maxlength="8192" required data-placeholder="license.placeholder">
-          <button class="primary" data-copy="license.redeem"></button>
-        </fieldset>
-      </form>
+      <p><a class="btn primary" id="renewLicense" href="https://blasto.dev/" hidden data-copy="license.renew"></a></p>
       <p id="message" role="status"></p>
     </section>
   </div>

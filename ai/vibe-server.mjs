@@ -27,8 +27,6 @@ export { accounts, queueInterval, serviceTokenValid };
 const api_version = "2026-12-22";
 const files = new Map([
   ["/vibe/index.html", "text/html"],
-  ["/vibe/workspace.css", "text/css"],
-  ["/vibe/workspace.js", "text/javascript"],
   ["/vibe/coding.html", "text/html"],
   ["/vibe/coding.css", "text/css"],
   ["/vibe/coding.js", "text/javascript"],

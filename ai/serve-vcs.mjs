@@ -33,10 +33,10 @@ protect(createServer(async (req, res) => {
       return res.end(JSON.stringify(await discoveryWithTrust({ api_version: "2026-12-22", capabilities: {} })));
     }
     if (path.startsWith("/api/trust/")) return await serveTrust(req, res, url);
-    if (["/", "/vcs.js", "/languages.mjs", "/i18n.mjs", "/repo-picker.mjs", "/repo-picker.css",
+    if (["/languages.mjs", "/i18n.mjs", "/repo-picker.mjs", "/repo-picker.css",
       "/locales/en.json", "/locales/es.json"].includes(path)) {
       const js = path.endsWith("js") || path.endsWith(".mjs");
-      const asset = new URL("../website/public/vibe" + (path === "/" ? "/vcs.html" : path), import.meta.url);
+      const asset = new URL("../website/public/vibe" + path, import.meta.url);
       res.setHeader("Content-Type", path.endsWith(".json") ? "application/json" : path.endsWith(".css") ? "text/css"
         : js ? "text/javascript" : "text/html; charset=utf-8");
       return res.end(await readFile(asset));

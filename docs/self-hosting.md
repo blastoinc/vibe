@@ -55,13 +55,14 @@ key overrides saved activation and prevents replacement.
 
 Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.
 
-The user chooses a database and gives a domain at most. An installer obtains or
-generates everything else, stores it in the host's secret manager and never shows it.
+The user gives a domain at most. The installer chooses Hyperdrive with MySQL.
+An installer obtains or generates everything else, stores it in the host's
+secret manager and never shows it.
 
 | Setting | Where it comes from |
 | --- | --- |
 | Domain | The user. Set `VIBE_URL` to its HTTPS origin on the Node setup server. The Worker uses the address it is served on, or [`VIBE_URL`](../worker/README.md#domain) when set. |
-| Database | The user's choice. Hyperdrive with MySQL is preselected. On Cloudflare run `node worker/setup.mjs --database hyperdrive` or `d1` with `--id`. On other hosts set `VIBE_DATABASE=mysql` and `VIBE_DATABASE_URL`. |
+| Database | The installer chooses Hyperdrive with MySQL. On Cloudflare run `node worker/setup.mjs --database hyperdrive`. On other hosts set `VIBE_DATABASE=mysql` and `VIBE_DATABASE_URL`. |
 | License values above | Blasto Admin |
 | `VIBE_OWNER_KEY` | Generated. Open `<Vibe address>/#invite=<owner key>` for the user, which fills the key into the signup form. Treat that link as a secret. |
 | `BLASTO_INVITE_SERVICE_SECRET` | The same value as in Blasto Admin |

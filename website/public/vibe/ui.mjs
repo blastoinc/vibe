@@ -53,11 +53,8 @@ export function profileTheme(ui, copy, request = fetch) {
   };
 }
 
-// Hides the controls marked data-extra. Nothing is removed, so the full UI stays one stored choice away.
+// The focused UI is the only UI. Hidden leftover controls are gone from the pages.
 export function minimalUi(root = document.documentElement) {
-  let full = false;
-  try { full = localStorage.getItem("vibe.full_ui") === "1"; } catch { /* Storage disabled */ }
-  if (full && root.dataset) delete root.dataset.vibeMinimal;
   return root.dataset?.vibeMinimal !== undefined;
 }
 
