@@ -44,7 +44,9 @@ export function accounts(source, now, readOnly = false) {
   document?.onRestore?.(text => {
     for (const key of Object.keys(state)) delete state[key];
     Object.assign(state, text ? JSON.parse(text) : blank());
-    if (dropSendMode() && !readOnly) save();
+    if (dropSendMode() && !readOnly) queueMicrotask(() => {
+      try { save(); } catch (error) { console.error("Blasto Vibe accounts:", error.message); }
+    });
   });
   function save() {
     for (const key of ["tokens", "sessions", "attempts"]) {

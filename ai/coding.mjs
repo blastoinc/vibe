@@ -89,17 +89,26 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   let state = loaded.state;
   let saved = parse(details.text);
   let savedSize = details.text?.length ?? 0;
-  if (loaded.changed) {
+  let dropPending = loaded.changed;
+  async function persistDrop() {
+    await document.ready();
+    if (!dropPending) return;
+    const next = dropSendMode(state);
+    state = next.state;
     document.write(JSON.stringify(state));
-    void document.flush();
+    await document.flush();
+    dropPending = false;
+  }
+  if (dropPending) {
+    document.write(JSON.stringify(state));
+    void document.flush().then(() => { dropPending = false; }).catch(error => {
+      console.error("Blasto Vibe coding:", error.message);
+    });
   }
   document.onRestore(text => {
     const next = loadCoding(text);
     state = next.state;
-    if (next.changed) {
-      document.write(JSON.stringify(state));
-      void document.flush();
-    }
+    dropPending = next.changed;
   });
   details.onRestore(text => {
     saved = parse(text);
@@ -570,6 +579,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   const queued = () => Object.keys(state.accounts).some(email => chat.pending(email).length);
   /** Sends queued messages while nobody has the page open. Answers whether some still wait. */
   async function sendQueued(allowed = () => true) {
+    await persistDrop();
     if (!queued()) return false;
     if (!await allowed()) return true;
     for (const user of await users()) {
@@ -587,6 +597,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   async function dispatch(request) {
+    await persistDrop();
     const url = new URL(request.url);
     const path = url.pathname.slice(base.length);
     const { method, headers } = request;

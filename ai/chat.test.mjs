@@ -104,6 +104,44 @@ test("saved accounts drop chat_send_mode and a message without a mode queues", a
   assert.equal(queued.result, "queued");
 });
 
+test("send-mode cleanup survives a failed flush and a later restore", async () => {
+  let restore;
+  let broken = false;
+  const document = {
+    text: JSON.stringify({ version: 1, accounts: { [owner]: { chat_send_mode: "steer", records: {} } } }),
+    onRestore(callback) { restore = callback; },
+    async ready() {
+      if (!broken) return;
+      restore(this.text);
+      broken = false;
+    },
+    write(value) {
+      if (broken) throw Object.assign(new Error("unavailable"), { code: "DATABASE_UNAVAILABLE" });
+      this.text = value;
+    },
+    async flush() {
+      if (this.fail) {
+        this.fail = false;
+        broken = true;
+        throw Object.assign(new Error("unavailable"), { code: "DATABASE_UNAVAILABLE" });
+      }
+    },
+    fail: true,
+  };
+  const rejections = [];
+  const onReject = error => rejections.push(error);
+  process.on("unhandledRejection", onReject);
+  try {
+    const { call, documents } = setup({ document, details: memory() });
+    await tick();
+    assert.equal(rejections.length, 0);
+    assert.equal((await call("status")).status, 200);
+    assert.equal(Object.hasOwn(JSON.parse(documents.document.text).accounts[owner], "chat_send_mode"), false);
+  } finally {
+    process.off("unhandledRejection", onReject);
+  }
+});
+
 test("steering interrupts the turn, keeps its partial output and the session continues", async () => {
   const { call, post, core, writes } = setup();
   core.job("a").additions = [{ text: "Use a grid" }];
