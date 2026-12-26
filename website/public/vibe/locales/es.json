@@ -612,6 +612,7 @@
   "settings.projects": "Proyectos y repositorios",
   "settings.projects_help": "Cree proyectos, añada repositorios y compártalos con otras personas.",
   "settings.machines": "Máquinas",
+  "settings.add_machine": "Añadir máquina · Configurar Blasto Node",
   "settings.trust": "Confianza",
   "settings.keys": "Claves de IA",
   "settings.workspace": "Espacio de trabajo",
