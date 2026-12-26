@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -216,5 +216,13 @@ test("only a workspace without sign-in and accounts trusts the host's caller hea
     assert.deepEqual(contents(await (await call("context/system", undefined, "blair")).json()), []);
     assert.equal((await call("context/system/learn", note("Company", "global"))).status, 403);
     assert.deepEqual(readdirSync(dir), []);
+  }
+});
+
+test("every launcher with a database keeps memory in that database", () => {
+  for (const file of ["server.mjs", "vibe-server.mjs", "docker-entry.mjs"]) {
+    const launchers = readFileSync(new URL(file, import.meta.url), "utf8").split(/(?<!function )createVibeServer\(file/).slice(1);
+    assert.ok(launchers.length, file);
+    for (const options of launchers) assert.match(options.slice(0, 200), /contextDocument: database\??\.document/, file);
   }
 });

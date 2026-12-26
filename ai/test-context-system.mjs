@@ -271,6 +271,19 @@ test("rows of one snapshot that match each other settle in order", () => {
   assert.equal(result.merged_count, 2);
 });
 
+test("a suggestion in a batch leaves the explicit entries beside it alone", () => {
+  const store = new SystemContextStore();
+  const batch = { ...company, explicit: true, entries: [goal("Rule"), goal("Idea", { status: "suggested" })] };
+  const status = result => result.learned.map(row => [row.content, row.status]);
+  const off = store.learn(batch);
+  assert.deepEqual(status(off), [["Rule", "approved"]]);
+  assert.equal(off.skipped, undefined);
+  assert.equal(store.learn({ ...batch, entries: [batch.entries[1]] }).skipped, true);
+  store.settings({ global_auto_learn: true });
+  assert.deepEqual(status(store.learn(batch)), [["Rule", "approved"], ["Idea", "suggested"]]);
+  assert.equal(store.learn({ entry: goal("Mine") }).learned.length, 1);
+});
+
 test("same-state ties, reserved ids, source list and optional fields", async t => {
   const store = new SystemContextStore();
   const call = await api(t, store);
