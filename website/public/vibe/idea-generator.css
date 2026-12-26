@@ -21,9 +21,55 @@ textarea { width: 100%; resize: vertical; margin: 12px 0; min-height: 90px }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px }
 article { padding: 22px; min-width: 0 }
 article .primary { width: 100%; margin-top: 16px }
-#idea-drawer { margin: 0 0 0 auto; width: min(100%, 500px); max-width: 100%; height: 100%; max-height: 100%; border-radius: 0 }
+#idea-drawer { margin: 0 0 0 auto; width: min(100%, 540px); max-width: 100%; height: 100%; max-height: 100%; border-radius: 0 }
+#memory-import { width: min(100%, 600px) }
+#memory-confirm { width: min(100%, 440px) }
 dialog::backdrop { background: #18142d66 }
-dialog article { margin-top: 16px }
+dialog { padding: clamp(16px, 4vw, 28px); overscroll-behavior: contain }
+dialog .row { justify-content: flex-start }
+dialog h2 { margin: 0 auto 0 0 }
+dialog .check { display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer }
+dialog input[type="checkbox"] { width: 18px; height: 18px; flex: none; margin: 0 }
+@media (forced-colors: none) {
+  dialog input[role="switch"] {
+    appearance: none; width: 40px; height: 24px; padding: 3px; cursor: pointer;
+    border: none; border-radius: 12px; background: var(--blasto-muted)
+  }
+  dialog input[role="switch"]::before {
+    content: ""; display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--blasto-surface)
+  }
+  dialog input[role="switch"]:checked { background: var(--blasto-accent-strong) }
+  dialog input[role="switch"]:checked::before { transform: translateX(16px) }
+}
+dialog .form-status { position: sticky; top: 0; padding: 10px; background: var(--blasto-surface-alt); border-radius: 10px; z-index: 1 }
+dialog .form-status:empty, #import-counts:empty { display: none }
+#add { display: flex; gap: 8px; margin-block: 12px 20px }
+#add input { flex: 1; margin: 0 }
+#memory-tabs button, #filters select { flex: 1 }
+#memory-actions { margin: 16px 0; justify-content: space-between }
+#advanced { border-top: 1px solid var(--blasto-line); margin-top: 12px }
+#advanced summary { padding: 14px 0 }
+#memory-search, #peer-fields input:not([type="checkbox"]) { width: 100%; margin-bottom: 10px }
+.memory-item { padding-block: 12px; border-top: 1px solid var(--blasto-line) }
+.memory-item p { white-space: pre-wrap; color: var(--blasto-ink); margin: 0; flex: 1 1 12rem }
+.memory-item .actions { gap: 4px; margin-left: auto }
+.memory-item .actions button { padding-inline: 8px }
+.memory-item textarea, #memory-import textarea { min-height: 72px; margin: 6px 0 }
+.memory-tools { color: var(--blasto-muted); font-size: .9rem }
+#peer-fields fieldset { margin: 12px 0; padding: 12px; border-radius: 12px; background: var(--blasto-surface-alt) }
+#sync { margin-top: 12px }
+#import-input label { display: grid; gap: 6px; margin-top: 16px }
+#drop-zone { border: 1px dashed var(--blasto-line-strong); padding: 16px; background: var(--blasto-surface-alt); border-radius: 12px }
+#memory-import .actions { position: sticky; bottom: 0; padding-block: 12px; background: var(--blasto-surface) }
+#import-items article { margin-block: 10px; padding: 14px; box-shadow: none; border-radius: 14px }
+#import-items .row { justify-content: space-between }
+.memory-badge { padding: 4px 8px; background: var(--blasto-accent-soft); color: var(--blasto-accent-text); border-radius: 8px; font-size: .88rem }
+.memory-badge.sensitive { background: var(--blasto-warning-bg); color: var(--blasto-warning-text) }
+@media (max-width: 540px) {
+  dialog button, dialog select, dialog .btn { min-height: 44px }
+  dialog input, dialog select, dialog textarea { font-size: 16px }
+  #filters select { flex-basis: 100% }
+}
 pre, #mode, aside { white-space: pre-wrap; background: var(--blasto-accent-soft); padding: 16px; border-radius: 12px }
 pre { font-size: 14px }
 #mode { text-align: center; background: var(--blasto-warning-bg) }

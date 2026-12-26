@@ -51,9 +51,10 @@ import { shortId, lineName, safePath, invalidAsset, invalidProject, assetProblem
 import { registrationKind, registrationProblem, notificationProblem } from "./notifications.blasto";
 import { contextCatalog, contextPriority, contextAsk, withinRange } from "./context.blasto";
 import {
-    withSpec, specContext, utcShape, contextPolicy, contextAccounts, globalContextAdmin, contextRequest, contextSyncPlan,
+    withSpec, specContext, utcShape, contextPolicy, contextAccounts, globalContextAdmin, contextLearnScope, contextRequest, contextSyncPlan,
     contextOutbound, contextPeerReply, contextEpoch, contextFlags, contextEdit, contextVisible, contextEach, contextEntry,
     contextNewer, contextPeer, routeStep, systemContextRoute, contextTopic,
+    contextImportCategory, contextImportReview, contextImportSelected,
 } from "./system_context.blasto";
 import { contextPromptRows, contextPromptBudget } from "./context_prompt.blasto";
 import { ideaArea, ideaRoute, ideaGate, worksheetRoute } from "./ideas.blasto";
@@ -257,6 +258,7 @@ function main(op: string, input: string): void {
     if (op === "contextPolicy") console.log(contextPolicy());
     if (op === "contextAccounts") console.log(`${contextAccounts(input)}`);
     if (op === "globalContextAdmin") console.log(`${globalContextAdmin(input)}`);
+    if (op === "contextLearnScope") console.log(contextLearnScope(input));
     if (op === "contextRequest") console.log(contextRequest(input));
     if (op === "contextSyncPlan") console.log(contextSyncPlan(input));
     if (op === "contextOutbound") console.log(contextOutbound(input));
@@ -265,6 +267,9 @@ function main(op: string, input: string): void {
     if (op === "contextFlags") console.log(contextFlags(input));
     if (op === "contextEdit") console.log(contextEdit(input));
     if (op === "contextVisible") console.log(`${contextVisible(input)}`);
+    if (op === "contextImportCategory") console.log(contextImportCategory(input));
+    if (op === "contextImportReview") console.log(contextImportReview(input));
+    if (op === "contextImportSelected") console.log(`${contextImportSelected(input)}`);
     if (op === "contextEach") console.log(contextEach(input));
     if (op === "contextEntry") console.log(contextEntry(input));
     if (op === "contextNewer") console.log(`${contextNewer(input)}`);
@@ -884,6 +889,35 @@ test(globalContextAdmin(sample("role=admin|sso=true")) === true);
 test(globalContextAdmin(sample("role=owner|sso=true")) === true);
 test(globalContextAdmin(sample("role=member|sso=true")) === false);
 test(globalContextAdmin("{}") === false);
+test(contextLearnScope("{}") === "user");
+test(contextLearnScope(sample("scoped=false|company=false")) === "user");
+test(contextLearnScope(sample("scoped=false|company=true")) === "global");
+test(contextLearnScope(sample("scoped=true|company=true")) === "stated");
+test(contextLearnScope(sample("scoped=true|company=false")) === "stated");
+test(contextRequest(sample("action=importPreview|scope=global|signedIn=true")) === "forbidden");
+test(contextRequest(sample("action=importPreview|scope=user|signedIn=true|text=true|format=chatgpt_memory")) === "");
+test(contextRequest(sample("action=importPreview|scope=user|signedIn=true|text=true|format=unknown")) === "invalid_request");
+test(contextRequest(sample("action=importPreview|scope=user|signedIn=true|file=true|extension=zip")) === "");
+test(contextRequest(sample("action=importPreview|scope=user|signedIn=true|file=true|extension=txt|text=true")) === "invalid_request");
+test(contextRequest(sample("action=importPreview|scope=user|signedIn=true|file=true|extension=exe")) === "invalid_request");
+test(contextRequest(sample("action=importCommit|scope=global|signedIn=true")) === "forbidden");
+test(contextRequest(sample("action=importCommit|scope=user|signedIn=true|owned=true|current=false")) === "not_found");
+test(contextRequest(sample("action=importCommit|scope=user|signedIn=true|owned=false|current=true")) === "not_found");
+test(contextRequest(sample("action=importCommit|scope=user|signedIn=true|owned=true|current=true")) === "");
+test(contextRequest(sample("action=importCommit|scope=user|signedIn=true|owned=true|current=true|oversized=true")) === "too_large");
+test(contextImportCategory(sample("conversation=true|words=unrelated|length=9")) === "");
+test(contextImportCategory(sample("conversation=true|words=use tabs|remember=true|length=8")).includes("preference") === true);
+test(contextImportCategory(sample("words=i work as a baker|length=17")).includes("background") === true);
+test(contextImportCategory(sample("words=our goal is simple|length=18|scope=global")).includes("goal") === true);
+test(contextImportCategory(sample("words=review every change|length=19|scope=global")).includes("convention") === true);
+test(contextImportReview(sample("duplicate=true")).includes(`"status":"duplicate","selected":false`) === true);
+test(contextImportReview(sample("forgotten=true")).includes("forgotten_before") === true);
+test(contextImportReview(sample("contact=true|dropped=true")).includes(`"status":"secret_removed","selected":false`) === true);
+test(contextImportReview(sample("dropped=true")).includes("dropped_secret") === true);
+test(contextImportSelected(sample("known=true|category=goal|length=9|status=dropped_secret")) === false);
+test(contextImportSelected(sample("known=true|category=goal|length=9|selected=false")) === false);
+test(contextImportSelected(sample("known=true|category=goal|length=9|status=forgotten_before")) === true);
+test(contextImportSelected(sample("known=true|category=goal|length=9|unsafe=true")) === false);
 test(contextRequest(sample("action=clear|scope=user|signedIn=true")) === "confirmation_required");
 test(contextRequest(sample("action=pin|scope=global|signedIn=true")) === "forbidden");
 test(contextRequest(sample("action=sync|scope=user|peer=true|personal=true")) === "user_required");
@@ -924,6 +958,8 @@ test(contextVisible(sample("active=true|matches=true|status=suggested|suggested=
 test(contextVisible(sample("active=true|matches=true|status=suggested|suggested=true|admin=true")) === true);
 test(contextEach(JSON.stringify(["contextVisible", sample("active=true|matches=true"), sample("matches=true"), "{}"])) === `["true","false","false"]`);
 test(contextEach(`["contextVisible"]`) === "[]");
+test(contextEach(`["contextImportSelected","{}","{}"]`) === `["false","false"]`);
+test(contextEach(`["contextEntry","{}"]`) === `["Provide a non-empty id."]`);
 test(contextEach(`["unknown","{}"]`) === `[""]`);
 test(systemContextRoute(sample("method=PATCH|path=/api/context/system/notes%2Fone|id=notes/one")) === routeStep("update", "notes/one"));
 test(systemContextRoute(sample("method=POST|path=/api/context/system/notes%2Fone/pin|id=notes/one")) === routeStep("pin", "notes/one"));

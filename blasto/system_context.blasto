@@ -8,7 +8,8 @@ export function utcShape(value: string): boolean {
 }
 
 export function contextPolicy(): string {
-    return `{"capabilities":["system_context","sync","auto_learn","context_global","memory_clear","memory_export","memory_import","clear_epoch"],"peers":["core","vibe","bots","pulse","command_center"],"limit":1048576,"debounceMs":100,"errors":{"unauthorized":401,"forbidden":403,"not_found":404,"invalid_request":400,"confirmation_required":400,"secret_detected":400,"user_required":400,"sync_failed":502}}`;
+    const limits = `{"text":1048576,"upload":20971520,"unpacked":52428800,"files":2000,"rows":10000,"item":500,"ttl":1800000,"body":21037056}`;
+    return `{"capabilities":["system_context","sync","auto_learn","context_global","memory_clear","memory_export","memory_import","clear_epoch"],"peers":["core","vibe","bots","pulse","command_center"],"limit":1048576,"import":${limits},"debounceMs":100,"errors":{"unauthorized":401,"forbidden":403,"not_found":404,"invalid_request":400,"confirmation_required":400,"secret_detected":400,"user_required":400,"sync_failed":502,"too_large":413,"invalid_json":400}}`;
 }
 
 export function contextSources(): string {
@@ -67,6 +68,14 @@ export function contextPeerReply(input: string): string {
 }
 
 /// Only verified identities, token matches and field presence cross the bridge here.
+/// Where a learning batch without a scope belongs. One company entry makes it a
+/// company request, so a member can never save it by leaving the scope out.
+export function contextLearnScope(input: string): string {
+    const m = parsed(input);
+    if (yes(m, "/scoped")) { return "stated"; }
+    return yes(m, "/company") ? "global" : "user";
+}
+
 export function contextRequest(input: string): string {
     const m = parsed(input);
     const read = choice(m, "/action", "list export");
@@ -83,7 +92,16 @@ export function contextRequest(input: string): string {
     if (peer && yes(m, "/personal") && !yes(m, "/hasRef") && !yes(m, "/ownerPeer")) { return "user_required"; }
     if (is(m, "/action", "clear") && !is(m, "/confirm", "CLEAR")) { return "confirmation_required"; }
     if (given(m, "/source_service") && !choice(m, "/source_service", contextSources())) { return "invalid_request"; }
-    if (given(m, "/format") && !choice(m, "/format", "json markdown")) { return "invalid_request"; }
+    const preview = is(m, "/action", "importPreview");
+    const formats = preview ? "auto chatgpt chatgpt_export chatgpt_memory claude cursor blasto generic text markdown json" : "json markdown";
+    if (given(m, "/format") && !choice(m, "/format", formats)) { return "invalid_request"; }
+    if (preview && (yes(m, "/file") === yes(m, "/text") ||
+        (yes(m, "/file") && !choice(m, "/extension", "zip json md txt cursorrules mdc")))) { return "invalid_request"; }
+    if (is(m, "/action", "importCommit")) {
+        if (!yes(m, "/owned") || !yes(m, "/current")) { return "not_found"; }
+        if (given(m, "/sync") && !isFlag(m, "/sync")) { return "invalid_request"; }
+        if (yes(m, "/oversized")) { return "too_large"; }
+    }
     if (given(m, "/pinned") && !isFlag(m, "/pinned") && !(read && choice(m, "/pinned", "true false"))) { return "invalid_request"; }
     for (const key of ["/auto_learn", "/global_auto_learn", "/disable_auto_learn", "/required", "/active", "/explicit"]) {
         if (given(m, key) && !isFlag(m, key)) { return "invalid_request"; }
@@ -97,12 +115,62 @@ export function contextRequest(input: string): string {
     return "";
 }
 
+export function contextCategories(): string {
+    return "background interest preference convention project_learning goal";
+}
+
+/// Only a scrubbed opening phrase is needed to recognize a learning statement.
+export function categoryOf(words: string): string {
+    for (const lead of ["my name is ", "i work as ", "my background is "]) {
+        if (words.startsWith(lead)) { return "background"; }
+    }
+    if (words.startsWith("i prefer ") || words.startsWith("my preference is ")) { return "preference"; }
+    for (const lead of ["always use ", "never use ", "we use ", "our convention is "]) {
+        if (words.startsWith(lead)) { return "convention"; }
+    }
+    for (const lead of ["my goal is ", "our goal is ", "i aim to "]) {
+        if (words.startsWith(lead)) { return "goal"; }
+    }
+    return words.startsWith("i love ") || words.startsWith("i am interested in ") ? "interest" : "";
+}
+
+/// Conversations need evidence of intent. An explicit list may also contain short unclassified notes.
+export function contextImportCategory(input: string): string {
+    const m = parsed(input);
+    if (amount(m, "/length", 0.0) < 3.0) { return ""; }
+    const found = categoryOf(text(m, "/words"));
+    if (yes(m, "/conversation") && found === "" && !yes(m, "/remember")) { return ""; }
+    const known = choice(m, "/category", contextCategories());
+    const fallback = is(m, "/scope", "global") ? "convention" : "preference";
+    const category = known ? text(m, "/category") : found !== "" ? found : fallback;
+    const confidence = known || found !== "" || yes(m, "/remember") ? "0.7" : "0.3";
+    return `{"category":"${category}","confidence":${confidence}}`;
+}
+
+/// A removed contact is always shown for review. A bare credential cannot be re-enabled by an edit.
+export function contextImportReview(input: string): string {
+    const m = parsed(input);
+    const removed = yes(m, "/redacted") || yes(m, "/contact");
+    const dropped = yes(m, "/dropped") && !yes(m, "/contact");
+    const status = dropped ? "dropped_secret" : removed ? "secret_removed" :
+        yes(m, "/forgotten") ? "forgotten_before" : yes(m, "/duplicate") ? "duplicate" : "new";
+    const note = yes(m, "/fromCompany") && is(m, "/scope", "user") ? "company_as_personal" : "";
+    return `{"status":"${status}","selected":${status === "new"},"note":"${note}"}`;
+}
+
+export function contextImportSelected(input: string): boolean {
+    const m = parsed(input);
+    return yes(m, "/known") && !yes(m, "/repeated") && !is(m, "/status", "dropped_secret") &&
+        (!given(m, "/selected") || yes(m, "/selected")) && choice(m, "/category", contextCategories()) &&
+        amount(m, "/length", 0.0) >= 3.0 && !yes(m, "/dropped") && !yes(m, "/unsafe");
+}
+
 /// The first problem of a context entry, or nothing.
 export function contextEntry(input: string): string {
     const m = parsed(input);
     if (!filled(m, "/id")) { return "Provide a non-empty id."; }
     if (!filled(m, "/content")) { return "Provide a non-empty content."; }
-    if (!choice(m, "/category", "background interest preference convention project_learning goal")) { return "Unknown context category."; }
+    if (!choice(m, "/category", contextCategories())) { return "Unknown context category."; }
     if (!choice(m, "/source_service", contextSources()) || !isText(m, "/source_ref")) { return "Invalid source."; }
     const confidence = amount(m, "/confidence", -1.0);
     if (!(confidence >= 0.0 && confidence <= 1.0)) { return "Confidence must be between 0 and 1."; }
@@ -195,6 +263,20 @@ export function contextPeer(input: string): boolean {
     return yes(m, "/parses") && (value.startsWith("http://") || value.startsWith("https://")) && !hasAny(value, "?#");
 }
 
+export function contextRule(rule: string, row: string): string {
+    return match (rule) {
+        "contextVisible" => `${contextVisible(row)}`,
+        "contextEntry" => contextEntry(row),
+        "contextFlags" => contextFlags(row),
+        "contextNewer" => `${contextNewer(row)}`,
+        "contextEdit" => contextEdit(row),
+        "contextImportCategory" => contextImportCategory(row),
+        "contextImportReview" => contextImportReview(row),
+        "contextImportSelected" => `${contextImportSelected(row)}`,
+        _ => ""
+    };
+}
+
 /// One rule applied to many rows in a single run of the program. The first item names the rule.
 /// Each other item is the evidence of one row. Answers keep the order of the rows.
 export function contextEach(input: string): string {
@@ -203,7 +285,7 @@ export function contextEach(input: string): string {
     const rule = rows[0] ?? "";
     for (let i: u32 = 1; i < rows.length; i++) {
         const row = rows[i] ?? "{}";
-        answers.push(rule === "contextVisible" ? `${contextVisible(row)}` : "");
+        answers.push(contextRule(rule, row));
     }
     return JSON.stringify(answers);
 }

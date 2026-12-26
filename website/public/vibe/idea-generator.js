@@ -20,7 +20,6 @@ let copy, lang, translatedValue, t;
 function initializeIdeas(i18n) {
   ({ copy, lang } = i18n.localizePage());
   ({ translatedValue, t } = i18n);
-  find("#add select").innerHTML = options("interest");
   run(startInterview);
 }
 
@@ -53,9 +52,14 @@ function escapeText(value) {
 }
 
 async function request(path, method = "GET", body) {
-  const response = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const response = await fetch(path, body instanceof FormData ? { method, body } :
+    { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await response.json();
-  if (!response.ok || data.ok === false) throw Object.assign(Error(copy("idea.failure")), { status: response.status });
+  if (!response.ok || data.ok === false) {
+    const detail = data.error?.message || (typeof data.error === "string" && data.error);
+    const message = translatedValue("memory." + (data.error?.code ?? data.code), lang, detail || copy("idea.failure"));
+    throw Object.assign(Error(message), { status: response.status });
+  }
   return data;
 }
 
@@ -73,15 +77,15 @@ async function run(task, button) {
   finally { busy = false; }
 }
 
-function remember(entry) {
+function remember(entry, explicit = false) {
   const key = value => value.trim().toLowerCase().replace(/\s+/g, " ");
-  if (!memory.entries.some(row => row.category === entry.category && key(row.content) === key(entry.content))) {
-    memory.entries.push({ ...entry, active: true, pinned: false, id: String(++previewId) });
-  }
+  const old = memory.entries.find(row => row.category === entry.category && key(row.content) === key(entry.content));
+  if (!old) memory.entries.push({ ...entry, active: true, pinned: false, id: String(++previewId) });
+  else if (explicit) old.active = true;
 }
 
 async function readMemory(query = "") {
-  if (offline) return memory;
+  if (offline) return query ? memory : { ...memory, entries: memory.entries.filter(row => row.active) };
   const data = await request(contextPath + query);
   memory.auto_learn = data.auto_learn;
   return data;
@@ -89,7 +93,7 @@ async function readMemory(query = "") {
 
 async function learn(entries) {
   if (!memory.auto_learn || !entries.length) return;
-  if (offline) entries.forEach(remember);
+  if (offline) entries.forEach(entry => remember(entry));
   else await request(contextPath + "/learn", "POST", { entries });
 }
 
@@ -191,53 +195,490 @@ function options(selected) {
   return categories.map(key => `<option value="${key}" ${selected === key ? "selected" : ""}>${copy("idea." + key)}</option>`).join("");
 }
 
-async function context() {
-  const data = await readMemory();
-  find("#auto").checked = data.auto_learn;
-  find("#entries").replaceChildren();
-  for (const entry of data.entries) {
-    const card = document.createElement("article");
-    card.innerHTML = `<select aria-label="${copy("idea.category")}">${options(entry.category)}</select>
-      <textarea aria-label="${copy("idea.entry")}">${escapeText(entry.content)}</textarea><div class="row">
-      <button>${copy("idea.save")}</button><button>${entry.pinned ? copy("idea.unpin") : copy("idea.pin")}</button><button>${copy("idea.forget")}</button></div>`;
-    const [save, pin, forget] = card.querySelectorAll("button");
-    function change(button, body) {
-      run(async () => {
-        if (!offline) await request(contextPath + "/" + encodeURIComponent(entry.id), body ? "PATCH" : "DELETE", body);
-        else if (body) Object.assign(entry, body);
-        else memory.entries.splice(memory.entries.indexOf(entry), 1);
-        await context();
-      }, button);
-    }
-    save.onclick = () => {
-      const content = card.querySelector("textarea").value.trim();
-      if (content) change(save, { content, category: card.querySelector("select").value });
-    };
-    pin.onclick = () => change(pin, { pinned: !entry.pinned });
-    forget.onclick = () => change(forget);
-    find("#entries").append(card);
-  }
-  if (!drawer.open) drawer.showModal();
+const advanced = find("#advanced");
+const confirmDialog = find("#memory-confirm");
+const importDialog = find("#memory-import");
+const search = find("#memory-search");
+const peers = ["core", "vibe", "bots", "pulse", "command_center"];
+let panel = memory, scope = "user", peerResults = {};
+const company = () => scope === "global";
+const canEdit = () => !company() || panel.can_edit_global;
+const scopedRows = () => panel.entries.filter(row => (row.scope ?? "user") === scope);
+const active = row => row.active !== false;
+const saved = row => active(row) && row.status !== "suggested";
+
+function memoryStatus(message = "", state = "saved") {
+  const target = find(importDialog.open ? "#import-status" : "#memory-status");
+  target.dataset.state = state;
+  target.textContent = message;
 }
 
+// Keep the scope and selected items fixed during a request. Native modal dialogs handle focus and Escape.
+async function memoryAction(task) {
+  const dialog = importDialog.open ? importDialog : drawer;
+  const body = find("#memory-body");
+  if (body.inert) return;
+  body.inert = importForm.inert = true;
+  find("#close").disabled = true;
+  dialog.oncancel = event => event.preventDefault();
+  memoryStatus(copy("idea.working"), "saving");
+  try {
+    const message = await task();
+    memoryStatus(message);
+  } catch (error) {
+    const shared = importDialog.open ? find("#import-target").value === "global" : company();
+    if (importDialog.open && error.status === 404) {
+      resetImport();
+      memoryStatus(copy("idea.expired"), "error");
+    } else {
+      memoryStatus(error.status === 403 && shared ? copy("idea.adminOnly") :
+        error.status ? error.message : copy("idea.failure"), "error");
+    }
+    find("#auto").checked = panel.auto_learn;
+    find("#company-auto").checked = panel.global_auto_learn;
+  } finally {
+    body.inert = importForm.inert = false;
+    find("#close").disabled = false;
+    dialog.oncancel = null;
+    if (dialog.open && !dialog.contains(document.activeElement)) {
+      const control = dialog === drawer ? "#close" : preview ? "#import-items input:enabled" : "#import-source";
+      (find(control) ?? find("#cancel-import")).focus({ preventScroll: true });
+    }
+  }
+}
+
+function context() {
+  peerResults = {};
+  find("#memory-body").hidden = true;
+  drawer.showModal();
+  return memoryAction(() => refreshMemory("user"));
+}
+
+async function refreshMemory(target) {
+  panel = await readMemory("?scope=all&include_inactive=true&include_suggested=true");
+  const tabs = panel.multi_user || panel.entries.some(row => row.scope === "global");
+  find("#memory-tabs").hidden = !tabs;
+  find("#memory-subtitle").textContent = copy(tabs ? "idea.shared" : "idea.private");
+  if (target || (company() && !tabs)) selectScope(tabs ? target : "user");
+  else drawMemory();
+  find("#memory-body").hidden = false;
+}
+
+function selectScope(target) {
+  scope = target;
+  advanced.open = false;
+  find("#personal").setAttribute("aria-pressed", String(!company()));
+  find("#company").setAttribute("aria-pressed", String(company()));
+  find("#add input").value = search.value = find("#source").value = "";
+  find("#category").innerHTML = '<option value="">' + copy("idea.allCategories") + "</option>" + options();
+  find("#forgotten").checked = find("#group").checked = find("#export-forgotten").checked = false;
+  find("#export-scope").value = scope;
+  memoryStatus();
+  drawMemory();
+}
+
+function drawMemory() {
+  find("#auto").checked = panel.auto_learn;
+  find("#personal-auto").hidden = company();
+  find("#memory-readonly").hidden = canEdit();
+  find("#add").hidden = find("#memory-actions").hidden = !canEdit();
+  find("#import").hidden = offline;
+  find("#clear").textContent = copy(company() ? "idea.clearCompany" : "idea.clear");
+  find("#clear").disabled = !scopedRows().some(active);
+  find("#company-settings").hidden = !company() || !canEdit();
+  find("#company-auto").checked = panel.global_auto_learn;
+  find("#export-settings").hidden = offline;
+  find("#export-scope").hidden = find("#memory-tabs").hidden;
+  find("#sync-settings").hidden = offline || !canEdit();
+  const sources = new Set(scopedRows().map(row => row.source_service).filter(Boolean));
+  const source = find("#source");
+  const previous = source.value;
+  source.innerHTML = '<option value="">' + copy("idea.allApps") + "</option>";
+  for (const app of sources) source.append(new Option(appName(app), app));
+  source.value = sources.has(previous) ? previous : "";
+  const large = scopedRows().filter(saved).length > 8;
+  if (!large && !advanced.open) search.value = "";
+  find(large ? "#quick-search" : "#filters").prepend(search);
+  drawEntries();
+  drawPeers();
+}
+
+function drawEntries() {
+  const entries = find("#entries");
+  // Use the same list in both layouts, with per-entry controls inside the disclosure only.
+  find(advanced.open ? "#advanced-list" : "#simple-list").append(entries);
+  entries.replaceChildren();
+  const rows = scopedRows();
+  const query = search.value.trim().toLowerCase();
+  const category = find("#category").value;
+  const source = find("#source").value;
+  const forgotten = advanced.open && find("#forgotten").checked;
+  const visible = rows.filter(row => (saved(row) || (forgotten && !active(row))) &&
+    row.content.toLowerCase().includes(query) && (!advanced.open ||
+      ((!category || row.category === category) && (!source || source === row.source_service))));
+  visible.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+  if (!visible.length) entries.textContent = copy(rows.some(saved) || forgotten ? "idea.noMatches" : "idea.empty");
+  if (advanced.open && find("#group").checked) {
+    for (const key of categories) {
+      const matches = visible.filter(row => row.category === key);
+      if (matches.length) entries.append(Object.assign(document.createElement("h3"), { textContent: copy("idea." + key) }));
+      for (const row of matches) drawEntry(entries, row);
+    }
+  } else {
+    for (const row of visible) drawEntry(entries, row);
+  }
+  const suggestions = find("#suggestions");
+  suggestions.replaceChildren();
+  if (advanced.open && company() && canEdit()) {
+    const pending = rows.filter(row => active(row) && row.status === "suggested");
+    if (!pending.length) suggestions.textContent = copy("idea.noSuggestions");
+    for (const row of pending) drawEntry(suggestions, row);
+  }
+}
+
+function drawEntry(list, row) {
+  const card = document.createElement("div");
+  card.className = "memory-item";
+  const line = document.createElement("div");
+  line.className = "row";
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  line.append(Object.assign(document.createElement("p"), { textContent: row.content }), actions);
+  card.append(line);
+  list.append(card);
+  if (!active(row)) line.prepend(copy("idea.forgotten"));
+  if (!canEdit()) return;
+  const path = "/" + encodeURIComponent(row.id);
+  const query = "?scope=" + scope;
+  const edit = body => memoryAction(async () => {
+    if (offline) Object.assign(row, body);
+    else await request(contextPath + path + query, "PATCH", body);
+    await refreshMemory();
+  });
+  function action(key, onclick, parent = actions) {
+    const button = document.createElement("button");
+    button.textContent = copy("idea." + key);
+    button.className = "btn btn-ghost";
+    button.onclick = onclick;
+    parent.append(button);
+  }
+  if (!active(row)) {
+    action("restore", () => edit({ active: true }));
+    return;
+  }
+  function forget() {
+    confirmMemory("idea.forget", copy(company() ? "idea.forgetCompany" : "idea.forgetPersonal"), false, async () => {
+      if (offline) Object.assign(row, { active: false, pinned: false });
+      else await request(contextPath + path + query, "DELETE");
+      await refreshMemory();
+    });
+  }
+  if (row.status === "suggested") {
+    action("approve", () => memoryAction(async () => {
+      await request(contextPath + "/global/approve", "POST", { ids: [row.id] });
+      await refreshMemory();
+    }));
+    action("discard", forget);
+    return;
+  }
+  action("edit", () => {
+    card.innerHTML = `<form>
+      <textarea required aria-label="${copy("idea.entry")}"></textarea>
+      <div class="row"><select aria-label="${copy("idea.category")}">${options(row.category)}</select>
+      <button class="primary">${copy("idea.save")}</button>
+      <button type="button">${copy("idea.cancel")}</button></div></form>`;
+    const text = card.querySelector("textarea");
+    text.value = row.content;
+    text.focus();
+    card.querySelector("button[type=button]").onclick = drawEntries;
+    card.querySelector("form").onsubmit = event => {
+      event.preventDefault();
+      const content = text.value.trim();
+      if (content) return edit({ content, category: card.querySelector("select").value });
+    };
+  });
+  action("forget", forget);
+  if (!advanced.open) return;
+  const tools = document.createElement("div");
+  tools.className = "memory-tools row";
+  card.append(tools);
+  action(row.pinned ? "unpin" : "pin", () => edit({ pinned: !row.pinned }), tools);
+  if (company()) {
+    const label = document.createElement("label");
+    label.className = "check";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = row.required;
+    input.onchange = async () => {
+      await edit({ required: input.checked });
+      input.checked = row.required;
+    };
+    label.append(input, copy("idea.required"));
+    tools.append(label);
+    if (row.updated_by) tools.append(copy("idea.updatedBy", { name: row.updated_by }));
+  }
+}
+
+function confirmMemory(title, message, clear, task) {
+  find("#confirm-title").textContent = find("#confirm").textContent = copy(title);
+  find("#confirm-message").textContent = message;
+  find("#stop-learning").hidden = !clear;
+  find("#disable-auto").checked = false;
+  find("#confirm").onclick = () => {
+    confirmDialog.close();
+    return memoryAction(task);
+  };
+  confirmDialog.showModal();
+}
+
+find("#cancel-confirm").onclick = () => confirmDialog.close();
+find("#clear").onclick = () => {
+  const count = scopedRows().filter(active).length;
+  const title = company() ? "idea.clearCompanyMessage" : "idea.clearPersonalMessage";
+  const message = copy(title + (count === 1 ? "One" : ""), { count });
+  confirmMemory(company() ? "idea.clearCompany" : "idea.clear", message, true, async () => {
+    const disable_auto_learn = find("#disable-auto").checked;
+    let result;
+    if (offline) {
+      for (const row of memory.entries) Object.assign(row, { active: false, pinned: false });
+      if (disable_auto_learn) memory.auto_learn = false;
+    } else {
+      result = await request(contextPath + "/clear", "POST", { scope, confirm: "CLEAR", disable_auto_learn });
+      peerResults[scope] = result.peer_status;
+    }
+    await refreshMemory();
+    const removed = result?.cleared_count ?? count;
+    return peerSummary(copy(removed === 1 ? "idea.clearedOne" : "idea.cleared", { count: removed }), true);
+  });
+};
+
 find("#reset").onclick = event => run(start, event.currentTarget);
-find("#context").onclick = event => run(context, event.currentTarget);
+find("#context").onclick = () => run(context);
 find("#close").onclick = () => drawer.close();
-find("#auto").onchange = event => run(async () => {
-  const auto_learn = event.target.checked;
-  if (!offline) await request(contextPath + "/settings", "PUT", { auto_learn });
-  memory.auto_learn = auto_learn;
-});
+find("#personal").onclick = () => selectScope("user");
+find("#company").onclick = () => selectScope("global");
+advanced.ontoggle = () => {
+  if (!advanced.open && scopedRows().filter(saved).length <= 8) search.value = "";
+  drawEntries();
+  if (advanced.open) advanced.querySelector("summary").scrollIntoView({ block: "nearest" });
+};
+search.oninput = drawEntries;
+for (const selector of ["#category", "#source", "#group", "#forgotten"]) find(selector).onchange = drawEntries;
+
+function saveSettings(settings) {
+  return memoryAction(async () => {
+    if (offline) Object.assign(memory, settings);
+    else await request(contextPath + "/settings", "PUT", settings);
+    await refreshMemory();
+    return copy("idea.settingsSaved");
+  });
+}
+find("#auto").onchange = event => saveSettings({ auto_learn: event.target.checked });
+find("#company-auto").onchange = event => saveSettings({ global_auto_learn: event.target.checked });
 find("#add").onsubmit = event => {
   event.preventDefault();
-  run(async () => {
-    const entry = { category: find("#add select").value, content: find("#add textarea").value.trim() };
-    if (!entry.content) return;
-    if (offline) remember(entry);
-    else await request(contextPath + "/learn", "POST", { entry, explicit: true });
-    find("#add textarea").value = "";
-    await context();
-  }, event.submitter);
+  const input = find("#add input");
+  const entry = { category: "preference", content: input.value.trim() };
+  if (!entry.content) return;
+  return memoryAction(async () => {
+    if (offline) remember(entry, true);
+    else await request(contextPath + "/learn", "POST", { scope, entry, explicit: true });
+    input.value = "";
+    await refreshMemory();
+  });
+};
+
+function appName(name) {
+  const id = name.replace("command-center", "command_center");
+  const [app, variant] = id.split("-");
+  const label = copy("idea.app." + app);
+  return variant ? copy(variant === "desktop" ? "idea.desktop" : "idea.mobile", { app: label }) : label;
+}
+
+function peerSummary(message = "", failuresOnly = false) {
+  const results = message ? [message] : [];
+  for (const [name, result] of Object.entries(peerResults[scope] ?? {})) {
+    const ok = result.ok && !result.unsupported_scopes?.includes(scope);
+    if (!ok || !failuresOnly) results.push(copy(ok ? "idea.synced" : "idea.syncFailed", { app: appName(name) }));
+  }
+  return results.join(" · ");
+}
+
+function drawPeers() {
+  find("#peer-status").textContent = peerSummary();
+  find("#peers").hidden = !panel.can_edit_global;
+  const fields = find("#peer-fields");
+  fields.replaceChildren();
+  if (!panel.can_edit_global) return;
+  for (const name of peers) {
+    const group = document.createElement("fieldset");
+    const configured = panel.peer_auth?.[name];
+    group.innerHTML = `<legend>${appName(name)}</legend>
+      <label>${copy("idea.peerUrl")}<input type="url" id="${name}-url"></label>
+      <label>${copy("idea.token")}<input type="password" autocomplete="new-password" id="${name}-token"
+        placeholder="${copy(configured ? "idea.keepToken" : "idea.newToken")}"></label>
+      <label class="check" ${configured ? "" : "hidden"}><input type="checkbox" id="${name}-remove"> ${copy("idea.removeToken")}</label>`;
+    fields.append(group);
+    find("#" + name + "-url").value = panel.peers[name + "_url"];
+  }
+}
+
+find("#peers").onsubmit = event => {
+  event.preventDefault();
+  const settings = { peers: {}, peer_tokens: {} };
+  for (const name of peers) {
+    const url = find("#" + name + "-url").value.trim();
+    const token = find("#" + name + "-token").value;
+    const remove = find("#" + name + "-remove").checked;
+    if (url !== panel.peers[name + "_url"]) settings.peers[name + "_url"] = url;
+    if (token || remove) settings.peer_tokens[name + "_token"] = remove ? "" : token;
+  }
+  return saveSettings(settings);
+};
+find("#sync").onclick = () => memoryAction(async () => {
+  const data = await request(contextPath + "/sync", "POST", { scope });
+  peerResults[scope] = data.peer_status;
+  await refreshMemory();
+  return peerSummary() || copy("idea.noPeers");
+});
+
+for (const format of ["json", "markdown"]) {
+  find("#export-" + format).onclick = () => memoryAction(async () => {
+    const target = find("#export-scope").value;
+    const include = find("#export-forgotten").checked ? "&include_inactive=true" : "";
+    const data = await request(contextPath + "/export?scope=" + target + "&format=" + format + include);
+    const name = "blasto-memory-" + target;
+    if (format === "json") download(name + ".json", JSON.stringify(data, null, 2), "application/json");
+    else download(name + ".md", data.markdown, "text/markdown");
+  });
+}
+
+const importForm = find("#import-form");
+const importFile = find("#import-file");
+const importText = find("#import-text");
+const importTarget = find("#import-target");
+const importSource = find("#import-source");
+const submitImport = find("#import-submit");
+let preview;
+function resetImport() {
+  preview = undefined;
+  importForm.reset();
+  find("#import-input").hidden = false;
+  find("#import-items").replaceChildren();
+  find("#import-counts").textContent = "";
+  find("#import-target-label").hidden = !panel.can_edit_global;
+  find("#import-destination").hidden = panel.can_edit_global;
+  importTarget.value = scope;
+  importSource.onchange();
+  importTarget.onchange();
+  submitImport.disabled = true;
+  submitImport.textContent = copy("idea.preview");
+}
+importTarget.onchange = () => {
+  find("#import-destination").textContent = copy(importTarget.value === "global" ? "idea.intoCompany" : "idea.intoPersonal");
+};
+importSource.onchange = () => {
+  find("#source-hint").textContent = copy("idea.hint." + importSource.value);
+};
+find("#import").onclick = () => {
+  resetImport();
+  importDialog.showModal();
+  memoryStatus();
+};
+find("#cancel-import").onclick = () => importDialog.close();
+importDialog.onclose = resetImport;
+importFile.onchange = () => {
+  if (importFile.files.length) importText.value = "";
+  submitImport.disabled = !importFile.files.length && !importText.value.trim();
+};
+importText.oninput = () => {
+  importFile.value = "";
+  submitImport.disabled = !importText.value.trim();
+};
+find("#drop-zone").ondragover = event => event.preventDefault();
+find("#drop-zone").ondrop = event => {
+  event.preventDefault();
+  importFile.files = event.dataTransfer.files;
+  importFile.onchange();
+};
+
+function reviewImport(data) {
+  importFile.value = importText.value = "";
+  const { items, counts } = data;
+  if (!items.length) {
+    resetImport();
+    return copy("idea.noCandidates");
+  }
+  find("#import-input").hidden = true;
+  find("#import-destination").hidden = false;
+  find("#import-counts").textContent = copy("idea.importCounts", {
+    total: items.length, added: counts.new, duplicates: counts.duplicate, skipped: counts.skipped ?? 0,
+    forgotten: counts.forgotten_before, redacted: counts.secret_removed, dropped: counts.dropped_secret,
+  });
+  const controls = [];
+  function countSelected() {
+    const count = controls.filter(item => item.box.checked).length;
+    submitImport.textContent = copy(count === 1 ? "idea.importOne" : "idea.importMany", { count });
+    submitImport.disabled = !count;
+  }
+  const list = find("#import-items");
+  for (const category of categories) {
+    const matches = items.filter(item => item.category === category);
+    if (matches.length) list.append(Object.assign(document.createElement("h3"), { textContent: copy("idea." + category) }));
+    for (const item of matches) {
+      const card = document.createElement("article");
+      const dropped = item.status === "dropped_secret";
+      const warning = dropped || item.status === "secret_removed";
+      const badge = item.status === "forgotten_before" && data.scope === "global" ? "forgottenCompany" : item.status;
+      card.innerHTML = `<div class="row">
+        <label class="check"><input type="checkbox"><span class="memory-badge ${warning ? "sensitive" : ""}">${copy("idea.status." + badge)}</span></label>
+        <select aria-label="${copy("idea.category")}">${options(category)}</select></div>
+        <textarea rows="2" maxlength="500" aria-label="${copy("idea.entry")}"></textarea>`;
+      if (item.note === "company_as_personal") card.append(copy("idea.asPersonal"));
+      const box = card.querySelector("input");
+      const text = card.querySelector("textarea");
+      const select = card.querySelector("select");
+      text.value = item.content;
+      box.checked = !dropped && item.selected;
+      box.disabled = select.disabled = text.disabled = dropped;
+      box.onchange = countSelected;
+      if (!dropped) controls.push({ index: item.index, box, text, select });
+      list.append(card);
+    }
+  }
+  countSelected();
+  importDialog.scrollTop = 0;
+  preview = { id: data.preview_id, target: data.scope, controls };
+}
+
+importForm.onsubmit = event => {
+  event.preventDefault();
+  return memoryAction(async () => {
+    if (!preview) {
+      const source = importSource.value;
+      const scope = importTarget.value;
+      let body = { source, scope, text: importText.value };
+      if (importFile.files.length) {
+        body = new FormData();
+        body.set("source", source);
+        body.set("scope", scope);
+        body.set("file", importFile.files[0]);
+      }
+      return reviewImport(await request(contextPath + "/import/preview", "POST", body));
+    }
+    const items = preview.controls.filter(item => item.box.checked)
+      .map(({ index, text, select }) => ({ index, content: text.value.trim(), category: select.value }));
+    if (!items.length) return;
+    const data = await request(contextPath + "/import/commit", "POST", {
+      scope: preview.target, preview_id: preview.id, items, sync: true,
+    });
+    peerResults[data.scope] = data.peers;
+    importDialog.close();
+    await refreshMemory(data.scope);
+    return peerSummary(copy("idea.importResult", {
+      imported: data.imported_count, merged: data.merged_count, skipped: data.skipped_count,
+    }));
+  });
 };
 
 async function startInterview() {
@@ -251,6 +692,11 @@ async function startInterview() {
     offline = !serverIdeas && !has("system_context");
   }
   find("#mode").hidden = !offline;
+  if (location.hash === "#memory") {
+    // Opening Memory from Settings must not start a new interview.
+    drawer.onclose = () => location.replace("/vibe/settings.html?locale=" + lang);
+    return context();
+  }
   try { await start(); }
   finally {
     if (serverIdeas) {
@@ -398,11 +844,12 @@ function renderSheet() {
     download("service.blastospec", JSON.stringify(blastospec, null, 2) + "\n", "application/json");
   }, event.currentTarget);
   find("#export").onclick = () => download("blasto-vibe-plan.md", planning.markdown(sheet), "text/markdown");
-  function download(name, text, type) {
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([text], { type }));
-    link.download = name;
-    link.click();
-    URL.revokeObjectURL(link.href);
-  };
+}
+
+function download(name, text, type) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(link.href);
 }

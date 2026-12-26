@@ -88,8 +88,8 @@ const setupAssets = new Map([
 ]);
 const modules = [...setupAssets.keys()].filter(path => /^\/vibe\/.*\.(mjs|json)$/.test(path));
 const readAsset = file => readFile(new URL("../website/public/vibe" + file, import.meta.url));
-const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities, system_context: true, context_global: true,
-  capabilities: [...Object.keys(helpCapabilities), "system_context", "context_global", "setup_walkthrough", "database_setup_choice", "email_preferences",
+const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities, system_context: true, context_global: true, memory_import: true,
+  capabilities: [...Object.keys(helpCapabilities), "system_context", "context_global", "memory_import", "setup_walkthrough", "database_setup_choice", "email_preferences",
   "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions", ...Object.keys(signupCapabilities)] };
 
 export { candidates, switcherAssets } from "./app-switcher.mjs";

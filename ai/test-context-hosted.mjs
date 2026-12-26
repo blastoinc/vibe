@@ -96,7 +96,7 @@ test("hosted file storage keeps personal and approved company memory across relo
   assert.deepEqual(contents(await reload("viewer", "GET", "/export?scope=all")), ["Shared"]);
   await reload("admin", "POST", "/clear", { scope: "global", confirm: "CLEAR" });
   assert.deepEqual(contents(await reload("member", "GET", "?scope=all")), []);
-  await reload("admin", "POST", "/import/preview", {}, 404);
+  await reload("admin", "POST", "/import/preview", { format: "unsupported", text: "Example" }, 400);
 });
 
 test("automatic exchanges use the configured credentials, coalesce per subject and survive peer failures", async t => {

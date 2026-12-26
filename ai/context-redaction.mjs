@@ -3,13 +3,14 @@
 const mask = "[REDACTED]";
 const privateKey = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/gi;
 const secret = new RegExp([
-  /\b(?:Bearer|Basic)\s+[\w.+/=-]+|(?:AKIA|ASIA)[A-Z0-9]{16}/.source,
-  /bt_[a-f0-9-]{64,}|(?<![a-z0-9])(?:sk[-_]|rk_(?:live|test)_|gh[pousr]_|github_pat_|xox[baprs]-|AIza)[\w-]{6,}/.source,
-  /eyJ[\w-]+\.[\w-]+\.[\w-]+/.source,
+  /\b(?:Bearer|Basic)(?:\s*[:=]\s*|\s+)(?:"[\w.+/=-]+"|'[\w.+/=-]+'|[\w.+/=-]+)|(?:AKIA|ASIA)[A-Z0-9]{16}/.source,
+  /bt_[a-f0-9-]{64,}|(?<![a-z0-9])(?:sk[-_]|rk_(?:live|test)_|gh[pousr]_|github_pat_|xox[baprse]-|AIza)[\w-]{6,}/.source,
+  // JWT headers can start with {" or with whitespace after the opening brace.
+  /(?<![a-z0-9])e(?:y[JAI]|w[ko0]|30)[\w-]*\.[\w-]+\.[\w-]*/.source,
 ].join("|"), "gi");
-const key = /(?:api(?:\s+|[_-])?key|access[ _-]?key(?:[ _-]?id)?|secret(?:[ _-]?access[ _-]?key)?|password|passwd|authorization|private[ _-]?key|credentials?|(?:access[ _-]?|refresh[ _-]?|lease[ _-]?|id[ _-]?)?token)/;
-const pair = new RegExp(/(?:\b|_)/.source + key.source +
-  /["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&}]+)/.source, "gi");
+const key = /(?:api(?:\s+|[_-])?key|access[ _-]?key(?:[ _-]?id)?|secret(?:[ _-]?(?:access[ _-]?)?key)?|password|passwd|authorization|private[ _-]?key|credentials?|(?:access[ _-]?|refresh[ _-]?|lease[ _-]?|id[ _-]?)?token)/;
+const pair = new RegExp(/(?:\b|_)(?:[\w.-]{1,64}[_-]|client|db|user|auth)?/.source + key.source +
+  /["']?\s*(?:[:=]|is\b)\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&}]+)/.source, "gi");
 
 const connection = /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s/:@]*:[^\s/@]+@[^\s"']*/gi;
 const ssn = /(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)/g;
@@ -39,5 +40,25 @@ export function redactContext(text, company = false) {
   const clean = text.replace(privateKey, mask).replace(connection, mask).replace(secret, mask)
     .replace(bankNumber, mask).replace(oneTimeCode, mask).replace(ssn, mask)
     .replace(card, redactCard).replace(pair, mask);
-  return company ? clean.replace(email, mask).replace(phone, mask) : clean;
+  return company ? redactContacts(clean) : clean;
+}
+
+const redactContacts = text => text.replace(email, mask).replace(phone, mask);
+
+// Import previews and edited candidates can already contain masks, including
+// entries from a Blasto export. A credential label alone adds no useful context.
+const credentialLabel = /^(?:(?:please|remember|that|my|the|is|and|or|a|api|key|token|secret|password|us|ssn|social|security|payment|card|credit|debit|number|aws|jwt|github|slack|google|authorization|bearer|basic|database|connection|string|url)\b|[^\p{L}\p{N}])*$/iu;
+
+export function scrubMemory(text, company = false, limit = Infinity) {
+  const clean = redactContext(text);
+  let content = company ? redactContacts(clean) : clean;
+  const contact = clean !== content;
+  const redacted = content.includes(mask);
+  if (content.length > limit) {
+    const start = content.lastIndexOf(mask, limit);
+    const end = start >= 0 && start + mask.length > limit ? start : limit;
+    content = content.slice(0, end).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+  }
+  const dropped = redacted && credentialLabel.test(content.replaceAll(mask, ""));
+  return { content, redacted, dropped, contact };
 }

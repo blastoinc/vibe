@@ -13,6 +13,7 @@ const badge = document.querySelector("#status");
 const detail = document.querySelector("#detail");
 const message = document.querySelector("#message");
 const errorBox = document.querySelector("#error");
+document.querySelector("#open-memory").href = "/vibe/idea-generator.html?locale=" + locale + "#memory";
 
 function display(data) {
   if (showSuspension(detail, data, locale)) {

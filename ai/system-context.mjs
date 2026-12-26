@@ -1,4 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { Buffer } from "node:buffer";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ask, catalog, each, holds, verdict } from "../blasto/facts.mjs";
@@ -6,7 +7,8 @@ import { t } from "../website/public/vibe/i18n.mjs";
 import { openStore, sessionUser } from "./accounts.mjs";
 import { readOnly, ssoEnabled } from "./core-sso.mjs";
 import { atomicWrite } from "./migrations.mjs";
-import { redactContext } from "./context-redaction.mjs";
+import { redactContext, scrubMemory } from "./context-redaction.mjs";
+import { parseMemoryImport } from "./memory-import.mjs";
 import { selectContextPrompt } from "./context-prompt.mjs";
 export { formatContextPrompt } from "./context-prompt.mjs";
 
@@ -14,6 +16,7 @@ export const api_version = "2026-12-22";
 const service = "vibe";
 const org_id = "default";
 const policy = catalog("contextPolicy");
+const limits = policy.import;
 const peers = policy.peers;
 const peerFields = peers.map(name => name + "_url");
 const emptyPeers = Object.fromEntries(peerFields.map(key => [key, ""]));
@@ -47,19 +50,24 @@ function pick(input, keys) {
   return Object.fromEntries(keys.filter(key => Object.hasOwn(input, key)).map(key => [key, input[key]]));
 }
 
-function validate(entry, expected) {
+function entryFacts(entry, expected) {
   const { id, content, category, source_service, source_ref, confidence, pinned, active, version, updated_at,
     scope, status, required, clear_epoch } = entry;
   // Only the shape of free text reaches the rules. In particular, a personal note can contain credentials.
   const filled = value => typeof value === "string" && value.trim() ? "text" : "";
-  const secret = expected === "global" && sensitive(entry);
-  const problem = ask("contextEntry", { id: filled(id), content: filled(content), category, source_service,
+  return { id: filled(id), content: filled(content), category, source_service,
     source_ref: typeof source_ref === "string" ? "" : null, confidence, pinned, active, version, updated_at,
-    scope, expected, status, required, clear_epoch, secret, dated: typeof updated_at === "string" && Number.isFinite(Date.parse(updated_at)) });
-  if (problem === "secret_detected") refuse(problem);
-  check(!problem, problem);
-  if (scope === "user") delete entry.required;
-  return entry;
+    scope, expected, status, required, clear_epoch, secret: expected === "global" && sensitive(entry),
+    dated: typeof updated_at === "string" && Number.isFinite(Date.parse(updated_at)) };
+}
+
+function validate(entries, expected) {
+  for (const problem of each("contextEntry", entries.map(entry => entryFacts(entry, expected)))) {
+    if (problem === "secret_detected") refuse(problem);
+    check(!problem, problem);
+  }
+  for (const entry of entries) if (entry.scope === "user") delete entry.required;
+  return entries;
 }
 
 const clock = ({ version, updated_at, active, pinned, scope, clear_epoch }) =>
@@ -77,25 +85,144 @@ function match(rows, entry) {
   return rows.find(row => row.id === entry.id) || rows.find(row => sameContent(row, entry));
 }
 
+const memoryKey = row => row.category + "\n" + normalized(row.content);
+
+// Finds the same row as match() without reading every row again for each entry of a large snapshot or import.
+class EntryIndex {
+  constructor(rows) {
+    this.rows = [];
+    this.ids = new Map();
+    this.keys = new Map();
+    for (const row of rows) this.push(row);
+  }
+
+  find(entry) { return this.ids.get(entry.id) ?? this.keys.get(memoryKey(entry))?.[0]; }
+
+  push(row) {
+    if (!this.ids.has(row.id)) this.ids.set(row.id, this.rows.length);
+    this.place(row, this.rows.length);
+  }
+
+  // A replacement keeps the id of the row before it.
+  replace(at, row) {
+    const key = memoryKey(this.rows[at]);
+    this.keys.set(key, this.keys.get(key).filter(other => other !== at));
+    this.place(row, at);
+  }
+
+  place(row, at) {
+    const key = memoryKey(row);
+    this.rows[at] = row;
+    this.keys.set(key, [...this.keys.get(key) ?? [], at].sort((a, b) => a - b));
+  }
+}
+
 function timestamp(old) {
   return new Date(Math.max(Date.now(), old ? Date.parse(old.updated_at) + 1 : 0)).toISOString();
 }
 
-// One document per scope. Legacy files are read lazily with defaults and keep their original path.
-class ContextDocument {
-  constructor(path, scope, open, legacyPeers) {
+// Read the stream once, before decoding JSON or multipart. An upload allowance
+// applies only to the two import operations, never to arbitrary context writes.
+export async function readContextBody(request, url) {
+  const { kind } = contextRoute(request.method, url);
+  const type = request.headers?.["content-type"] ?? "";
+  const multipart = kind === "importPreview" && /^multipart\/form-data\b/i.test(type);
+  const limit = kind === "importCommit" || kind === "importPreview" ? limits.body : policy.limit;
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += Buffer.byteLength(chunk);
+    if (size > limit) refuse("too_large");
+    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+  }
+  if (!size) return {};
+  const data = Buffer.concat(chunks);
+  if (multipart) {
+    try {
+      const form = await new Response(data, { headers: { "Content-Type": type } }).formData();
+      if (form.getAll("file").length !== 1) refuse("invalid_request");
+      return Object.fromEntries(form);
+    } catch { refuse("invalid_request"); }
+  }
+  let body;
+  try { body = JSON.parse(data.toString()); }
+  catch { refuse("invalid_json"); }
+  if (!record(body)) refuse("invalid_request");
+  return body;
+}
+
+function reviewImport(parsed, scope, entries) {
+  const { source, format_detected, rows } = parsed;
+  const matches = new Map(entries.map(row => [memoryKey(row), row]).reverse());
+  const counts = { new: 0, duplicate: 0, forgotten_before: 0, secret_removed: 0, dropped_secret: 0, skipped: parsed.skipped };
+  const candidates = rows.map(row => {
+    const remember = row.conversation && /\bremember\s+that\s+/i.exec(row.content);
+    const content = remember ? row.content.slice(remember.index + remember[0].length).trim() : row.content;
+    return { row, content, dropped: row.dropped || (!!remember && scrubMemory(content).dropped), remember: !!remember };
+  });
+  const categories = each("contextImportCategory", candidates.map(({ row, content, remember }) => ({ scope,
+    words: normalized(content).slice(0, 32), length: content.length,
+    category: row.category, conversation: row.conversation, remember })));
+  const known = candidates.flatMap((candidate, i) => categories[i] ? [{ ...candidate, ...JSON.parse(categories[i]) }] : []);
+  counts.skipped += candidates.length - known.length;
+  known.forEach((candidate, index) => {
+    const key = memoryKey(candidate);
+    candidate.candidate_id = "c" + (index + 1);
+    candidate.old = matches.get(key);
+    if (!candidate.old) matches.set(key, { id: candidate.candidate_id });
+  });
+  const reviews = each("contextImportReview", known.map(({ row, old, dropped }) => ({ scope, fromCompany: row.scope === "global",
+    duplicate: !!old, forgotten: old?.active === false, redacted: row.redacted, dropped, contact: row.contact })));
+  const items = known.map(({ row, candidate_id, category, content, confidence, old }, index) => {
+    const { status, selected, note } = JSON.parse(reviews[index]);
+    counts[status]++;
+    return { index, candidate_id, category, content, confidence, status, selected, ...(note && { note }),
+      ...(row.pinned !== undefined && { pinned: row.pinned }), duplicate_of: old ? redactContext(old.id, true) : null,
+      redactions: row.redacted ? [row.contact ? "contact" : "secret"] : [] };
+  });
+  counts.previously_forgotten = counts.forgotten_before;
+  counts.redacted = counts.secret_removed;
+  return { source, format_detected, counts, items };
+}
+
+function selectedEntries(preview, items, source_ref) {
+  const byId = new Map(preview.items.map(item => [item.candidate_id, item]));
+  const company = preview.scope === "global";
+  const edits = items.map(edit => {
+    const index = typeof edit === "number" ? edit : edit?.index;
+    const item = index === undefined ? byId.get(edit?.candidate_id) : Number.isInteger(index) && preview.items[index];
+    const known = !!item && (edit?.candidate_id === undefined || edit.candidate_id === item.candidate_id);
+    const value = edit?.content === undefined ? item?.content : edit.content;
+    const category = edit?.category === undefined ? item?.category : edit.category;
+    const { content, dropped } = scrubMemory(typeof value === "string" ? value.trim() : "", company, limits.item);
+    return { item, category, content, facts: { known, status: item?.status, selected: edit?.selected,
+      category: typeof category === "string" ? redactContext(category, true) : null,
+      length: content.length, dropped, unsafe: redactContext(content, company) !== content } };
+  });
+  const select = rows => {
+    const answers = each("contextImportSelected", rows.map(row => row.facts));
+    return rows.filter((_, i) => answers[i] === "true");
+  };
+  // Ask again with the repeats marked, because an item counts as used only after a selection of it was accepted.
+  const used = new Set();
+  const accepted = select(edits);
+  for (const { item, facts } of accepted) {
+    facts.repeated = used.has(item);
+    used.add(item);
+  }
+  return (used.size === accepted.length ? accepted : select(accepted)).map(({ item, category, content }) => ({
+    category, content, source_service: service, source_ref, confidence: item.confidence, ...(item.pinned && { pinned: true }) }));
+}
+
+// Previews use the same durable backend as memory, in a separate private document.
+class StoredDocument {
+  constructor(path, open) {
     this.path = path;
-    this.scope = scope;
     this.open = open;
-    this.load(path && existsSync(path) ? readFileSync(path, "utf8") : undefined, legacyPeers);
   }
 
-  load(text, legacyPeers) {
-    const { scope } = this;
-    const data = text ? JSON.parse(text) : {};
-    this.state = { revision: 0, auto_learn: scope === "user", clear_epoch: 0, cleared_at: null, ...data,
-      entries: (data.entries ?? []).map(row => ({ ...defaults(scope), ...row, scope, pinned: row.active && row.pinned })) };
-    if (scope === "global") this.state.peers = { ...emptyPeers, ...pick(data.peers ?? legacyPeers ?? {}, peerFields) };
+  read() {
+    return this.path && existsSync(this.path) ? readFileSync(this.path, "utf8") : undefined;
   }
 
   // Share one versioned database document across overlapping requests. A failed
@@ -113,13 +240,73 @@ class ContextDocument {
     await this.document?.flush();
   }
 
-  save(changes, count) {
-    const next = { ...this.state, ...changes, revision: this.state.revision + count };
+  write(next) {
     if (this.open) this.document.write(JSON.stringify(next));
     if (this.path) {
       mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
       atomicWrite(this.path, next);
     }
+  }
+}
+
+class ImportPreviews extends StoredDocument {
+  constructor(path, open) {
+    super(path, open);
+    this.load(this.read());
+  }
+
+  load(text) {
+    this.records = new Map(Object.entries(text ? JSON.parse(text) : {}));
+    this.schedule();
+  }
+
+  schedule() {
+    clearTimeout(this.timer);
+    if (!this.records.size) return;
+    const first = this.records.values().next().value;
+    this.timer = setTimeout(() => this.prune().catch(() => {}), Math.max(0, first.expires - Date.now()));
+    this.timer.unref?.();
+  }
+
+  async persist() {
+    this.write(Object.fromEntries(this.records));
+    this.schedule();
+    await this.document?.flush();
+  }
+
+  // An idle Worker can be evicted. Enforce expiry on access even if a timer never ran.
+  async prune() {
+    const now = Date.now();
+    let changed = false;
+    for (const [id, preview] of this.records) {
+      if (preview.expires <= now) {
+        this.records.delete(id);
+        changed = true;
+      }
+    }
+    if (changed) await this.persist();
+  }
+}
+
+// One document per scope. Legacy files are read lazily with defaults and keep their original path.
+class ContextDocument extends StoredDocument {
+  constructor(path, scope, open, legacyPeers) {
+    super(path, open);
+    this.scope = scope;
+    this.load(this.read(), legacyPeers);
+  }
+
+  load(text, legacyPeers) {
+    const { scope } = this;
+    const data = text ? JSON.parse(text) : {};
+    this.state = { revision: 0, auto_learn: scope === "user", clear_epoch: 0, cleared_at: null, ...data,
+      entries: (data.entries ?? []).map(row => ({ ...defaults(scope), ...row, scope, pinned: row.active && row.pinned })) };
+    if (scope === "global") this.state.peers = { ...emptyPeers, ...pick(data.peers ?? legacyPeers ?? {}, peerFields) };
+  }
+
+  save(changes, count) {
+    const next = { ...this.state, ...changes, revision: this.state.revision + count };
+    this.write(next);
     this.state = next;
   }
 }
@@ -136,32 +323,50 @@ function merge(document, scope, entries, epoch = 0, at, actor) {
   const cleared_at = adopt ? at : state.cleared_at;
   const cutoff = { clear_epoch, cleared_time: Date.parse(cleared_at) };
   const changed = new Set();
-  function applyCutoff(row) {
-    const flags = verdict("contextFlags", { ...cutoff, new: clock(row) });
-    return { ...row, ...flags };
+  function applyCutoff(rows) {
+    const flags = each("contextFlags", rows.map(row => ({ ...cutoff, new: clock(row) })));
+    return rows.map((row, i) => ({ ...row, ...JSON.parse(flags[i]) }));
   }
-  const rows = state.entries.map(old => {
-    if (!adopt || !old.active) return old;
-    const row = applyCutoff(old);
-    if (row.active) return old;
+  const live = adopt ? state.entries.filter(row => row.active) : [];
+  const cleared = new Map(applyCutoff(live).map((row, i) => [live[i], row]).filter(([, row]) => !row.active));
+  for (const row of cleared.values()) {
     changed.add(row.id);
     if (scope === "global") row.updated_by = actor;
-    return validate(row, scope);
-  });
-  for (const input of entries) {
-    check(record(input), "Provide a context entry.");
-    const row = applyCutoff(validate({ ...defaults(scope), ...pick(input, fields) }, scope));
-    const old = match(rows, row);
-    if (scope === "global") Object.assign(row, { org_id, updated_by: actor });
-    if (old) {
-      if (!holds("contextNewer", { ...cutoff, new: clock(row), old: clock(old) })) continue;
-      row.id = old.id;
-      rows[rows.indexOf(old)] = row;
-    } else rows.push(row);
-    changed.add(row.id);
   }
+  validate([...cleared.values()], scope);
+  const index = new EntryIndex(state.entries.map(old => cleared.get(old) ?? old));
+  for (const input of entries) check(record(input), "Provide a context entry.");
+  const incoming = applyCutoff(validate(entries.map(input => ({ ...defaults(scope), ...pick(input, fields) })), scope));
+  // Compare many rows at once. A row that can match a waiting one first lets those settle.
+  let waiting = [];
+  const names = row => ["id\n" + row.id, memoryKey(row)];
+  const taken = new Set();
+  function settle() {
+    const newer = each("contextNewer", waiting.map(({ row, old }) => ({ ...cutoff, new: clock(row), old: clock(old) })));
+    waiting.forEach(({ row, old, at }, i) => {
+      if (newer[i] !== "true") return;
+      index.replace(at, { ...row, id: old.id });
+      changed.add(old.id);
+    });
+    waiting = [];
+    taken.clear();
+  }
+  for (const row of incoming) {
+    if (scope === "global") Object.assign(row, { org_id, updated_by: actor });
+    if (names(row).some(name => taken.has(name))) settle();
+    const at = index.find(row);
+    if (at === undefined) {
+      index.push(row);
+      changed.add(row.id);
+      continue;
+    }
+    const old = index.rows[at];
+    waiting.push({ row, old, at });
+    for (const name of [...names(row), ...names(old)]) taken.add(name);
+  }
+  settle();
   return () => {
-    if (adopt || changed.size) document.save({ entries: rows, clear_epoch, cleared_at }, changed.size);
+    if (adopt || changed.size) document.save({ entries: index.rows, clear_epoch, cleared_at }, changed.size);
     return changed.size;
   };
 }
@@ -203,6 +408,84 @@ export class SystemContextStore {
         this.openDocument && (() => this.openDocument("system-context:" + hash.slice(0, 48)))));
     }
     return this.users.get(sub);
+  }
+
+  async previews() {
+    const owner = this.personal();
+    owner.previews ??= new ImportPreviews(owner.path && owner.path + ".imports",
+      this.openDocument && (() => this.openDocument("memory-import:" + digest(this.actor.sub).toString("hex").slice(0, 48))));
+    await owner.previews.ready();
+    await owner.previews.prune();
+    return owner.previews;
+  }
+
+  async importPreview({ text, file, source, format = source ?? "auto", scope = "user" }) {
+    const extension = typeof file?.name === "string" ? file.name.match(/\.([a-z]+)$/i)?.[1].toLowerCase() : undefined;
+    const upload = typeof file?.arrayBuffer === "function";
+    this.authorize("importPreview", scope, { format: typeof format === "string" ? redactContext(format, true) : null,
+      extension, file: upload, text: typeof text === "string" && !!text.trim(), invalid: file !== undefined && !upload });
+    let parsed;
+    try { parsed = await parseMemoryImport({ text, file, format, scope }, limits); }
+    catch (error) { refuse(error.code === "too_large" ? "too_large" : "invalid_request"); }
+    const { entries } = scope === "global" ? this.global.state : this.state;
+    const result = reviewImport(parsed, scope, entries);
+    const previews = await this.previews();
+    const preview_id = "imp_" + randomUUID();
+    const expires = Date.now() + limits.ttl;
+    previews.records.set(preview_id, { scope, expires, source: result.source, items: result.items });
+    await previews.persist();
+    // Also support clients using the original candidate_id vocabulary.
+    const candidates = result.items.map(row => row.status === "forgotten_before"
+      ? { ...row, status: "previously_forgotten" } : row);
+    return { ...this.info(scope), preview_id, expires_at: new Date(expires).toISOString(), ...result, candidates };
+  }
+
+  async importCommit({ preview_id = "", items = [], sync = true, scope = "user" }) {
+    this.authorize("import", scope);
+    const previews = await this.previews();
+    const preview = previews.records.get(preview_id);
+    const { imports = {} } = (scope === "global" ? this.global : this.personal()).state;
+    this.authorize("importCommit", scope, { owned: preview?.scope === scope,
+      current: preview?.expires > Date.now() && !Object.hasOwn(imports, preview_id),
+      sync, invalid: !Array.isArray(items), oversized: items?.length > limits.rows });
+    const entries = selectedEntries(preview, items, "import:" + preview.source + ":" + preview_id);
+    // Claim synchronously so two overlapping commits cannot consume the same review.
+    const learned = this.importEntries(scope, entries, preview_id, preview.expires);
+    previews.records.delete(preview_id);
+    try { await this.flush(); }
+    catch (error) {
+      previews.records.set(preview_id, preview);
+      throw error;
+    }
+    // The memory now holds the marker of this import. A preview that could not be removed stays unusable until it expires.
+    await previews.persist().catch(() => {});
+    const imported_count = learned.filter(row => row.version === 1).length;
+    const merged_count = entries.length - imported_count;
+    const { peer_status, unsupported_scopes } = sync && learned.length
+      ? await this.syncWithPeers(this.fetchImpl, scope, true, true) : { peer_status: {}, unsupported_scopes: [] };
+    return { ...this.info(scope), imported_count, merged_count, skipped_count: items.length - entries.length, peers: peer_status, peer_status, unsupported_scopes };
+  }
+
+  // Save the entries together with a marker of their preview, so a crash cannot leave a spent preview usable.
+  importEntries(scope, values, preview_id, expires) {
+    this.authorize("learn", scope, { explicit: true, source_service: service, secret: scope === "global" && values.some(sensitive) });
+    const document = scope === "global" ? this.global : this.personal();
+    const { entries, imports = {}, auto_learn: enabled, clear_epoch: epoch } = document.state;
+    const index = new EntryIndex(entries);
+    // Edits can make two items equal. The later one adds to the earlier one.
+    const unique = new Map();
+    for (const row of values) unique.set(memoryKey(row), { ...unique.get(memoryKey(row)), ...row });
+    const changes = Array.from(unique.values(), row => {
+      const at = index.find(row);
+      return { at, old: index.rows[at], values: row };
+    });
+    const learned = this.edits("learn", scope, changes, { explicit: true, enabled, epoch });
+    learned.forEach((row, i) => changes[i].old ? index.replace(changes[i].at, row) : index.push(row));
+    const current = Object.entries(imports).filter(([, time]) => time > Date.now());
+    if (learned.length) {
+      document.save({ entries: index.rows, imports: Object.fromEntries([...current, [preview_id, expires]]) }, learned.length);
+    }
+    return learned;
   }
 
   async flush(sub = this.actor.sub) {
@@ -273,7 +556,7 @@ export class SystemContextStore {
       if (row.scope === "global") Object.assign(entry, { org_id, ...(admin && { updated_by: row.updated_by }) });
       return entry;
     });
-    return { ...this.info(scope), ...this.preferences(), service, entries };
+    return { ...this.info(scope), ...this.preferences(), service, multi_user: !!this.multiUser, entries };
   }
 
   settings(body) {
@@ -306,20 +589,29 @@ export class SystemContextStore {
     return { ...this.info("user"), ...this.preferences() };
   }
 
-  edit(action, scope, old, values, { explicit, at, epoch, enabled, forgotten, suggested } = {}) {
-    const plan = verdict("contextEdit", { action, scope, explicit, enabled, forgotten, suggested,
-      old: old && pick(old, ["active", "pinned", "status", "version"]), active: values.active, pinned: values.pinned });
-    if (plan.skip) return;
-    return validate({ ...defaults(scope), source_service: service, source_ref: "", confidence: 1,
-      ...old, ...values, ...plan, id: old?.id ?? values.id ?? randomUUID(), clear_epoch: epoch, updated_at: at ?? timestamp(old),
-      ...(scope === "global" && { org_id, updated_by: this.actor.sub }) }, scope);
+  edits(action, scope, changes, { explicit, at, epoch, enabled, forgotten, suggested } = {}) {
+    const plans = each("contextEdit", changes.map(({ old, values }) => ({ action, scope, explicit, enabled, forgotten, suggested,
+      old: old && pick(old, ["active", "pinned", "status", "version"]), active: values.active, pinned: values.pinned })));
+    const rows = changes.map(({ old, values }, i) => {
+      const plan = JSON.parse(plans[i]);
+      return plan.skip ? undefined : { ...defaults(scope), source_service: service, source_ref: "", confidence: 1,
+        ...old, ...values, ...plan, id: old?.id ?? values.id ?? randomUUID(), clear_epoch: epoch, updated_at: at ?? timestamp(old),
+        ...(scope === "global" && { org_id, updated_by: this.actor.sub }) };
+    });
+    validate(rows.filter(Boolean), scope);
+    return rows;
+  }
+
+  edit(action, scope, old, values, options) {
+    return this.edits(action, scope, [{ old, values }], options)[0];
   }
 
   learn({ scope, entry, entries = [], explicit, required: rule, source_service }) {
     const batch = Array.isArray(entries) ? (entry === undefined ? entries : [entry, ...entries]) : [];
     const company = batch.some(row => row?.scope === "global");
-    const inferred = scope === undefined;
-    if (inferred) scope = company ? "global" : "user";
+    const decided = ask("contextLearnScope", { scoped: scope !== undefined, company });
+    const inferred = decided !== "stated";
+    if (inferred) scope = decided;
     this.authorize("learn", scope, { required: rule, explicit, source_service, shared: company,
       secret: scope === "global" && batch.some(row => record(row) && sensitive(row)), invalid: !Array.isArray(entries) });
     const document = scope === "global" ? this.global : this.personal();
@@ -389,21 +681,18 @@ export class SystemContextStore {
     const document = scope === "global" ? this.global : this.personal();
     const clear_epoch = document.state.clear_epoch + 1;
     const cleared_at = new Date().toISOString();
-    let cleared_count = 0;
-    const entries = document.state.entries.map(old => {
-      const row = this.edit("clear", scope, old, {}, { epoch: clear_epoch, at: cleared_at });
-      if (row) cleared_count++;
-      return row ?? old;
-    });
+    const rows = this.edits("clear", scope, document.state.entries.map(old => ({ old, values: {} })), { epoch: clear_epoch, at: cleared_at });
+    const entries = document.state.entries.map((old, i) => rows[i] ?? old);
+    const cleared_count = rows.filter(Boolean).length;
     document.save({ entries, clear_epoch, cleared_at, ...(disable_auto_learn && { auto_learn: false }) }, cleared_count);
     await this.flush();
     const { peer_status, unsupported_scopes } = await this.syncWithPeers(this.fetchImpl, scope, true);
     return { ...this.info(scope), auto_learn: this.state.auto_learn, cleared_count, peer_status, unsupported_scopes };
   }
 
-  export({ scope = "user", format = "json" } = {}) {
+  export({ scope = "user", format = "json", include_inactive, include_forgotten } = {}) {
     this.authorize("export", scope, { format });
-    const entries = this.list({ scope }).entries.map(row => {
+    const entries = this.list({ scope, include_inactive, include_forgotten }).entries.map(row => {
       const entry = wireEntry(row);
       for (const key of ["id", "content", "source_ref"]) entry[key] = redactContext(entry[key], row.scope === "global");
       if (entry.content !== row.content && !/[\p{L}\p{N}]/u.test(entry.content.replaceAll("[REDACTED]", ""))) {
@@ -549,6 +838,7 @@ export function contextCaller(store, { env, database, send, passes, standalone =
     const user = managed && await sessionUser(headers, db, env, send, passes);
     const authorization = user ? undefined : headers.get("authorization");
     const scoped = managed ? signedIn.forUser(user ? contextActor(user) : {}) : visitor?.(headers) ?? store;
+    scoped.multiUser = users.length > 1;
     await scoped.global.ready();
     const peer = scoped.authenticate(authorization);
     const write = request.method !== "GET";
@@ -602,8 +892,8 @@ function dispatch(store, kind, id, query, body, peer, remote) {
   if (kind === "approve") return store.approve(body);
   if (kind === "sync") return store.sync(body, { peer, remote, exchange: true });
   if (kind === "importCommit" || kind === "importPreview") {
-    store.authorize(kind, body.scope ?? query.scope ?? "user");
-    return; // Reserved for the importer.
+    const request = { scope: query.scope, ...body };
+    return kind === "importPreview" ? store.importPreview(request) : store.importCommit(request);
   }
   if (kind) return store.update(id, body, kind === "forget", query.scope, kind === "pin");
 }

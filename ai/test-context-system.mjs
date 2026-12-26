@@ -258,6 +258,19 @@ test("clear epochs and version-first merges prevent resurrection in both scopes"
   }
 });
 
+test("rows of one snapshot that match each other settle in order", () => {
+  const store = new SystemContextStore();
+  const row = (id, content, version, fields) => ({ ...legacy, id, content, version, ...fields });
+  store.sync({ entries: [row("a", "One", 1), row("b", "Two", 1)] }, { remote: true });
+  const result = store.sync({ entries: [
+    row("a", "Three", 2), row("a", "Four", 4), row("a", "Late", 3),
+    row("c", "four", 5), row("d", "One", 1), row("e", " ONE ", 2, { active: false }), row("b", "Two", 1),
+  ] }, { remote: true });
+  assert.deepEqual(result.entries.map(({ id, content, version, active }) => [id, content, version, active]),
+    [["a", "four", 5, true], ["b", "Two", 1, true], ["d", " ONE ", 2, false]]);
+  assert.equal(result.merged_count, 2);
+});
+
 test("a suggestion in a batch leaves the explicit entries beside it alone", () => {
   const store = new SystemContextStore();
   const batch = { ...company, explicit: true, entries: [goal("Rule"), goal("Idea", { status: "suggested" })] };
@@ -283,8 +296,8 @@ test("same-state ties, reserved ids, source list and optional fields", async t =
     await call("DELETE", "/" + id, undefined, 404);
     await call("POST", "/" + id + "/pin", {}, 404);
   }
-  await call("POST", "/import/preview", {}, 404);
-  await call("POST", "/import/commit", company, 404);
+  await call("GET", "/import/preview", undefined, 404);
+  await call("POST", "/import/commit", { ...company, preview_id: "imp_unknown", items: [{ index: 0 }] }, 404);
   const services = ["core", "vibe", "bots", "vibe-mobile", "bots-mobile", "vibe-app", "bots-app", "pulse",
     "command-center", "pulse-mobile", "pulse-app", "command-center-mobile", "command-center-app",
     "core-desktop", "vibe-desktop", "bots-desktop", "pulse-desktop", "command-center-desktop"];
