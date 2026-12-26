@@ -249,6 +249,13 @@ session list. Settings holds projects and repos, members, machines, setup,
 appearance and the license. AI keys and schedules open in Blasto
 Core.
 
+**New project** opens `/vibe/start.html`, for people who do not know Git. They
+describe what to make, connect GitHub with a short code the first time, and
+Vibe creates the private repository and the project and sends the first task.
+The code needs Blasto Core with `POST /api/connections/device/github` and a
+GitHub app registered there. Without them the page says who can set it up, and
+a repository connected in Core works as before.
+
 Under **Appearance** in Settings, choose **System**, **Light** or **Dark**. System follows
 the device. The site reads the shared `blasto_theme_preference` cookie and
 `blasto.theme_preference` in local storage before drawing the page. Verified

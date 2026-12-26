@@ -177,10 +177,19 @@ function showRepos(repos) {
   repoPicker.value = names.includes(saved) ? saved : current?.primary_repo ?? "";
 }
 
+// The GitHub accounts of this project, once they are known. Without one, a first message has nowhere to keep its work,
+// unless the user said that a computer already has the project folder open.
+let accounts;
+const fresh = () => !current?.repos.length && !state.jobs.length && !$("repo").value;
+const needsStart = () => fresh() && accounts?.length === 0 && !stored("local");
+function showWelcome() {
+  $("welcome").hidden = !!selected || !!sending || offline || !reached || showArchived || !fresh();
+}
+
 const github = () => $("githubAccount").value ? { account_id: $("githubAccount").value } : {};
 const githubQuery = () => $("githubAccount").value ? "account_id=" + encode($("githubAccount").value) : "";
 async function loadGitHub() {
-  const { accounts } = await api("connections");
+  ({ accounts } = await api("connections"));
   const select = $("githubAccount"), saved = stored("github." + project);
   select.replaceChildren(...accounts.map(item => option(item.account_label || "GitHub", item.id)));
   select.value = (accounts.find(item => item.id === saved) ?? accounts.find(item => item.is_default) ?? accounts[0])?.id ?? "";
@@ -282,6 +291,11 @@ submit($("submit"), async () => {
   if (!spec || sending) return;
   const kind = replyTo();
   if (kind) return reply(kind);
+  if (needsStart()) {
+    // The words go along, so nobody types them twice.
+    try { sessionStorage.setItem("vibe.start.idea", spec); } catch { /* Storage disabled */ }
+    return location.assign("/vibe/start.html");
+  }
   const repo = $("repo").value;
   const body = { spec, kind: "code", work_type: "auto", repo };
   await sendMessage(spec, async message => {
@@ -625,7 +639,14 @@ function selectionChanged() {
   $("reviewActions").hidden = !ready;
   for (const item of $("reviewActions").children) item.disabled = saving;
   showSending();
+  showWelcome();
+  showNoMachine();
   follow();
+}
+// Work waits until a computer picks it up, so say so when none is there to do it.
+function showNoMachine() {
+  const ready = state.nodes.some(item => item.role !== "model_server" && !item.revoked && (item.status === "online" || item.managed));
+  $("noMachine").hidden = offline || !reached || ready || inspected?.task_id !== selected || inspected?.status !== "waiting";
 }
 async function approveReview() {
   if (saving || !inspected?.review) return;
@@ -827,6 +848,7 @@ async function loadFirst() {
 }
 
 mountRepoPickers();
+globalThis.addEventListener?.("vibe-github", () => loadGitHub().catch(() => {}));
 import("./help.mjs");
 fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
 loadAccount().catch(() => {});

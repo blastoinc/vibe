@@ -1,0 +1,61 @@
+<!doctype html>
+<html data-module="vibe" data-vibe-minimal lang="en">
+<head>
+<meta charset="utf-8">
+<script src="/vibe/theme-head.js"></script>
+<link rel="stylesheet" href="/vibe/blasto-ui.css">
+<link rel="stylesheet" href="/vibe/ui.css">
+<script src="/vibe/blasto-ui.js"></script>
+<script type="module" src="/vibe/ui.mjs"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title data-copy="start.page_title"></title>
+<link rel="stylesheet" href="/vibe/trust.css">
+<link rel="stylesheet" href="/vibe/repo-picker.css">
+<link rel="stylesheet" href="/vibe/start.css">
+<link rel="stylesheet" href="/vibe/app-switcher.css">
+<script type="module" src="/vibe/app-switcher.mjs"></script>
+</head>
+<body>
+<header class="app-bar blasto-topbar">
+  <button type="button" class="icon-btn blasto-topbar-menu" aria-controls="vibe-nav" aria-expanded="false" data-aria-label="ui.menu">☰</button>
+  <div id="app-switcher" class="blasto-app-switcher"><button type="button" class="blasto-app-switcher-btn" data-blasto-app-switcher aria-haspopup="menu" aria-expanded="false" data-aria-label="switcher_aria_label"></button></div>
+  <a class="blasto-topbar-brand" href="/vibe/"><img src="/vibe/repo-icons/vibe.svg" alt=""><span class="blasto-topbar-name">Blasto Vibe</span></a>
+  <span class="blasto-topbar-title" data-copy="start.new_project"></span>
+  <span class="blasto-topbar-spacer"></span>
+  <nav class="blasto-topbar-nav blasto-topbar-actions" data-aria-label="ui.nav">
+    <div class="app-actions">
+      <a class="btn btn-secondary" href="/vibe/" data-copy="coding.title"></a>
+      <a href="/vibe/idea-generator.html" data-copy="idea.nav" data-menu-only></a>
+      <a href="/vibe/settings.html" data-copy="ui.settings" data-menu-only></a>
+    </div>
+  </nav>
+  <div class="blasto-topbar-account"></div>
+</header>
+<main>
+  <form id="start">
+    <h1><label for="idea" data-copy="start.question"></label></h1>
+    <textarea id="idea" rows="4" required maxlength="20000" data-placeholder="start.example" aria-describedby="hint"></textarea>
+    <p id="hint" data-copy="start.hint"></p>
+    <h2 data-copy="start.where"></h2>
+    <div id="services" aria-live="polite"></div>
+    <details id="options">
+      <summary data-copy="start.options"></summary>
+      <label><span data-copy="start.name"></span><input id="name" maxlength="80" autocomplete="off" data-placeholder="start.name_hint"></label>
+      <label id="accountRow" hidden><span data-copy="coding.github_account"></span><select id="account"></select></label>
+      <label class="check"><input id="private" type="checkbox" checked> <span data-copy="start.private"></span></label>
+      <label><span data-copy="start.org"></span><input id="org" maxlength="39" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <div class="field"><span id="repoLabel" data-copy="start.existing"></span><input type="hidden" id="repo" data-allow-empty="true"></div>
+      <p><button type="button" id="local" data-copy="start.local"></button></p>
+    </details>
+    <p id="error" class="bad" role="alert"></p>
+    <div class="row"><button id="go" class="primary" data-copy="start.go"></button><a id="open" class="btn btn-secondary" hidden data-copy="start.open_project"></a></div>
+    <ol id="progress" aria-live="polite" hidden></ol>
+  </form>
+  <section id="existing" hidden>
+    <h2 data-copy="start.your_projects"></h2>
+    <ul id="projects"></ul>
+  </section>
+</main>
+<script type="module" src="/vibe/start.js"></script>
+</body>
+</html>

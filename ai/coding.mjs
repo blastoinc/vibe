@@ -11,6 +11,7 @@ import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stampJobs } from "../blasto/coding-jobs.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
+import { createStart } from "./start-project.mjs";
 
 const api_version = "2026-12-23";
 export const migrationVersion = 1;
@@ -308,7 +309,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       return data;
     }
     if (safetyOutage(response, data)) throw new TrustError(503, "safety_unavailable");
-    const code = ask("codingFailure", { status: String(response.status), write, code: data?.code ?? data?.error?.code, error: data?.error });
+    const code = ask("codingFailure", { status: String(response.status), write, path, code: data?.code ?? data?.error?.code, error: data?.error });
     if (code === "safety_blocked") throw new TrustError(response.status, code, data);
     if (code !== "core_token_rejected" && data?.api_version === "v1" && data.ok === false && data.code) {
       throw new TrustError(response.status, data.code, data);
@@ -606,6 +607,9 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     fail: code => new CodingError(code),
   });
 
+  const start = createStart({ call, fail: code => new CodingError(code),
+    load: email => account(email).start, save: (email, start) => saveAccount(email, { start }) });
+
   const queued = () => Object.keys(state.accounts).some(email => chat.pending(email).length);
   /** Sends queued messages while nobody has the page open. Answers whether some still wait. */
   async function sendQueued(allowed = () => true) {
@@ -820,6 +824,18 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         canWrite: !bot && !viewer });
       if (!decision.allow) throw new CodingError(decision.reason);
     }
+    if (path === "projects/start") {
+      if (method === "GET") {
+        return ok({ services: catalog("startServices"),
+          accounts: githubAccounts(await call(token, "connections?project=" + encodeURIComponent(scope)), scope) });
+      }
+      if (!holds("startRequest", body)) throw new CodingError("invalid_request");
+      const started = await start({ user, token, scope, surface: requestSurface(headers, body) }, body,
+        t("start.fallback", resolveLanguage({ acceptLanguage: headers.get("accept-language") })))
+        .finally(() => forgetScans(user.email));
+      refresh(user, token, "projects").catch(report);
+      return ok(started);
+    }
     if (path === "repository-status") return ok(await inspect(user, token, scope, url.searchParams.get("repo")));
     let starter;
     if (path === "projects" && method === "POST") {
@@ -840,6 +856,9 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       .finally(() => { if (holds("forgetsScans", { method, path })) forgetScans(user.email); });
     if (path === "projects" && method === "GET") data.starter_presets = catalog("starters");
     if (starter) Object.assign(data, starter);
+    if (path.endsWith("/github/poll")) {
+      return ok(verdict("connectReply", { status: data.status, id: data.account?.id, label: data.account?.account_label }));
+    }
     // View tokens open a browser session without signing in, so they stay on the server.
     if (path.endsWith("/stream")) delete data.view_token;
     if (method === "GET") {

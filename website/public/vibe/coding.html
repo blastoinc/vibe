@@ -56,6 +56,7 @@
 <div class="coding-shell">
   <aside class="rail" id="rail" data-aria-label="coding.sessions">
     <button type="button" id="newTask" class="rail-row"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-copy="coding.new_session"></span></button>
+    <a class="rail-row" id="newProject" href="/vibe/start.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500A1.500 1.500 0 0 1 5.500 6h4l2 2.200h7A1.500 1.500 0 0 1 20 9.700v7.800a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500zM12 11v5M9.500 13.500h5"/></svg><span data-copy="start.new_project"></span></a>
     <button type="button" id="archivedToggle" class="rail-row" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500h16v3H4zM6 10.500h12v8A1.500 1.500 0 0 1 16.500 20h-9A1.500 1.500 0 0 1 6 18.500z"/></svg><span data-copy="coding.archived"></span></button>
     <a class="rail-row" id="ideas" href="/vibe/idea-generator.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.500 10.900V16h-7v-2.100A6 6 0 0 1 12 3z"/></svg><span data-copy="idea.nav"></span></a>
     <div class="list" id="panes">
@@ -77,11 +78,17 @@
       </div>
       <div class="thread">
         <div class="col">
+          <section id="welcome" hidden>
+            <h2 data-copy="start.question"></h2>
+            <p data-copy="start.welcome"></p>
+            <a class="btn btn-primary" href="/vibe/start.html" data-copy="start.new_project"></a>
+          </section>
           <div id="history"></div>
           <div id="prompt"></div>
           <div id="activity"></div>
           <div id="output"></div>
           <p id="state" class="step" hidden></p>
+          <p id="noMachine" class="step" hidden><span data-copy="start.no_machine"></span> <a href="/vibe/settings.html#machines" data-copy="start.add_machine"></a></p>
           <button type="button" id="nextTurn" data-copy="coding.next_message" hidden></button>
           <div id="pull"></div>
           <div id="sending" class="turn" hidden></div>

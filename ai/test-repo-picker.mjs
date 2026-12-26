@@ -78,7 +78,7 @@ test("only a missing connection says that GitHub is not connected", async t => {
       const { field, manual, status: note } = await picker();
       await waiting.shift().reply(status, body);
       assert.ok(note.textContent.startsWith(translate("repoPicker." + key, lang)), lang + " " + status + " " + body.code + ": " + note.textContent);
-      assert.equal(note.children.some(item => item.tagName === "BUTTON"), key === "loadFailed");
+      assert.equal(note.children.find(item => item.tagName === "BUTTON").textContent, translate(key === "loadFailed" ? "ui.retry" : "repoPicker.connect", lang));
       assert.deepEqual([field.hidden, manual.hidden], [true, false], "a repository can still be typed");
     }
     const { status: note } = await picker();

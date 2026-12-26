@@ -19,7 +19,7 @@ const names = ["Command Center", "Blasto Core", "Blasto Vibe", "Blasto Pulse", "
 const hosts = ["command", "core", "vibe", "pulse", "bots", "admin"];
 const production = hosts.map(host => "https://" + host + ".blasto.dev");
 const development = hosts.map(host => "https://" + host + ".dev.blasto.dev");
-const webPages = ["index", "setup", "coding", "idea-generator", "settings"].map(name => "website/public/vibe/" + name + ".html");
+const webPages = ["index", "setup", "coding", "start", "idea-generator", "settings"].map(name => "website/public/vibe/" + name + ".html");
 const pages = webPages;
 const instance_urls = Object.fromEntries(ids.map(id => [id, "https://" + id + ".tenant.test"]));
 const license = { valid: true, status: "active", instance_urls, entitlements: { products: [...ids].reverse().concat("bots", "other") } };

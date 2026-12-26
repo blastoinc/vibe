@@ -20,6 +20,7 @@ import {
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
     pageRoute, forgetsScans,
 } from "./coding.blasto";
+import { startRequest, projectTitle, projectSlug, freeName, startFailure, startServices, connectReply } from "./start.blasto";
 import { assetRoute, assetCache } from "./delivery.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
 import {
@@ -144,6 +145,13 @@ function main(op: string, input: string): void {
     if (op === "forgetsScans") console.log(`${forgetsScans(input)}`);
     if (op === "includeArchived") console.log(`${includeArchived(input)}`);
     if (op === "githubRepoCreate") console.log(githubRepoCreate(input));
+    if (op === "startRequest") console.log(`${startRequest(input)}`);
+    if (op === "projectTitle") console.log(projectTitle(input));
+    if (op === "projectSlug") console.log(projectSlug(input));
+    if (op === "freeName") console.log(freeName(input));
+    if (op === "startFailure") console.log(startFailure(input));
+    if (op === "startServices") console.log(startServices());
+    if (op === "connectReply") console.log(connectReply(input));
     if (op === "chatPolicy") console.log(chatPolicy());
     if (op === "chatRoute") console.log(chatRoute(input));
     if (op === "chatMode") console.log(chatMode(input));
@@ -516,6 +524,44 @@ test(codingCredentials(sample("connected=true|readable=true|token=false")) === "
 test(codingStatus("core_token_rejected") === 403);
 test(codingStatus("anything else") === 500);
 test(codingFailure(sample("status=500|write=true")) === "unconfirmed");
+test(codingFailure(`{"/status":"s3:401","/write":"t","/code":"s20:github_sign_in_ended"}`) === "github_sign_in_ended");
+test(codingFailure(`{"/status":"s3:422","/write":"t","/code":"s10:name_taken"}`) === "name_taken");
+test(codingFailure(`{"/status":"s3:403","/write":"t","/code":"s18:github_org_blocked"}`) === "github_org_blocked");
+test(codingFailure(`{"/status":"s3:404","/write":"t","/path":"s25:connections/device/github"}`) === "device_unavailable");
+test(codingFailure(`{"/status":"s3:404","/path":"s6:jobs/a"}`) === "not_found");
+test(codingStatus("name_taken") === 409);
+test(codingStatus("device_busy") === 503);
+test(codingStatus("github_org_blocked") === 403);
+test(codingRoute(sample("method=POST|path=connections/device/github/poll")) === `{"found":true,"query":["project"],"fields":[],"sync":""}`);
+test(codingRoute(sample("method=POST|path=connections/device/gitlab")).includes(`"found":false`) === true);
+test(codingRoute(sample("method=POST|path=projects/start")).includes(`"sync":"projects"`) === true);
+test(projectTitle(sample("idea=I want to make a booking page for my dog grooming business|fallback=My project")) === "Booking page dog grooming business");
+test(projectTitle(sample("idea=Please build me an online store, with a cart|fallback=My project")) === "Online store");
+test(projectTitle(sample("idea=Quiero crear una tienda en línea para mi negocio|fallback=Mi proyecto")) === "Tienda línea negocio");
+test(projectTitle(sample("idea=\"Recipe box\" where friends share dinner ideas|fallback=My project")) === "Recipe box friends share dinner");
+test(projectTitle(sample("idea=one two three four five six|fallback=My project")) === "One two three four five");
+test(projectTitle(sample("idea=make me an|fallback=My project")) === "My project");
+test(projectTitle(sample("idea=anything|name=  Rosa's Bakery |fallback=My project")) === "Rosa's Bakery");
+test(projectSlug("Rosa's Bakery & Cafe!") === "rosas-bakery-cafe");
+test(projectSlug("  --Tienda en linea--  ") === "tienda-en-linea");
+test(startRequest(sample("attempt=a1|idea=A shop")) === true);
+test(startRequest(sample("attempt=a1|idea= ")) === false);
+test(startRequest(sample("attempt=../x|idea=A shop")) === false);
+test(startRequest(sample("attempt=a1|name=Shop|private=yes")) === false);
+test(startRequest(sample("attempt=a1|name=Shop|org=null")) === false);
+test(projectSlug("店") === "project");
+test(projectSlug("abcdefghij abcdefghij abcdefghij abcdefg hij") === "abcdefghij-abcdefghij-abcdefghij-abcdefg");
+test(freeName(sample("slug=shop|taken=[0]")) === "shop");
+test(freeName(sample("slug=shop|taken=[2]|taken/0=shop|taken/1=shop-2")) === "shop-3");
+test(startFailure("unconfirmed") === "lost");
+test(startFailure("name_taken") === "taken");
+test(startFailure("conflict") === "taken");
+test(startFailure("github_org_blocked") === "stop");
+test(startServices().includes(`"id":"github"`) === true);
+test(connectReply(sample("status=pending")) === `{"status":"pending"}`);
+test(connectReply(sample("status=connected|id=c1|label=casey")) === `{"status":"connected","account":{"id":"c1","account_label":"casey"}}`);
+test(connectReply(sample("status=declined")) === `{"status":"declined"}`);
+test(connectReply(sample("status=other")) === `{"status":"expired"}`);
 test(codingFailure(`{"/status":"s3:401","/write":"t"}`) === "core_token_rejected");
 test(codingFailure(`{"/status":"s3:500","/write":"t","/code":"s14:safety_blocked"}`) === "unconfirmed");
 test(codingFailure(`{"/status":"s3:403","/code":"s14:safety_blocked"}`) === "safety_blocked");

@@ -1,0 +1,102 @@
+// Starting a project from a plain description: its name, its address on GitHub and in Blasto Core, and what to do next.
+import { parsed, given, text, digits, lower, trimmed, listHas, isText, isFlag, filled, plainId, quoted } from "./facts.blasto";
+
+/// Words that ask for a project, or join words, without saying what it is, in the supported languages.
+export function fillerWords(): string {
+    return " i i'd i'm we want would like need to please can could you help me us make making build building create creating " +
+        "design develop write a an the some my our your his her their its it is are be new simple hi hello " +
+        "app application website site webpage program tool something that which where who when so with but because and or for from using of in on " +
+        "yo quiero quisiera necesito me gustaría gustaria queremos necesitamos ayúdame ayudame ayúdeme ayudeme a hacer haga hazme " +
+        "crear cree crea construir construya diseñar diseñe un una unos unas el la los las lo mi mis nuestra nuestro su sus es son se " +
+        "aplicación aplicacion sitio web página pagina programa herramienta algo por favor puede puedes hola " +
+        "que donde quien cuando con pero porque y o para desde usando de del en ";
+}
+
+export function endsPhrase(word: string): boolean {
+    return [",", ".", ";", ":", "!", "?"].some(mark => word.endsWith(mark));
+}
+
+export function bareWord(word: string): string {
+    let value = word;
+    while (value !== "" && ",.;:!?\"'()[]".includes(value.charAt(value.length - 1))) { value = value.slice(0, value.chars() - 1); }
+    while (value !== "" && "\"'([".includes(value.charAt(0))) { value = value.slice(1, value.chars()); }
+    return value;
+}
+
+/// A start with an ID of its own and something to go by. The other fields are optional.
+export function startRequest(input: string): boolean {
+    const m = parsed(input);
+    for (const field of ["/idea", "/name", "/account_id", "/org", "/repo"]) {
+        if (given(m, field) && !isText(m, field)) { return false; }
+    }
+    return plainId(text(m, "/attempt")) && (filled(m, "/idea") || filled(m, "/name")) &&
+        (!given(m, "/private") || isFlag(m, "/private")) && text(m, "/name").chars() <= 100;
+}
+
+/// The name of a new project: the one the user typed, else the first five words of the
+/// description that say something, else the fallback.
+export function projectTitle(input: string): string {
+    const m = parsed(input);
+    const typed = trimmed(text(m, "/name"));
+    if (typed !== "") { return typed.slice(0, 80); }
+    let words: string[] = [];
+    const idea = text(m, "/idea").replaceAll("\n", " ").replaceAll("\t", " ");
+    for (const raw of idea.split(" ")) {
+        const word = bareWord(raw);
+        if (word === "") { continue; }
+        if (!fillerWords().includes(" " + word.toLowerCase() + " ")) { words.push(word); }
+        if (words.length === 5 || words.length > 1 && endsPhrase(raw)) { break; }
+    }
+    if (words.length === 0) { return text(m, "/fallback"); }
+    const title = words.join(" ").slice(0, 60);
+    return title.slice(0, 1).toUpperCase() + title.slice(1, title.chars());
+}
+
+/// The address of a project: small letters, digits and single hyphens, at most 40 characters. The host removes accents first.
+export function projectSlug(name: string): string {
+    const allowed = lower() + digits();
+    let slug = "";
+    for (let i = 0; i < name.length && slug.length < 40; i++) {
+        const c = name.charAt(i).toLowerCase();
+        if (allowed.includes(c)) { slug = slug + c; }
+        else if (slug !== "" && !slug.endsWith("-") && c !== "'" && c !== "’") { slug = slug + "-"; }
+    }
+    while (slug.endsWith("-")) { slug = slug.slice(0, slug.chars() - 1); }
+    return slug === "" ? "project" : slug;
+}
+
+/// The first address that is not taken: the slug itself, then the slug with -2, -3 and so on. Nothing means that all are taken.
+/// Evidence lists the taken names in small letters, because GitHub does not tell them apart by case.
+export function freeName(input: string): string {
+    const m = parsed(input);
+    const slug = text(m, "/slug");
+    if (!listHas(m, "/taken", slug)) { return slug; }
+    for (let i: i64 = 2; i < 200; i++) {
+        const name = slug + "-" + i.toString();
+        if (!listHas(m, "/taken", name)) { return name; }
+    }
+    return "";
+}
+
+/// What a failed step of a start means. "lost" says that the step may have happened, so the next try looks before it acts.
+/// "taken" picks another name. "stop" shows the reason to the user.
+export function startFailure(code: string): string {
+    if (code === "unconfirmed" || code === "core_unavailable" || code === "safety_unavailable") { return "lost"; }
+    return code === "name_taken" || code === "conflict" ? "taken" : "stop";
+}
+
+/// The services where a project can be kept, in the order the page shows them.
+/// signup is where a person without an account gets one.
+export function startServices(): string {
+    return `[{"id":"github","name":"GitHub","signup":"https://github.com/signup"}]`;
+}
+
+/// What an app learns from a sign-in with a code. The account keeps only its ID and name.
+export function connectReply(input: string): string {
+    const m = parsed(input);
+    const status = text(m, "/status");
+    if (status === "connected") {
+        return `{"status":"connected","account":{"id":${quoted(text(m, "/id"))},"account_label":${quoted(text(m, "/label"))}}}`;
+    }
+    return ["pending", "declined"].includes(status) ? `{"status":${quoted(status)}}` : `{"status":"expired"}`;
+}

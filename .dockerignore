@@ -34,6 +34,10 @@
 !website/public/vibe/markdown.mjs
 !website/public/vibe/repo-picker.mjs
 !website/public/vibe/repo-picker.css
+!website/public/vibe/start.html
+!website/public/vibe/start.css
+!website/public/vibe/start.js
+!website/public/vibe/github-connect.mjs
 !website/public/vibe/i18n.mjs
 !website/public/vibe/datetime.mjs
 !website/public/vibe/languages.mjs
@@ -54,6 +58,7 @@
 !ai/database.mjs
 !ai/coding.mjs
 !ai/chat.mjs
+!ai/start-project.mjs
 !ai/system-context.mjs
 !ai/memory-import.mjs
 !ai/context-redaction.mjs

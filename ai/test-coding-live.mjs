@@ -43,9 +43,9 @@ class Source {
 const settle = async () => { for (let turn = 0; turn < 40; turn++) await tick(); };
 const project = { projects: [{ id: "default", name: "Default", repos: [] }], providers: {} };
 
-async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash = "" } = {}) {
+async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash = "", stored = {}, accounts = [], nodes = [] } = {}) {
   jobs ??= ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "running", prompt: "Prompt " + id }));
-  const items = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {};
+  const items = {}, assigned = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {};
   Source.all = [];
   const $ = id => items[id] ??= new Item();
   const respond = (status, body) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
@@ -53,11 +53,12 @@ async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash
     getElementById: $, querySelector: selector => selector === "main" ? new Item() : selector === "dialog[open]" ? document.dialog : null,
     querySelectorAll: () => [], addEventListener(name, run) { listeners[name] = run; } };
   const copy = (key, values) => t(key, lang, values);
-  const state = { counts: {}, nodes: [], paused: false };
+  const state = { counts: {}, nodes, paused: false };
   const context = {
     document, Option: class extends Item {}, URL, URLSearchParams, Intl, CSS: { escape: String, supports: () => true },
-    location: { origin: "https://vibe.example.org", search: "?project=default", pathname: "/vibe/", hash },
-    localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, removeItem() {} },
+    location: { origin: "https://vibe.example.org", search: "?project=default", pathname: "/vibe/", hash, assign: url => assigned.push(url) },
+    localStorage: { getItem: key => stored[key] ?? null, setItem() {} },
+    sessionStorage: { getItem: () => null, removeItem() {}, setItem(key, value) { kept[key] = value; } },
     matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: (poll, delay) => polls.push({ poll, delay }), setTimeout() {}, clearTimeout() {},
     BlastoUI: { toast() {}, statusStrip: { update() {} } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
@@ -73,7 +74,7 @@ async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash
       if (path.startsWith("jobs/") && method === "GET") return respond(200, jobs.find(job => "jobs/" + job.task_id === path));
       if (path === "projects") return respond(200, project);
       if (path === "state") return respond(200, { ...state, jobs: [...jobs].reverse() }); // Core lists new sessions last.
-      return respond(200, { ok: true, accounts: [] });
+      return respond(200, { ok: true, accounts });
     },
     ...(streams && { EventSource: Source }),
   };
@@ -87,7 +88,7 @@ async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash
     $("spec").value = text;
     $("submit").onsubmit({ preventDefault() {}, submitter: $("send") });
   };
-  return { $, jobs, state, calls, polls, early, replies, shared, respond, document, listeners, poll, choose, press,
+  return { $, assigned, kept, jobs, state, calls, polls, early, replies, shared, respond, document, listeners, poll, choose, press,
     count: call => calls.filter(item => item === call).length, sources: Source.all,
     open: async id => { choose(id); await settle(); } };
 }
@@ -422,4 +423,33 @@ test("a hidden page neither streams nor polls and catches up when it returns", a
   await settle();
   assert.equal(sources.length, 2);
   assert.equal(count("GET state") - before, 1);
+});
+
+test("a first message without GitHub goes on to the start page with its words", async () => {
+  const first = await page({ jobs: [] });
+  assert.equal(first.$("welcome").hidden, false);
+  await first.press("A recipe box");
+  await settle();
+  assert.deepEqual(first.assigned, ["/vibe/start.html"]);
+  assert.equal(first.kept["vibe.start.idea"], "A recipe box");
+  assert.equal(first.count("POST tasks/submit"), 0);
+  // With GitHub connected, or with a project folder on a computer, the message is sent as before.
+  for (const options of [{ accounts: [{ id: "g1", account_label: "casey" }] }, { stored: { "vibe.coding.local": "1" } }]) {
+    const ready = await page({ jobs: [], ...options });
+    ready.replies["tasks/submit"] = () => ready.respond(200, { task_ids: ["n"] });
+    await ready.press("A recipe box");
+    await settle();
+    assert.deepEqual(ready.assigned, []);
+    assert.equal(ready.count("POST tasks/submit"), 1);
+  }
+  assert.equal((await page()).$("welcome").hidden, true);
+});
+
+test("waiting work says when no computer is there to do it", async () => {
+  const jobs = [{ task_id: "a", title: "Job a", status: "waiting", prompt: "A" }];
+  for (const [nodes, hidden] of [[[], false], [[{ status: "offline" }, { status: "online", revoked: true }, { status: "online", role: "model_server" }], false],
+    [[{ status: "online", role: "worker" }], true], [[{ status: "offline", managed: true }], true]]) {
+    assert.equal((await page({ jobs, nodes })).$("noMachine").hidden, hidden, JSON.stringify(nodes));
+  }
+  assert.equal((await page()).$("noMachine").hidden, true, "running work needs no notice");
 });

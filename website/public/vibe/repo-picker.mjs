@@ -174,7 +174,7 @@ export function enhanceRepoInput(input, options = {}) {
     const query = field.value;
     const matches = filterRepos(repos, query);
     const items = [];
-    if (!multiple && allowEmpty()) items.push(row(label("none"), () => choose("")));
+    if (!multiple && allowEmpty()) items.push(row(config.noneLabel || label("none"), () => choose("")));
     for (const item of matches) {
       const badge = node("span", { className: "repo-picker-badge" },
         label(item.private === true ? "privateBadge" : "publicBadge"));
@@ -266,7 +266,14 @@ export function enhanceRepoInput(input, options = {}) {
     manual.hidden = false;
     manual.required = hidden.required;
     manual.value = multiple ? selected.map(valueOf).join(", ") : (selected[0] ? valueOf(selected[0]) : hidden.value);
-    if (notConnected(error)) return status.replaceChildren(label("unavailable"));
+    if (notConnected(error) || error?.code === "github_sign_in_ended") {
+      const connect = node("button", { type: "button" }, label("connect"));
+      connect.onclick = async () => {
+        const { connectGithub } = await import("./github-connect.mjs");
+        if (await connectGithub()) await api.reload();
+      };
+      return status.replaceChildren(label(notConnected(error) ? "unavailable" : "ended"), " ", connect);
+    }
     const retry = node("button", { type: "button" }, t("ui.retry", lang()));
     retry.onclick = () => api.reload();
     status.replaceChildren(label("loadFailed"), " ", retry);

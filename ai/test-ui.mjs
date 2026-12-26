@@ -77,7 +77,7 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(setup, /data-copy="ui.appearance"[\s\S]*data-blasto-theme-control/);
   assert.equal(t("ui.openWorkspace", "en"), "Open Workspace");
   assert.equal(t("ui.openWorkspace", "es"), "Abrir el espacio de trabajo");
-  for (const file of ["index", "setup", "coding", "idea-generator", "settings"]) {
+  for (const file of ["index", "setup", "coding", "start", "idea-generator", "settings"]) {
     const html = read(file + ".html");
     const bar = header(html);
     assert.match(bar, /blasto-topbar/);
@@ -423,7 +423,7 @@ test("profile reads never echo a write or overwrite a newer choice, failures off
   assert.equal(writes.length, 3);
 });
 
-const pages = ["index", "setup", "coding", "idea-generator", "settings"];
+const pages = ["index", "setup", "coding", "start", "idea-generator", "settings"];
 const palette = Object.fromEntries([...read("ui.css").matchAll(/--blasto-([\w-]+): light-dark\((#\w{6}), (#\w{6})\)/g)]
   .map(([, name, light, dark]) => [name, { light, dark }]));
 

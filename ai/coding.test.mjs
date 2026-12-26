@@ -35,6 +35,8 @@ function setup() {
     if (core.blocked?.has(path) && init.method === "GET") {
       return Response.json({ ok: false, api_version: "v1", code: "safety_blocked", error: "private reason" }, { status: 403 });
     }
+    const custom = core.answer?.(path, init, init.body && JSON.parse(init.body));
+    if (custom) return custom;
     if (path === "projects") {
       return Response.json({ projects: core.projects, active_project: "default", providers: core.providers ?? {} });
     }
@@ -226,6 +228,130 @@ test("GitHub repository create forwards to Core and returns 201", async () => {
   assert.equal(await code("github/repos", { method: "POST", body: { name: "fresh", token: "no" } }), "invalid_request");
   core.down = true;
   assert.equal(await code("github/repos", { method: "POST", body: { name: "fresh" } }), "unconfirmed");
+});
+
+// Core and GitHub as far as a new project needs them. fail(path, method) can answer first, or lose the answer after the change.
+function startSetup() {
+  const state = setup();
+  const { core } = state;
+  core.repos = ["team/booking-page"];
+  core.connections = [{ id: "g1", provider: "github", account_label: "casey", is_default: true }];
+  core.answer = (path, init, body) => {
+    const failure = core.fail?.(path, init.method, body);
+    if (failure instanceof Response) return failure;
+    let reply;
+    if (path === "github/repos") {
+      if (init.method === "GET") reply = Response.json(core.repos.map(full_name => ({ full_name })));
+      else {
+        const full_name = (body.org || "casey") + "/" + body.name;
+        if (core.repos.includes(full_name)) return Response.json({ error: "exists", code: "name_taken" }, { status: 422 });
+        core.repos.push(full_name);
+        reply = Response.json({ full_name, repo: { full_name } }, { status: 201 });
+      }
+    }
+    if (path === "projects" && init.method === "POST") {
+      if (core.projects.some(row => row.id === body.id)) return Response.json({}, { status: 409 });
+      core.projects.push(body);
+      reply = Response.json(body);
+    }
+    if (failure === "lost") throw new Error("connection lost");
+    return reply;
+  };
+  const start = async (body, options) => {
+    const response = await state.api("projects/start", { method: "POST", body, ...options });
+    return { status: response.status, ...await response.json() };
+  };
+  const writes = () => core.calls.filter(call => call.method === "POST" && ["github/repos", "projects"].includes(call.path));
+  return { ...state, start, writes };
+}
+
+test("a description becomes a private repository and a project that uses it", async () => {
+  const { api, start, writes, core } = startSetup();
+  const page = await (await api("projects/start")).json();
+  assert.deepEqual(page.accounts, [{ id: "g1", account_label: "casey", is_default: true }]);
+  assert.deepEqual(page.services.map(row => row.id), ["github"]);
+  const idea = "I want to make a booking page for my café";
+  const made = await start({ attempt: "a1", idea, account_id: "g1" });
+  assert.deepEqual([made.status, made.project, made.name, made.repo, made.created],
+    [200, "booking-page-cafe", "Booking page café", "casey/booking-page-cafe", true]);
+  const [repo, project] = writes().map(call => call.body);
+  assert.deepEqual([repo.name, repo.private, repo.auto_init, repo.account_id], ["booking-page-cafe", true, true, "g1"]);
+  assert.deepEqual(project, { id: "booking-page-cafe", name: "Booking page café", repos: [made.repo], primary_repo: made.repo });
+  // The same start again answers the same project and makes nothing.
+  assert.equal((await start({ attempt: "a1", idea })).project, made.project);
+  assert.equal(writes().length, 2);
+  // Another start with the same words gets names of its own.
+  const second = await start({ attempt: "a2", idea });
+  assert.deepEqual([second.project, second.repo], ["booking-page-cafe-2", "casey/booking-page-cafe-2"]);
+  // A repository that is already there is used as it is, under the typed name.
+  const existing = await start({ attempt: "a3", idea, name: "Bookings", repo: "team/booking-page" });
+  assert.deepEqual([existing.project, existing.repo, existing.created], ["bookings", "team/booking-page", false]);
+  assert.equal(core.repos.length, 3);
+});
+
+test("a start continues where the connection broke", async () => {
+  const { start, writes, core } = startSetup();
+  const body = { attempt: "a1", idea: "A recipe box" };
+  // GitHub makes the repository, but the answer never arrives.
+  core.fail = (path, method) => path === "github/repos" && method === "POST" ? "lost" : undefined;
+  assert.deepEqual(Object.values(await start(body)).slice(0, 1), [502]);
+  assert.deepEqual(core.repos, ["team/booking-page", "casey/recipe-box"]);
+  // Then Core saves the project, and that answer is lost too.
+  core.fail = (path, method) => path === "projects" && method === "POST" ? "lost" : undefined;
+  assert.equal((await start(body)).code, "unconfirmed");
+  core.fail = undefined;
+  const made = await start(body);
+  assert.deepEqual([made.project, made.repo], ["recipe-box", "casey/recipe-box"]);
+  assert.equal(core.repos.length, 2);
+  assert.equal(core.projects.filter(row => row.id.startsWith("recipe")).length, 1);
+  assert.equal(writes().length, 2);
+});
+
+test("a start picks another name when one is taken, and says plainly what only the user can change", async () => {
+  const { api, start, core, code } = startSetup();
+  // Another person of the organization takes the name between the look and the change.
+  let raced = false;
+  core.fail = (path, method, body) => {
+    if (path === "github/repos" && method === "POST" && !raced) {
+      raced = true;
+      core.repos.push(body.org + "/" + body.name);
+    }
+  };
+  const made = await start({ attempt: "a1", idea: "A recipe box", org: "team" });
+  assert.deepEqual([made.repo, made.project], ["team/recipe-box-2", "recipe-box"]);
+  for (const [status, answer, expected, text] of [[403, "github_org_blocked", 403, /owner to approve/], [401, "github_sign_in_ended", 409, /Connect GitHub again/],
+    [403, "github_not_connected", 403, /Connect GitHub first/]]) {
+    core.fail = (path, method) => path === "github/repos" && method === "POST" ? Response.json({ error: "raw", code: answer }, { status }) : undefined;
+    const refused = await start({ attempt: answer, idea: "A quiz" });
+    assert.deepEqual([refused.status, refused.code], [expected, answer]);
+    assert.match(refused.error, text);
+  }
+  // After a refusal the same start goes on, also with a new name.
+  core.fail = undefined;
+  assert.equal((await start({ attempt: "github_org_blocked", idea: "A quiz", name: "Trivia night" })).project, "trivia-night");
+  assert.equal((await start({ attempt: "a9", idea: " " })).code, "invalid_request");
+  assert.equal((await start({ attempt: "a9", idea: "x", owner_user_id: "other" })).code, "invalid_request");
+  assert.equal((await start({ attempt: "a9", idea: "x" }, { as: "bot@example.org" })).code, "bot_account");
+  assert.equal(await code("projects/start", { method: "POST", body: { attempt: "a9", idea: "x" }, headers: { origin: "https://other.example.org" } }), "cross_site");
+  const spanish = await (await api("projects/start", { method: "POST", body: { attempt: "a10", idea: "crear una app" }, headers: { "accept-language": "es" } })).json();
+  assert.equal(spanish.name, "Mi proyecto");
+});
+
+test("a sign-in with a code reaches the page without keys or credentials", async () => {
+  const { api, code, core } = startSetup();
+  const post = { method: "POST", body: {} };
+  let reply = { user_code: "WDJB-MJHT", verification_uri: "https://github.com/login/device", expires_in: 899, interval: 5 };
+  core.answer = path => path.startsWith("connections/device/github") ? Response.json(reply) : undefined;
+  assert.deepEqual(await (await api("connections/device/github", post)).json(), reply);
+  reply = { status: "pending", interval: 5 };
+  assert.equal((await (await api("connections/device/github/poll", post)).json()).status, "pending");
+  reply = { status: "connected", account: { id: "g2", account_label: "casey", masked_preview: { GITHUB_TOKEN: "****oken" }, projects: ["*"] } };
+  const { status, account } = await (await api("connections/device/github/poll", post)).json();
+  assert.deepEqual([status, account], ["connected", { id: "g2", account_label: "casey" }]);
+  // An older Blasto Core does not know the route.
+  core.answer = () => Response.json({}, { status: 404 });
+  assert.equal(await code("connections/device/github", post), "device_unavailable");
+  assert.equal(await code("connections/device/gitlab", post), "not_found");
 });
 
 test("GitHub accounts and repositories reach the page, and a failure keeps its cause", async () => {

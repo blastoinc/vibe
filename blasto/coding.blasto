@@ -109,6 +109,8 @@ export function codingRoutes(): string {
         "GET;projects;project;;",
         "GET;repository-status;project repo;;",
         `POST;projects;;id starter_preset ${project};projects`,
+        "GET;projects/start;project;;",
+        "POST;projects/start;project;attempt idea name account_id org private repo;projects",
         `PUT;projects/*;;${project};projects`,
         "GET;state;project include_archived;;",
         "POST;control;project;action;jobs",
@@ -119,6 +121,8 @@ export function codingRoutes(): string {
         "POST;jobs/*/append;project;text;jobs",
         "POST;review;project;action items value;jobs",
         "GET;connections;project;;",
+        "POST;connections/device/github;project;;",
+        "POST;connections/device/github/poll;project;;",
         "GET;github/repos;project account_id;;",
         "POST;github/repos;project;name org description private auto_init project account_id;",
         "GET;github/pulls;project repo account_id;;",
@@ -228,9 +232,17 @@ export function codingStatus(code: string): u32 {
     if (code === "rate_limited") { return 429; }
     if (code === "unconfirmed" || code === "core_unavailable") { return 502; }
     if (code === "core_not_connected") { return 503; }
+    if (code === "device_busy") { return 503; }
+    if (["name_taken", "github_sign_in_ended", "device_unavailable"].includes(code)) { return 409; }
+    if (code === "github_not_connected" || code === "github_org_blocked") { return 403; }
     const refused: string[] = ["unverified", "read_only", "owner_only", "bot_account", "forbidden", "cross_site",
         "core_token_missing", "core_token_rejected"];
     return refused.includes(code) ? 403 : 500;
+}
+
+/// Refusals of GitHub that Core names. They are about GitHub, never about the access of the user to Core.
+export function githubCodes(): string {
+    return "github_not_connected github_sign_in_ended github_org_blocked name_taken device_unavailable device_busy";
 }
 
 /// The code for a refusal from Core. A Core 401 is about the server's token, not the Vibe session.
@@ -239,6 +251,9 @@ export function codingFailure(input: string): string {
     const m = parsed(input);
     const status = text(m, "/status");
     if (status === "403" && (is(m, "/code", "safety_blocked") || text(m, "/error").includes("safety_blocked"))) { return "safety_blocked"; }
+    if (choice(m, "/code", githubCodes())) { return text(m, "/code"); }
+    // An older Blasto Core cannot sign in with a code.
+    if (text(m, "/path").startsWith("connections/device/") && (status === "404" || status === "405")) { return "device_unavailable"; }
     if (status === "401") { return "core_token_rejected"; }
     if (status === "400") { return "invalid_request"; }
     if (status === "403") { return "forbidden"; }

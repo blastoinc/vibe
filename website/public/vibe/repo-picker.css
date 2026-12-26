@@ -44,3 +44,15 @@
   .repo-picker.compact { width: 100%; }
   .repo-picker-list { position: static; max-height: 40dvh }
 }
+/* The steps that connect GitHub. Every page with a repository picker can open them. */
+.github-connect { width: min(32rem, 94vw); padding: clamp(18px, 4vw, 28px); border: 1px solid var(--blasto-line); border-radius: 16px }
+.github-connect h2 { margin: 0 0 8px; font-size: 1.2rem }
+.github-connect ol { padding-inline-start: 1.3rem }
+.github-connect li { margin-block: 10px }
+.github-connect .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px }
+.github-code {
+  display: block; width: fit-content; max-width: 100%; margin-top: 8px; padding: 10px 16px; border: 1px solid var(--blasto-line-strong);
+  border-radius: 12px; background: var(--blasto-surface-alt); font: 700 1.6rem/1.2 var(--blasto-font-mono); letter-spacing: .08em; user-select: all;
+}
+.github-status { min-height: 1.5em; font-weight: 600 }
+.github-access { font-size: .875rem; color: var(--blasto-muted) }
