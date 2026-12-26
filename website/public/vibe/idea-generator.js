@@ -94,17 +94,19 @@ async function learn(entries) {
 }
 
 async function start() {
-  if (serverIdeas) ({ session, starter_presets: starters = [] } = await request(sessions, "POST", {}));
-  else {
-    // The server selects approved company and personal entries by the same rules as its own interviews.
-    const { entries, prompt } = await readMemory("?scope=all&include_prompt=true").catch(error => {
-      // Memory belongs to an account. A workspace without one opens the unsaved preview.
-      if (error.status !== 401 || session) throw error;
-      offline = true;
-      find("#mode").hidden = false;
-      return memory;
-    });
-    session = interview.start(String(++previewId), prompt?.entries ?? entries, prompt?.text);
+  try {
+    if (serverIdeas) ({ session, starter_presets: starters = [] } = await request(sessions, "POST", {}));
+    else {
+      // The server selects approved company and personal entries by the same rules as its own interviews.
+      const { entries, prompt } = await readMemory("?scope=all&include_prompt=true");
+      session = interview.start(String(++previewId), prompt?.entries ?? entries, prompt?.text);
+    }
+  } catch (error) {
+    // Memory belongs to an account. A workspace without one opens the unsaved preview.
+    if (error.status !== 401 || session) throw error;
+    offline = true;
+    serverIdeas = find("#mode").hidden = false;
+    session = interview.start(String(++previewId), memory.entries);
   }
   render();
 }
@@ -249,15 +251,17 @@ async function startInterview() {
     offline = !serverIdeas && !has("system_context");
   }
   find("#mode").hidden = !offline;
-  if (serverIdeas) {
-    const label = document.createElement("label");
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.id = "existing";
-    label.append(input, copy("idea.existing"));
-    find("#topic button").before(label);
+  try { await start(); }
+  finally {
+    if (serverIdeas) {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.id = "existing";
+      label.append(input, copy("idea.existing"));
+      find("#topic button").before(label);
+    }
   }
-  await start();
 }
 
 function controls(q, answer = {}) {

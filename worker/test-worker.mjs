@@ -257,6 +257,10 @@ try {
   await call(memory + "/learn", { token, body: learn("Company", "global") });
   await call(memory + "/learn", { token: member.token, body: learn("Denied", "global"), status: 403 });
   await call(memory + "/learn", { token: member.token, body: learn("Member only"), headers: { "X-Blasto-User-Id": account.email } });
+  const { session } = await call("idea-generator/sessions", { token: member.token, body: {} });
+  assert.deepEqual(session.known_context.map(row => row.content), ["Company", "Member only"]);
+  await call("idea-generator/sessions/" + session.id, { token, status: 404 });
+  await call("idea-generator/sessions", { body: {}, status: 401 });
   for (let i = 0; i < 50 && snapshots.length < 3; i++) await sleep(100);
   assert.ok(snapshots.every(row => row.auth === "Bearer context-peer"));
   assert.deepEqual(snapshots.filter(row => row.payload.entries).map(row => row.payload.user_ref).sort(), [email, account.email]);

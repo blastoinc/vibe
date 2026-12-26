@@ -22,12 +22,6 @@
 !ai/migrations.mjs
 !ai/storage.mjs
 !website/public/vibe/index.html
-!website/public/vibe/idea-generator.html
-!website/public/vibe/idea-generator.css
-!website/public/vibe/idea-generator.js
-!website/public/vibe/idea-preview.js
-!website/public/vibe/interview.js
-!website/public/vibe/worksheet.js
 !website/public/vibe/coding.html
 !website/public/vibe/coding.js
 !website/public/vibe/activity.mjs
@@ -60,6 +54,8 @@
 !ai/system-context.mjs
 !ai/context-redaction.mjs
 !ai/context-prompt.mjs
+!ai/idea-generator.mjs
+!ai/worksheets.mjs
 !ai/walkthrough.mjs
 !blasto/blasto-runtime.mjs
 !blasto/blasto-node.mjs
@@ -76,3 +72,9 @@
 !website/public/vibe/ui.mjs
 !website/public/vibe/ui.css
 !website/public/vibe/onboarding.mjs
+!website/public/vibe/idea-generator.html
+!website/public/vibe/idea-generator.css
+!website/public/vibe/idea-generator.js
+!website/public/vibe/idea-preview.js
+!website/public/vibe/interview.js
+!website/public/vibe/worksheet.js

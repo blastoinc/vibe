@@ -29,6 +29,7 @@ async function page(discovery, protocol = "https:", store = new SystemContextSto
   async function fetch(url, { method, body }) {
     calls.push([method, url]);
     if (url === "/api/capabilities") return Response.json(discovery);
+    if (url === sessions && store.sso) return Response.json({ ok: false }, { status: 401 });
     if (url === sessions) return Response.json({ ok: true, session: interview.start("server", []) });
     let result;
     try { result = await handleSystemContext(store, method, new URL(url, "https://vibe.blasto.dev"), body && JSON.parse(body)); }
@@ -103,12 +104,15 @@ test("browser interviews apply the company and personal selection of server inte
 });
 
 test("a workspace without a signed-in account opens the unsaved preview", async () => {
-  const signedOut = new SystemContextStore({ sso: true });
-  const { calls, nodes, learn } = await page({ capabilities: { system_context: true } }, "https:", signedOut);
-  assert.equal(nodes["#mode"].hidden, false);
-  assert.match(nodes["#workspace"].innerHTML, /idea\.question\.interests/);
-  await learn([{ category: "goal", content: "Design a garden" }]);
-  assert.deepEqual(calls.map(([method]) => method), ["GET", "GET"]);
+  for (const idea_generator of [true, false]) {
+    const signedOut = new SystemContextStore({ sso: true });
+    const { calls, nodes, learn } = await page({ capabilities: { system_context: true, idea_generator } }, "https:", signedOut);
+    assert.equal(nodes["#mode"].hidden, false);
+    assert.match(nodes["#workspace"].innerHTML, /idea\.question\.interests/);
+    await learn([{ category: "goal", content: "Design a garden" }]);
+    assert.deepEqual(calls.map(([, url]) => url),
+      ["/api/capabilities", idea_generator ? sessions : path + "?scope=all&include_prompt=true"]);
+  }
 });
 
 test("learning from browser interviews follows the hosted auto-learn preference", async () => {

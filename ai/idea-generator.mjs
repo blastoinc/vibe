@@ -14,10 +14,10 @@ import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import interview from "../website/public/vibe/interview.js";
 import { catalog, ask, plain, verdict } from "../blasto/facts.mjs";
 import { selectContextPrompt } from "./context-prompt.mjs";
-import { api_version, check, contextCaller, required, SystemContextStore, handleSystemContext } from "./system-context.mjs";
+import { api_version, check, contextCaller, required, SystemContextStore, handleSystemContext, withDocuments } from "./system-context.mjs";
 
 const capabilities = ["idea_generator", "system_context"];
-const directory = fileURLToPath(new URL("../website/public/vibe/", import.meta.url));
+const staticDirectory = () => fileURLToPath(new URL("../website/public/vibe/", import.meta.url));
 
 export class IdeaGenerator {
   constructor(contextStore = new SystemContextStore(), sessions = new Map()) {
@@ -68,6 +68,19 @@ export function handleIdeaGenerator(generator, method, url, body) {
   if (kind) return generator.run(id, kind === "read" ? undefined : kind, body);
 }
 
+// Interviews and worksheets can contain memory. Keep them private to the same subject.
+export function ideaService(ideaGenerator) {
+  const plans = new Map();
+  return (store, key, area, method, url, body, language) => {
+    if (!plans.has(key)) plans.set(key, { sessions: new Map(), worksheets: new Map() });
+    const { sessions, worksheets } = plans.get(key);
+    const generator = ideaGenerator?.contextStore === store ? ideaGenerator : new IdeaGenerator(store, sessions);
+    return withDocuments(store, store.actor.sub, () => area === "worksheets"
+      ? handleWorksheets(worksheets, generator, store, method, url, body, language)
+      : handleIdeaGenerator(generator, method, url, body));
+  };
+}
+
 async function readBody(req) {
   let text = "";
   req.setEncoding("utf8");
@@ -84,14 +97,13 @@ async function readBody(req) {
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg" };
 
-export function createVibeServer({ contextStore, ideaGenerator, staticDir = directory,
+export function createVibeServer({ contextStore, ideaGenerator, staticDir = staticDirectory(),
   env = process.env, database, send: sendCore } = {}) {
   const store = contextStore ?? ideaGenerator?.contextStore ?? new SystemContextStore({
     filePath: env.VIBE_CONTEXT_FILE, sso: ssoEnabled(env),
   });
   const caller = contextCaller(store, { env, database, send: sendCore, standalone: true });
-  const plans = new Map();
-
+  const ideas = ideaService(ideaGenerator);
   return createServer(async (req, res) => {
     function send(status, data) {
       res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -110,18 +122,12 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
         if (area === "capabilities" && method === "GET") {
           return send(200, { service: "vibe", capabilities, system_context: true, context_global: true });
         }
-        const { scoped, authorization } = await caller(req, area, ["http://" + (req.headers?.host || "localhost")]);
+        const { scoped, key, authorization } = await caller(req, area, ["http://" + (req.headers?.host || "localhost")]);
         const body = await readBody(req);
         if (area === "context/system") {
           result = await handleSystemContext(scoped, method, url, body, { authorization, remote: !!req.headers?.["x-blasto-surface"] });
         } else if (area === "idea-generator/sessions" || area === "worksheets") {
-          // Interviews and worksheets can contain memory. Keep them private to the same subject.
-          const key = scoped === store ? store : scoped.actor.sub;
-          if (!plans.has(key)) plans.set(key, { sessions: new Map(), worksheets: new Map() });
-          const { sessions, worksheets } = plans.get(key);
-          const generator = scoped === store && ideaGenerator ? ideaGenerator : new IdeaGenerator(scoped, sessions);
-          if (area === "idea-generator/sessions") result = handleIdeaGenerator(generator, method, url, body);
-          else result = handleWorksheets(worksheets, generator, scoped, method, url, body,
+          result = await ideas(scoped, key, area, method, url, body,
             resolveLanguage({ acceptLanguage: req.headers?.["accept-language"] }));
         }
         if (result) return send(200, result);
@@ -148,7 +154,8 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
   });
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+// The workspace bundle contains this file too, so the name decides which program starts.
+if (process.argv[1]?.endsWith("idea-generator.mjs") && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const port = Number(process.env.PORT || 3000);
   const db = await openDatabase();
   const database = db && (async () => accounts({ text: await db.read("accounts") }, Date.now, true));

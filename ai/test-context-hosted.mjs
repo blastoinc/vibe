@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -154,4 +154,57 @@ test("authenticated hosted peers exchange both ways without echoing imported sna
   assert.deepEqual(contents(await core("member", "GET", "")), ["From Core"]);
   await core("owner", "PUT", "/settings", { peer_tokens: { vibe_token: "" } });
   await core("paired", "POST", "/sync", { user_ref: "member-sub", entries: [] }, 401);
+});
+
+test("hosted interviews and worksheets use the caller's memory and stay private to the account", async t => {
+  const api = await workspace(t);
+  async function send(token, path, body, status = 200) {
+    const response = await fetch(api.origin + "/api/" + path, { method: body ? "POST" : "GET",
+      headers: { ...(token && { Authorization: "Bearer " + token }), "X-Blasto-User-Id": "owner@example.org" },
+      body: body && JSON.stringify(body) });
+    const result = await response.json();
+    assert.equal(response.status, status, path + " " + JSON.stringify(result));
+    return result;
+  }
+  const { capabilities } = await send(null, "capabilities");
+  assert.ok(capabilities.idea_generator && capabilities.system_context);
+  await api("owner", "POST", "/learn", { scope: "global", required: true,
+    entry: { category: "convention", content: "Always use React for web apps" } });
+  await api("member", "POST", "/learn", { explicit: true, entry: { category: "interest", content: "Gardening" } });
+  await send(null, "idea-generator/sessions", {}, 401);
+  await send(null, "worksheets", undefined, 401);
+  const { session } = await send("member", "idea-generator/sessions", {});
+  assert.deepEqual(contents({ entries: session.known_context }), ["Always use React for web apps", "Gardening"]);
+  assert.match(session.context_prompt, /required\] Always use React/);
+  const missing = await send("owner", "idea-generator/sessions/" + session.id, undefined, 404);
+  assert.equal(missing.error.message, "Interview not found.");
+  const { worksheet } = await send("member", "worksheets", { session_id: session.id });
+  const saved = await send("member", "worksheets/" + worksheet.id + "/submit", {});
+  assert.equal(saved.worksheet.status, "submitted");
+  assert.ok(saved.learned_entries.length);
+  assert.ok((await api("member", "GET", "")).entries.length > 1);
+  assert.deepEqual((await send("owner", "worksheets")).worksheets, []);
+  assert.deepEqual((await api("owner", "GET", "")).entries, []);
+});
+
+test("only a workspace without sign-in and accounts trusts the host's caller header, and never saves that memory", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "vibe-visitor-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const passes of [undefined, { email() {} }]) {
+    const server = createVibeServer(join(dir, "workspace.json"), { database: accounts(null, Date.now), env: {}, passes });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => server.close());
+    const origin = "http://127.0.0.1:" + server.address().port;
+    const call = (path, body, user = "alex") => fetch(origin + "/api/" + path, { method: body ? "POST" : "GET",
+      headers: { "X-Blasto-User-Id": user }, body: body && JSON.stringify(body) });
+    const status = passes ? 401 : 200;
+    assert.equal((await call("idea-generator/sessions", {})).status, status);
+    assert.equal((await call("context/system/learn", note("Mine"))).status, status);
+    if (passes) continue;
+    assert.deepEqual(contents(await (await call("context/system")).json()), ["Mine"]);
+    assert.deepEqual(contents(await (await call("context/system", undefined, "blair")).json()), []);
+    assert.equal((await call("context/system/learn", note("Company", "global"))).status, 403);
+    assert.deepEqual(readdirSync(dir), []);
+  }
 });

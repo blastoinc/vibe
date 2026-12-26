@@ -537,17 +537,17 @@ export class SystemContextStore {
 
 // Resolve a fresh identity for every request. A mobile session Bearer has the
 // same restrictions as a browser cookie. Only a peer can choose a user_ref.
-export function contextCaller(store, { env, database, send, passes, standalone = false, waitUntil }) {
+export function contextCaller(store, { env, database, send, passes, standalone = false, visitor, waitUntil }) {
   store.enableAutoSync(waitUntil);
   const signedIn = store.forAccounts();
   return async (request, area, expected) => {
     const db = await openStore(database, env);
     const { users } = db.state;
-    const managed = holds("contextAccounts", { hosted: !standalone, sso: ssoEnabled(env), accounts: !!users.length });
+    const managed = holds("contextAccounts", { hosted: !standalone && !visitor, sso: ssoEnabled(env), accounts: !!users.length });
     const headers = new Headers(request.headers);
     const user = managed && await sessionUser(headers, db, env, send, passes);
     const authorization = user ? undefined : headers.get("authorization");
-    const scoped = managed ? signedIn.forUser(user ? contextActor(user) : {}) : store;
+    const scoped = managed ? signedIn.forUser(user ? contextActor(user) : {}) : visitor?.(headers) ?? store;
     await scoped.global.ready();
     const peer = scoped.authenticate(authorization);
     const write = request.method !== "GET";
@@ -560,7 +560,7 @@ export function contextCaller(store, { env, database, send, passes, standalone =
       const owner = (user ? [user] : users).find(({ role }) => holds("accountAdmin", { role, sso: false }));
       if (owner) scoped.ownerRef = contextActor(owner).sub;
     }
-    return { scoped, authorization };
+    return { scoped, authorization, key: managed ? scoped.actor.sub : scoped };
   };
 }
 
@@ -576,11 +576,12 @@ export function handleSystemContext(store, method, url, body = {}, { authorizati
   const peer = store.authenticate(authorization);
   if (authorization) store.authorize(kind, "user", { badToken: !peer, peer: !!peer });
   const run = () => dispatch(store, kind, id, query, body, peer, remote);
-  if (!store.openDocument) return run();
   return withDocuments(store, peer ? store.syncPlan(body, peer, remote).sub : store.actor.sub, run);
 }
 
-async function withDocuments(store, sub, run) {
+// Database documents load before the work and are saved before the answer.
+export async function withDocuments(store, sub, run) {
+  if (!store.openDocument) return run();
   if (sub) await store.personal(sub).ready();
   const result = await run();
   await store.flush(sub);

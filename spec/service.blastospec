@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 38,
+  "revision": 40,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -230,7 +230,7 @@
     },
     {
       "id": "idea-generator",
-      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted. Coding, Settings and the workspace header have a localized Idea Generator & Planning Worksheet link to /vibe/idea-generator.html. The coding rail keeps that link on desktop and in the slide-over drawer. The idea generator header links back to Coding at /vibe/. Its memory drawer reads and writes /api/context/system whenever discovery advertises system_context or idea_generator. Use the unsaved browser preview only when both capabilities are absent, or when the page opens on a workspace without a signed-in account and memory answers 401. When idea_generator is absent, interviews and worksheets run in the page. They start from the server's selection of company and personal memory (scope all with include_prompt) and save what they learn to the account.",
+      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted. Coding, Settings and the workspace header have a localized Idea Generator & Planning Worksheet link to /vibe/idea-generator.html. The coding rail keeps that link on desktop and in the slide-over drawer. The idea generator header links back to Coding at /vibe/. The workspace server serves that page and the Idea Generator, Planning Worksheet and system context APIs. Workspace discovery lists idea_generator and system_context. Setup discovery, which answers in front of a workspace with sign-in, lists only system_context. Its memory drawer reads and writes /api/context/system whenever discovery advertises system_context or idea_generator. Use the unsaved browser preview only when both capabilities are absent, or when the page opens on a workspace without a signed-in account and memory answers 401. Interviews and worksheets on the server stay in its memory until it restarts and are private to one account. When idea_generator is absent they run in the page, so an idle or restarted host cannot lose them. They start from the server's selection of company and personal memory (scope all with include_prompt) and save what they learn to the account. A workspace with no accounts and no sign-in in front keeps a private memory for each caller only until it restarts.",
       "severity": "must"
     },
     {
@@ -591,7 +591,7 @@
               "type": "object"
             }
           },
-          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Hosted discovery advertises system_context and context_global in both the setup array and the workspace capabilities object. Workspace discovery preserves the outer version, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring base /api/trust and supported Core v1 flags. Configured workspaces mirror Core schedules and schedules_api_version v1."
+          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Hosted discovery advertises system_context and context_global in both the setup array and the workspace capabilities object. The workspace also lists idea_generator so the Idea Generator can use its APIs. Workspace discovery preserves the outer version, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring base /api/trust and supported Core v1 flags. Configured workspaces mirror Core schedules and schedules_api_version v1."
         },
         {
           "method": "POST",
