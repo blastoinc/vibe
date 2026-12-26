@@ -49,10 +49,6 @@ import { switcherCatalog, switcherOrigin, siblingDomain, licensedApps, entitledA
 import { helpArticles, helpRoute, helpQuestion, helpReply, ln, helpRank } from "./help.blasto";
 import { shortId, lineName, safePath, invalidAsset, invalidProject, assetProblem, projectProblem } from "./projects.blasto";
 import { registrationKind, registrationProblem, notificationProblem } from "./notifications.blasto";
-import {
-    vcsCatalog, vcsHost, vcsRemote, vcsPath, vcsSegment, vcsProvider, vcsWebHost, vcsStep, vcsRoute, vcsPlan,
-    pullNumber, runId, reviewEvent, vcsMerge, vcsMergeable, vcsApproved, vcsBinding,
-} from "./vcs.blasto";
 import { contextCatalog, contextPriority, contextAsk, withinRange } from "./context.blasto";
 import { withSpec, specContext, utcShape, contextEntry, contextNewer, contextPeer, routeStep, systemContextRoute } from "./system_context.blasto";
 import { ideaArea, ideaRoute, ideaGate, worksheetRoute } from "./ideas.blasto";
@@ -248,23 +244,6 @@ function main(op: string, input: string): void {
     if (op === "registrationKind") console.log(`${registrationKind(input)}`);
     if (op === "registrationProblem") console.log(registrationProblem(input));
     if (op === "notificationProblem") console.log(notificationProblem(input));
-    // Source control
-    if (op === "vcsCatalog") console.log(vcsCatalog());
-    if (op === "vcsHost") console.log(vcsHost(input));
-    if (op === "vcsRemote") console.log(`${vcsRemote(input)}`);
-    if (op === "vcsPath") console.log(vcsPath(input));
-    if (op === "vcsSegment") console.log(`${vcsSegment(input)}`);
-    if (op === "vcsProvider") console.log(`${vcsProvider(input)}`);
-    if (op === "vcsWebHost") console.log(vcsWebHost(input));
-    if (op === "vcsRoute") console.log(vcsRoute(input));
-    if (op === "vcsPlan") console.log(vcsPlan(input));
-    if (op === "pullNumber") console.log(`${pullNumber(input)}`);
-    if (op === "runId") console.log(`${runId(input)}`);
-    if (op === "reviewEvent") console.log(`${reviewEvent(input)}`);
-    if (op === "vcsMerge") console.log(vcsMerge(input));
-    if (op === "vcsMergeable") console.log(vcsMergeable(input));
-    if (op === "vcsApproved") console.log(`${vcsApproved(input)}`);
-    if (op === "vcsBinding") console.log(vcsBinding(input));
     // Context, ideas and the project bridge
     if (op === "contextCatalog") console.log(contextCatalog());
     if (op === "contextPriority") console.log(`${contextPriority(input)}`);
@@ -571,10 +550,10 @@ test(githubRepoCreate(sample("name=fresh")) === `{"private":true,"auto_init":tru
 test(githubRepoCreate(sample("name=fresh|private=false|auto_init=false")) === `{"private":false,"auto_init":false}`);
 test(githubRepoCreate(sample("name=fresh|private=true|auto_init=true")) === `{"private":true,"auto_init":true}`);
 
-// Steer, queue and the send preference
+// Steer and queue
 test(chatPolicy().includes(`"default":"queue"`) === true);
-test(chatRoute(sample("method=GET|path=preferences")).includes(`"action":"preference"`) === true);
-test(chatRoute(sample("method=PUT|path=preferences")).includes(`"action":"prefer"`) === true);
+test(chatRoute(sample("method=GET|path=preferences")).includes(`"action":""`) === true);
+test(chatRoute(sample("method=PUT|path=preferences")).includes(`"action":""`) === true);
 test(chatRoute(sample("method=DELETE|path=preferences")).includes(`"action":""`) === true);
 test(chatRoute(sample("method=POST|path=jobs/t1/messages")) === `{"action":"send","id":"t1","item":""}`);
 test(chatRoute(sample("method=DELETE|path=jobs/t1/messages/m1")) === `{"action":"remove","id":"t1","item":"m1"}`);
@@ -584,10 +563,8 @@ test(chatRoute(sample("method=POST|path=jobs/t1/messages/m1")).includes(`"action
 test(chatRoute(sample("method=POST|path=jobs/../messages")).includes(`"action":""`) === true);
 test(chatRoute(sample("method=POST|path=jobs/t1/append")).includes(`"action":""`) === true);
 test(chatMode("{}") === "queue");
-test(chatMode(sample("preference=steer")) === "steer");
-test(chatMode(sample("preference=other")) === "queue");
-test(chatMode(sample("mode=queue|preference=steer")) === "queue");
-test(chatMode(sample("mode=steer|preference=queue")) === "steer");
+test(chatMode(sample("mode=queue")) === "queue");
+test(chatMode(sample("mode=steer")) === "steer");
 test(chatMode(sample("mode=Steer")) === "");
 test(chatMode(sample("mode=null")) === "");
 test(chatMode(sample("mode=true")) === "");
@@ -865,30 +842,6 @@ test(projectProblem(`{"/project":"o5","/project/id":"s1:a","/project/name":"s1:A
 test(registrationProblem(sample("row/kind=sms")) === "Use a listed registration kind.");
 test(notificationProblem(`{"/row":"o3","/row/id":"s1:n","/row/projectId":"s1:p","/row/title":"s2:Hi"}`) === "");
 test(notificationProblem(`{"/row":"o3","/row/id":"s1:n","/row/projectId":"s1:p","/row/title":"s2:Hi","/createdAt":"n1.5"}`) === "Use createdAt in whole milliseconds since 1970.");
-
-// Source control
-test(vcsHost(sample("host=github.com|api=api.cursor.com")) === "github");
-test(vcsHost(sample("host=evil.test|api=api.cursor.com")) === "");
-test(vcsHost(sample("api=api.cursor.com")) === "");
-test(vcsRemote(sample("protocol=https:|username=git|password=true")) === false);
-test(vcsPath(sample("provider=origin|path=/codebase/acme/app.git")) === `["acme","app"]`);
-test(vcsPath(sample("provider=github|path=/acme/app/tree")) === "");
-test(vcsSegment("..") === false);
-test(vcsRoute(sample("method=POST|path=/api/vcs/pulls/7/merge")) === vcsStep(200, "merge", "7"));
-test(vcsRoute(sample("method=GET|path=/api/vcs/pulls/7/merge")) === vcsStep(405, "late", "7"));
-test(vcsRoute(sample("method=GET|path=/api/vcs/secrets")) === vcsStep(404, "", ""));
-test(vcsPlan(sample("kind=merge|repo=github:a/b")) === `{"action":"github.merge","calls":2}`);
-test(vcsPlan(sample("kind=review|repo=bitbucket:a/b|body=x|event=approve")) === `{"action":"vcs.review","calls":2}`);
-test(pullNumber("07") === false);
-test(runId("{ab-12}") === true);
-test(runId("a/b") === false);
-test(vcsMerge(sample("provider=origin|gateway=false|strategy=rebase")).includes("422") === true);
-test(vcsMerge(sample("provider=bitbucket|strategy=rebase")).includes("rebase_fast_forward") === true);
-test(vcsMergeable(sample("state=open|detail=dirty|mergeable=true")) === "false");
-test(vcsMergeable(sample("state=open|mergeable=null")) === "null");
-test(vcsApproved(sample("mergeable=true|sha=a|wanted_sha=b|base=main|wanted_base=main")) === false);
-test(vcsApproved(sample("mergeable=true|sha=a|wanted_sha=a|base=main|wanted_base=main")) === true);
-test(vcsBinding(sample("product=core|workspace=w|protocol=http:")) === "Expected HTTPS workspace URL");
 
 // Context, ideas and the project bridge
 test(contextPriority(sample("operation=shop.price.v1|cents=999|pct=15")) === 2);

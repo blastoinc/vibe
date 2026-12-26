@@ -69,7 +69,7 @@ async function api(path, body, method = body ? "POST" : "GET") {
     return ready;
   }
   const url = new URL("/api/coding/" + path, location.origin);
-  if (!/^(?:v1\/|trust\/|projects|status|migrate|preferences)/.test(path) || path === "projects" && method === "GET") {
+  if (!/^(?:v1\/|trust\/|projects|status|migrate)/.test(path) || path === "projects" && method === "GET") {
     url.searchParams.set("project", project);
   }
   let response;

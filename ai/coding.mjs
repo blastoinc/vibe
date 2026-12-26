@@ -66,13 +66,52 @@ const listings = {
   schedules: data => ({ prefix: "schedules/", items: data.schedules.map(row => [row.id, row]) }),
 };
 
+function dropSendMode(parsed) {
+  let changed = false;
+  const accounts = {};
+  for (const [email, row] of Object.entries(parsed.accounts ?? {})) {
+    if (row && typeof row === "object" && !Array.isArray(row) && Object.hasOwn(row, "chat_send_mode")) {
+      const next = { ...row };
+      delete next.chat_send_mode;
+      accounts[email] = next;
+      changed = true;
+    } else accounts[email] = row;
+  }
+  return { state: changed ? { ...parsed, accounts } : parsed, changed };
+}
+
+function loadCoding(text) {
+  return dropSendMode({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) });
+}
+
 export function createCoding({ env = process.env, database, send = fetch, now = Date.now, wait = pause, passes,
   coding: { document, details } }) {
   const parse = text => ({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) });
-  let state = parse(document.text);
+  const loaded = loadCoding(document.text);
+  let state = loaded.state;
   let saved = parse(details.text);
   let savedSize = details.text?.length ?? 0;
-  document.onRestore(text => { state = parse(text); });
+  let dropPending = loaded.changed;
+  async function persistDrop() {
+    await document.ready();
+    if (!dropPending) return;
+    const next = dropSendMode(state);
+    state = next.state;
+    document.write(JSON.stringify(state));
+    await document.flush();
+    dropPending = false;
+  }
+  if (dropPending) {
+    document.write(JSON.stringify(state));
+    void document.flush().then(() => { dropPending = false; }).catch(error => {
+      console.error("Blasto Vibe coding:", error.message);
+    });
+  }
+  document.onRestore(text => {
+    const next = loadCoding(text);
+    state = next.state;
+    dropPending = next.changed;
+  });
   details.onRestore(text => {
     saved = parse(text);
     savedSize = text?.length ?? 0;
@@ -570,6 +609,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   const queued = () => Object.keys(state.accounts).some(email => chat.pending(email).length);
   /** Sends queued messages while nobody has the page open. Answers whether some still wait. */
   async function sendQueued(allowed = () => true) {
+    await persistDrop();
     if (!queued()) return false;
     if (!await allowed()) return true;
     for (const user of await users()) {
@@ -591,6 +631,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     viewer: !!user && readOnly(user, env), method });
 
   async function dispatch(request) {
+    await persistDrop();
     const user = await sessionUser(request.headers, database, env, send, passes);
     const refusal = refusalFor(user, request.method);
     if (refusal) throw new CodingError(refusal);
@@ -706,17 +747,6 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
 
     const asked = verdict("chatRoute", { method, path });
-    if (asked.action.startsWith("prefer")) {
-      if (method !== "GET") {
-        checkWrite(request);
-        const body = await request.json().catch(() => null);
-        if (!holds("codingBody", { path, record: object(body), names: Object.keys(body ?? {}), allowed: ["chat_send_mode"], reserved: false })) {
-          throw new CodingError("invalid_request");
-        }
-        await chat.prefer(user.email, body.chat_send_mode);
-      }
-      return ok({ chat_send_mode: chat.preference(user.email) });
-    }
 
     const { token, bot } = credentials(user);
     if (method === "GET" && path === "copy") return ok(await copy(user, token, url.searchParams));

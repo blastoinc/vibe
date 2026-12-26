@@ -23,10 +23,6 @@ export function accounts(source, now, readOnly = false) {
   const document = source && typeof source === "object" ? source : null;
   const file = document ? null : source;
   let state = document?.text ? JSON.parse(document.text) : blank();
-  document?.onRestore?.(text => {
-    for (const key of Object.keys(state)) delete state[key];
-    Object.assign(state, text ? JSON.parse(text) : blank());
-  });
   if (file) {
     try {
       state = JSON.parse(readFileSync(file, "utf8"));
@@ -34,6 +30,24 @@ export function accounts(source, now, readOnly = false) {
       if (error.code !== "ENOENT") throw error;
     }
   }
+  function dropSendMode() {
+    let changed = false;
+    for (const user of state.users ?? []) {
+      if (user && Object.hasOwn(user, "chat_send_mode")) {
+        delete user.chat_send_mode;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+  dropSendMode();
+  document?.onRestore?.(text => {
+    for (const key of Object.keys(state)) delete state[key];
+    Object.assign(state, text ? JSON.parse(text) : blank());
+    if (dropSendMode() && !readOnly) queueMicrotask(() => {
+      try { save(); } catch (error) { console.error("Blasto Vibe accounts:", error.message); }
+    });
+  });
   function save() {
     for (const key of ["tokens", "sessions", "attempts"]) {
       state[key] = state[key].filter(row => row.expires > now());
