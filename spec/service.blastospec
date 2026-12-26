@@ -115,7 +115,7 @@
     },
     {
       "id": "focused-ui",
-      "rule": "Pages with data-vibe-minimal on <html> open as a focused chat UI. Removed controls are deleted from the pages. The coding page has one layout: a session rail of about 260px from 1024px wide, a slide-over drawer below that, a transcript of at most 820px and a pinned composer. The session list is sorted by recently active. A finished code task shows a short summary and an Open pull request button. File changes stay collapsed under Show changes. The composer always detects the work type, always uses Automatic model choice from Blasto Core, and always queues a message until the current reply ends. Settings opens from the account control in the rail. Settings Machines (/vibe/settings.html#machines) lists the coding machines and adds, pauses, resumes, revokes and deletes them. The one-time join command is cleared when its dialog closes. Help opens from Settings. Settings links to Blasto Core for AI keys and schedules, not for AI usage or Trust. Every remaining keyboard shortcut and route keeps working.",
+      "rule": "Pages with data-vibe-minimal on <html> open as a focused chat UI. Removed controls are deleted from the pages. The coding page has one layout: a session rail of about 260px from 1024px wide, a slide-over drawer below that, a transcript of at most 820px and a pinned composer. The session list is sorted by recently active. A finished code task shows a short summary and an Open pull request button. File changes stay collapsed under Show changes. The composer always detects the work type, always uses Automatic model choice from Blasto Core, and always queues a message until the current reply ends. Settings opens from the account control in the rail. Idea Generator and Planning Worksheet open from the coding rail, the coding top bar, and the mobile menu. Settings Machines (/vibe/settings.html#machines) lists the coding machines and adds, pauses, resumes, revokes and deletes them. The one-time join command is cleared when its dialog closes. Help opens from Settings. Settings links to Blasto Core for AI keys and schedules, not for AI usage or Trust. Every remaining keyboard shortcut and route keeps working.",
       "severity": "must"
     },
     {
@@ -230,7 +230,7 @@
     },
     {
       "id": "idea-generator",
-      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted.",
+      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted. Coding, Settings and the workspace header have a localized Idea Generator & Planning Worksheet link to /vibe/idea-generator.html. The coding rail keeps that link on desktop and in the slide-over drawer. The idea generator header links back to Coding at /vibe/.",
       "severity": "must"
     },
     {
