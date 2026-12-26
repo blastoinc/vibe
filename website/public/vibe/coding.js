@@ -597,7 +597,6 @@ function showPull(job) {
   if (!url) return;
   const match = parsePull(url), status = pullState(job);
   const label = ["open", "merged", "closed"].includes(status) ? c("pr_" + status) : c("pr_unknown");
-  const summary = job.pr_title || c("pr_ready");
   if (match) {
     $("prLink").hidden = false;
     $("prLink").href = match[0];
@@ -606,14 +605,16 @@ function showPull(job) {
     $("prLink").dataset.status = status;
     $("prLink").setAttribute("aria-label", c("open_pr"));
   }
-  const card = node("div", { className: "prcard" },
-    node("p", {}, summary),
-    match ? node("a", { className: "btn btn-primary", href: match[0], target: "_blank", rel: "noopener noreferrer" }, c("open_pr")) : null);
-  box.replaceChildren(card);
   const editable = job.id && (job.kind ?? "code") === "code" && ["review", "completed", "pr"].includes(job.status);
-  if (!editable || !match || status !== "open" || !job.pr_head) return;
-  const [, repo] = match, pull = Number(match[2]);
-  card.append(mergeButton(repo, pull, job.pr_head));
+  const keep = editable && match && status === "open" && job.pr_head;
+  // The plain result comes first. The title and the page on GitHub are there for people who want the details.
+  const card = node("div", { className: "prcard" },
+    node("p", {}, c({ merged: "pr_kept", closed: "pr_unused" }[status] ?? "pr_ready")),
+    job.pr_title ? node("p", { className: "step" }, job.pr_title) : null,
+    keep ? node("p", { className: "step" }, c("pr_keep_note")) : null);
+  if (keep) card.append(mergeButton(match[1], Number(match[2]), job.pr_head));
+  if (match) card.append(node("a", { className: "btn " + (keep ? "btn-secondary" : "btn-primary"), href: match[0], target: "_blank", rel: "noopener noreferrer" }, c("open_pr")));
+  box.replaceChildren(card);
 }
 
 // Review

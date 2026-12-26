@@ -411,6 +411,23 @@ test("a change reads the session again instead of trusting the stream's last wor
   assert.match($("queued").textContent, /Add a footer/);
 });
 
+test("finished work says in plain words what the person can do with it", async () => {
+  const job = { id: "a", task_id: "a", title: "Job a", prompt: "A", status: "pr", pr_url: "https://github.com/casey/shop/pull/7", pr_title: "feat: add cart", pr_head: "0123456789abcdef" };
+  for (const lang of ["en", "es"]) {
+    const card = async change => (await page({ lang, jobs: [{ ...job, ...change }] })).$("pull").textContent;
+    const open = await card({});
+    for (const key of ["pr_ready", "pr_keep_note", "merge", "open_pr"]) assert.ok(open.includes(t("coding." + key, lang)), key);
+    assert.ok(open.includes("feat: add cart"));
+    for (const [status, key] of [["merged", "pr_kept"], ["closed", "pr_unused"]]) {
+      const shown = await card({ status });
+      assert.ok(shown.includes(t("coding." + key, lang)), key);
+      assert.ok(!shown.includes(t("coding.merge", lang)), "nothing left to keep");
+    }
+    const words = ["merge", "pr_ready", "pr_open", "pr_merged", "pr_closed", "pr_keep_note", "pr_kept", "pr_unused", ...["review", "completed", "pr", "merged", "closed", "pushed"].map(name => "status." + name)];
+    for (const word of words) assert.doesNotMatch(t("coding." + word, lang), /pull request|merge|commit|branch|fusi|solicitud/i, word);
+  }
+});
+
 test("a hidden page neither streams nor polls and catches up when it returns", async () => {
   const { sources, count, document, listeners } = await page();
   document.hidden = true;
