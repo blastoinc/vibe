@@ -817,8 +817,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         throw new CodingError("invalid_request");
       }
       if (path === "github/repos") Object.assign(body, verdict("githubRepoCreate", body));
-      // Jobs use the default account, so the one that the user connects now becomes it.
-      if (path === "connections/device/github") body.is_default = true;
+      if (path === "connections/device/github") Object.assign(body, catalog("connectDefaults"));
     }
     const job = verdict("jobPath", { path });
     if (job.found && method !== "GET") {

@@ -122,6 +122,9 @@ export function workAccount(input: string): string {
     return found;
 }
 
+/// How an account is saved that the user connects with a code. Jobs use the default account, so it becomes that one.
+export function connectDefaults(): string { return `{"is_default":true}`; }
+
 /// What an app learns from a sign-in with a code. The account keeps only its ID and name.
 export function connectReply(input: string): string {
     const m = parsed(input);

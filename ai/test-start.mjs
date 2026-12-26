@@ -146,7 +146,7 @@ test("one sentence connects GitHub, sets up the project and starts the first ver
   await page.send("A recipe box");
   const [[, path, , start], [, submit, project, task]] = made(page.calls);
   assert.deepEqual([path, start], ["projects/start", { attempt: "id-1", idea: "A recipe box", private: true }]);
-  assert.deepEqual([submit, project, task], ["tasks/submit", "recipe-box", { spec: "A recipe box", kind: "code", work_type: "auto", repo: "casey/recipe-box" }]);
+  assert.deepEqual([submit, project, task], ["tasks/submit", "recipe-box", { id: "id-1", spec: "A recipe box", kind: "code", work_type: "auto", repo: "casey/recipe-box" }]);
   assert.deepEqual(page.assigned, ["/vibe/?project=recipe-box"]);
   assert.equal(page.saved["vibe.start.attempt"], undefined);
   assert.equal(page.kept["vibe.coding.repo.recipe-box"], "casey/recipe-box");

@@ -78,8 +78,8 @@ function attempt(words) {
   session.set("start.attempt", JSON.stringify([id, words]));
   return id;
 }
-async function setUp(idea) {
-  const body = { attempt: attempt(idea), idea, private: $("private").checked };
+async function setUp(id, idea) {
+  const body = { attempt: id, idea, private: $("private").checked };
   for (const [key, value] of Object.entries({ name: $("name").value.trim(), org: $("org").value.trim(),
     repo: $("repo").value.trim() })) if (value) body[key] = value;
   try { return await api("projects/start", body); }
@@ -100,15 +100,18 @@ $("start").onsubmit = async event => {
   try {
     if (!account && !await connect()) return;
     progress(0);
-    const made = await setUp(idea);
+    const id = attempt(idea);
+    const made = await setUp(id, idea);
     progress(1);
     remember("project", made.project);
     remember("repo." + made.project, made.repo);
     if (account) remember("github." + made.project, account.id);
     session.set("start.attempt", null);
     session.set("start.idea", null);
-    try { await api("tasks/submit", { spec: idea, kind: "code", work_type: "auto", repo: made.repo }, made.project); }
+    try { await api("tasks/submit", { id, spec: idea, kind: "code", work_type: "auto", repo: made.repo }, made.project); }
     catch (error) {
+      // Blasto Core keeps one job for each ID, so a refused second copy means that the first one arrived.
+      if (error.code === "conflict") return location.assign(address(made.project));
       // The project is there. Its page keeps the words ready to send again.
       session.set("starter." + made.project, idea);
       $("open").href = address(made.project);
