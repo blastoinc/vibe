@@ -29,10 +29,16 @@ await new Promise(resolve => admin.listen(0, "127.0.0.1", resolve));
 
 // A Blasto Core with one running job. It keeps what the Worker submits.
 const jobs = [{ id: "a", task_id: "a", status: "running", prompt: "Build a shop", kind: "code", repo: "team/shop", events: [] }];
+const snapshots = [];
 const core = createServer(async (req, res) => {
   const path = new URL(req.url, "http://core").pathname.slice("/api/".length);
   let body = "";
   for await (const chunk of req) body += chunk;
+  if (path === "context/system/sync") {
+    const payload = JSON.parse(body);
+    snapshots.push({ auth: req.headers.authorization, payload });
+    return res.end(JSON.stringify({ ok: true, ...payload }));
+  }
   if (path === "tasks/submit") jobs.push({ ...JSON.parse(body), task_id: JSON.parse(body).id, status: "waiting", events: [] });
   const known = { projects: { projects: [{ id: "default", name: "Default", repos: ["team/shop"] }] }, "v1/schedules": { schedules: [] },
     state: { jobs, counts: {}, nodes: [], paused: false }, "tasks/submit": { task_ids: [jobs.at(-1).id] } };
@@ -120,17 +126,18 @@ async function restoreLegacyOwner(email) {
   assert.equal(changes, 1);
 }
 // Without email settings the Worker prints each message, so the links can be read from its output.
-async function verificationLink(token, origin) {
+async function mailLink(path, token, origin, type, body = {}) {
   output = "";
-  await call("auth/verify-email/request", { token, body: {}, origin: base });
-  const link = origin + "/#email_verification=";
+  await call(path, { token, body, origin: base });
+  const link = origin + "/#" + type + "=";
   const secret = () => output.split(link)[1]?.match(/^[0-9a-f]{64}/)?.[0];
   for (let attempt = 0; attempt < 20 && !secret(); attempt++) await sleep(250);
   assert.ok(secret(), "The email must link to " + origin);
   return secret();
 }
-async function call(path, { token, body, origin, headers, status = 200 } = {}) {
-  const response = await fetch(base + "/api/" + path, { method: body ? "POST" : "GET", body: body && JSON.stringify(body),
+const verificationLink = (token, origin) => mailLink("auth/verify-email/request", token, origin, "email_verification");
+async function call(path, { token, body, origin, headers, status = 200, method = body ? "POST" : "GET" } = {}) {
+  const response = await fetch(base + "/api/" + path, { method, body: body && JSON.stringify(body),
     headers: { "Content-Type": "application/json", ...(origin && { Origin: origin }), ...(token && { Authorization: "Bearer " + token }), ...headers } });
   const text = await response.text();
   assert.equal(response.status, status, path + " " + text);
@@ -226,7 +233,38 @@ try {
   // A signed-in but unverified account is recognized, then refused.
   await call("app-switcher", { token, status: 401 });
   await call("schedules", { token, status: 403 });
-  await verificationLink(token, base);
+  await call("auth/verify-email/confirm", { body: { token: await verificationLink(token, base) }, origin: base });
+  const memory = "context/system";
+  await call(memory, { status: 401 });
+  for (const path of ["capabilities", "capabilities?view=workspace"]) {
+    const discovery = await call(path, { token });
+    assert.equal(discovery.system_context, true);
+    assert.equal(discovery.context_global, true);
+  }
+  for (const file of ["idea-generator.html", "idea-generator.css", "idea-generator.js", "interview.js", "worksheet.js"]) {
+    const asset = await fetch(base + "/vibe/" + file, { headers: { Authorization: "Bearer " + token } });
+    assert.equal(asset.status, 200, file);
+    assert.match(asset.headers.get("content-type"), file.endsWith(".html") ? /html/ : file.endsWith(".css") ? /css/ : /javascript/);
+  }
+  const email = "member@example.org";
+  const invite = await mailLink("invites", token, base, "invite", { email });
+  const member = await call("auth/signup", { body: { ...account, email, token: invite, invite_code: "CI-CODE" } });
+  const learn = (content, scope) => ({ scope, entry: { category: "goal", content } });
+  await call(memory + "/settings", { method: "PUT", token, origin: base, body: {
+    peers: { core_url: "http://127.0.0.1:" + core.address().port }, peer_tokens: { core_token: "context-peer" },
+  } });
+  await call(memory + "/learn", { token, body: learn("Owner only"), origin: base });
+  await call(memory + "/learn", { token, body: learn("Company", "global") });
+  await call(memory + "/learn", { token: member.token, body: learn("Denied", "global"), status: 403 });
+  await call(memory + "/learn", { token: member.token, body: learn("Member only"), headers: { "X-Blasto-User-Id": account.email } });
+  const { session } = await call("idea-generator/sessions", { token: member.token, body: {} });
+  assert.deepEqual(session.known_context.map(row => row.content), ["Company", "Member only"]);
+  await call("idea-generator/sessions/" + session.id, { token, status: 404 });
+  await call("idea-generator/sessions", { body: {}, status: 401 });
+  for (let i = 0; i < 50 && snapshots.length < 3; i++) await sleep(100);
+  assert.ok(snapshots.every(row => row.auth === "Bearer context-peer"));
+  assert.deepEqual(snapshots.filter(row => row.payload.entries).map(row => row.payload.user_ref).sort(), [email, account.email]);
+  assert.ok(snapshots.some(({ payload }) => payload.org_id === "default" && payload.global_entries?.[0]?.content === "Company"));
   await stop();
 
   // Without the Durable Object's own data, only the selected database can bring the state back.
@@ -248,6 +286,16 @@ try {
   const { projects } = await call("projects", { token: login.token });
   assert.deepEqual(projects.map(project => project.name), ["Kept in " + provider, "From Pulse", "From Pulse", "From Pulse"]);
   assert.ok(projects.every(project => project.owner_user_id === account.email));
+  for (const [auth, personal] of [[login.token, "Owner only"], [member.token, "Member only"]]) {
+    const { entries, api_version } = await call(memory + "?scope=all", { token: auth });
+    assert.equal(api_version, "2026-12-22");
+    assert.deepEqual(entries.map(row => row.content).sort(), ["Company", personal]);
+  }
+  const snapshot = { source_service: "core", user_ref: email, entries: [] };
+  await call(memory + "/sync", { token: "service-secret", body: snapshot, status: 401 });
+  const peer = await call(memory + "/sync", { token: "context-peer", body: snapshot });
+  assert.deepEqual(peer.entries.map(row => row.content), ["Member only"]);
+  await call(memory + "/sync", { token: login.token, body: {}, origin: base });
   // The move is saved and later writes keep it.
   await call("projects", { token: login.token, body: { name: "After" } });
   assert.equal((await call("projects", { token: login.token })).projects.length, 5);

@@ -822,7 +822,7 @@ test("Idea Generator and Planning Worksheet stay reachable from Coding", () => {
     assert.match(read("../../../.dockerignore"), new RegExp("!" + file.replaceAll(".", "\\.") + "$", "m"), file);
   assert.match(read("../../../ai/idea-generator.mjs"), /staticDir = staticDirectory\(\)/);
   assert.match(read("../../../ai/idea-generator.mjs"), /endsWith\("idea-generator\.mjs"\)/);
-  assert.match(read("idea-generator.js"), /listed\?\.idea_generator/);
+  assert.match(read("idea-generator.js"), /has\("idea_generator"\)/);
   const preview = JSON.parse(read("idea-preview.js").match(/const catalogs = (\{[\s\S]*?\n\});/)[1]);
   assert.equal(preview.en["coding.title"], "Coding");
   assert.equal(preview.es["coding.title"], "Programación");

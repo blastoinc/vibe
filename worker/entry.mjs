@@ -46,14 +46,15 @@ function publicAsset(request) {
 // Existing Durable Object data is copied in the first time and stays as it was.
 let documents;
 // Cloudflare may replace an idle object while this module stays loaded. Only the current one may use its storage.
-let storage;
+let storage, context;
 async function openDocuments(env) {
   const database = await openDatabase(env);
-  if (!database) return { coding: sqlDocument("coding"), details: sqlDocument("coding-details") };
+  if (!database) return { coding: sqlDocument("coding"), details: sqlDocument("coding-details"), contextDocument: sqlDocument };
   const stored = path => existsSync(path) ? readFileSync(path, "utf8") : undefined;
   return {
     accounts: await database.document("accounts", stored(ACCOUNTS)),
     workspace: await database.document("workspace", stored(STATE)),
+    contextDocument: database.document,
     coding: await database.document("coding"),
     details: await database.document("coding-details"),
   };
@@ -89,6 +90,8 @@ function workspace(env) {
       existsSync(ACCOUNTS) ? readFileSync(ACCOUNTS, "utf8") : undefined;
     workspaceServer = createVibeServer(STATE, {
       document: workspace,
+      contextDocument: documents.contextDocument,
+      waitUntil: promise => context.waitUntil(promise),
       workspaceCsp: invoke("csp", "workspace"),
       coding: { document: coding, details },
       // Same accounts as the sign-in server. VIBE_URL is for email links only, and fetch() below checks the origin.
@@ -193,13 +196,14 @@ function accountRequest(request, target, host) {
   return new Request(request, { headers });
 }
 
-// Without a user the request comes from a trusted service. It names the account itself.
+// A service import names the account. Context peers have no identity headers.
 function asUser(request, target, user, pass = "") {
   const url = new URL(request.url);
   const policy = JSON.parse(invoke("identity"));
   for (const key of policy.strip) url.searchParams.delete(key);
   const headers = new Headers(request.headers);
   if (user) headers.set(policy.user, user.email);
+  else if (user === null) headers.delete(policy.user);
   headers.set(PUBLIC_ORIGIN, target);
   headers.set(passHeader, pass);
   headers.set(policy.workspace, policy.id);
@@ -212,6 +216,7 @@ export class VibeDO extends DurableObject {
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS vibe_files (path TEXT PRIMARY KEY, data BLOB)");
   }
   async open() {
+    context = this.ctx;
     storage = this.ctx.storage;
     bindSql(storage.sql);
     loadFiles();
@@ -268,6 +273,7 @@ export class VibeDO extends DurableObject {
     if (action.startsWith("/")) {
       return new Response(null, { status: 302, headers: { Location: action, ...noStore() } });
     }
+    if (action === "peer") return workspace(this.env).fetch(asUser(request, target, null));
     if (action !== "workspace") return denied(request, action);
     try {
       await adoptLegacyProjects(user);

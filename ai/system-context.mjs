@@ -3,8 +3,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ask, catalog, each, holds, verdict } from "../blasto/facts.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
+import { openStore, sessionUser } from "./accounts.mjs";
+import { readOnly, ssoEnabled } from "./core-sso.mjs";
 import { atomicWrite } from "./migrations.mjs";
 import { redactContext } from "./context-redaction.mjs";
+import { selectContextPrompt } from "./context-prompt.mjs";
 export { formatContextPrompt } from "./context-prompt.mjs";
 
 export const api_version = "2026-12-22";
@@ -23,6 +26,9 @@ const sensitive = ({ id, content, source_ref }) => [id, content, source_ref].som
 const wireEntry = row => pick(row, [...fields, "org_id"]);
 const record = value => value && typeof value === "object" && !Array.isArray(value);
 const digest = value => createHash("sha256").update(value).digest();
+
+// The account server links Core subjects to local accounts. Never use project identity headers here.
+const contextActor = account => ({ sub: account.core_sub || account.email, role: account.role });
 
 export function check(condition, message, status = 400, code = "invalid_request") {
   if (!condition) throw Object.assign(new Error(message), { status, code });
@@ -77,15 +83,39 @@ function timestamp(old) {
 
 // One document per scope. Legacy files are read lazily with defaults and keep their original path.
 class ContextDocument {
-  constructor(path, scope) {
+  constructor(path, scope, open, legacyPeers) {
     this.path = path;
-    const data = path && existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+    this.scope = scope;
+    this.open = open;
+    this.load(path && existsSync(path) ? readFileSync(path, "utf8") : undefined, legacyPeers);
+  }
+
+  load(text, legacyPeers) {
+    const { scope } = this;
+    const data = text ? JSON.parse(text) : {};
     this.state = { revision: 0, auto_learn: scope === "user", clear_epoch: 0, cleared_at: null, ...data,
       entries: (data.entries ?? []).map(row => ({ ...defaults(scope), ...row, scope, pinned: row.active && row.pinned })) };
+    if (scope === "global") this.state.peers = { ...emptyPeers, ...pick(data.peers ?? legacyPeers ?? {}, peerFields) };
+  }
+
+  // Share one versioned database document across overlapping requests. A failed
+  // save is reloaded by the database before the next request can use it.
+  async ready() {
+    if (this.open && !this.document) {
+      this.opening ??= Promise.resolve(this.open()).then(document => {
+        this.load(document.text);
+        document.onRestore(text => this.load(text));
+        this.document = document;
+      }).finally(() => { this.opening = undefined; });
+      await this.opening;
+    }
+    await this.document?.ready();
+    await this.document?.flush();
   }
 
   save(changes, count) {
     const next = { ...this.state, ...changes, revision: this.state.revision + count };
+    if (this.open) this.document.write(JSON.stringify(next));
     if (this.path) {
       mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
       atomicWrite(this.path, next);
@@ -138,8 +168,10 @@ function merge(document, scope, entries, epoch = 0, at, actor) {
 
 export class SystemContextStore {
   constructor({ filePath, globalFilePath, ownerRef = "owner", actor, sso = !!process.env.CORE_SSO_URL || !!actor,
-    serviceTokens = {}, fetchImpl = fetch } = {}) {
+    serviceTokens = {}, fetchImpl = fetch, directory = filePath && dirname(filePath), openDocument } = {}) {
     this.filePath = filePath;
+    this.directory = directory;
+    this.openDocument = openDocument;
     this.ownerRef = ownerRef;
     this.actor = actor ?? (sso ? {} : { sub: ownerRef });
     this.sso = sso;
@@ -147,9 +179,14 @@ export class SystemContextStore {
     this.fetchImpl = fetchImpl;
     const owner = new ContextDocument(filePath, "user");
     this.users = new Map([[ownerRef, owner]]);
-    this.global = new ContextDocument(globalFilePath ?? (filePath && join(dirname(filePath), "org_context", org_id + ".json")), "global");
     // Peer URLs used to live in the standalone owner's file.
-    this.global.state.peers = { ...emptyPeers, ...pick(this.global.state.peers ?? owner.state.peers ?? {}, peerFields) };
+    this.global = new ContextDocument(globalFilePath ?? (directory && join(directory, "org_context", org_id + ".json")), "global",
+      openDocument && (() => openDocument("system-context-global:" + org_id)), owner.state.peers);
+  }
+
+  // The anonymous loopback owner's file is never an account's personal document.
+  forAccounts() {
+    return Object.assign(Object.create(this), { users: new Map(), actor: {}, sso: true, ownerRef: undefined });
   }
 
   // Server-only view. Neither body fields nor identity headers create a signed-in user.
@@ -159,10 +196,37 @@ export class SystemContextStore {
 
   personal(sub = this.actor.sub) {
     if (!this.users.has(sub)) {
-      const path = this.filePath && join(dirname(this.filePath), "users", digest(sub).toString("hex"), "system_context.json");
-      this.users.set(sub, new ContextDocument(path, "user"));
+      const hash = digest(sub).toString("hex");
+      const path = this.directory && join(this.directory, "users", hash, "system_context.json");
+      // The SQL document name is limited to 64 characters.
+      this.users.set(sub, new ContextDocument(path, "user",
+        this.openDocument && (() => this.openDocument("system-context:" + hash.slice(0, 48)))));
     }
     return this.users.get(sub);
+  }
+
+  async flush(sub = this.actor.sub) {
+    await Promise.all([this.global.document?.flush(), this.users.get(sub)?.document?.flush()]);
+  }
+
+  enableAutoSync(waitUntil) {
+    this.waitUntil = waitUntil;
+    this.pending = new Set();
+  }
+
+  // Coalesce a burst per document. A peer merge never schedules another exchange.
+  save(scope, changes, count) {
+    const document = scope === "global" ? this.global : this.personal();
+    document.save(changes, count);
+    if (!this.pending || this.pending.has(document) || !peerFields.some(key => this.global.state.peers[key])) return;
+    this.pending.add(document);
+    const sync = new Promise(resolve => setTimeout(resolve, policy.debounceMs)).then(async () => {
+      this.pending.delete(document);
+      await this.flush();
+      await this.syncWithPeers(this.fetchImpl, scope, false, true);
+      await this.flush();
+    }).catch(() => {}); // Local commits stand. The next exchange retries the full snapshot.
+    this.waitUntil?.(sync);
   }
 
   get state() { return this.personal().state; }
@@ -285,7 +349,7 @@ export class SystemContextStore {
       learned.push(row);
     }
     if (batch.length ? batch.every(disabled) : off[0]) return { ...this.info(scope), skipped: true, learned: [] };
-    if (learned.length) document.save({ entries: rows }, learned.length);
+    if (learned.length) this.save(scope, { entries: rows }, learned.length);
     return { ...this.info(scope), learned, entries: this.list({ scope }).entries };
   }
 
@@ -301,7 +365,7 @@ export class SystemContextStore {
     check(pin || forget || Object.keys(values).length, "Provide an editable field.");
     const entry = this.edit(action, scope, old, values, { epoch: document.state.clear_epoch });
     rows[rows.indexOf(old)] = entry;
-    document.save({ entries: rows }, 1);
+    this.save(scope, { entries: rows }, 1);
     return { ...this.info(scope), entry, ...(forget && { forgotten: true }) };
   }
 
@@ -316,7 +380,7 @@ export class SystemContextStore {
       if (row) approved.push(row);
       return row ?? old;
     });
-    if (approved.length) this.global.save({ entries }, approved.length);
+    if (approved.length) this.save("global", { entries }, approved.length);
     return { ...this.info("global"), approved };
   }
 
@@ -332,6 +396,7 @@ export class SystemContextStore {
       return row ?? old;
     });
     document.save({ entries, clear_epoch, cleared_at, ...(disable_auto_learn && { auto_learn: false }) }, cleared_count);
+    await this.flush();
     const { peer_status, unsupported_scopes } = await this.syncWithPeers(this.fetchImpl, scope, true);
     return { ...this.info(scope), auto_learn: this.state.auto_learn, cleared_count, peer_status, unsupported_scopes };
   }
@@ -365,7 +430,7 @@ export class SystemContextStore {
     }
   }
 
-  sync(body = {}, { peer, remote = false, exchange = false } = {}) {
+  syncPlan(body, peer, remote) {
     const { entries = [], global_entries = [], user_ref } = body;
     const mixed = Array.isArray(entries) && entries.some(row => row?.scope === "global");
     const company = mixed || ["global_entries", "global_clear_epoch", "global_cleared_at"].some(k => Object.hasOwn(body, k));
@@ -376,12 +441,18 @@ export class SystemContextStore {
     const { scope, target, push } = verdict("contextSyncPlan", { scope: body.scope, company, personal,
       hasRef, peer: !!peer, remote, snapshot });
     this.authorize("sync", scope, { revision: body.revision, global_revision: body.global_revision,
-      source_service: body.source_service, peer: !!peer, ownerPeer: peer?.owner,
+      source_service: body.source_service, peer: !!peer, ownerPeer: peer?.owner && !!this.ownerRef,
       hasRef, personal: scope !== "global", sameOrg: body.org_id === org_id,
       wrongOrg: body.org_id !== undefined && body.org_id !== org_id, untrusted: remote && !peer,
       invalid: !Array.isArray(entries) || !Array.isArray(global_entries) || (peer && user_ref !== undefined && !hasRef) });
     const sub = { subject: user_ref, owner: this.ownerRef, session: this.actor.sub }[target];
-    const user = target === "none" ? null : this.personal(sub);
+    return { sub, scope, push };
+  }
+
+  sync(body = {}, { peer, remote = false, exchange = false } = {}) {
+    const { entries = [], global_entries = [] } = body;
+    const { sub, scope, push } = this.syncPlan(body, peer, remote);
+    const user = sub ? this.personal(sub) : null;
     const actor = peer ? "peer:" + peer.name : sub;
     const applyUser = scope !== "global" && merge(user, "user", entries.filter(row => row?.scope !== "global"),
       body.clear_epoch, body.cleared_at, actor);
@@ -398,7 +469,7 @@ export class SystemContextStore {
     return exchange && push ? this.syncWithPeers(this.fetchImpl, scope).then(response) : response();
   }
 
-  async syncWithPeers(fetchImpl = this.fetchImpl, scope = "all", pushOnly = false) {
+  async syncWithPeers(fetchImpl = this.fetchImpl, scope = "all", pushOnly = false, automatic = false) {
     const peer_status = {};
     const unsupported = new Set();
     let merged_count = 0;
@@ -406,15 +477,23 @@ export class SystemContextStore {
       const url = this.global.state.peers[name + "_url"];
       if (!url) continue;
       const token = this.token(name);
-      const { protocol, hostname } = new URL(url);
+      const address = URL.parse(url);
+      if (!address) {
+        peer_status[name] = { ok: false, unsupported_scopes: [] };
+        continue;
+      }
+      const { protocol, hostname } = address;
       const { personal: user, company: global, unsupported: missingGlobal } = verdict("contextOutbound", {
-        scope, token: !!token, admin: this.admin, owner: this.actor.sub === this.ownerRef, https: protocol === "https:",
+        scope, automatic, name, token: !!token, admin: this.admin, owner: this.actor.sub === this.ownerRef, https: protocol === "https:",
         loopback: ["localhost", "127.0.0.1", "[::1]"].includes(hostname),
       });
       const payload = { source_service: service, scope: global ? scope : "user",
         revision: user ? this.revision : this.global.state.revision };
       const headers = { "Content-Type": "application/json", "X-Blasto-Surface": service };
-      if (token) headers.Authorization = "Bearer " + token;
+      if (token) {
+        headers.Authorization = "Bearer " + token;
+        payload.org_id = org_id;
+      }
       if (user) Object.assign(payload, { entries: this.state.entries, user_ref: this.actor.sub,
         clear_epoch: this.state.clear_epoch, cleared_at: this.state.cleared_at });
       if (global) Object.assign(payload, { org_id, global_entries: this.global.state.entries.map(wireEntry),
@@ -457,6 +536,35 @@ export class SystemContextStore {
   }
 }
 
+// Resolve a fresh identity for every request. A mobile session Bearer has the
+// same restrictions as a browser cookie. Only a peer can choose a user_ref.
+export function contextCaller(store, { env, database, send, passes, standalone = false, visitor, waitUntil }) {
+  store.enableAutoSync(waitUntil);
+  const signedIn = store.forAccounts();
+  return async (request, area, expected) => {
+    const db = await openStore(database, env);
+    const { users } = db.state;
+    const managed = holds("contextAccounts", { hosted: !standalone && !visitor, sso: ssoEnabled(env), accounts: !!users.length });
+    const headers = new Headers(request.headers);
+    const user = managed && await sessionUser(headers, db, env, send, passes);
+    const authorization = user ? undefined : headers.get("authorization");
+    const scoped = managed ? signedIn.forUser(user ? contextActor(user) : {}) : visitor?.(headers) ?? store;
+    await scoped.global.ready();
+    const peer = scoped.authenticate(authorization);
+    const write = request.method !== "GET";
+    scoped.authorize(peer && area === "context/system" ? "sync" : "session", "user", {
+      peer: !!peer, badToken: !!authorization && !peer, readOnly: write && !!user && readOnly(user, env),
+      crossSite: write && !holds("sameOrigin", { site: headers.get("sec-fetch-site"),
+        origin: headers.get("origin") || undefined, expected }),
+    });
+    if (managed && (user || peer?.owner)) {
+      const owner = (user ? [user] : users).find(({ role }) => holds("accountAdmin", { role, sso: false }));
+      if (owner) scoped.ownerRef = contextActor(owner).sub;
+    }
+    return { scoped, authorization, key: managed ? scoped.actor.sub : scoped };
+  };
+}
+
 // Match the encoded path and decode only the segment that can name an entry.
 function contextRoute(method, { pathname }) {
   const segment = pathname.split("/")[4];
@@ -468,7 +576,25 @@ export function handleSystemContext(store, method, url, body = {}, { authorizati
   const query = Object.fromEntries(url.searchParams);
   const peer = store.authenticate(authorization);
   if (authorization) store.authorize(kind, "user", { badToken: !peer, peer: !!peer });
-  if (kind === "list") return store.list(query);
+  const run = () => dispatch(store, kind, id, query, body, peer, remote);
+  return withDocuments(store, peer ? store.syncPlan(body, peer, remote).sub : store.actor.sub, run);
+}
+
+// Database documents load before the work and are saved before the answer.
+export async function withDocuments(store, sub, run) {
+  if (!store.openDocument) return run();
+  if (sub) await store.personal(sub).ready();
+  const result = await run();
+  await store.flush(sub);
+  return result;
+}
+
+function dispatch(store, kind, id, query, body, peer, remote) {
+  if (kind === "list") {
+    const result = store.list(query);
+    // An interview in the page gets the same selection as one on the server.
+    return query.include_prompt === "true" ? { ...result, prompt: selectContextPrompt(result.entries) } : result;
+  }
   if (kind === "export") return store.export(query);
   if (kind === "learn") return store.learn(body);
   if (kind === "settings") return store.settings(body);

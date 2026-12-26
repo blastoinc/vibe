@@ -56,6 +56,7 @@ async function workspaceOnly() {
   const file = process.env.VIBE_STATE || "vibe-state.json";
   const database = await openDatabase();
   const server = createVibeServer(file, database ? {
+    contextDocument: database.document,
     document: await database.document("workspace", existsSync(file) ? readFileSync(file, "utf8") : undefined),
     database: async () => accounts({ text: await database.read("accounts") }, Date.now, true),
     coding: { document: await database.document("coding"), details: await database.document("coding-details") },
@@ -84,6 +85,7 @@ async function withCoreSignIn() {
   const passes = sessionPasses();
   const workspaceServer = createVibeServer(file, {
     env,
+    contextDocument: database?.document,
     passes,
     publicOrigin: req => req.headers["x-blasto-public-origin"],
     document: database ? await database.document("workspace", stored(file)) : undefined,
@@ -143,11 +145,13 @@ async function withCoreSignIn() {
         res.writeHead(403, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ ok: false, error: "Cross-site write denied" }));
       }
-      extra[identity.user] = user.email;
+      // A peer has no session identity. The workspace authenticates its
+      // Bearer against the company document before opening personal memory.
+      extra[identity.user] = user?.email;
       extra[identity.workspace] = identity.id;
       // The session was confirmed above, so the workspace server does not ask again for this request.
-      const pass = passes.issue(user.email);
-      try { await proxy(req, res, workspacePort, { ...extra, [passHeader]: pass.key }); } finally { pass.end(); }
+      const pass = user && passes.issue(user.email);
+      try { await proxy(req, res, workspacePort, { ...extra, [passHeader]: pass?.key }); } finally { pass?.end(); }
     } catch {
       if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: false, error: "Server error" }));

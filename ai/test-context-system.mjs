@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { catalog } from "../blasto/facts.mjs";
 import { createVibeServer } from "./idea-generator.mjs";
 import { SystemContextStore } from "./system-context.mjs";
 
@@ -47,6 +48,14 @@ async function api(t, store) {
     return data;
   }
   return Object.assign(call, { origin });
+}
+
+// A slow runner must not reach an automatic exchange between two steps of a test.
+function debounce(t, ms) {
+  const policy = catalog("contextPolicy");
+  const { debounceMs } = policy;
+  policy.debounceMs = ms;
+  t.after(() => { policy.debounceMs = debounceMs; });
 }
 
 test("legacy files and unscoped clients stay personal, including pin, filters, and tombstones", async t => {
@@ -337,6 +346,7 @@ test("peer tokens are private, scoped to sync and durable, with owner fallback o
 });
 
 test("real authenticated peer exchange routes personal snapshots by subject and propagates only the cleared tier", async t => {
+  debounce(t, 2000);
   const remote = new SystemContextStore();
   remote.settings({ peer_tokens: { vibe_token: "fixture-peer" } });
   const target = await api(t, remote);

@@ -93,7 +93,7 @@ export function accounts(source, now, readOnly = false) {
 }
 
 // database may be a function that loads the accounts another process owns.
-const openStore = async (database, env) => (typeof database === "function" ? await database() : database) ??
+export const openStore = async (database, env) => (typeof database === "function" ? await database() : database) ??
   accounts(env.VIBE_DB || ".vibe.json", Date.now, true);
 
 // Whether a request carries VIBE_API_TOKEN, the secret shared with Blasto Pulse. Only the answer reaches Blasto.

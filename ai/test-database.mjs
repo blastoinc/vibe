@@ -102,6 +102,7 @@ try {
 
   const database = await openDatabase(env);
   const open = async () => serve(createVibeServer(undefined, { document: await database.document("workspace"),
+    contextDocument: database.document,
     database: async () => accounts({ text: await database.read("accounts") }, Date.now, true) }));
   const workspace = await open();
   const names = Array.from({ length: 8 }, (_, index) => "Project " + index);
@@ -110,6 +111,15 @@ try {
   assert.deepEqual(projects.map(project => project.name).sort(), names);
   await workspace("help/docs", { status: 401 });
   await workspace("help/docs", session);
+  const memory = "context/system";
+  const learn = (content, scope) => ({ method: "POST", ...session, body: { scope, entry: { category: "goal", content } } });
+  await Promise.all(names.map(name => workspace(memory + "/learn", learn(name))));
+  const other = await open();
+  assert.deepEqual((await other(memory, session)).entries.map(row => row.content).sort(), names);
+  await other(memory + "/learn", learn("Company", "global"));
+  const stale = await workspace(memory + "/learn", { ...learn("Stale", "global"), status: 503 });
+  assert.equal(stale.code, "DATABASE_UNAVAILABLE");
+  assert.deepEqual((await workspace(memory + "?scope=global", session)).entries.map(row => row.content), ["Company"]);
   console.log("Blasto Vibe database checks passed");
 } finally {
   for (const server of servers) {

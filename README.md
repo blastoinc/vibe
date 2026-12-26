@@ -147,13 +147,37 @@ List plans with `GET /api/worksheets`. Send an `answers` map keyed by question I
 Each answer has a `value` and optional `custom` and `note` strings.
 `GET /api/worksheets/:id?format=markdown` returns the export in the JSON response’s `markdown` field.
 
-Sessions and worksheets live in memory. To persist context, set `VIBE_CONTEXT_FILE` to a private JSON file path outside the static directory.
-This local server has no authentication. Keep it on loopback.
-To exchange context with trusted Blasto Core and Blasto Bots servers, configure peer URLs through
-`PUT /api/context/system/settings` and call `await contextStore.syncWithPeers()` from the host.
-Sync sends the full context, including forgotten entries, so peers can apply deletions.
+Keep this standalone server on loopback. With accounts in `VIBE_DB` or the configured database,
+or with Core sign-in enabled, use an existing Vibe session. Otherwise the server assumes one local owner.
+Sessions and worksheets live in memory. To persist System Context, set `VIBE_CONTEXT_FILE` to a private
+file outside the static directory. The local owner uses that file in single-user mode. Signed-in accounts
+use separate files in `users/` beside it. Company context is shared in `org_context/default.json`.
 
-Run `node --test ai/test-idea-context.mjs` for the context, interview and HTTP tests.
+Run `node --test ai/test-idea-context.mjs ai/test-context-*.mjs` for the context, interview and HTTP tests.
+
+## System Context
+
+The hosted workspace on Docker and Cloudflare Workers advertises `system_context` and `context_global`
+at `GET /api/capabilities`. Open `/vibe/idea-generator.html` after signing in. Its memory drawer uses
+the server even when interviews run in the browser. `GET /api/context/system` lists your personal entries across workspaces.
+Add `?scope=global` for approved company entries or `?scope=all` for both. Only owners and admins
+can change company entries, approve suggestions, clear company memory or configure peers.
+
+Hosted Vibe keeps one personal store per account and one company store per organization in the
+configured database. Local storage uses Durable Object storage on Workers and private files on Node
+under the path formed by appending `.d` to `VIBE_CONTEXT_FILE` or, if unset, `VIBE_STATE`.
+
+To sync with trusted peers, send `PUT /api/context/system/settings` with a `peers` object and
+matching `peer_tokens`. For example, set `peers.core_url` to your Blasto Core HTTPS origin and
+`peer_tokens.core_token` to its shared token. The same fields use the prefixes `bots`, `pulse`
+and `command_center` for other peers. An empty token removes it. Responses show only the configured
+token flags in `peer_auth`.
+
+After a local write, Vibe syncs the changed scope automatically with authenticated peers.
+Personal snapshots identify the user by `user_ref`, and company snapshots use `org_id`.
+Snapshots include forgotten entries so peers apply deletions. Unavailable peers leave local writes intact.
+To sync manually, send `POST /api/context/system/sync` with `{}` for personal context or
+`{"scope":"all"}` as an admin for both scopes. Check `peer_status` for each result.
 
 ## Run the Blasto Vibe workspace
 

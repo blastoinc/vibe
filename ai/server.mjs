@@ -88,8 +88,8 @@ const setupAssets = new Map([
 ]);
 const modules = [...setupAssets.keys()].filter(path => /^\/vibe\/.*\.(mjs|json)$/.test(path));
 const readAsset = file => readFile(new URL("../website/public/vibe" + file, import.meta.url));
-const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities,
-  capabilities: [...Object.keys(helpCapabilities), "setup_walkthrough", "database_setup_choice", "email_preferences",
+const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities, system_context: true, context_global: true,
+  capabilities: [...Object.keys(helpCapabilities), "system_context", "context_global", "setup_walkthrough", "database_setup_choice", "email_preferences",
   "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions", ...Object.keys(signupCapabilities)] };
 
 export { candidates, switcherAssets } from "./app-switcher.mjs";
@@ -470,6 +470,7 @@ if (/(^|\/)server\.mjs$/.test(process.argv[1] || "") && import.meta.url === path
     const file = process.env.VIBE_STATE || "vibe-state.json";
     const database = await openDatabase();
     const server = createVibeServer(file, database ? {
+      contextDocument: database.document,
       document: await database.document("workspace", existsSync(file) ? readFileSync(file, "utf8") : undefined),
       database: async () => workspaceAccounts({ text: await database.read("accounts") }, Date.now, true),
       coding: { document: await database.document("coding"), details: await database.document("coding-details") },
