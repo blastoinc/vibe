@@ -282,8 +282,9 @@ export function enhanceRepoInput(input, options = {}) {
       status.textContent = "";
       field.hidden = false;
       manual.hidden = !asUrl;
-    } catch {
-      useManual();
+    } catch (failure) {
+      const reason = failure.data?.error;
+      useManual(reason && label("unavailableReason", { reason }));
     }
   }
 
