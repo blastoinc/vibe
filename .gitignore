@@ -5,6 +5,7 @@
 /vibe-state.json.d/
 org_context/default.json
 users/*/system_context.json
+*.json.imports
 /vibe-state.json.tmp
 /vibe-state-coding*.json
 /vibe-state-coding*.json.tmp

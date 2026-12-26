@@ -186,7 +186,7 @@ test("live Blasto Vibe server serves static files, capabilities and both APIs", 
   const get = async (path, options) => (await fetch(base + path, options)).json();
   assert.match(await (await fetch(base)).text(), /Blasto Vibe/);
   assert.equal((await fetch(base + "/idea-generator.js")).status, 200);
-  assert.deepEqual((await get("/api/capabilities")).capabilities, ["idea_generator", "system_context"]);
+  assert.deepEqual((await get("/api/capabilities")).capabilities, ["idea_generator", "system_context", "memory_import"]);
   const post = body => ({ method: "POST", body: JSON.stringify(body) });
   await get(context + "/learn", post({ entry: interest }));
   const { session } = await get(sessions, post({}));
@@ -214,7 +214,7 @@ test("static assets and API errors", async () => {
   assert.equal((await read("/../ai/vibe.mjs")).status, 404);
   assert.equal(JSON.parse((await read(context + "/learn", "{")).text).error.code, "invalid_json");
   await api()("GET", "/api/missing", undefined, 404);
-  assert.deepEqual((await api()("GET", "/api/capabilities")).capabilities, ["idea_generator", "system_context"]);
+  assert.deepEqual((await api()("GET", "/api/capabilities")).capabilities, ["idea_generator", "system_context", "memory_import"]);
 });
 
 test("a fresh profile learns all four topics and reuses them on the next interview", async () => {

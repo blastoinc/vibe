@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { zip } from "../ai/zip-fixture.test-helper.mjs";
 
 const provider = process.argv[2];
 assert.ok(["local", "d1", "hyperdrive"].includes(provider));
@@ -223,6 +224,7 @@ try {
     const discovery = await call(path, { token });
     assert.equal(discovery.system_context, true);
     assert.equal(discovery.context_global, true);
+    assert.equal(discovery.memory_import, true);
   }
   for (const file of ["idea-generator.html", "idea-generator.css", "idea-generator.js", "interview.js", "worksheet.js"]) {
     const asset = await fetch(base + "/vibe/" + file, { headers: { Authorization: "Bearer " + token } });
@@ -244,6 +246,15 @@ try {
   assert.ok(snapshots.every(row => row.auth === "Bearer context-peer"));
   assert.deepEqual(snapshots.filter(row => row.payload.entries).map(row => row.payload.user_ref).sort(), [email, account.email]);
   assert.ok(snapshots.some(({ payload }) => payload.org_id === "default" && payload.global_entries?.[0]?.content === "Company"));
+  // Exercise the binary request bridge, then restart between review and commit.
+  const upload = new FormData();
+  upload.set("file", new Blob([zip({ ".cursor/rules/style.mdc": "---\nglobs: *.js\n---\nUse short names" })]), "rules.zip");
+  const preview = await fetch(base + "/api/" + memory + "/import/preview", {
+    method: "POST", body: upload, headers: { Authorization: "Bearer " + member.token, Origin: base },
+  });
+  assert.equal(preview.status, 200);
+  const { preview_id, items } = await preview.json();
+  assert.deepEqual(items.map(row => [row.category, row.content]), [["convention", "Use short names"]]);
   await stop();
 
   // Without the Durable Object's own data, only the selected database can bring the state back.
@@ -275,6 +286,13 @@ try {
   const peer = await call(memory + "/sync", { token: "context-peer", body: snapshot });
   assert.deepEqual(peer.entries.map(row => row.content), ["Member only"]);
   await call(memory + "/sync", { token: login.token, body: {}, origin: base });
+  const commit = { preview_id, items: [{ index: items[0].index }] };
+  await call(memory + "/import/commit", { token: login.token, body: commit, status: 404 });
+  const imported = await call(memory + "/import/commit", { token: member.token, body: commit });
+  assert.equal(imported.imported_count, 1);
+  assert.equal(imported.peers.core.ok, true);
+  assert.equal(snapshots.at(-1).payload.user_ref, email);
+  assert.deepEqual(snapshots.at(-1).payload.entries.map(row => row.content), ["Member only", "Use short names"]);
   // The move is saved and later writes keep it.
   await call("projects", { token: login.token, body: { name: "After" } });
   assert.equal((await call("projects", { token: login.token })).projects.length, 5);

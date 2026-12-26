@@ -233,8 +233,8 @@ test("same-state ties, reserved ids, source list and optional fields", async t =
     await call("DELETE", "/" + id, undefined, 404);
     await call("POST", "/" + id + "/pin", {}, 404);
   }
-  await call("POST", "/import/preview", {}, 404);
-  await call("POST", "/import/commit", company, 404);
+  await call("GET", "/import/preview", undefined, 404);
+  await call("POST", "/import/commit", { ...company, preview_id: "imp_unknown", items: [{ index: 0 }] }, 404);
   const services = ["core", "vibe", "bots", "vibe-mobile", "bots-mobile", "vibe-app", "bots-app", "pulse",
     "command-center", "pulse-mobile", "pulse-app", "command-center-mobile", "command-center-app",
     "core-desktop", "vibe-desktop", "bots-desktop", "pulse-desktop", "command-center-desktop"];

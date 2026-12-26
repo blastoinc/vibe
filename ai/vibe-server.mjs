@@ -15,7 +15,7 @@ import { queueInterval } from "./chat.mjs";
 import { checkIn } from "./check-in.mjs";
 import { readOnly, ssoDiscovery, ssoEnabled, ssoError, ssoFailure } from "./core-sso.mjs";
 import { openDatabase } from "./database.mjs";
-import { contextCaller, handleSystemContext, SystemContextStore } from "./system-context.mjs";
+import { contextCaller, readContextBody, handleSystemContext, SystemContextStore } from "./system-context.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { randomUUID } from "node:crypto";
@@ -128,7 +128,7 @@ function route(state, { headers, method }, url, body) {
   const nothing = () => check(false, status === 405 ? "Method not allowed" : "Not found", status);
   if (extra.length) nothing();
   if (action === "capabilities") {
-    const memory = { system_context: true, context_global: true };
+    const memory = { system_context: true, context_global: true, memory_import: true };
     return { ...memory, capabilities: { ...memory, ...helpCapabilities, ...signupCapabilities,
       multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
   }
@@ -324,7 +324,7 @@ export function createVibeHandler(file, options = {}) {
       if (memory) {
         const expected = [publicOrigin(request, env), options.publicOrigin?.(request)].filter(Boolean);
         const { scoped, authorization } = await resolveContext(request, area, expected);
-        const body = write ? await readBody(request, catalog("contextPolicy").limit) : {};
+        const body = write ? await readContextBody(request, url) : {};
         const result = await handleSystemContext(scoped, request.method, url, body, { authorization });
         check(result, "Not found", 404);
         response.setHeader("Content-Type", "application/json");

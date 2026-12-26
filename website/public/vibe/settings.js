@@ -13,6 +13,7 @@ const detail = document.querySelector("#detail");
 const message = document.querySelector("#message");
 const errorBox = document.querySelector("#error");
 const archivedKey = "vibe.coding.archived";
+document.querySelector("#open-memory").href = "/vibe/idea-generator.html?locale=" + locale + "#memory";
 
 const archived = () => {
   try { return JSON.parse(localStorage.getItem(archivedKey) || "[]"); } catch { return []; }

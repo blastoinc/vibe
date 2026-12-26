@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 34,
+  "revision": 35,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -229,6 +229,16 @@
       "severity": "must"
     },
     {
+      "id": "memory-panel",
+      "rule": "Open Memory from Settings or the Idea Generator. Show automatic learning, quick add, inline edits, confirmed forget, import and scoped clear. Show tabs only for multiple accounts or existing company entries. Keep filters, grouping, pins, forgotten entries, export, sync and company administration in Advanced, closed by default. Company writes require can_edit_global and server authorization.",
+      "severity": "must"
+    },
+    {
+      "id": "memory-import",
+      "rule": "Use the verified subject's private memory-import:<subject hash> document or a private .imports file beside their context file. Keep only scrubbed candidates and preview metadata for 30 minutes, with a unique preview_id and one target scope. Never store uploads or log detected values. Preview never changes memory. Require current admin access for both company steps. Commit checked candidates once through explicit learning, rechecking redaction after edits. Import never changes peer URLs, credentials or settings.",
+      "severity": "must"
+    },
+    {
       "id": "learned-context-sync",
       "rule": "After committing local changes, sync the affected scope automatically to configured core_url, bots_url, pulse_url and command_center_url peers with server-held Bearer tokens. Send personal data with user_ref and company data with org_id. Only POST /api/context/system/sync accepts a peer token. Inbound snapshots never trigger another push. Peer failures leave local changes intact. Manual sync and clear report peer_status.",
       "severity": "must"
@@ -310,6 +320,7 @@
         "project_assets",
         "system_context",
         "context_global",
+        "memory_import",
         "push_notifications",
         "rule_example",
         "in_app_docs",
@@ -554,6 +565,7 @@
           "response_fields": {
             "system_context": { "type": "boolean", "description": "True when the server provides /api/context/system." },
             "context_global": { "type": "boolean", "description": "True when company context is available. Use can_edit_global on the context response for the caller's access." },
+            "memory_import": { "type": "boolean", "description": "Supports scoped memory import preview and commit." },
             "invite_only_signup": { "type": "boolean", "description": "True on the account server." },
             "waitlist_enabled": { "type": "boolean", "description": "True on the account server." },
             "invite_codes": { "type": "boolean", "description": "True on the account server." },
@@ -1422,7 +1434,8 @@
             "service": { "type": "string" },
             "scope": { "type": "string" },
             "can_edit_global": { "type": "boolean" },
-            "capabilities": { "type": "array", "description": "system_context, sync, auto_learn, context_global, memory_clear, memory_export, memory_import (reserved) and clear_epoch." },
+            "multi_user": { "type": "boolean", "default": false, "description": "True when the installation has multiple accounts. A solo user with company entries can still see both tabs." },
+            "capabilities": { "type": "array", "description": "system_context, sync, auto_learn, context_global, memory_clear, memory_export, memory_import and clear_epoch." },
             "entries": { "type": "array", "description": "Each entry has id, category, content, source_service, source_ref, confidence (0 to 1), pinned, active, updated_at (UTC) and version (integer from 1). Additive fields are scope (user or global), clear_epoch (nonnegative integer), status (approved or suggested), required (boolean for global rules), org_id and updated_by (server audit id visible only to admins)." },
             "revision": { "type": "integer", "description": "Company revision for scope global, personal revision for user or all." },
             "global_revision": { "type": "integer" },
@@ -1631,7 +1644,9 @@
           "auth": "bearer_or_session",
           "request_fields": {
             "scope": { "type": "string", "default": "user", "description": "user, global or all." },
-            "format": { "type": "string", "default": "json", "description": "json or markdown." }
+            "format": { "type": "string", "default": "json", "description": "json or markdown." },
+            "include_inactive": { "type": "boolean", "default": false },
+            "include_forgotten": { "type": "boolean", "default": false, "description": "Alias for include_inactive." }
           },
           "response_fields": {
             "ok": { "type": "boolean" }, "api_version": { "type": "string" },
@@ -1666,13 +1681,40 @@
           "method": "POST",
           "path": "/api/context/system/import/preview",
           "auth": "bearer_or_session",
-          "notes": "Planned. Reserved for memory import preview."
+          "request_fields": {
+            "scope": { "type": "string", "default": "user", "description": "user or global. Only admins can import into global." },
+            "format": { "type": "string", "default": "auto", "description": "auto, chatgpt_export, chatgpt_memory, claude, cursor, blasto, text, markdown or json." },
+            "source": { "type": "string", "required": false, "description": "Alternate format hint. Also accepts chatgpt or generic." },
+            "text": { "type": "string", "required": false, "description": "Pasted text up to 1 MiB instead of a file." },
+            "file": { "type": "string", "required": false, "description": "Multipart binary file up to 20 MiB. Supports .zip, .json, .md, .txt, .cursorrules and .mdc." }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" }, "api_version": { "type": "string", "default": "2026-12-22" },
+            "preview_id": { "type": "string" }, "expires_at": { "type": "string", "description": "UTC deadline 30 minutes after preview." },
+            "source": { "type": "string" }, "format_detected": { "type": "string" }, "scope": { "type": "string" },
+            "counts": { "type": "object", "description": "Counts by status and skipped, with previously_forgotten and redacted aliases." },
+            "items": { "type": "array", "description": "Zero-based index, candidate_id, category, content, confidence, selected, duplicate_of, redactions, optional pinned and note, and status new, duplicate, forgotten_before, secret_removed or dropped_secret. Only new items are checked by default. A dropped secret cannot be selected." },
+            "candidates": { "type": "array", "description": "Same candidates with previously_forgotten for forgotten_before." }
+          },
+          "notes": "Implemented for hosted and standalone Vibe. Compare against the target scope only. Scrub credentials, private keys, cards passing Luhn, SSNs, labeled bank details and one-time codes, password connection strings and, for global only, email addresses and phone numbers. ZIP limits are 50 MiB unpacked and 2000 entries. Exclude absolute and parent paths and refuse nested archives. Read only conversations.json, .cursorrules and .cursor/rules/*.mdc from archives. At most 10000 parsed rows, shortened to 500 characters each. Return 413 too_large for excessive input and 403 forbidden for unauthorized company imports."
         },
         {
           "method": "POST",
           "path": "/api/context/system/import/commit",
           "auth": "bearer_or_session",
-          "notes": "Planned. Reserved for memory import. Global commits require an admin."
+          "request_fields": {
+            "preview_id": { "type": "string", "default": "", "description": "A missing ID is treated as an unknown preview." },
+            "scope": { "type": "string", "default": "user", "description": "Must match the preview target." },
+            "items": { "type": "array", "default": [], "description": "Checked items only. Identify by index or candidate_id. Optional content and category edits. Omitted selected means checked." },
+            "sync": { "type": "boolean", "default": true }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" }, "api_version": { "type": "string", "default": "2026-12-22" },
+            "scope": { "type": "string" }, "revision": { "type": "integer" },
+            "imported_count": { "type": "integer" }, "merged_count": { "type": "integer" }, "skipped_count": { "type": "integer" },
+            "peers": { "type": "object" }, "peer_status": { "type": "object" }, "unsupported_scopes": { "type": "array" }
+          },
+          "notes": "Implemented. Return 403 forbidden for global writes by non-admins and 404 not_found for missing, expired, spent or mismatched previews. Skip unknown, unchecked, repeated or unsafe items. Merge matching entries, explicitly reviving selected tombstones in the current epoch. Set source_service to vibe and source_ref to import:<source>:<preview_id>. Save company entries as approved. By default push the committed scope once for the verified user or organization and report each peer's result."
         }
       ]
     },

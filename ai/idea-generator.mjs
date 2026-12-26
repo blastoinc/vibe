@@ -14,9 +14,9 @@ import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import interview from "../website/public/vibe/interview.js";
 import { catalog, ask, plain, verdict } from "../blasto/facts.mjs";
 import { selectContextPrompt } from "./context-prompt.mjs";
-import { api_version, check, contextCaller, required, SystemContextStore, handleSystemContext } from "./system-context.mjs";
+import { api_version, check, contextCaller, readContextBody, required, SystemContextStore, handleSystemContext } from "./system-context.mjs";
 
-const capabilities = ["idea_generator", "system_context"];
+const capabilities = ["idea_generator", "system_context", "memory_import"];
 const directory = fileURLToPath(new URL("../website/public/vibe/", import.meta.url));
 
 export class IdeaGenerator {
@@ -108,10 +108,10 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
       if (path.startsWith("/api/")) {
         const area = plain("ideaArea", path);
         if (area === "capabilities" && method === "GET") {
-          return send(200, { service: "vibe", capabilities, system_context: true, context_global: true });
+          return send(200, { service: "vibe", capabilities, system_context: true, context_global: true, memory_import: true });
         }
         const { scoped, authorization } = await caller(req, area, ["http://" + (req.headers?.host || "localhost")]);
-        const body = await readBody(req);
+        const body = area === "context/system" ? await readContextBody(req, url) : await readBody(req);
         if (area === "context/system") {
           result = await handleSystemContext(scoped, method, url, body, { authorization, remote: !!req.headers?.["x-blasto-surface"] });
         } else if (area === "idea-generator/sessions" || area === "worksheets") {

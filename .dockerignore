@@ -20,6 +20,9 @@
 !ai/storage.mjs
 !ai/vcs.mjs
 !website/public/vibe/index.html
+!website/public/vibe/settings.html
+!website/public/vibe/settings.js
+!website/public/vibe/settings.css
 !website/public/vibe/idea-generator.html
 !website/public/vibe/idea-generator.css
 !website/public/vibe/idea-generator.js
@@ -58,6 +61,7 @@
 !ai/coding.mjs
 !ai/chat.mjs
 !ai/system-context.mjs
+!ai/memory-import.mjs
 !ai/context-redaction.mjs
 !ai/context-prompt.mjs
 !ai/walkthrough.mjs

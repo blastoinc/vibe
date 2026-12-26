@@ -22,7 +22,7 @@
   <span class="blasto-topbar-spacer"></span>
   <nav class="blasto-topbar-nav blasto-topbar-actions" data-aria-label="ui.nav">
     <div class="app-actions">
-      <button id="context" data-copy="idea.context"></button>
+      <button id="context" aria-haspopup="dialog" aria-controls="idea-drawer" data-copy="idea.context"></button>
     </div>
   </nav>
   <div class="blasto-topbar-account"></div>
@@ -44,16 +44,114 @@
   </section>
   <section id="workspace" aria-live="polite" data-copy="idea.loading"></section>
 </main>
-<dialog id="idea-drawer">
-  <div class="row"><h2 data-copy="idea.context"></h2><button id="close" data-copy="idea.close"></button></div>
-  <label><input type="checkbox" id="auto"> <span data-copy="idea.auto"></span></label>
-  <p data-copy="idea.saved"></p>
-  <form id="add">
-    <select data-aria-label="idea.category"></select>
-    <textarea required data-placeholder="idea.remember" data-aria-label="idea.newContext"></textarea>
-    <button class="primary" data-copy="idea.add"></button>
+<dialog id="idea-drawer" aria-labelledby="memory-title" aria-describedby="memory-subtitle">
+  <div class="row"><h2 id="memory-title" data-copy="idea.context"></h2><button id="close" data-copy="idea.close"></button></div>
+  <p id="memory-status" class="form-status" role="status" aria-live="polite"></p>
+  <div id="memory-body" hidden>
+    <p id="memory-subtitle"></p>
+    <div id="memory-tabs" class="row" role="group" data-aria-label="idea.context" hidden>
+      <button id="personal" aria-pressed="true" data-copy="idea.personal"></button>
+      <button id="company" aria-pressed="false" data-copy="idea.company"></button>
+    </div>
+    <p id="memory-readonly" hidden data-copy="idea.adminOnly"></p>
+    <label id="personal-auto" class="check"><input type="checkbox" role="switch" id="auto"> <span data-copy="idea.auto"></span></label>
+    <form id="add">
+      <input type="text" required autocomplete="off" data-placeholder="idea.remember" data-aria-label="idea.newContext">
+      <button class="primary" data-copy="idea.add"></button>
+    </form>
+    <div id="quick-search"></div>
+    <div id="simple-list"><section id="entries" data-aria-label="idea.saved"></section></div>
+    <div id="memory-actions" class="row">
+      <button id="import" data-copy="idea.import"></button>
+      <button id="clear" class="btn btn-danger"></button>
+    </div>
+    <details id="advanced">
+      <summary data-copy="idea.advanced"></summary>
+      <div id="filters">
+        <input id="memory-search" type="search" data-placeholder="idea.search" data-aria-label="idea.search">
+        <div class="row">
+          <select id="category" data-aria-label="idea.category"></select>
+          <select id="source" data-aria-label="idea.source"></select>
+        </div>
+        <label class="check"><input type="checkbox" id="group"> <span data-copy="idea.group"></span></label>
+        <label class="check"><input type="checkbox" id="forgotten"> <span data-copy="idea.showForgotten"></span></label>
+      </div>
+      <div id="advanced-list"></div>
+      <section id="company-settings" hidden>
+        <label class="check"><input type="checkbox" role="switch" id="company-auto"> <span data-copy="idea.companyAuto"></span></label>
+        <p data-copy="idea.requiredHint"></p>
+        <h3 data-copy="idea.suggested"></h3>
+        <div id="suggestions"></div>
+      </section>
+      <section id="export-settings">
+        <h3 data-copy="idea.exportMemory"></h3>
+        <select id="export-scope" data-aria-label="idea.exportScope">
+          <option value="user" data-copy="idea.personal"></option>
+          <option value="global" data-copy="idea.company"></option>
+          <option value="all" data-copy="idea.all"></option>
+        </select>
+        <label class="check"><input id="export-forgotten" type="checkbox"> <span data-copy="idea.exportForgotten"></span></label>
+        <div class="row">
+          <button id="export-json" data-copy="idea.exportJson"></button>
+          <button id="export-markdown" data-copy="idea.export"></button>
+        </div>
+      </section>
+      <section id="sync-settings">
+        <h3 data-copy="idea.sync"></h3>
+        <form id="peers" autocomplete="off">
+          <div id="peer-fields"></div>
+          <button data-copy="idea.savePeers"></button>
+        </form>
+        <button id="sync" data-copy="idea.syncNow"></button>
+        <p id="peer-status" role="status"></p>
+      </section>
+    </details>
+  </div>
+</dialog>
+<dialog id="memory-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+  <h2 id="confirm-title"></h2>
+  <p id="confirm-message"></p>
+  <label class="check" id="stop-learning"><input type="checkbox" id="disable-auto"> <span data-copy="idea.disableAuto"></span></label>
+  <div class="actions">
+    <button id="cancel-confirm" autofocus data-copy="idea.cancel"></button>
+    <button id="confirm" class="btn btn-danger-confirm"></button>
+  </div>
+</dialog>
+<dialog id="memory-import" aria-labelledby="import-title">
+  <h2 id="import-title" data-copy="idea.importMemory"></h2>
+  <p id="import-status" class="form-status" role="status" aria-live="polite"></p>
+  <form id="import-form">
+    <div id="import-input">
+      <label id="import-target-label"><span data-copy="idea.importTarget"></span>
+        <select id="import-target">
+          <option value="user" data-copy="idea.personal"></option>
+          <option value="global" data-copy="idea.company"></option>
+        </select>
+      </label>
+      <label><span data-copy="idea.importSource"></span>
+        <select id="import-source" aria-describedby="source-hint">
+          <option value="auto" data-copy="idea.autoDetect"></option>
+          <option value="chatgpt" data-copy="idea.chatgpt"></option>
+          <option value="claude" data-copy="idea.claude"></option>
+          <option value="cursor" data-copy="idea.cursor"></option>
+          <option value="blasto" data-copy="idea.blastoExport"></option>
+          <option value="generic" data-copy="idea.other"></option>
+        </select>
+      </label>
+      <p id="source-hint"></p>
+      <label id="drop-zone"><span data-copy="idea.chooseFile"></span>
+        <input type="file" id="import-file" accept=".zip,.json,.md,.txt,.cursorrules,.mdc">
+      </label>
+      <textarea id="import-text" autocomplete="off" data-aria-label="idea.paste" data-placeholder="idea.paste"></textarea>
+    </div>
+    <p id="import-destination"></p>
+    <p id="import-counts"></p>
+    <div id="import-items"></div>
+    <div class="actions">
+      <button type="button" id="cancel-import" data-copy="idea.cancel"></button>
+      <button id="import-submit" class="primary" data-copy="idea.preview"></button>
+    </div>
   </form>
-  <section id="entries"></section>
 </dialog>
 <script src="interview.js"></script>
 <script src="worksheet.js"></script>
