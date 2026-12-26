@@ -100,6 +100,18 @@ test("evidence keeps its types and refuses what does not fit", () => {
   assert.equal(catalog("accountPolicy"), catalog("accountPolicy"));
 });
 
+test("only work on a saved record moves its activity date", () => {
+  const saved = { known: true, saved: true, dated: true };
+  const dates = value => Object.values(verdict("recordDates", value));
+  assert.deepEqual(dates({}), ["now", "now"]);
+  assert.deepEqual(dates({ known: false, saved: false, dated: false, changed: ["status"] }), ["now", "now"]);
+  assert.deepEqual(dates({ ...saved, changed: ["status"] }), ["created_at", "now"]);
+  assert.deepEqual(dates({ ...saved, changed: ["attachments", "resolved", "lease_expires_at"] }), ["created_at", "updated_at"]);
+  assert.deepEqual(dates({ ...saved, dated: false, changed: ["resolved"] }), ["created_at", "imported_at"]);
+  // What the bridge cannot send in full counts as activity.
+  assert.deepEqual(dates({ ...saved, changed: Array(513).fill("resolved") }), ["created_at", "now"]);
+});
+
 test("project roles hold across batches", () => {
   const projects = Array.from({ length: 1201 }, (_, index) => ({ owner_user_id: index % 2 ? "ann" : "bob", workspace_id: "w",
     shares: index % 3 ? [] : [{ user_id: "ann", role: "viewer" }], archived_at: index % 5 ? null : "2026-01-01" }));

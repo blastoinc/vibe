@@ -10,7 +10,7 @@ export const helpCapabilities = { in_app_docs: true, help_assistant: true };
 export const helpAssets = new Map([
   ...uiAssets,
   ["trust.mjs", "text/javascript"], ["trust.css", "text/css"], ["datetime.mjs", "text/javascript"],
-  ["help.mjs", "text/javascript"], ["help.css", "text/css"],
+  ["help.mjs", "text/javascript"], ["help.css", "text/css"], ["markdown.mjs", "text/javascript"],
   ["i18n.mjs", "text/javascript"], ["languages.mjs", "text/javascript"],
   ["auth-alert.mjs", "text/javascript"],
   ["locales/en.json", "application/json"], ["locales/es.json", "application/json"],

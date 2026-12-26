@@ -4,6 +4,7 @@ import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
 import { activitySteps, patchFiles } from "./activity.mjs";
+import { markdown } from "./markdown.mjs";
 import { enhanceRepoInput, mountRepoPickers } from "./repo-picker.mjs";
 
 const { copy, lang } = localizePage();
@@ -204,7 +205,7 @@ function showRepos(repos) {
       repositoryStatus();
     },
   });
-  repoPicker.setRepos(names.filter(Boolean));
+  repoPicker.setRepos(current?.repos ?? []);
   const saved = stored("repo." + project);
   repoPicker.value = names.includes(saved) ? saved : current?.primary_repo ?? "";
   repositoryStatus();
@@ -244,14 +245,14 @@ async function loadGitHub() {
   select.hidden = accounts.length < 2;
   if (accounts.length) await loadRepos();
 }
+// The picker may have asked before the account was known, so it asks again.
 async function loadRepos() {
-  if (current?.repos.length) return;
-  const repos = await api("github/repos?" + githubQuery());
-  showRepos(repos.map(item => item.full_name));
+  if (!$("repo").repoPicker) showRepos(current?.repos ?? []);
+  const names = await $("repo").repoPicker.reload();
+  if (names && !current?.repos.length) showRepos(names);
 }
 $("githubAccount").onchange = event => run(event.target, async () => {
   remember("github." + project, $("githubAccount").value);
-  await $("repo").repoPicker?.reload();
   await loadRepos();
 });
 
@@ -440,8 +441,23 @@ let view = "ready", shown = [], listed = "", noticeTimer, inspected, filter = "a
 const checked = new Map();
 const activeStatus = status => ["running", "waiting", "paused", "blocked"].includes(status);
 const doneStatus = status => ["completed", "validated", "merged", "closed", "pushed"].includes(status);
-const groupOf = job => job.status === "needs_human" ? "input" : job.review && reviewView(job) === "ready" ? "review"
-  : doneStatus(job.status) ? "done" : "active";
+const sorts = ["recent", "created", "oldest", "name"];
+let sort = sorts.includes(stored("sort")) ? stored("sort") : "recent";
+$("sort").value = sort;
+$("sort").onchange = event => {
+  sort = event.target.value;
+  remember("sort", sort);
+  run(event.target, renderJobs);
+};
+function sortJobs(jobs, order) {
+  const created = job => Date.parse(job.created_at) || 0, active = job => Date.parse(job.updated_at) || created(job);
+  // Core lists new jobs last, which decides between equal or missing dates.
+  const latest = [...jobs].reverse();
+  if (order === "name") return [...jobs].sort((a, b) => titleOf(a).localeCompare(titleOf(b), lang, { sensitivity: "base", numeric: true }));
+  if (order === "oldest") return [...jobs].sort((a, b) => created(a) - created(b));
+  if (order === "created") return latest.sort((a, b) => created(b) - created(a));
+  return latest.sort((a, b) => active(b) - active(a));
+}
 
 function renderJobs() {
   const query = $("search").value.trim().toLowerCase(), previous = shown.findIndex(job => job.task_id === selected);
@@ -451,6 +467,7 @@ function renderJobs() {
     && (page !== "input" || job.status === "needs_human") && matches(job, query)
     && (filter === "all" || filter === "input" || filter === "review" || (filter === "active" && activeStatus(job.status))
       || (filter === "done" && doneStatus(job.status))));
+  shown = sortJobs(shown, sort);
   const fleet = new Map(state.jobs.filter(job => job.id).map(job => [job.id, job]));
   $("taskIds").replaceChildren(...Array.from(fleet, ([id, job]) => option((job.title || job.prompt).slice(0, 60), id)));
   const rows = shown.map(job => {
@@ -465,15 +482,7 @@ function renderJobs() {
     listed = key;
     if (!rows.length) $("jobs").textContent = reviewing ? c(query || $("folder").value || $("label").value ? "no_matching_work" : "empty." + view)
       : c(showArchived ? "no_archived" : minimal ? "no_sessions" : "no_jobs_here_yet");
-    else if (!reviewing && filter === "all") {
-      const groups = [["active", "coding.group_active"], ["input", "coding.group_input"], ["review", "coding.group_review"], ["done", "coding.group_done"]];
-      $("jobs").replaceChildren(...groups.flatMap(([name, label]) => {
-        const items = shown.filter(job => groupOf(job) === name);
-        if (!items.length) return [];
-        const heading = node("div", { className: "grp" }, copy(label), node("b", {}, number(items.length)));
-        return [heading, ...items.map(job => jobRow(rows.find(row => row.id === job.task_id)))];
-      }));
-    } else $("jobs").replaceChildren(...rows.map(jobRow));
+    else $("jobs").replaceChildren(...rows.map(jobRow));
   }
   if (!shown.some(job => job.task_id === selected)) {
     selected = drafting || !chatPages.includes(page) ? "" : shown[Math.min(Math.max(0, previous), shown.length - 1)]?.task_id ?? "";
@@ -615,7 +624,7 @@ async function inspect() {
     shownJob.asked = asked;
     const input = minimal ? $("spec") : $("answer").querySelector("input");
     if (!minimal) input.value = "";
-    $("question").textContent = [question.question, question.context].filter(Boolean).join("\n");
+    $("question").replaceChildren(markdown([question.question, question.context].filter(Boolean).join("\n\n")));
     $("options").replaceChildren(...(question.options ?? []).map(value => button(value, async () => { input.value = value; input.focus(); updateComposer(); })));
   }
   updateComposer();
@@ -628,7 +637,7 @@ function showHistory(job) {
   shownJob.history = text;
   $("history").replaceChildren(...turns.map(turn => node("section", { className: "turn" },
     ...turn.messages.map(message => node("p", { className: "you" }, message)),
-    node("div", { className: "activity" }, ...activityParts(turn, false, Infinity), turn.question && node("p", { className: "message" }, turn.question)),
+    node("div", { className: "activity" }, ...activityParts(turn, false, Infinity), turn.question && node("div", { className: "message" }, markdown(turn.question))),
     node("div", { className: "output" }, ...reportParts(turn), ...[patchFiles(turn.patch)].filter(files => files.length).map(files => diffCard(files))),
     turn.status === "finished" ? null : node("p", { className: "ended" }, c(turn.status === "interrupted" ? "interrupted" : "status.stopped")),
     turn.status === "finished" && turn.trimmed ? button(c("open_full_output"), () => select(turn.task_id)) : null)));
@@ -654,7 +663,7 @@ function showActivity(job) {
   $("activity").replaceChildren(...activityParts(job, $("activity").querySelector("details")?.open ?? false));
 }
 function activityParts(job, open, limit) {
-  const steps = activitySteps(job, limit).map(({ step, text, current }) => text ? node("p", { className: "message" }, text) :
+  const steps = activitySteps(job, limit).map(({ step, text, current }) => text ? node("div", { className: "message" }, markdown(text)) :
     node("p", { className: current ? "good" : "step" }, c("activity." + step + (current || step === "writing" ? "" : "_done"))));
   const raw = (job.events ?? []).map(event => [event.summary, event.data && JSON.stringify(event.data, null, 2)].filter(Boolean).join("\n"))
     .filter(Boolean).map(text => node("pre", {}, text));
@@ -676,10 +685,7 @@ function diffCard(files, opened) {
 }
 const total = files => ({ added: files.reduce((sum, file) => sum + file.added, 0), removed: files.reduce((sum, file) => sum + file.removed, 0) });
 function reportParts(job) {
-  const parts = [];
-  for (const line of job.report?.split("\n") ?? []) {
-    parts.push(node(/^#/.test(line) ? "h3" : /^[-*] /.test(line) ? "li" : "p", {}, line.replace(/^(#+|[-*]) /, "")));
-  }
+  const parts = job.report ? [markdown(job.report)] : [];
   if (job.tasks) parts.push(node("h3", {}, c("plan")), node("pre", {}, typeof job.tasks === "string" ? job.tasks : JSON.stringify(job.tasks, null, 2)));
   return parts;
 }

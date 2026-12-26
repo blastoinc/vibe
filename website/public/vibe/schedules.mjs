@@ -2,6 +2,7 @@ import { action, trackForm } from "./ui.mjs";
 import { t, showSuspension, translatedValue } from "./i18n.mjs";
 import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
+import { markdown } from "./markdown.mjs";
 import { enhanceRepoInput } from "./repo-picker.mjs";
 
 function node(tag, ...items) {
@@ -135,7 +136,7 @@ export function mountSchedules(host, project, api, lang) {
     }
     if (run.job_id) item.append(node("small", label("job", { id: run.job_id })));
     if (run.findings) {
-      const report = node("details", node("summary", label("findings")), node("p", run.findings));
+      const report = node("details", node("summary", label("findings")), markdown(run.findings));
       report.open = latest;
       item.append(report);
     }

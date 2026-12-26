@@ -6,7 +6,7 @@
   "intl_locales": { "en": "en-US", "es": "es-ES" },
   "invariants": [
     "Localize the workspace, walkthrough steps and navigation, Appearance theme segments, action feedback and all Blasto UI string overrides in both catalogs.",
-    "Keep the switcher_ keys aligned with app-switcher-v1 in en and formal es. Preserve canonical product names and localize menu, descriptions, quick jump, search and accessibility labels.",
+    "Keep the switcher_ keys aligned with app-switcher-v1 in en and formal es, except switcher_desc_core, which is Settings and connections and Configuración y conexiones. Preserve canonical product names and localize menu, descriptions, quick jump, search and accessibility labels.",
     "Localize Trust & Guardrails errors by code, risk tiers, thresholds, metrics and controls. Preserve opaque IDs and redact previews. Format UTC instants and numbers in the user locale.",
     "Localize all user-facing copy. No hardcoded UI copy.",
     "Use plain, formal Latin American Spanish (usted) in all Spanish copy, including help guides and fallbacks. Do not use em dashes.",

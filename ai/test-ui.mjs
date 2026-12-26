@@ -368,6 +368,7 @@ test("coding messages show readable prose and hide JSON, code and logs", () => {
     "2026-12-24T10:00:00Z start\n2026-12-24T10:00:01Z stop", "src/a.js:12:3: error TS1005", "diff --git a/a.js b/a.js\n@@ -1 +1 @@"])
     assert.equal(messageText(text), "", String(text));
   assert.equal(messageText("I updated the login form and its tests:\n```js\nlet a;\n```"), "I updated the login form and its tests:");
+  assert.equal(messageText("[Docs](https://blasto.dev) are ready.\n[API](/api) too."), "[Docs](https://blasto.dev) are ready.\n[API](/api) too.");
   assert.equal(messageText("a".repeat(300)), "a".repeat(300));
   assert.equal(messageText("😀".repeat(400)), "😀".repeat(299) + "…");
 });
@@ -379,7 +380,7 @@ test("Live activity keeps raw commands, payloads and errors in one closed toggle
   for (const lang of ["en", "es"]) {
     let shown = [];
     const activity = { querySelector: tag => shown.find(item => item.tag === tag), replaceChildren(...items) { shown = items; } };
-    const show = runInNewContext(source + "\nshowActivity", { activitySteps, node, $: () => activity, c: key => t("coding." + key, lang) });
+    const show = runInNewContext(source + "\nshowActivity", { activitySteps, node, markdown: text => text, $: () => activity, c: key => t("coding." + key, lang) });
     const job = { status: "running", error: "SECRET stack", events: [
       { type: "thinking", summary: "SECRET thought" },
       { type: "tool_call", summary: "SECRET", data: { name: "Read", input: { file_path: "/SECRET.js" } } },
@@ -486,6 +487,9 @@ test("the focused UI hides the extra controls and one stored choice shows them a
   assert.doesNotMatch(css, /\[data-vibe-minimal\][^{]*#app-switcher/);
   assert.match(read("blasto-ui.css"), /\.blasto-app-switcher-btn \{[^}]*width: 44px; height: 44px/);
   assert.equal(t("switcher_aria_label", "en"), "Switch Blasto app");
+  assert.match(read("blasto-ui.js"), /APP_SWITCHER_ORDER = \["command-center", "core", "vibe", "pulse", "bots", "admin"\]/);
+  assert.equal(t("switcher_desc_core", "en"), "Settings and connections");
+  assert.equal(t("switcher_desc_core", "es"), "Configuración y conexiones");
   for (const file of pages) assert.match(read(file + ".html"), /<html data-module="vibe" data-vibe-minimal lang="en"[ >]/, file);
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const using = getItem => Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem } });
@@ -508,7 +512,7 @@ test("the focused UI hides the extra controls and one stored choice shows them a
   const tag = id => html.match(new RegExp(`<[^>]*\\sid="${id}"[^>]*>`))?.[0];
   for (const id of ["search", "filters", "counts", "tabs", "kind", "workType", "dependsOn", "repoStatus", "append", "meta", "queueStatus"])
     assert.match(tag(id), /\sdata-extra\b/, id);
-  for (const id of ["railToggle", "projects", "newTask", "newSession", "archivedToggle", "jobs", "account", "spec", "repo", "workPick", "send", "stop", "changes", "prLink", "modelRoute"])
+  for (const id of ["railToggle", "projects", "newTask", "newSession", "archivedToggle", "sort", "jobs", "account", "spec", "repo", "workPick", "send", "stop", "changes", "prLink", "modelRoute"])
     assert.doesNotMatch(tag(id), /\sdata-extra\b/, id);
   assert.match(tag("pauseAll"), /\sdata-extra\b/);
   // Every element the script looks up is still on the page.
@@ -596,7 +600,7 @@ test("a session shows earlier turns, what an interrupted turn had shown and its 
     const nodes = {}, calls = [];
     const $ = id => nodes[id] ??= { replaceChildren(...items) { this.items = items; } };
     const c = key => t("coding." + key, lang);
-    const context = { $, node, c, activitySteps, patchFiles, shownJob: {}, Infinity, badge: label => node("span", {}, label),
+    const context = { $, node, c, activitySteps, patchFiles, markdown: text => text, shownJob: {}, Infinity, badge: label => node("span", {}, label),
       diffCard: files => node("section", {}, ...files.map(file => file.name)), select() {}, refresh: async () => {},
       button: (label, task) => ({ ...node("button", {}, label), task }), steering: task => task(),
       api: async (path, body, method = "POST") => { calls.push(method + " " + path); } };
@@ -781,7 +785,7 @@ test("New session leaves a filtered view so the accepted task stays selected", a
       showArchived: false, blocked: new Set(),
       state: { jobs: old }, chatPages: ["work", "input", "review"], checked: new Map(), document: { body: { dataset: {} } }, all: () => [],
       CSS: { escape: String }, matches: () => true, reviewList: () => context.state.jobs.filter(item => item.review), titleOf: item => item.task_id,
-      groupOf: () => "active", node: nothing, copy: nothing, number: String, option: nothing, c: String, join: nothing, statusText: nothing,
+      sortJobs: jobs => jobs, sort: "recent", node: nothing, copy: nothing, number: String, option: nothing, c: String, join: nothing, statusText: nothing,
       routeText: nothing, kindText: nothing, jobRow: nothing, inspect: nothing, selectionChanged: nothing, closeDrawer: nothing,
       refresh: nothing, run: (control, task) => task() };
     runInNewContext(source, context);
@@ -797,6 +801,68 @@ test("New session leaves a filtered view so the accepted task stays selected", a
     assert.equal(context.selected, "queued", page + " " + filter);
     assert.ok(context.shown.some(item => item.task_id === "queued"));
   }
+});
+
+test("sessions sort four ways, start with the latest activity and keep the choice", () => {
+  const js = read("coding.js"), html = read("coding.html");
+  const source = js.match(/const sorts = [\s\S]*?\nfunction sortJobs[\s\S]*?\n\}\n/)[0] +
+    js.match(/const titleOf = .*\n/)[0] + js.match(/const stored = .*\nconst remember = .*\n/)[0];
+  const jobs = [
+    { task_id: "1", title: "banana", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-09T00:00:00Z" },
+    { task_id: "2", title: "Cherry", created_at: "2026-01-03T00:00:00Z", updated_at: null },
+    { task_id: "3", prompt: "Apple\nsecond line", created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
+    // Without dates, the later job in the list is the newer one.
+    { task_id: "4", title: "date 10" },
+    { task_id: "5", title: "Date 9" },
+  ];
+  const store = {};
+  const page = (localStorage = { getItem: key => store[key] ?? null, setItem: (key, value) => { store[key] = value; } }) => {
+    const select = {}, context = { $: id => { assert.equal(id, "sort"); return select; }, lang: "es", localStorage, renderJobs() { context.draws++; }, draws: 0,
+      run: (control, task) => task() };
+    // One script, so that the page's constants are ready before its functions run.
+    runInNewContext(source.replace(/^([\s\S]*?)(const titleOf[\s\S]*)$/, "$2$1") + "\nglobalThis.order = () => sort; globalThis.sorted = sortJobs;", context);
+    return { select, context, ids: order => context.sorted(jobs, order ?? context.order()).map(job => job.task_id).join("") };
+  };
+  const first = page();
+  assert.equal(first.select.value, "recent");
+  assert.equal(first.ids(), "13254");
+  assert.equal(first.ids("created"), "23154");
+  assert.equal(first.ids("oldest"), "45132");
+  assert.equal(first.ids("name"), "31254");
+  assert.equal(jobs.map(job => job.task_id).join(""), "12345", "sorting leaves the loaded list alone");
+  for (const order of ["created", "oldest", "name", "recent"]) {
+    const opened = page();
+    opened.select.onchange({ target: { value: order } });
+    assert.equal(opened.context.draws, 1);
+    assert.equal(store["vibe.coding.sort"], order);
+    const next = page();
+    assert.deepEqual([next.select.value, next.context.order()], [order, order]);
+  }
+  store["vibe.coding.sort"] = "other";
+  assert.equal(page().select.value, "recent");
+  const blocked = () => { throw Error("Storage disabled"); };
+  const offline = page({ getItem: blocked, setItem: blocked });
+  offline.select.onchange({ target: { value: "name" } });
+  assert.equal(offline.context.order(), "name");
+
+  assert.match(js, /shown = sortJobs\(shown, sort\);/);
+  const options = [...html.match(/<select id="sort"[\s\S]*?<\/select>/)[0].matchAll(/<option value="(\w+)" data-copy="([\w.]+)">/g)];
+  assert.deepEqual(options.map(([, value]) => value), ["recent", "created", "oldest", "name"]);
+  assert.deepEqual(options.map(([, , key]) => t(key, "en")), ["Recently active", "Newest created", "Oldest first", "A-Z"]);
+  assert.deepEqual(options.map(([, , key]) => t(key, "es")), ["Actividad reciente", "Creadas más recientemente", "Más antiguas primero", "A-Z"]);
+});
+
+test("every place that shows assistant text formats it, and typed text stays as typed", () => {
+  const js = read("coding.js"), help = read("help.mjs"), css = read("help.css");
+  assert.match(js, /import \{ markdown \} from "\.\/markdown\.mjs";/);
+  for (const call of ["markdown(text)", "markdown(turn.question)", "markdown(job.report)", "markdown([question.question, question.context]"])
+    assert.ok(js.includes(call), call);
+  assert.match(js, /node\("p", \{ className: "you" \}, message\)/);
+  assert.match(help, /message\.role === "assistant" \? markdown\(message\.content\) : element\("p", message\.content\)/);
+  assert.match(read("schedules.mjs"), /markdown\(run\.findings\)/);
+  assert.match(css, /\.blasto-md \.scroll \{[^}]*overflow-x: auto/);
+  for (const page of ["index.html", "settings.html", "setup.html", "coding.html"]) assert.match(read(page), /help\.css/, page);
+  assert.doesNotMatch(read("markdown.mjs"), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });
 
 test("Vibe pages, styles and copy contain no long dashes", () => {

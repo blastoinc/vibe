@@ -47,6 +47,11 @@ function node(tag, props = {}, ...children) {
   return item;
 }
 
+// Core answers 403 without a reason of its own when the account has no GitHub connection.
+export function notConnected(error) {
+  return ["github_not_connected", "forbidden"].includes(error?.code) || error?.status === 403 && !error.code;
+}
+
 function splitNames(value) {
   return String(value || "").split(",").map(item => item.trim()).filter(Boolean);
 }
@@ -60,7 +65,7 @@ async function coding(path, body) {
     body: body && JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(Error(data.error || label("createFailed")), { data, status: response.status });
+  if (!response.ok) throw Object.assign(Error(data.error || label("createFailed")), { data, status: response.status, code: data.code });
   return data;
 }
 
@@ -107,6 +112,8 @@ export function enhanceRepoInput(input, options = {}) {
   hidden.after(host);
 
   let repos = [];
+  let given = [];
+  let loads = 0;
   let selected = [];
   let connected = false;
   let open = false;
@@ -238,7 +245,20 @@ export function enhanceRepoInput(input, options = {}) {
     name.focus();
   }
 
-  function useManual(message) {
+  // Also brings the list back after a failed load.
+  function useList() {
+    const typing = document.activeElement === manual || status.contains(document.activeElement);
+    connected = true;
+    status.replaceChildren();
+    manual.hidden = !asUrl;
+    if (!field.hidden) return;
+    field.hidden = false;
+    manual.required = false;
+    renderChips();
+    if (typing) field.focus();
+  }
+
+  function useManual(error) {
     connected = false;
     field.hidden = true;
     list.hidden = true;
@@ -246,7 +266,10 @@ export function enhanceRepoInput(input, options = {}) {
     manual.hidden = false;
     manual.required = hidden.required;
     manual.value = multiple ? selected.map(valueOf).join(", ") : (selected[0] ? valueOf(selected[0]) : hidden.value);
-    status.textContent = message || label("unavailable");
+    if (notConnected(error)) return status.replaceChildren(label("unavailable"));
+    const retry = node("button", { type: "button" }, t("ui.retry", lang()));
+    retry.onclick = () => api.reload();
+    status.replaceChildren(label("loadFailed"), " ", retry);
   }
 
   manual.oninput = () => {
@@ -273,18 +296,28 @@ export function enhanceRepoInput(input, options = {}) {
     if (open && !host.contains(event.target)) close();
   });
 
+  // Resolves to the repository names, or to nothing after a failure. Only the latest load counts.
   async function load() {
+    const request = ++loads;
     try {
       const query = new URLSearchParams({ project: project() });
       if (accountId()) query.set("account_id", accountId());
-      repos = listedRepos(await coding("github/repos?" + query));
-      connected = true;
-      status.textContent = "";
-      field.hidden = false;
-      manual.hidden = !asUrl;
-    } catch {
-      useManual();
+      const found = listedRepos(await coding("github/repos?" + query));
+      if (request !== loads) return;
+      repos = found;
+      addGiven();
+      useList();
+      return found.map(item => item.full_name);
+    } catch (error) {
+      if (request !== loads) return;
+      if (given.length) useList();
+      else useManual(error);
     }
+  }
+
+  function addGiven() {
+    const extra = given.map(full_name => ({ full_name, private: repos.find(item => item.full_name === full_name)?.private }));
+    repos = [...extra, ...repos.filter(item => !given.includes(item.full_name))];
   }
 
   const api = {
@@ -296,9 +329,9 @@ export function enhanceRepoInput(input, options = {}) {
       if (!connected) manual.value = hidden.value;
     },
     setRepos(names) {
-      const extra = names.filter(Boolean).map(full_name => ({ full_name, private: repos.find(item => item.full_name === full_name)?.private }));
-      const seen = new Set(extra.map(item => item.full_name));
-      repos = [...extra, ...repos.filter(item => !seen.has(item.full_name))];
+      given = names.filter(Boolean);
+      addGiven();
+      if (given.length) useList();
     },
     reload: load,
     configure(next = {}) { Object.assign(config, next); },

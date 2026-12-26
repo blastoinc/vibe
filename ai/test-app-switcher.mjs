@@ -184,11 +184,13 @@ test("browser fallbacks list all six apps for the page's environment", () => {
   assert.deepEqual(some.map(app => app.web_url), [development[1], development[2], instance_urls.bots]);
 });
 
-test("app descriptions match the shared Blasto UI in both languages", () => {
+test("app descriptions match the shared Blasto UI in both languages, except Vibe's own text for Core", () => {
+  const core = { en: "Settings and connections", es: "Configuración y conexiones" };
   for (const lang of ["en", "es"]) {
     for (const app of globalThis.BlastoUI.getDefaultApps({ hostname: "vibe.blasto.dev", lang })) {
-      assert.equal(describe(app, lang).description, app.description);
-      assert.deepEqual(describe(app, lang).descriptions, { ...app.descriptions });
+      const expected = app.id === "core" ? core : { ...app.descriptions };
+      assert.equal(describe(app, lang).description, expected[lang]);
+      assert.deepEqual(describe(app, lang).descriptions, expected);
     }
   }
 });
@@ -318,6 +320,9 @@ test("the menu opens, moves with the keyboard, marks Vibe and follows links", as
   assert.equal(menu.hidden, true);
   assert.equal(document.activeElement, trigger);
   const rows = menu.querySelectorAll(".blasto-app-item");
+  assert.equal(rows[1].querySelector("img").src, "/vibe/repo-icons/core.svg");
+  assert.equal(rows[1].querySelector(".blasto-app-item-name").textContent, "Blasto Core");
+  assert.equal(rows[1].querySelector(".blasto-app-item-desc").textContent, "Configuración y conexiones");
   assert.equal(rows[2].querySelector("img").src, "/vibe/repo-icons/vibe.svg");
   trigger.click();
   rows[2].click();

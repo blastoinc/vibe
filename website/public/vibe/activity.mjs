@@ -62,12 +62,12 @@ export function activityStep(event) {
   return /^(?:assistant|message|text|reply|response)|_(?:message|text|reply)$/.test(type) ? "writing" : "working";
 }
 
-const codeLine = /^(?:[{}[\]<]|\$ |\/\/|@@|diff --git|(?:---|\+\+\+) \S|at \S+ ?\(|(?:const|let|var) [\w${[, }\]]+=|(?:async )?function\b.*\(|import .*["']|def \w+\(|\[?\d{4}-\d\d-\d\d[T ]\d|(?:ERROR|WARN|INFO|DEBUG)\b|(?:\w+: )?\S+:\d+(?::\d+)?:)|[;{}]$|=>/;
+const codeLine = /^(?:[{}\]<]|\[(?![^\]\n]+\]\()|\$ |\/\/|@@|diff --git|(?:---|\+\+\+) \S|at \S+ ?\(|(?:const|let|var) [\w${[, }\]]+=|(?:async )?function\b.*\(|import .*["']|def \w+\(|\[?\d{4}-\d\d-\d\d[T ]\d|(?:ERROR|WARN|INFO|DEBUG)\b|(?:\w+: )?\S+:\d+(?::\d+)?:)|[;{}]$|=>/;
 
 // The AI's own progress note, trimmed for the feed. Empty when it is JSON, code or a log.
 export function messageText(summary, limit = 300) {
   const text = String(summary ?? "").trim();
-  if (/^[{[]/.test(text)) return "";
+  if (/^(?:\{|\[(?![^\]\n]+\]\())/.test(text)) return "";
   const prose = text.replace(/```[\s\S]*?(?:```|$)/g, "").split("\n")
     .filter(line => !codeLine.test(line.trim().replace(/`[^`]*`/g, "code"))).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   if (prose.length * 2 < text.length) return "";
