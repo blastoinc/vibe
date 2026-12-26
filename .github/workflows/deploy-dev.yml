@@ -1,0 +1,34 @@
+name: Deploy to dev
+# Started by hand. Releases the commit at the top of main after its checks pass.
+# Never run "wrangler deploy" here. It would drop the live databases, sign-in settings and service links.
+on:
+  workflow_dispatch:
+    inputs:
+      config_reviewed:
+        description: I applied the changed Worker configuration and migrations by hand
+        type: boolean
+        default: false
+      version_id:
+        description: To undo a release, paste the version ID to restore. Leave empty to deploy.
+        type: string
+permissions:
+  actions: read
+  checks: read
+  contents: read
+concurrency: deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: dev
+      url: https://vibe.dev.blasto.dev
+    steps:
+      # Needs access to the private admin repository. See docs/DEPLOY.md there.
+      - uses: blastoinc/admin/.github/actions/deploy-worker@main
+        with:
+          service: vibe
+          target: dev
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          config-reviewed: ${{ inputs.config_reviewed }}
+          version-id: ${{ inputs.version_id }}
