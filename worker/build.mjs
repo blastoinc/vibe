@@ -35,8 +35,7 @@ const writeBundle = async (name, code) =>
   writeFileSync(join(W, name), await minify(code, { platform: "node", format: "esm" }));
 
 let vibe = await bundle("ai/vibe-server.mjs");
-vibe = vibe.replace(/readFileSync\(new URL\("\.\.\/website\/public" \+ url\.pathname, import\.meta\.url\)\)/g,
-  'readFileSync("/blasto-assets" + url.pathname)');
+vibe = vibe.replace(/new URL\("\.\.\/website\/public" \+ (path\d*), import\.meta\.url\)/g, '"/blasto-assets" + $1');
 await writeBundle("vibe-bundle.mjs", vibe);
 
 let acct = await bundle("ai/server.mjs");

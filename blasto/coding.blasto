@@ -379,9 +379,16 @@ export function coreRoute(input: string): string {
     return "{}";
 }
 
+/// A live job stream reads Core every second while the job is open. It confirms the session as often as Core sign-in does
+/// and ends before a license approval is a minute old, so the browser connects again through every check.
+export function streamPolicy(): string {
+    return `{"every":1000,"heartbeat":10000,"session":15000,"life":50000,"retry":1000,"each":6}`;
+}
+
 /// Sizes in characters or bytes, times in milliseconds. Jobs with an open status still change.
+/// scan is how long a repository scan and the model settings of a project may be reused, for at most scans entries.
 export function codingPolicy(): string {
-    return `{"body":1048576,"detail":1048576,"details":8388608,"batch":40,"retry":300000,"runs":20,"open":["waiting","running","needs_human"]}`;
+    return `{"body":1048576,"detail":1048576,"details":8388608,"batch":40,"retry":300000,"runs":20,"open":["waiting","running","needs_human"],"scan":90000,"scans":200,"stream":${streamPolicy()}}`;
 }
 
 /// New GitHub repositories stay private and initialized unless the caller sets those flags.
@@ -429,6 +436,29 @@ export function jobsListed(input: string): string {
 
 export function includeArchived(value: string): boolean {
     return value === "1" || value === "true";
+}
+
+/// One session for openingJob. active is its last activity in milliseconds.
+export interface OpeningFacts {
+    hidden: boolean;
+    active: i64;
+}
+
+/// The place of the session that the coding page opens first, or -1. Trashed and archived sessions are hidden.
+/// The latest activity wins. Core lists new sessions last, which decides between equal dates.
+export function openingJob(input: string): i64 {
+    const rows: OpeningFacts[] = JSON.parse(input);
+    let found: i64 = -1;
+    let latest: i64 = 0;
+    let index: i64 = 0;
+    for (const row of rows) {
+        if (!row.hidden && (found < 0 || row.active >= latest)) {
+            found = index;
+            latest = row.active;
+        }
+        index++;
+    }
+    return found;
 }
 
 export interface JobListedFacts {
@@ -511,6 +541,26 @@ export function jobRoute(input: string): string {
         return `{"found":false,"id":"","section":"","local":false}`;
     }
     return `{"found":true,"id":${JSON.stringify(row.id)},"section":${JSON.stringify(row.section)},"local":${archive}}`;
+}
+
+/// Reads that Vibe composes itself: everything the coding page needs to start, and one job as a live stream.
+export function pageRoute(input: string): string {
+    const m = parsed(input);
+    const none = `{"action":"","id":"","query":[]}`;
+    if (!is(m, "/method", "GET")) { return none; }
+    const path = text(m, "/path");
+    if (path === "bootstrap") { return `{"action":"bootstrap","id":"","query":["project","include_archived","job"]}`; }
+    const row: JobPath = JSON.parse(jobPath(input));
+    if (row.found && row.section === "stream") { return `{"action":"stream","id":${JSON.stringify(row.id)},"query":["project"]}`; }
+    return none;
+}
+
+/// Changes after which a stored model setting or repository scan of the account may be wrong.
+export function forgetsScans(input: string): boolean {
+    const m = parsed(input);
+    const path = text(m, "/path");
+    if (is(m, "/method", "GET")) { return false; }
+    return path === "projects" || path.startsWith("projects/") || path.startsWith("github/") || path.startsWith("nodes/");
 }
 
 /// Only inspect repositories listed by Core for this account and project.

@@ -1,0 +1,32 @@
+// Delivery rules: which static files the Worker answers by itself and how long a browser may keep a file.
+import { parsed, yes, is, text } from "./facts.blasto";
+
+/// Browser code, styles and copy below /vibe/ that hold no account data. Pages stay behind sign-in.
+export function assetNames(): string {
+    return "activity.mjs app-switcher.css app-switcher.mjs auth-alert.mjs blasto-ui.css blasto-ui.js coding.css coding.js core-home.mjs datetime.mjs " +
+        "help.css help.mjs i18n.mjs languages.mjs locales/en.json locales/es.json markdown.mjs onboarding.mjs repo-picker.css repo-picker.mjs " +
+        "schedules.mjs settings.css settings.js setup.css setup.js shared-fetch.mjs theme-head.js trust.css trust.mjs ui.css ui.mjs";
+}
+
+/// The bundled file for a public asset address, or nothing. icon says that the host lists the address as an app icon.
+/// Only a licensed deployment reaches this rule. Everything else takes the account or session route.
+export function assetRoute(input: string): string {
+    const m = parsed(input);
+    const path = text(m, "/path");
+    if (!is(m, "/method", "GET")) { return ""; }
+    if (path === "/settings.js") { return "/vibe/setup.js"; }
+    if (path === "/settings.css") { return "/vibe/setup.css"; }
+    if (yes(m, "/icon")) { return path.startsWith("/repo-icons/") ? "/vibe" + path : path; }
+    const names: string[] = assetNames().split(" ");
+    return path.startsWith("/vibe/") && names.includes(path.stripPrefix("/vibe/")) ? path : "";
+}
+
+/// The Cache-Control of a file. An address that names the current content never changes, so it stays for a year.
+/// A stale or missing version gets a short life and an ETag. Pages and everything else are never stored.
+export function assetCache(input: string): string {
+    const m = parsed(input);
+    const path = text(m, "/path");
+    const kinds = [".js", ".mjs", ".css", ".svg", ".json"];
+    if (path.startsWith("/api/") || !kinds.some(kind => path.endsWith(kind))) { return "no-store"; }
+    return yes(m, "/current") ? "public, max-age=31536000, immutable" : "public, max-age=300, stale-while-revalidate=86400";
+}

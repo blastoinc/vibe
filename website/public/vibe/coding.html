@@ -15,6 +15,17 @@
 <link rel="stylesheet" href="/vibe/repo-picker.css">
 <link rel="stylesheet" href="/vibe/app-switcher.css">
 <script type="module" src="/vibe/app-switcher.mjs"></script>
+<link rel="modulepreload" href="/vibe/coding.js">
+<link rel="modulepreload" href="/vibe/i18n.mjs">
+<link rel="modulepreload" href="/vibe/languages.mjs">
+<link rel="modulepreload" href="/vibe/datetime.mjs">
+<link rel="modulepreload" href="/vibe/shared-fetch.mjs">
+<link rel="modulepreload" href="/vibe/trust.mjs">
+<link rel="modulepreload" href="/vibe/activity.mjs">
+<link rel="modulepreload" href="/vibe/core-home.mjs">
+<link rel="modulepreload" href="/vibe/markdown.mjs">
+<link rel="modulepreload" href="/vibe/repo-picker.mjs">
+<link rel="modulepreload" href="/vibe/help.mjs">
 </head>
 <body class="coding-app">
 <header class="app-bar blasto-topbar" data-account-in-menu>
@@ -46,7 +57,7 @@
     <button type="button" id="newTask" class="rail-row"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-copy="coding.new_session"></span></button>
     <button type="button" id="archivedToggle" class="rail-row" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500h16v3H4zM6 10.500h12v8A1.500 1.500 0 0 1 16.500 20h-9A1.500 1.500 0 0 1 6 18.500z"/></svg><span data-copy="coding.archived"></span></button>
     <div class="list" id="panes">
-      <div id="jobs"></div>
+      <div id="jobs"><div class="skeleton" role="status" data-aria-label="coding.loading"><i></i><i></i><i></i></div></div>
     </div>
     <a class="rail-row account" id="account" href="/vibe/settings.html"><b id="avatar" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="9" r="3.500"/><path d="M5.500 19a6.500 6.500 0 0 1 13 0"/></svg></b><span id="accountName" data-copy="ui.settings"></span></a>
   </aside>
@@ -71,6 +82,7 @@
           <p id="state" class="step" hidden></p>
           <button type="button" id="nextTurn" data-copy="coding.next_message" hidden></button>
           <div id="pull"></div>
+          <div id="sending" class="turn" hidden></div>
           <form id="answer" hidden>
             <div id="question"></div>
             <div class="row" id="options"></div>

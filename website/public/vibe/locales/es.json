@@ -946,6 +946,7 @@
   "coding.activity.tool": "Usando una herramienta…",
   "coding.activity.tool_done": "Herramienta usada",
   "coding.activity.writing": "Escribiendo la respuesta…",
+  "coding.loading": "Cargando…",
   "coding.activity.working": "Trabajando…",
   "coding.technical_details": "Mostrar detalles técnicos",
   "coding.details_blocked": "Blasto Core Safety bloqueó los detalles de esta sesión. Vibe dejó de consultar si hay novedades.",

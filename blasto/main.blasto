@@ -17,8 +17,10 @@ import {
 import {
     scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, recordDates, jobPick, sharedPick, coreRoute, codingAccount, githubRepoCreate, JobFact,
-    jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts,
+    jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
+    pageRoute, forgetsScans,
 } from "./coding.blasto";
+import { assetRoute, assetCache } from "./delivery.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
 import {
     accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
@@ -90,6 +92,9 @@ function main(op: string, input: string): void {
     if (op === "csp") console.log(csp(input));
     if (op === "identity") console.log(identity());
     if (op === "licenseDenial") console.log(licenseDenial(input));
+    // Static files
+    if (op === "assetRoute") console.log(assetRoute(input));
+    if (op === "assetCache") console.log(assetCache(input));
     // Workspaces
     if (op === "projectLifecycle") console.log(projectLifecycleOp(input));
     if (op === "projectListed") {
@@ -130,8 +135,11 @@ function main(op: string, input: string): void {
         console.log(`${jobListed(facts.archived, facts.includeArchived)}`);
     }
     if (op === "jobsListed") console.log(jobsListed(input));
+    if (op === "openingJob") console.log(openingJob(input).toString());
     if (op === "jobPath") console.log(jobPath(input));
     if (op === "jobRoute") console.log(jobRoute(input));
+    if (op === "pageRoute") console.log(pageRoute(input));
+    if (op === "forgetsScans") console.log(`${forgetsScans(input)}`);
     if (op === "includeArchived") console.log(`${includeArchived(input)}`);
     if (op === "githubRepoCreate") console.log(githubRepoCreate(input));
     if (op === "chatPolicy") console.log(chatPolicy());
@@ -956,3 +964,38 @@ test(scanRepo(sample("repo=x/y")) === "");
 test(withSpec(sample("prompt=build|context=rules")).includes("rules") === true);
 test(withSpec(sample("spec=https://example.org|context=rules")) === "{}");
 test(worksheetRoute(sample("method=GET|path=/api/worksheets/w1|format=blastospec")) === routeStep("export", "w1"));
+test(assetRoute(sample("method=GET|path=/vibe/coding.js")) === "/vibe/coding.js");
+test(assetRoute(sample("method=GET|path=/vibe/locales/es.json")) === "/vibe/locales/es.json");
+test(assetRoute(sample("method=GET|path=/settings.js")) === "/vibe/setup.js");
+test(assetRoute(sample("method=GET|path=/settings.css")) === "/vibe/setup.css");
+test(assetRoute(sample("method=GET|path=/repo-icons/vibe.svg|icon=true")) === "/vibe/repo-icons/vibe.svg");
+test(assetRoute(sample("method=GET|path=/vibe/repo-icons/vibe.svg|icon=true")) === "/vibe/repo-icons/vibe.svg");
+test(assetRoute(sample("method=GET|path=/repo-icons/other.svg|icon=false")) === "");
+test(assetRoute(sample("method=POST|path=/vibe/coding.js")) === "");
+test(assetRoute(sample("method=GET|path=/vibe/coding.html")) === "");
+test(assetRoute(sample("method=GET|path=/vibe/")) === "");
+test(assetRoute(sample("method=GET|path=/vibe/locales/fr.json")) === "");
+test(assetRoute(sample("method=GET|path=/vibe/../api/projects")) === "");
+test(assetRoute(sample("method=GET|path=/api/coding/state")) === "");
+test(assetCache(sample("path=/vibe/ui.mjs|current=true")) === "public, max-age=31536000, immutable");
+test(assetCache(sample("path=/vibe/ui.mjs|current=false")) === "public, max-age=300, stale-while-revalidate=86400");
+test(assetCache(sample("path=/vibe/locales/en.json")) === "public, max-age=300, stale-while-revalidate=86400");
+test(assetCache(sample("path=/vibe/coding.html|current=true")) === "no-store");
+test(assetCache(sample("path=/api/coding/state.json|current=true")) === "no-store");
+test(assetCache(sample("path=/")) === "no-store");
+test(pageRoute(sample("method=GET|path=bootstrap")) === `{"action":"bootstrap","id":"","query":["project","include_archived","job"]}`);
+test(pageRoute(sample("method=GET|path=jobs/t1/stream")) === `{"action":"stream","id":"t1","query":["project"]}`);
+test(pageRoute(sample("method=POST|path=jobs/t1/stream")).includes(`"action":""`) === true);
+test(pageRoute(sample("method=POST|path=bootstrap")).includes(`"action":""`) === true);
+test(pageRoute(sample("method=GET|path=jobs/../stream")).includes(`"action":""`) === true);
+test(pageRoute(sample("method=GET|path=jobs/t1")).includes(`"action":""`) === true);
+test(forgetsScans(sample("method=PUT|path=projects/default")) === true);
+test(forgetsScans(sample("method=POST|path=projects")) === true);
+test(forgetsScans(sample("method=POST|path=github/pulls/merge")) === true);
+test(forgetsScans(sample("method=GET|path=projects")) === false);
+test(forgetsScans(sample("method=POST|path=tasks/submit")) === false);
+test(codingPolicy().includes(`"stream":{"every":1000,`) === true);
+test(openingJob("[]") === -1);
+test(openingJob(`[{"hidden":true,"active":9}]`) === -1);
+test(openingJob(`[{"hidden":false,"active":0},{"hidden":false,"active":0}]`) === 1);
+test(openingJob(`[{"hidden":false,"active":1},{"hidden":false,"active":5},{"hidden":true,"active":9},{"hidden":false,"active":3}]`) === 1);
