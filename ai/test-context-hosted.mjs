@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { catalog } from "../blasto/facts.mjs";
 import { accounts, digest } from "./accounts.mjs";
 import { createVibeServer } from "./vibe-server.mjs";
 
@@ -35,6 +36,14 @@ async function workspace(t, file, options = {}) {
     return result;
   }
   return Object.assign(call, { origin, drain: () => Promise.all(pending.splice(0)) });
+}
+
+// A slow runner must not reach an automatic exchange between two steps of a test.
+function debounce(t, ms) {
+  const policy = catalog("contextPolicy");
+  const { debounceMs } = policy;
+  policy.debounceMs = ms;
+  t.after(() => { policy.debounceMs = debounceMs; });
 }
 
 test("hosted file storage keeps personal and approved company memory across reloads and workspaces", async t => {
@@ -91,6 +100,7 @@ test("hosted file storage keeps personal and approved company memory across relo
 });
 
 test("automatic exchanges use the configured credentials, coalesce per subject and survive peer failures", async t => {
+  debounce(t, 1000);
   const calls = [];
   const api = await workspace(t, undefined, { send: async (url, init) => {
     const snapshot = JSON.parse(init.body);
