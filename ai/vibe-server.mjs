@@ -15,6 +15,7 @@ import { queueInterval } from "./chat.mjs";
 import { checkIn } from "./check-in.mjs";
 import { readOnly, ssoDiscovery, ssoEnabled, ssoError, ssoFailure } from "./core-sso.mjs";
 import { openDatabase } from "./database.mjs";
+import { contextCaller, handleSystemContext, SystemContextStore } from "./system-context.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { randomUUID } from "node:crypto";
@@ -32,6 +33,11 @@ const files = new Map([
   ["/vibe/coding.html", "text/html"],
   ["/vibe/coding.css", "text/css"],
   ["/vibe/coding.js", "text/javascript"],
+  ["/vibe/idea-generator.html", "text/html"],
+  ["/vibe/idea-generator.css", "text/css"],
+  ["/vibe/idea-generator.js", "text/javascript"],
+  ["/vibe/interview.js", "text/javascript"],
+  ["/vibe/worksheet.js", "text/javascript"],
   ["/vibe/activity.mjs", "text/javascript"],
   ["/vibe/settings.html", "text/html"],
   ["/vibe/settings.css", "text/css"],
@@ -122,7 +128,9 @@ function route(state, { headers, method }, url, body) {
   const nothing = () => check(false, status === 405 ? "Method not allowed" : "Not found", status);
   if (extra.length) nothing();
   if (action === "capabilities") {
-    return { capabilities: { ...helpCapabilities, ...signupCapabilities, multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
+    const memory = { system_context: true, context_global: true };
+    return { ...memory, capabilities: { ...memory, ...helpCapabilities, ...signupCapabilities,
+      multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
   }
 
   // On share requests user_id identifies the recipient, never the caller.
@@ -260,6 +268,11 @@ export function createVibeHandler(file, options = {}) {
   const { waitlist } = signupService(process.env, fetch);
   const { document, env = process.env } = options;
   const coding = options.coding && createCoding(options);
+  const contextPath = env.VIBE_CONTEXT_FILE || file;
+  const context = new SystemContextStore({ sso: true, openDocument: options.contextDocument,
+    directory: !options.contextDocument && contextPath ? contextPath + ".d" : undefined,
+    fetchImpl: options.send, serviceTokens: options.contextServiceTokens });
+  const resolveContext = contextCaller(context, { env, database: options.database, send: options.send, waitUntil: options.waitUntil });
   let state;
   function load(text) {
     state = text === undefined ? {} : JSON.parse(text);
@@ -289,6 +302,7 @@ export function createVibeHandler(file, options = {}) {
 
   const handler = async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
+    let memory = false;
     try {
       if (waitlistPath(request.url)) return handleWaitlist(request, response, waitlist, { env: process.env });
       const url = new URL(request.url, "http://localhost");
@@ -305,6 +319,17 @@ export function createVibeHandler(file, options = {}) {
       }
       check(url.pathname.startsWith("/api/"), "Not found", 404);
       const write = request.method !== "GET";
+      const area = plain("ideaArea", url.pathname);
+      memory = area === "context/system";
+      if (memory) {
+        const expected = [publicOrigin(request, env), options.publicOrigin?.(request)].filter(Boolean);
+        const { scoped, authorization } = await resolveContext(request, area, expected);
+        const body = write ? await readBody(request, catalog("contextPolicy").limit) : {};
+        const result = await handleSystemContext(scoped, request.method, url, body, { authorization });
+        check(result, "Not found", 404);
+        response.setHeader("Content-Type", "application/json");
+        return response.end(JSON.stringify({ ok: true, api_version, ...result }));
+      }
       if (write) check(request.headers["sec-fetch-site"] !== "cross-site", "Cross-site write denied", 403);
       if (request.method === "GET" && url.pathname === "/api/app-switcher") return await serveSwitcher(request, response, options);
       if (url.pathname.startsWith("/api/help/")) return await serveHelp(request, response, url, options);
@@ -404,6 +429,12 @@ export function createVibeHandler(file, options = {}) {
         return response.end(JSON.stringify({ api_version, ...ssoFailure(error, request.headers) }));
       }
       const invalid = error instanceof SyntaxError || error instanceof URIError;
+      if (memory && (invalid || error.status)) {
+        const code = error.code ?? (error.status === 404 ? "not_found" : "invalid_request");
+        const message = t("memory." + code, resolveLanguage({ acceptLanguage: request.headers["accept-language"] }));
+        response.writeHead(error.status ?? 400, { "Content-Type": "application/json" });
+        return response.end(JSON.stringify({ api_version, ok: false, code, error: { code, message } }));
+      }
       response.writeHead(error.status ?? (invalid ? 400 : 500), { "Content-Type": "application/json" });
       response.end(JSON.stringify({ api_version, error: error.status ? error.message :
         invalid ? "Invalid request" : "Server error" }));
@@ -432,6 +463,7 @@ if (process.argv[1]?.endsWith("vibe-server.mjs") && import.meta.url === pathToFi
   const file = process.env.VIBE_STATE || "vibe-state.json";
   const database = await openDatabase();
   const server = createVibeServer(file, database ? {
+    contextDocument: database.document,
     document: await database.document("workspace", existsSync(file) ? readFileSync(file, "utf8") : undefined),
     database: async () => accounts({ text: await database.read("accounts") }, Date.now, true),
     coding: { document: await database.document("coding"), details: await database.document("coding-details") },

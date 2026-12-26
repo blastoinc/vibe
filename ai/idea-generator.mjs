@@ -1,4 +1,7 @@
 import { serveSwitcher, switcherAssets, uiAssets } from "./app-switcher.mjs";
+import { accounts } from "./accounts.mjs";
+import { ssoEnabled, ssoFailure } from "./core-sso.mjs";
+import { openDatabase } from "./database.mjs";
 import { protect } from "./licensing.mjs";
 import { handleWorksheets } from "./worksheets.mjs";
 import { randomUUID } from "node:crypto";
@@ -11,15 +14,15 @@ import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import interview from "../website/public/vibe/interview.js";
 import { catalog, ask, plain, verdict } from "../blasto/facts.mjs";
 import { selectContextPrompt } from "./context-prompt.mjs";
-import { api_version, check, required, SystemContextStore, handleSystemContext } from "./system-context.mjs";
+import { api_version, check, contextCaller, required, SystemContextStore, handleSystemContext } from "./system-context.mjs";
 
 const capabilities = ["idea_generator", "system_context"];
 const directory = fileURLToPath(new URL("../website/public/vibe/", import.meta.url));
 
 export class IdeaGenerator {
-  constructor(contextStore = new SystemContextStore()) {
+  constructor(contextStore = new SystemContextStore(), sessions = new Map()) {
     this.contextStore = contextStore;
-    this.sessions = new Map();
+    this.sessions = sessions;
   }
 
   start(query) {
@@ -70,7 +73,7 @@ async function readBody(req) {
   req.setEncoding("utf8");
   for await (const chunk of req) {
     text += chunk;
-    check(text.length <= 1048576, "Request too large.", 413, "too_large");
+    check(text.length <= catalog("contextPolicy").limit, "Request too large.", 413, "too_large");
   }
   let body;
   try { body = JSON.parse(text || "{}"); }
@@ -81,10 +84,14 @@ async function readBody(req) {
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg" };
 
-export function createVibeServer({ contextStore, ideaGenerator, staticDir = directory } = {}) {
-  const store = contextStore ?? ideaGenerator?.contextStore ?? new SystemContextStore();
-  const generator = ideaGenerator ?? new IdeaGenerator(store);
-  const worksheets = new Map();
+export function createVibeServer({ contextStore, ideaGenerator, staticDir = directory,
+  env = process.env, database, send: sendCore } = {}) {
+  const store = contextStore ?? ideaGenerator?.contextStore ?? new SystemContextStore({
+    filePath: env.VIBE_CONTEXT_FILE, sso: ssoEnabled(env),
+  });
+  const caller = contextCaller(store, { env, database, send: sendCore, standalone: true });
+  const plans = new Map();
+
   return createServer(async (req, res) => {
     function send(status, data) {
       res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -93,19 +100,30 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
     try {
       const url = new URL(req.url, "http://localhost");
       const path = url.pathname;
-      if (req.method === "GET" && path === "/api/app-switcher") return await serveSwitcher(req, res);
+      if (req.method === "GET" && path === "/api/app-switcher") {
+        return await serveSwitcher(req, res, { database, env, send: sendCore });
+      }
       const { method } = req;
       let result;
       if (path.startsWith("/api/")) {
-        const body = await readBody(req);
         const area = plain("ideaArea", path);
-        if (area === "capabilities" && method === "GET") result = { service: "vibe", capabilities };
-        if (area === "context/system") result = await handleSystemContext(store, method, url, body, {
-          authorization: req.headers?.authorization, remote: !!req.headers?.["x-blasto-surface"],
-        });
-        if (area === "idea-generator/sessions") result = handleIdeaGenerator(generator, method, url, body);
-        if (area === "worksheets") result = handleWorksheets(worksheets, generator, store, method, url, body,
-          resolveLanguage({ acceptLanguage: req.headers?.["accept-language"] }));
+        if (area === "capabilities" && method === "GET") {
+          return send(200, { service: "vibe", capabilities, system_context: true, context_global: true });
+        }
+        const { scoped, authorization } = await caller(req, area, ["http://" + (req.headers?.host || "localhost")]);
+        const body = await readBody(req);
+        if (area === "context/system") {
+          result = await handleSystemContext(scoped, method, url, body, { authorization, remote: !!req.headers?.["x-blasto-surface"] });
+        } else if (area === "idea-generator/sessions" || area === "worksheets") {
+          // Interviews and worksheets can contain memory. Keep them private to the same subject.
+          const key = scoped === store ? store : scoped.actor.sub;
+          if (!plans.has(key)) plans.set(key, { sessions: new Map(), worksheets: new Map() });
+          const { sessions, worksheets } = plans.get(key);
+          const generator = scoped === store && ideaGenerator ? ideaGenerator : new IdeaGenerator(scoped, sessions);
+          if (area === "idea-generator/sessions") result = handleIdeaGenerator(generator, method, url, body);
+          else result = handleWorksheets(worksheets, generator, scoped, method, url, body,
+            resolveLanguage({ acceptLanguage: req.headers?.["accept-language"] }));
+        }
         if (result) return send(200, result);
       } else if (method === "GET" || method === "HEAD") {
         const file = path === "/" ? "idea-generator.html" : path.replace(/^\/(website\/public\/vibe\/|vibe\/)?/, "");
@@ -121,7 +139,8 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
       if (error.code === "ENOENT") return send(404, { error: { code: "not_found", message: "File not found." } });
       if (error instanceof URIError) return send(400, { error: { code: "invalid_request", message: "Invalid URL." } });
       const { status, code } = error;
-      const message = req.url.startsWith("/api/context/system")
+      const memory = req.url.startsWith("/api/context/system") || code === "unauthorized" || code === "forbidden";
+      const message = error.ssoError ? ssoFailure(error, req.headers).error : memory
         ? translatedValue("memory." + code, resolveLanguage({ acceptLanguage: req.headers?.["accept-language"] }), error.message)
         : error.message;
       send(status || 500, { error: status ? { code, message } : { code: "internal_error", message: "Request failed." } });
@@ -131,6 +150,7 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const port = Number(process.env.PORT || 3000);
-  const contextStore = new SystemContextStore({ filePath: process.env.VIBE_CONTEXT_FILE });
-  protect(createVibeServer({ contextStore })).listen(port, "127.0.0.1", () => console.log("Blasto Vibe http://127.0.0.1:" + port));
+  const db = await openDatabase();
+  const database = db && (async () => accounts({ text: await db.read("accounts") }, Date.now, true));
+  protect(createVibeServer({ database })).listen(port, "127.0.0.1", () => console.log("Blasto Vibe http://127.0.0.1:" + port));
 }

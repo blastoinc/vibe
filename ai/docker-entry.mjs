@@ -38,9 +38,9 @@ async function proxy(req, res, port, extra = {}) {
   });
   const out = {};
   upstream.headers.forEach((value, name) => { if (name !== "set-cookie") out[name] = value; });
-  res.writeHead(upstream.status, out);
   const cookies = upstream.headers.getSetCookie();
-  if (cookies.length) res.setHeader("Set-Cookie", cookies);
+  if (cookies.length) out["Set-Cookie"] = cookies;
+  res.writeHead(upstream.status, out);
   res.end(Buffer.from(await upstream.arrayBuffer()));
 }
 
@@ -48,6 +48,7 @@ async function workspaceOnly() {
   const file = process.env.VIBE_STATE || "vibe-state.json";
   const database = await openDatabase();
   const server = createVibeServer(file, database ? {
+    contextDocument: database.document,
     document: await database.document("workspace", existsSync(file) ? readFileSync(file, "utf8") : undefined),
     database: async () => accounts({ text: await database.read("accounts") }, Date.now, true),
     coding: { document: await database.document("coding"), details: await database.document("coding-details") },
@@ -75,6 +76,7 @@ async function withCoreSignIn() {
   });
   const workspaceServer = createVibeServer(file, {
     env,
+    contextDocument: database?.document,
     publicOrigin: req => req.headers["x-blasto-public-origin"],
     document: database ? await database.document("workspace", stored(file)) : undefined,
     database: () => accounts({ text: accountsDoc ? accountsDoc.text : stored(accountsFile) }, Date.now, true),
@@ -133,7 +135,9 @@ async function withCoreSignIn() {
         res.writeHead(403, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ ok: false, error: "Cross-site write denied" }));
       }
-      extra[identity.user] = user.email;
+      // A peer has no session identity. The workspace authenticates its
+      // Bearer against the company document before opening personal memory.
+      extra[identity.user] = user?.email;
       extra[identity.workspace] = identity.id;
       await proxy(req, res, workspacePort, extra);
     } catch {

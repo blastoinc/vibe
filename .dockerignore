@@ -20,6 +20,11 @@
 !ai/storage.mjs
 !ai/vcs.mjs
 !website/public/vibe/index.html
+!website/public/vibe/idea-generator.html
+!website/public/vibe/idea-generator.css
+!website/public/vibe/idea-generator.js
+!website/public/vibe/interview.js
+!website/public/vibe/worksheet.js
 !website/public/vibe/workspace.js
 !website/public/vibe/workspace.css
 !website/public/vibe/coding.html

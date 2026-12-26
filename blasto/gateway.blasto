@@ -77,7 +77,10 @@ export function signIn(address: string): string {
 
 export function workspace(signedIn: boolean, method: string, path: string, query: string, accept: string, sso: boolean,
                    site: string, origin: string, host: string): string {
-    if (!signedIn) {
+    // Only the workspace has the organization's peer tokens. It authenticates
+    // this one operation before accepting a user_ref or returning any data.
+    const peer = !signedIn && method === "POST" && path === "/api/context/system/sync";
+    if (!signedIn && !peer) {
         if (method === "GET" && accept.includes("text/html") && !path.startsWith("/api/")) {
             return signIn(path + query);
         }
@@ -86,7 +89,7 @@ export function workspace(signedIn: boolean, method: string, path: string, query
     if (method !== "GET" && method !== "HEAD") {
         if (site === "cross-site" || (origin !== "" && origin !== host)) return "forbidden";
     }
-    return "workspace";
+    return peer ? "peer" : "workspace";
 }
 
 export function csp(kind: string): string {

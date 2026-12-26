@@ -39,6 +39,7 @@ const sessions = "/api/idea-generator/sessions";
 const categories = ["background", "interest", "preference", "convention", "project_learning", "goal"];
 const memory = { auto_learn: true, entries: [] };
 let offline = location.protocol === "file:";
+let serverIdeas = false;
 let previewId = 0;
 let session, starters = [];
 let busy = false;
@@ -50,7 +51,7 @@ function escapeText(value) {
 async function request(path, method = "GET", body) {
   const response = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await response.json();
-  if (!response.ok || !data.ok) throw Error(copy("idea.failure"));
+  if (!response.ok || data.ok === false) throw Error(copy("idea.failure"));
   return data;
 }
 
@@ -75,15 +76,28 @@ function remember(entry) {
   }
 }
 
+async function readMemory() {
+  if (offline) return memory;
+  const data = await request(contextPath);
+  memory.auto_learn = data.auto_learn;
+  return data;
+}
+
+async function learn(entries) {
+  if (!memory.auto_learn || !entries.length) return;
+  if (offline) entries.forEach(remember);
+  else await request(contextPath + "/learn", "POST", { entries });
+}
+
 async function start() {
-  if (offline) session = interview.start(String(++previewId), memory.entries);
-  else ({ session, starter_presets: starters = [] } = await request(sessions, "POST", {}));
+  if (serverIdeas) ({ session, starter_presets: starters = [] } = await request(sessions, "POST", {}));
+  else session = interview.start(String(++previewId), (await readMemory()).entries);
   render();
 }
 
 async function step(action, body = {}) {
   let result;
-  if (!offline) {
+  if (serverIdeas) {
     result = await request(sessions + "/" + session.id + "/" + action, "POST", body);
     if (result.session) session = result.session;
   } else {
@@ -93,7 +107,7 @@ async function step(action, body = {}) {
     if (action === "refine") interview.refine(session, idea, body.feedback);
     if (action === "create-project") {
       result = interview.project(session, idea, String(++previewId));
-      if (memory.auto_learn) interview.learning(session).forEach(remember);
+      await learn(interview.learning(session));
     }
   }
   if (result?.project) {
@@ -162,7 +176,7 @@ function options(selected) {
 }
 
 async function context() {
-  const data = offline ? memory : await request(contextPath);
+  const data = await readMemory();
   find("#auto").checked = data.auto_learn;
   find("#entries").replaceChildren();
   for (const entry of data.entries) {
@@ -195,8 +209,8 @@ find("#context").onclick = event => run(context, event.currentTarget);
 find("#close").onclick = () => drawer.close();
 find("#auto").onchange = event => run(async () => {
   const auto_learn = event.target.checked;
-  if (offline) memory.auto_learn = auto_learn;
-  else await request(contextPath + "/settings", "PUT", { auto_learn });
+  if (!offline) await request(contextPath + "/settings", "PUT", { auto_learn });
+  memory.auto_learn = auto_learn;
 });
 find("#add").onsubmit = event => {
   event.preventDefault();
@@ -212,11 +226,16 @@ find("#add").onsubmit = event => {
 
 async function startInterview() {
   if (!offline) {
-    try { offline = !(await request("/api/capabilities")).capabilities.includes("idea_generator"); }
-    catch { offline = true; }
+    // A workspace can host memory while interviews and worksheets run in the page.
+    const discovery = await request("/api/capabilities").catch(() => ({}));
+    const { capabilities } = discovery;
+    const has = name => discovery[name] === true || (Array.isArray(capabilities)
+      ? capabilities.includes(name) : capabilities?.[name] === true);
+    serverIdeas = has("idea_generator");
+    offline = !serverIdeas && !has("system_context");
   }
   find("#mode").hidden = !offline;
-  if (!offline) {
+  if (serverIdeas) {
     const label = document.createElement("label");
     const input = document.createElement("input");
     input.type = "checkbox";
@@ -284,7 +303,7 @@ find("#topic").onsubmit = event => {
 find("#from-session").onclick = event => run(() => newSheet({ session_id: session.id }), event.currentTarget);
 
 async function newSheet(body) {
-  if (offline) {
+  if (!serverIdeas) {
     const source = body.session_id ? session : undefined;
     previewIdea = source?.ideas.find(item => item.id === (body.idea_id ?? source.selected));
     sheet = planning.create(String(++previewId), body.topic ?? previewIdea?.title ??
@@ -299,11 +318,11 @@ async function saveSheet(submit) {
   form.inert = true;
   BlastoUI.setFormDirty(form, "saving");
   try {
-    if (offline) {
+    if (!serverIdeas) {
       sheet.status = submit ? "submitted" : "in_progress";
       sheet.updated_at = new Date().toISOString();
       if (submit && previewIdea) previewIdea.planning_decisions = planning.decisions(sheet);
-      if (submit && memory.auto_learn) planning.learning(sheet).forEach(remember);
+      if (submit) await learn(planning.learning(sheet));
     } else {
       const path = "/api/worksheets/" + sheet.id + (submit ? "/submit" : "");
       sheet = (await request(path, submit ? "POST" : "PATCH", { answers: sheet.answers })).worksheet;
@@ -333,7 +352,7 @@ function renderSheet() {
     <p role="status" id="save-status" class="form-status">${copy("idea.review")}</p>
     <div class="actions"><button type="button" id="save">${copy("idea.saveDraft")}</button>
     <button type="button" id="export">${copy("idea.export")}</button>
-    ${offline ? "" : `<button type="button" id="exportSpec">${copy("idea.exportSpec")}</button>`}
+    ${serverIdeas ? `<button type="button" id="exportSpec">${copy("idea.exportSpec")}</button>` : ""}
     <button class="primary">${copy("idea.apply")}</button></div></form>`;
   const questions = sheet.sections.flatMap(section => section.questions);
   const bar = find("#decisions progress");
@@ -356,7 +375,7 @@ function renderSheet() {
     run(() => saveSheet(true), event.submitter);
   };
   find("#save").onclick = event => run(() => saveSheet(false), event.currentTarget);
-  if (!offline) find("#exportSpec").onclick = event => run(async () => {
+  if (serverIdeas) find("#exportSpec").onclick = event => run(async () => {
     const { blastospec } = await request("/api/worksheets/" + sheet.id + "/export", "POST", { answers: sheet.answers });
     download("service.blastospec", JSON.stringify(blastospec, null, 2) + "\n", "application/json");
   }, event.currentTarget);

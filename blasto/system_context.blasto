@@ -8,14 +8,20 @@ export function utcShape(value: string): boolean {
 }
 
 export function contextPolicy(): string {
-    return `{"capabilities":["system_context","sync","auto_learn","context_global","memory_clear","memory_export","memory_import","clear_epoch"],"peers":["core","vibe","bots","pulse","command_center"],"errors":{"unauthorized":401,"forbidden":403,"not_found":404,"invalid_request":400,"confirmation_required":400,"secret_detected":400,"user_required":400,"sync_failed":502}}`;
+    return `{"capabilities":["system_context","sync","auto_learn","context_global","memory_clear","memory_export","memory_import","clear_epoch"],"peers":["core","vibe","bots","pulse","command_center"],"limit":1048576,"debounceMs":100,"errors":{"unauthorized":401,"forbidden":403,"not_found":404,"invalid_request":400,"confirmation_required":400,"secret_detected":400,"user_required":400,"sync_failed":502}}`;
 }
 
 export function contextSources(): string {
     return "core vibe bots vibe-mobile bots-mobile vibe-app bots-app pulse command-center pulse-mobile pulse-app command-center-mobile command-center-app core-desktop vibe-desktop bots-desktop pulse-desktop command-center-desktop";
 }
 
-/// Local mode is explicit. Otherwise the role comes from ssoAccess.
+/// Only an empty, standalone installation can use the anonymous loopback profile.
+export function contextAccounts(input: string): boolean {
+    const m = parsed(input);
+    return yes(m, "/hosted") || yes(m, "/sso") || yes(m, "/accounts");
+}
+
+/// Local mode is explicit. Otherwise the role comes from the verified account.
 export function globalContextAdmin(input: string): boolean {
     const m = parsed(input);
     return choice(m, "/role", "owner admin") || (isFlag(m, "/sso") && !yes(m, "/sso") && !given(m, "/role"));
@@ -42,7 +48,9 @@ export function contextSyncPlan(input: string): string {
 export function contextOutbound(input: string): string {
     const m = parsed(input);
     const authenticated = yes(m, "/token");
-    const safe = !authenticated || yes(m, "/https") || yes(m, "/loopback");
+    const automatic = yes(m, "/automatic");
+    const safe = (!automatic || (authenticated && !is(m, "/name", "vibe"))) &&
+        (!authenticated || yes(m, "/https") || yes(m, "/loopback"));
     const user = safe && !is(m, "/scope", "global") && (authenticated || yes(m, "/owner"));
     const company = safe && !is(m, "/scope", "user") && authenticated && yes(m, "/admin");
     return `{"personal":${user},"company":${company},"unsupported":${!is(m, "/scope", "user") && !company}}`;
@@ -65,12 +73,13 @@ export function contextRequest(input: string): string {
     const peer = yes(m, "/peer");
     const sync = is(m, "/action", "sync");
     if (yes(m, "/badToken") || (!peer && !yes(m, "/signedIn"))) { return "unauthorized"; }
-    if (peer && !sync) { return "forbidden"; }
+    if ((peer && !sync) || yes(m, "/readOnly") || yes(m, "/crossSite")) { return "forbidden"; }
     if (!choice(m, "/scope", read || sync ? "user global all" : "user global")) { return "invalid_request"; }
     const company = !is(m, "/scope", "user") || yes(m, "/shared");
     if (!read && company && !yes(m, "/admin") && !peer) { return "forbidden"; }
     const remote = yes(m, "/untrusted") || (!yes(m, "/sso") && choice(m, "/source_service", "core vibe bots pulse command-center"));
-    if (sync && company && (yes(m, "/wrongOrg") || (peer ? !yes(m, "/sameOrg") : remote))) { return "forbidden"; }
+    if (sync && (company || peer) && yes(m, "/wrongOrg")) { return "forbidden"; }
+    if (sync && company && (peer ? !yes(m, "/sameOrg") : remote)) { return "forbidden"; }
     if (peer && yes(m, "/personal") && !yes(m, "/hasRef") && !yes(m, "/ownerPeer")) { return "user_required"; }
     if (is(m, "/action", "clear") && !is(m, "/confirm", "CLEAR")) { return "confirmation_required"; }
     if (given(m, "/source_service") && !choice(m, "/source_service", contextSources())) { return "invalid_request"; }

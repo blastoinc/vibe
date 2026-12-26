@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 33,
+  "revision": 34,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -210,7 +210,7 @@
     },
     {
       "id": "idea-generator",
-      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted.",
+      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted. Its memory drawer reads and writes /api/context/system whenever discovery advertises system_context or idea_generator. Use the unsaved browser preview only when both capabilities are absent.",
       "severity": "must"
     },
     {
@@ -220,7 +220,17 @@
     },
     {
       "id": "learned-context-controls",
-      "rule": "Users can view, edit, sync, pin, forget, clear and export their own context. The standalone owner's personal file stays at VIBE_CONTEXT_FILE. Other personal files use users/<subject hash>/system_context.json. Company context is shared separately at org_context/default.json under the installation root. Members can read and export approved global entries. Blasto globalContextAdmin permits the single local owner without Core SSO or an owner or admin verified by ssoAccess. Other members' global writes return 403 forbidden. The server sets org_id (default) and updated_by (admin audit only). Reject global writes containing secrets or personal contact details with 400 secret_detected. Never copy personal entries into global automatically.",
+      "rule": "Docker and Worker serve the implemented vibe.context.v1 routes under /api/context/system with workspace sign-in and same-origin write checks. A verified session identifies the user across workspaces. Project grants and client identity fields grant no access. Users can view, edit, sync, pin, forget, clear and export their own context. Members and viewers can read and export approved global entries. Blasto globalContextAdmin allows global writes, approval, clearing and shared settings only for owners and admins. Other users receive 403 forbidden. The server sets org_id (default) and updated_by (admin audit only). Reject global writes containing secrets or personal contact details with 400 secret_detected. Never copy personal entries into global automatically.",
+      "severity": "must"
+    },
+    {
+      "id": "learned-context-storage",
+      "rule": "Hosted Vibe persists one personal document per verified subject (system-context:<subject hash>) and one company document per organization (system-context-global:default) in the configured database or Worker Durable Object storage. With local Node storage, use separate private files beneath the VIBE_CONTEXT_FILE or VIBE_STATE path with .d appended. The standalone Idea Generator requires a session when accounts exist or Core SSO is enabled. With VIBE_CONTEXT_FILE set, keep signed-in users in separate users/<subject hash>/system_context.json files and shared company context in org_context/default.json. Only the single loopback owner without accounts or Core SSO uses VIBE_CONTEXT_FILE directly.",
+      "severity": "must"
+    },
+    {
+      "id": "learned-context-sync",
+      "rule": "After committing local changes, sync the affected scope automatically to configured core_url, bots_url, pulse_url and command_center_url peers with server-held Bearer tokens. Send personal data with user_ref and company data with org_id. Only POST /api/context/system/sync accepts a peer token. Inbound snapshots never trigger another push. Peer failures leave local changes intact. Manual sync and clear report peer_status.",
       "severity": "must"
     },
     {
@@ -298,6 +308,8 @@
         "model_picker",
         "sub_projects",
         "project_assets",
+        "system_context",
+        "context_global",
         "push_notifications",
         "rule_example",
         "in_app_docs",
@@ -540,6 +552,8 @@
           "path": "/api/capabilities",
           "auth": "bearer_or_session",
           "response_fields": {
+            "system_context": { "type": "boolean", "description": "True when the server provides /api/context/system." },
+            "context_global": { "type": "boolean", "description": "True when company context is available. Use can_edit_global on the context response for the caller's access." },
             "invite_only_signup": { "type": "boolean", "description": "True on the account server." },
             "waitlist_enabled": { "type": "boolean", "description": "True on the account server." },
             "invite_codes": { "type": "boolean", "description": "True on the account server." },
@@ -554,7 +568,7 @@
               "type": "object"
             }
           },
-          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Workspace discovery preserves the outer version and capabilities object, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring base /api/trust and supported Core v1 flags. Configured workspaces mirror Core schedules and schedules_api_version v1."
+          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Hosted discovery advertises system_context and context_global in both the setup array and the workspace capabilities object. Workspace discovery preserves the outer version, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring base /api/trust and supported Core v1 flags. Configured workspaces mirror Core schedules and schedules_api_version v1."
         },
         {
           "method": "POST",
@@ -1421,7 +1435,7 @@
             "peers": { "type": "object" },
             "peer_auth": { "type": "object", "description": "Boolean for each of core, vibe, bots, pulse and command_center indicating a configured token." }
           },
-          "notes": "Implemented. By default list the caller's active personal entries. Scope all adds approved global entries. Reserve learn, settings, sync, clear, export, import and global before matching entry ids."
+          "notes": "Implemented on the hosted workspace and standalone Idea Generator. By default list the caller's active personal entries. Scope all adds approved global entries. Reserve learn, settings, sync, clear, export, import and global before matching entry ids."
         },
         {
           "method": "PUT",
@@ -2342,7 +2356,7 @@
           "path": "/api/context/system/{id}"
         }
       ],
-      "fallback_behavior": "Show context as unsynced and retry pin and forget later; never report them as applied."
+      "fallback_behavior": "Retain local changes when Core is unavailable. Manual sync and clear report failures in peer_status. The next sync includes pins and tombstones. Never report an unsuccessful push as applied on the peer."
     },
     {
       "service": "core",

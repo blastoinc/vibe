@@ -82,8 +82,8 @@ const setupAssets = new Map([
   ["/settings.js", "/setup.js"],
   ["/settings.css", "/setup.css"],
 ]);
-const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities,
-  capabilities: [...Object.keys(helpCapabilities), "setup_walkthrough", "database_setup_choice", "email_preferences",
+const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities, system_context: true, context_global: true,
+  capabilities: [...Object.keys(helpCapabilities), "system_context", "context_global", "setup_walkthrough", "database_setup_choice", "email_preferences",
   "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions", ...Object.keys(signupCapabilities)] };
 
 export { candidates, switcherAssets } from "./app-switcher.mjs";

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, sign as signBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -211,7 +211,7 @@ test("sign-in returns to the checked page the visitor asked for", async () => {
   }
 });
 
-test("the Docker launcher keeps a project link through sign-in", async t => {
+async function launchDocker(t, accountState) {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const admin = createServer((req, res) => {
     const time = hours => new Date(Date.now() + hours * 3600000).toISOString();
@@ -224,6 +224,7 @@ test("the Docker launcher keeps a project link through sign-in", async t => {
   const port = spare.address().port;
   await new Promise(resolve => spare.close(resolve));
   const dir = mkdtempSync(join(tmpdir(), "vibe-docker-"));
+  if (accountState) writeFileSync(join(dir, "accounts.json"), JSON.stringify(accountState), { mode: 0o600 });
   const child = spawn(process.execPath, [fileURLToPath(new URL("docker-entry.mjs", import.meta.url))], { cwd: dir, stdio: "ignore",
     env: { PATH: process.env.PATH, PORT: port, BLASTO_LOCAL_MODE: "true", BLASTO_LICENSE_KEY: "test", CORE_SSO_URL: core,
       BLASTO_ADMIN_URL: "http://127.0.0.1:" + admin.address().port, VIBE_DB: join(dir, "accounts.json"),
@@ -237,14 +238,19 @@ test("the Docker launcher keeps a project link through sign-in", async t => {
     admin.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  const visit = async (path, host = "localhost") => (await fetch("http://" + host + ":" + port + path,
-    { headers: { Accept: "text/html" }, redirect: "manual" })).headers.get("location");
   for (let attempt = 0; ; attempt++) {
     // A signed-out visit may start a silent Core check (302), which still means the launcher is up.
     if (await fetch("http://localhost:" + port + "/", { redirect: "manual" }).then(response => response.status < 500, () => false)) break;
     assert.ok(attempt < 100 && child.exitCode === null, "The launcher did not start");
     await sleep(100);
   }
+  return port;
+}
+
+test("the Docker launcher keeps a project link through sign-in", async t => {
+  const port = await launchDocker(t);
+  const visit = async (path, host = "localhost") => (await fetch("http://" + host + ":" + port + path,
+    { headers: { Accept: "text/html" }, redirect: "manual" })).headers.get("location");
   const page = "/vibe/index.html?project=a-1";
   const next = "?next=" + encodeURIComponent(page);
   assert.equal(await visit(page), "/" + next);
@@ -255,6 +261,45 @@ test("the Docker launcher keeps a project link through sign-in", async t => {
   // Sign-in moves to the public address first and takes the page along.
   assert.equal(await visit("/api/auth/sso/login" + next, "127.0.0.1"), "http://localhost:" + port + "/api/auth/sso/login" + next);
   assert.ok((await visit("/api/auth/sso/login" + next)).startsWith(core + "/authorize?"));
+});
+
+test("Docker forwards signed-in context requests and accepts peer tokens only for sync", async t => {
+  const { signIn, state } = await setup();
+  const owner = { cookie: (await signIn("owner")).cookie };
+  const member = { cookie: (await signIn("dev")).cookie, "x-blasto-user-id": "owner@example.org" };
+  const origin = "http://localhost:" + await launchDocker(t, state());
+  const path = "/api/context/system";
+  const start = await fetch(origin + "/api/auth/sso/login?next=%2Fvibe%2Fidea-generator.html", { redirect: "manual" });
+  assert.ok(start.headers.getSetCookie().some(cookie => cookie.startsWith("blasto_sso_state=")));
+  async function call(url, headers, body, status = 200, method = body ? "POST" : "GET") {
+    const response = await fetch(origin + url, { method, headers: { "Content-Type": "application/json", ...headers },
+      body: body && JSON.stringify(body), redirect: "manual" });
+    assert.equal(response.status, status, method + " " + url);
+    return response.json();
+  }
+  const setupFlags = (await call("/api/capabilities")).capabilities;
+  const workspaceFlags = (await call("/api/capabilities?view=workspace", owner)).capabilities;
+  for (const flag of ["system_context", "context_global"]) {
+    assert.ok(setupFlags.includes(flag));
+    assert.equal(workspaceFlags[flag], true);
+  }
+  await call(path, {}, undefined, 401);
+  const settings = { peer_tokens: { core_token: "test-context-peer" } };
+  await call(path + "/settings", member, settings, 403, "PUT");
+  const saved = await call(path + "/settings", { ...owner, origin }, settings, 200, "PUT");
+  assert.equal(saved.peer_auth.core, true);
+  assert.ok(!JSON.stringify(saved).includes(settings.peer_tokens.core_token));
+  const body = { entry: { category: "goal", content: "Publish a field guide" } };
+  await call(path + "/learn", { ...member, origin: "https://foreign.test" }, body, 403);
+  const { learned, api_version } = await call(path + "/learn", { ...member, origin }, body);
+  assert.equal(api_version, "2026-12-22");
+  assert.deepEqual((await call(path, owner)).entries, []);
+  const peer = { authorization: "Bearer " + settings.peer_tokens.core_token };
+  const snapshot = { source_service: "core", entries: [], user_ref: "dev" };
+  await call(path, peer, undefined, 401);
+  await call(path + "/sync", { authorization: "Bearer wrong" }, snapshot, 401);
+  await call(path + "/sync", peer, { entries: [] }, 400);
+  assert.deepEqual((await call(path + "/sync", peer, snapshot)).entries, learned);
 });
 
 test("a tampered token or a missing role is refused", async () => {
@@ -296,6 +341,44 @@ test("viewers can read but not change workspaces or coding", async () => {
   Object.assign(idp.users.dev, { app_role: "viewer", permissions: roles.viewer });
   wait(15000);
   await workspace("/api/projects", { ...dev, body: { name: "Two" }, status: 403 });
+});
+
+test("System Context uses the current Core subject and refreshes global access within 15 seconds", async () => {
+  const { workspace, signIn, idp, wait } = await setup();
+  const path = "/api/context/system";
+  const owner = { cookie: (await signIn("owner")).cookie };
+  const member = { cookie: (await signIn("dev")).cookie, "x-blasto-user-id": "owner@example.org",
+    "x-blasto-workspace-id": "owner", "x-blasto-role": "owner" };
+  const viewer = { cookie: (await signIn("viewer")).cookie };
+  const personal = { entry: { category: "interest", content: "Gardening" }, user_ref: "owner" };
+  const company = { scope: "global", entry: { category: "goal", content: "Launch in March" } };
+  await workspace(path, { "x-blasto-user-id": "owner@example.org", status: 401 });
+  const added = (await workspace(path + "/learn", { ...owner, body: company })).data;
+  assert.equal(added.can_edit_global, true);
+  assert.equal(added.learned[0].updated_by, "owner");
+  await workspace(path + "/learn", { ...member, body: personal });
+  assert.deepEqual((await workspace(path, owner)).data.entries, []);
+  assert.deepEqual((await workspace(path + "?user_ref=owner", member)).data.entries.map(row => row.content), ["Gardening"]);
+  for (const caller of [member, viewer]) {
+    const { data } = await workspace(path + "?scope=global", caller);
+    assert.equal(data.can_edit_global, false);
+    assert.equal(data.entries[0].content, company.entry.content);
+    assert.equal(data.entries[0].updated_by, undefined);
+    await workspace(path + "/learn", { ...caller, body: company, status: 403 });
+  }
+  await workspace(path + "/learn", { ...viewer, body: personal, status: 403 });
+
+  Object.assign(idp.users.dev, { app_role: "admin", permissions: roles.admin });
+  wait(15000);
+  const pin = path + "/" + added.learned[0].id + "/pin?scope=global";
+  assert.equal((await workspace(pin, { ...member, body: {} })).data.entry.updated_by, "dev");
+  Object.assign(idp.users.dev, { app_role: "developer", permissions: roles.developer });
+  wait(15000);
+  const denied = await workspace(pin, { ...member, body: { pinned: false }, status: 403 });
+  assert.equal(denied.data.error.code, "forbidden");
+  wait(15000);
+  idp.down = true;
+  await workspace(path, { ...member, status: 503 });
 });
 
 test("a service imports for a Core account without asking Core about its token", async () => {
@@ -423,10 +506,13 @@ test("older apps sign in with a password that Core checks", async () => {
 });
 
 test("Core access tokens work as bearers for Vibe apps only", async () => {
-  const { me, claims, open, app, idp } = await setup();
+  const { me, claims, open, app, idp, workspace } = await setup();
   const sid = open("dev");
   const bearer = async more => ({ authorization: "Bearer " + await sign(claims(sid, { token_use: "access", ...more })) });
-  assert.equal((await me(await bearer())).email, "dev@example.org");
+  const mobile = await bearer();
+  assert.equal((await me(mobile)).email, "dev@example.org");
+  const result = await workspace("/api/context/system/sync", { ...mobile, body: { user_ref: "owner", entries: [] } });
+  assert.equal(result.data.user_ref, "dev");
   assert.equal(await me(await bearer({ app: "bots" })), null);
   assert.equal(await me(await bearer({ token_use: "id" })), null);
   await app("/api/auth/logout", { ...await bearer(), body: {} });

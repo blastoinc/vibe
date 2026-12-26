@@ -2,6 +2,7 @@
 .env
 /.blasto/
 /vibe-state.json
+/vibe-state.json.d/
 org_context/default.json
 users/*/system_context.json
 /vibe-state.json.tmp
