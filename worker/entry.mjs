@@ -7,8 +7,10 @@ import { bindSql, loadFiles, seed, existsSync, readFileSync, writeFileSync } fro
 import { assets } from "./assets.mjs";
 import { invoke } from "../blasto/blasto-runtime.mjs";
 import { decide, denied, licensed, noStore } from "../blasto/policy.mjs";
+import { ask } from "../blasto/facts.mjs";
+import { assetAnswer } from "../ai/assets.mjs";
 import { openDatabase } from "../ai/database.mjs";
-import settingsHtml from "../ai/settings.html";
+import { passHeader, sessionPasses } from "../ai/session-pass.mjs";
 
 const STATE = "/data/vibe-state.json";
 const ACCOUNTS = "/data/vibe-accounts.json";
@@ -17,9 +19,27 @@ const CANONICAL = "https://vibe.blastolabs.com";
 const SWITCHER = "x-vibe-internal-apps";
 const PUBLIC_ORIGIN = "x-blasto-public-origin";
 
+// Each file is decoded once per isolate.
+const decoded = new Map();
+function assetBody(path) {
+  if (!decoded.has(path)) decoded.set(path, Buffer.from(assets[path], "base64"));
+  return decoded.get(path);
+}
+
 function seedAssets() {
-  for (const [path, b64] of Object.entries(assets)) seed("/blasto-assets" + path, Buffer.from(b64, "base64"));
-  seed("/blasto-assets/ai/settings.html", Buffer.from(settingsHtml));
+  for (const path of Object.keys(assets)) seed("/blasto-assets" + path, assetBody(path));
+}
+
+const types = { js: "text/javascript", mjs: "text/javascript", css: "text/css", svg: "image/svg+xml", json: "application/json" };
+// Browser code, styles, copy and icons need no account, so they skip the Durable Object. Blasto lists them.
+function publicAsset(request) {
+  const { pathname, searchParams } = new URL(request.url);
+  const file = ask("assetRoute", { method: request.method, path: pathname, icon: switcherPaths.has(pathname) });
+  if (!file || !Object.hasOwn(assets, file)) return;
+  const body = assetBody(file);
+  const { status, headers } = assetAnswer(pathname, body, searchParams.get("v"), request.headers.get("if-none-match"));
+  return new Response(status === 304 ? null : body, { status, headers: { ...headers,
+    "Content-Type": types[file.split(".").pop()] + "; charset=utf-8", "Content-Security-Policy": invoke("csp", "account") } });
 }
 
 // With VIBE_DATABASE or BLASTO_DATABASE set, both servers save to D1 or MySQL and this object only orders the writes.
@@ -59,6 +79,7 @@ function sqlDocument(name) {
   };
 }
 
+const passes = sessionPasses();
 let workspaceHandler, workspaceServer;
 function workspace(env) {
   if (!workspaceHandler) {
@@ -74,6 +95,7 @@ function workspace(env) {
       env: { ...env, VIBE_DB: ACCOUNTS, VIBE_URL: undefined },
       database: () => accounts({ text: stored() }, Date.now, true),
       publicOrigin: req => req.headers[PUBLIC_ORIGIN],
+      passes,
     });
     workspaceServer.listen(3000);
     workspaceHandler = httpServerHandler(workspaceServer);
@@ -172,13 +194,14 @@ function accountRequest(request, target, host) {
 }
 
 // Without a user the request comes from a trusted service. It names the account itself.
-function asUser(request, target, user) {
+function asUser(request, target, user, pass = "") {
   const url = new URL(request.url);
   const policy = JSON.parse(invoke("identity"));
   for (const key of policy.strip) url.searchParams.delete(key);
   const headers = new Headers(request.headers);
   if (user) headers.set(policy.user, user.email);
   headers.set(PUBLIC_ORIGIN, target);
+  headers.set(passHeader, pass);
   headers.set(policy.workspace, policy.id);
   return new Request(url, { method: request.method, headers, body: request.body, redirect: policy.redirect });
 }
@@ -253,9 +276,13 @@ export class VibeDO extends DurableObject {
       return denied(request, "database");
     }
     // Shared discovery endpoints stay on the workspace server; everything else runs as the signed-in user.
-    const response = await workspace(this.env).fetch(asUser(request, target, user));
-    if (path.startsWith("/api/coding/")) await this.watchQueue().catch(error => console.error("Blasto Vibe queue:", error.message));
-    return response;
+    // The session was confirmed above, so the workspace server does not ask again for this request.
+    const pass = passes.issue(user.email);
+    try {
+      const response = await workspace(this.env).fetch(asUser(request, target, user, pass.key));
+      if (path.startsWith("/api/coding/")) await this.watchQueue().catch(error => console.error("Blasto Vibe queue:", error.message));
+      return response;
+    } finally { pass.end(); }
   }
 }
 
@@ -263,6 +290,8 @@ export default {
   async fetch(request, env) {
     const { action, response, result } = await licensed(request, env, false);
     if (response) return response;
+    const asset = publicAsset(request);
+    if (asset) return asset;
     // Replace any client header before dispatch to the private account handler.
     const switching = action === "switcher";
     if (switching || request.headers.has(SWITCHER)) {

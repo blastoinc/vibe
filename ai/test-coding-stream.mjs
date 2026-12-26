@@ -1,0 +1,401 @@
+// The coding server's one-request start, live job stream, submission cache and single session check.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { spawn } from "node:child_process";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setImmediate as tick, setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { catalog } from "../blasto/facts.mjs";
+import { accounts, digest, sessionUser } from "./accounts.mjs";
+import { createCoding, serveCoding } from "./coding.mjs";
+import { passHeader, sessionPasses } from "./session-pass.mjs";
+
+const { stream: live, scan: scanLife } = catalog("codingPolicy");
+const memory = () => ({ text: "", onRestore() {}, async ready() {}, async flush() {}, write(value) { this.text = value; } });
+const owner = "owner@example.org";
+
+// A clock that only the test moves. Each wait of the stream ends when the test allows it.
+function clock() {
+  const time = { now: 1_800_000_000_000, waits: [] };
+  time.wait = delay => new Promise(resolve => time.waits.push(() => { time.now += delay; resolve(); }));
+  time.pass = async (turns = 1) => {
+    while (turns--) {
+      for (let attempt = 0; !time.waits.length && attempt < 200; attempt++) await tick();
+      time.waits.shift()?.();
+      await tick();
+    }
+  };
+  return time;
+}
+
+async function setup({ passes } = {}) {
+  const time = clock(), database = accounts(null, () => time.now);
+  for (const [email, role] of [[owner, "owner"], ["member@example.org", "member"]]) {
+    database.state.users.push({ email, role, verified: true });
+    database.state.sessions.push({ email, hash: digest(email), expires: time.now + 3600000 });
+  }
+  const env = { CORE_URL: "https://core.example.org",
+    VIBE_CORE_USER_TOKENS: JSON.stringify({ [owner]: "personal", "member@example.org": "second" }) };
+  const core = { calls: [], github: [], failing: new Map(), projects: [{ id: "default", name: "Default", repos: ["team/sample"] }],
+    jobs: [{ id: "t", task_id: "t", status: "review", prompt: "Old", review: { version: 1, folder: "", labels: [], trashed: true } },
+      { id: "a", task_id: "a", status: "running", prompt: "Build", events: [] }] };
+  async function send(url, init) {
+    if (url.hostname === "api.github.com") {
+      core.github.push(url.pathname);
+      if (core.githubDown) return Response.error();
+      return Response.json({ tree: [{ type: "blob", path: "blasto/main.blasto" }], truncated: false });
+    }
+    const path = url.pathname.slice("/api/".length);
+    core.calls.push({ path, method: init.method, token: init.headers.Authorization });
+    await core.gate?.(path);
+    if (core.failing.has(path)) {
+      const [status, body] = core.failing.get(path);
+      return Response.json(body, { status });
+    }
+    if (path === "projects") return Response.json({ projects: core.projects, active_project: "default", providers: {} });
+    if (path === "ai/models") return Response.json({ auto_model_selection: true });
+    if (path === "state") return Response.json({ jobs: core.jobs, counts: {}, nodes: [], paused: false });
+    const job = init.method === "GET" && core.jobs.find(row => path === "jobs/" + row.id);
+    if (job) return Response.json(job);
+    if (init.method !== "GET") return Response.json({ ok: true, task_ids: ["new"] });
+    return Response.json({ error: "missing" }, { status: 404 });
+  }
+  const { handle } = createCoding({ env, database, send, now: () => time.now, wait: time.wait, passes, coding: { document: memory(), details: memory() } });
+  const api = (path, { method = "GET", body, as = owner, headers, signal } = {}) => handle(new Request("https://vibe.example.org/api/coding/" + path,
+    { method, signal, body: body && JSON.stringify(body), headers: { host: "vibe.example.org", "content-type": "application/json",
+      ...(as && { authorization: "Bearer " + as }), ...headers } }));
+  const count = path => core.calls.filter(call => call.path === path).length;
+  // The first request of a server also starts its background copy. Let that end before anything is counted.
+  await api("migrate", { method: "POST", body: {} });
+  for (let quiet = 0, seen; quiet < 30; quiet = seen === core.calls.length ? quiet + 1 : 0) {
+    seen = core.calls.length;
+    await tick();
+  }
+  core.calls.length = 0;
+  return { api, core, count, database, time, env, send, handle };
+}
+
+// Reads whole events and comments from an open stream.
+function follow(response) {
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let text = "", ended = false;
+  const next = async () => {
+    while (!text.includes("\n\n")) {
+      const { done, value } = await reader.read();
+      if (done) { ended = true; return; }
+      text += decoder.decode(value, { stream: true });
+    }
+    const block = text.slice(0, text.indexOf("\n\n"));
+    text = text.slice(block.length + 2);
+    const fields = Object.fromEntries(block.split("\n").map(line => [line.slice(0, line.indexOf(":")), line.slice(line.indexOf(":") + 1).trim()]));
+    return fields.data ? { event: fields.event, data: JSON.parse(fields.data) } : fields;
+  };
+  return { next, cancel: () => reader.cancel(), get ended() { return ended; } };
+}
+async function opened(context, options) {
+  const response = await context.api("jobs/a/stream?project=default", options);
+  assert.equal(response.status, 200);
+  const stream = follow(response);
+  assert.deepEqual(await stream.next(), { retry: String(live.retry) });
+  return { response, ...stream, next: stream.next };
+}
+
+test("one request starts the page, and every part equals its own endpoint", async () => {
+  const context = await setup(), { api, count } = context;
+  const first = await (await api("bootstrap?project=default")).json();
+  assert.deepEqual([first.ok, first.project], [true, "default"]);
+  assert.equal(first.job.task_id, "a", "the session that is not in the trash");
+  assert.equal(count("projects"), 1);
+  assert.equal(count("state"), 1);
+  for (const [part, path] of Object.entries({ projects: "projects?project=default", state: "state?project=default", job: "jobs/a?project=default" })) assert.deepEqual(first[part], await (await api(path)).json(), part);
+  assert.equal((await (await api("bootstrap?project=default&job=t")).json()).job.task_id, "t");
+});
+
+test("the start brings the session that the page opens first", async () => {
+  const { api, core } = await setup();
+  const row = (id, updated_at, extra) => ({ id, task_id: id, status: "review", prompt: id, created_at: "2026-12-01T00:00:00Z", updated_at, ...extra });
+  core.jobs = [row("old", "2026-12-02T00:00:00Z"), row("new", "2026-12-05T00:00:00Z"), row("middle", "2026-12-03T00:00:00Z"),
+    row("trash", "2026-12-09T00:00:00Z", { review: { version: 1, folder: "", labels: [], trashed: true } })];
+  assert.equal((await (await api("bootstrap")).json()).job.task_id, "new");
+  // Equal dates open the one that Core lists last, also across batches.
+  core.jobs = Array.from({ length: 1100 }, (_, index) => row("s" + index, "2026-12-05T00:00:00Z"));
+  assert.equal((await (await api("bootstrap")).json()).job.task_id, "s1099");
+});
+
+test("the start reads its parts side by side", async () => {
+  const { api, core } = await setup();
+  let release;
+  core.gate = path => path === "projects" ? new Promise(resolve => { release = resolve; }) : undefined;
+  const pending = api("bootstrap");
+  for (let turn = 0; turn < 50; turn++) await tick();
+  assert.ok(core.calls.some(call => call.path === "jobs/a"), "the session does not wait for the projects");
+  release();
+  assert.equal((await pending).status, 200);
+});
+
+test("a failed part is null, and a missing project list, sign-in or license refuses the start", async () => {
+  const { api, core } = await setup();
+  core.failing.set("jobs/a", [403, { ok: false, code: "safety_blocked", error: "private reason" }]);
+  let answer = await (await api("bootstrap")).json();
+  assert.deepEqual([answer.job, answer.state.jobs.length], [null, 2]);
+  core.failing.set("state", [500, {}]);
+  answer = await (await api("bootstrap")).json();
+  assert.deepEqual([answer.job, answer.state, answer.projects.projects.length], [null, null, 1]);
+  core.failing.set("projects", [500, {}]);
+  assert.equal((await api("bootstrap")).ok, false);
+  core.failing.clear();
+  core.failing.set("state", [402, { code: "LICENSE_SUSPENDED", renewUrl: "https://blasto.dev/renew" }]);
+  const suspended = await api("bootstrap");
+  assert.deepEqual([suspended.status, (await suspended.json()).code], [402, "LICENSE_SUSPENDED"]);
+  assert.equal((await api("bootstrap", { as: null })).status, 401);
+  assert.equal((await api("bootstrap?token=1")).status, 400);
+  assert.notEqual((await api("bootstrap", { method: "POST", body: {} })).status, 200);
+});
+
+test("a stream sends each change once, comments while quiet and an end after the job settles", async () => {
+  const context = await setup(), { core, time, count } = context;
+  const { response, next, ...stream } = await opened(context);
+  assert.match(response.headers.get("content-type"), /^text\/event-stream/);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const first = await next();
+  assert.equal(first.event, "job");
+  assert.deepEqual(first.data, await (await context.api("jobs/a?project=default")).json());
+
+  const reads = count("jobs/a");
+  await time.pass(live.heartbeat / live.every);
+  assert.deepEqual(await next(), { "": "waiting" }, "only a comment while nothing changes");
+  assert.ok(count("jobs/a") > reads);
+  core.jobs[1] = { ...core.jobs[1], events: [{ type: "message", summary: "I'll start." }] };
+  await time.pass();
+  assert.equal((await next()).data.events.length, 1);
+  core.jobs[1] = { ...core.jobs[1], status: "review", report: "Done" };
+  await time.pass();
+  assert.equal((await next()).data.status, "review");
+  assert.deepEqual(await next(), { event: "end", data: { reason: "settled" } });
+  assert.equal(await next(), undefined);
+  assert.equal(time.waits.length, 0, "nothing keeps reading Core");
+});
+
+test("a stream closes before a minute so the browser repeats every check", async () => {
+  const context = await setup(), { next } = await opened(context);
+  await next();
+  const pass = context.time.pass(live.life / live.every);
+  for (let entry; (entry = await next());) assert.deepEqual(entry, { "": "waiting" });
+  await pass;
+  assert.ok(live.life < 60000);
+  assert.equal(context.time.waits.length, 0);
+});
+
+test("a stream ends when the session does, within 15 seconds", async () => {
+  assert.ok(live.session <= 15000);
+  const context = await setup(), { next } = await opened(context);
+  await next();
+  context.database.state.sessions = [];
+  const pass = context.time.pass(live.session / live.every + 1);
+  let entry;
+  do entry = await next(); while (entry && entry.event !== "end");
+  assert.deepEqual(entry.data, { reason: "session" });
+  context.time.waits.length = 0;
+  await Promise.race([pass, tick()]);
+});
+
+test("a failed read ends the stream with a code only, and a refused first read is a normal error", async () => {
+  const context = await setup(), { core } = context, { next } = await opened(context);
+  await next();
+  core.failing.set("jobs/a", [403, { ok: false, code: "safety_blocked", error: "private reason" }]);
+  await context.time.pass();
+  assert.deepEqual(await next(), { event: "end", data: { reason: "error", code: "safety_blocked" } });
+  const refused = await context.api("jobs/a/stream?project=default");
+  assert.deepEqual([refused.status, (await refused.json()).code], [403, "safety_blocked"]);
+  assert.equal((await context.api("jobs/a/stream", { as: null })).status, 401);
+  assert.equal((await context.api("jobs/none/stream")).status, 404);
+  assert.equal((await context.api("jobs/a/stream?token=1")).status, 400);
+});
+
+test("each account has a few streams, and leaving frees one and stops its reads", async () => {
+  const context = await setup(), streams = [];
+  for (let index = 0; index < live.each; index++) streams.push(await opened(context));
+  const refused = await context.api("jobs/a/stream?project=default");
+  assert.deepEqual([refused.status, (await refused.json()).code], [429, "rate_limited"]);
+  const other = await opened(context, { as: "member@example.org" });
+  await Promise.all([...streams.slice(1), other].map(stream => stream.cancel()));
+  assert.equal((await opened(context)).response.status, 200);
+  // A refused first read holds no place.
+  context.core.failing.set("jobs/a", [500, {}]);
+  for (let index = 0; index < live.each * 2; index++) assert.notEqual((await context.api("jobs/a/stream")).status, 429);
+  context.core.failing.clear();
+  await Promise.all([streams[0].cancel()]);
+  const reads = context.count("jobs/a");
+  await context.time.pass(live.each + 2);
+  assert.ok(context.count("jobs/a") <= reads + 1, "only the one open stream may still read");
+});
+
+test("the Node server writes events as they happen and stops when the visitor leaves", async t => {
+  const context = await setup();
+  const server = createServer((req, res) => serveCoding(req, res, new URL(req.url, "http://" + req.headers.host), context));
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const visitor = new AbortController();
+  const response = await fetch("http://127.0.0.1:" + server.address().port + "/api/coding/jobs/a/stream?project=default",
+    { headers: { authorization: "Bearer " + owner }, signal: visitor.signal });
+  assert.match(response.headers.get("content-type"), /^text\/event-stream/);
+  const { next } = follow(response);
+  await next();
+  assert.equal((await next()).data.status, "running", "the first job arrives while the stream stays open");
+  visitor.abort();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  await context.time.pass();
+  const reads = context.count("jobs/a");
+  await Promise.race([context.time.pass(3), new Promise(resolve => setTimeout(resolve, 50))]);
+  assert.equal(context.count("jobs/a"), reads);
+});
+
+const submit = (api, options) => api("tasks/submit?project=default", { method: "POST", body: { spec: "Add a cart", repo: "team/sample" }, ...options });
+
+test("a second submission reuses the scan and the model settings, but never the permission", async () => {
+  const context = await setup(), { api, core, count, time } = context;
+  assert.equal((await submit(api)).status, 200);
+  assert.deepEqual([core.github.length, count("ai/models"), count("projects")], [1, 1, 1]);
+  assert.equal((await submit(api)).status, 200);
+  assert.deepEqual([core.github.length, count("ai/models"), count("projects")], [1, 1, 2]);
+  // Another account shares nothing.
+  await submit(api, { as: "member@example.org" });
+  assert.deepEqual([core.github.length, count("ai/models")], [2, 2]);
+  // A repository that Core no longer lists is not read, although its scan is still in memory.
+  core.projects = [{ id: "default", name: "Default", repos: [] }];
+  await submit(api);
+  assert.equal(core.github.length, 2);
+  core.projects = [{ id: "default", name: "Default", repos: ["team/sample"] }];
+  assert.ok(scanLife >= 60000 && scanLife <= 120000);
+  time.now += scanLife;
+  await submit(api);
+  assert.deepEqual([core.github.length, count("ai/models")], [3, 3]);
+});
+
+test("project changes and failures empty the submission cache, and the status always reads again", async () => {
+  const { api, core, count } = await setup();
+  await submit(api);
+  assert.equal((await api("projects/default", { method: "PUT", body: { name: "New" } })).status, 200);
+  await submit(api);
+  assert.deepEqual([core.github.length, count("ai/models")], [2, 2]);
+  await api("repository-status?repo=team%2Fsample");
+  await api("repository-status?repo=team%2Fsample");
+  assert.equal(core.github.length, 4);
+
+  await api("projects/default", { method: "PUT", body: { name: "Again" } });
+  core.githubDown = true;
+  assert.equal((await submit(api)).status, 200, "an unreachable repository never holds a submission");
+  core.githubDown = false;
+  const before = core.github.length;
+  await submit(api);
+  assert.equal(core.github.length, before + 1, "a failed scan is read again");
+});
+
+test("a submission looks up the projects and the model settings side by side", async () => {
+  const { api, core } = await setup(), waiting = [];
+  core.gate = path => ["projects", "ai/models"].includes(path) ? new Promise(resolve => waiting.push(resolve)) : undefined;
+  const pending = submit(api);
+  for (let turn = 0; turn < 50; turn++) await tick();
+  assert.equal(waiting.length, 2);
+  waiting.forEach(resolve => resolve());
+  assert.equal((await pending).status, 200);
+});
+
+test("a confirmed request is checked once, and a visitor cannot make a pass", async () => {
+  const passes = sessionPasses(), context = await setup({ passes }), { api } = context;
+  const pass = passes.issue(owner);
+  // The pass alone names the account, so the session is not looked up again.
+  assert.equal((await api("projects", { as: null, headers: { [passHeader]: pass.key } })).status, 200);
+  assert.notEqual(passes.issue(owner).key, pass.key);
+  pass.end();
+  for (const key of [pass.key, owner, "", "undefined"]) {
+    assert.equal((await api("projects", { as: null, headers: { [passHeader]: key } })).status, 401, key);
+  }
+  // An unknown pass never blocks someone who is signed in.
+  assert.equal((await api("projects", { headers: { [passHeader]: "made-up" } })).status, 200);
+  // A pass for an account that is gone opens nothing.
+  assert.equal(await sessionUser(new Headers({ [passHeader]: passes.issue("gone@example.org").key }), context.database, context.env, context.send, passes), undefined);
+});
+
+test("the Docker launcher starts the page in one request and passes a stream through as it happens", { timeout: 60000 }, async t => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const time = hours => new Date(Date.now() + hours * 3600000).toISOString();
+  const admin = createServer((req, res) => {
+    const payload = Buffer.from(JSON.stringify({ plan: "team", issuedAt: time(-1), nextCheckInAt: time(1), expires_at: null, offlineGraceHours: 72,
+      state: "active", access: "active", entitlements: { products: ["vibe"] } })).toString("base64url");
+    res.end(JSON.stringify({ ok: true, signed: payload + "." + sign(null, Buffer.from(payload), privateKey).toString("base64url") }));
+  }).listen(0, "127.0.0.1");
+  const job = { id: "a", task_id: "a", status: "running", prompt: "Build a shop", events: [] };
+  const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  let reads = 0, introspections = 0;
+  const core = createServer((req, res) => {
+    const { pathname } = new URL(req.url, "http://core"), path = pathname.slice("/api/".length), iss = "http://127.0.0.1:" + core.address().port;
+    if (path === "jobs/a") reads++;
+    if (pathname === "/introspect") introspections++;
+    const now = Math.floor(Date.now() / 1000), account = { sub: "owner", email: owner, username: "owner", core_role: "owner", app_role: "admin",
+      permissions: ["vibe:read", "vibe:chat", "vibe:code", "vibe:admin"] };
+    if (pathname === "/token") {
+      const data = encode({ alg: "RS256", kid: "k1", typ: "JWT" }) + "." +
+        encode({ iss, aud: "vibe", azp: "vibe", app: "vibe", sid: "s1", sub: "owner", iat: now, exp: now + 300, token_use: "id" });
+      return res.end(JSON.stringify({ sid: "s1", token_type: "Bearer", id_token: data + "." + sign("sha256", Buffer.from(data), keys.privateKey).toString("base64url") }));
+    }
+    res.end(JSON.stringify({ "/introspect": { active: true, sid: "s1", ...account },
+      "/.well-known/jwks.json": { keys: [{ ...keys.publicKey.export({ format: "jwk" }), kid: "k1" }] } }[pathname] ?? { projects: { projects: [{ id: "default", name: "Default", repos: [] }] }, state: { jobs: [job], counts: {}, nodes: [] },
+      "jobs/a": job, "v1/schedules": { schedules: [] } }[path] ?? {}));
+  }).listen(0, "127.0.0.1");
+  const spare = createServer().listen(0, "127.0.0.1");
+  await Promise.all([admin, core, spare].map(server => once(server, "listening")));
+  const { port } = spare.address(), base = "http://127.0.0.1:" + port;
+  await new Promise(resolve => spare.close(resolve));
+  const dir = mkdtempSync(join(tmpdir(), "vibe-stream-"));
+  const child = spawn(process.execPath, [fileURLToPath(new URL("docker-entry.mjs", import.meta.url))], { cwd: dir, stdio: "ignore",
+    env: { PATH: process.env.PATH, PORT: port, BLASTO_LOCAL_MODE: "true", BLASTO_LICENSE_KEY: "test", VIBE_DB: join(dir, "accounts.json"),
+      VIBE_STATE: join(dir, "state.json"), VIBE_URL: base, CORE_SSO_URL: "http://127.0.0.1:" + core.address().port, CORE_SSO_CLIENT_SECRET: "test-secret",
+      BLASTO_ADMIN_URL: "http://127.0.0.1:" + admin.address().port, CORE_URL: "http://127.0.0.1:" + core.address().port,
+      VIBE_CORE_USER_TOKENS: JSON.stringify({ [owner]: "personal" }),
+      LICENSE_ED25519_PUBLIC_KEY: publicKey.export({ type: "spki", format: "der" }).toString("base64url") } });
+  t.after(async () => {
+    if (child.exitCode === null) {
+      child.kill();
+      await once(child, "exit");
+    }
+    for (const server of [admin, core]) { server.closeAllConnections(); server.close(); }
+    rmSync(dir, { recursive: true, force: true });
+  });
+  for (let attempt = 0; !await fetch(base + "/", { redirect: "manual" }).then(response => response.status < 500, () => false); attempt++) {
+    assert.ok(attempt < 100 && child.exitCode === null, "The launcher did not start");
+    await sleep(100);
+  }
+  const login = await fetch(base + "/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json", Origin: base },
+    body: JSON.stringify({ email: owner, password: "core password", mobile: true }) });
+  const { token } = await login.json();
+  assert.ok(token, "sign-in " + login.status);
+  assert.ok(login.headers.getSetCookie().some(value => value.startsWith("vibe=")), "the session cookie passes through the launcher");
+  const call = async path => (await fetch(base + "/api/" + path, { headers: { Authorization: "Bearer " + token } })).json();
+
+  const first = await call("coding/bootstrap?project=default");
+  assert.deepEqual([first.job.task_id, first.projects.projects.length], ["a", 1]);
+  assert.ok(introspections <= 2, "the workspace server does not check a confirmed session again");
+  const visitor = new AbortController();
+  const response = await fetch(base + "/api/coding/jobs/a/stream?project=default", { headers: { Authorization: "Bearer " + token }, signal: visitor.signal });
+  assert.match(response.headers.get("content-type"), /^text\/event-stream/);
+  const { next } = follow(response);
+  await next();
+  assert.equal((await next()).data.status, "running");
+  job.events = [{ type: "message", summary: "Adding the cart" }];
+  assert.equal((await next()).data.events[0].summary, "Adding the cart");
+  // Closing the page reaches the workspace server, which stops reading Core.
+  visitor.abort();
+  await sleep(1200);
+  const before = reads;
+  await sleep(2200);
+  assert.equal(reads, before);
+  // A pass that a visitor sends opens nothing.
+  assert.equal((await fetch(base + "/api/coding/projects", { headers: { [passHeader]: "made-up" } })).status, 401);
+});

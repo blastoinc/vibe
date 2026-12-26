@@ -17,8 +17,10 @@ import {
 import {
     scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, recordDates, jobPick, sharedPick, coreRoute, codingAccount, githubRepoCreate, JobFact,
-    jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts,
+    jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
+    pageRoute, forgetsScans,
 } from "./coding.blasto";
+import { assetRoute, assetCache } from "./delivery.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
 import {
     accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
@@ -47,10 +49,6 @@ import { switcherCatalog, switcherOrigin, siblingDomain, licensedApps, entitledA
 import { helpArticles, helpRoute, helpQuestion, helpReply, ln, helpRank } from "./help.blasto";
 import { shortId, lineName, safePath, invalidAsset, invalidProject, assetProblem, projectProblem } from "./projects.blasto";
 import { registrationKind, registrationProblem, notificationProblem } from "./notifications.blasto";
-import {
-    vcsCatalog, vcsHost, vcsRemote, vcsPath, vcsSegment, vcsProvider, vcsWebHost, vcsStep, vcsRoute, vcsPlan,
-    pullNumber, runId, reviewEvent, vcsMerge, vcsMergeable, vcsApproved, vcsBinding,
-} from "./vcs.blasto";
 import { contextCatalog, contextPriority, contextAsk, withinRange } from "./context.blasto";
 import {
     withSpec, specContext, utcShape, contextPolicy, globalContextAdmin, contextRequest, contextSyncPlan,
@@ -95,6 +93,9 @@ function main(op: string, input: string): void {
     if (op === "csp") console.log(csp(input));
     if (op === "identity") console.log(identity());
     if (op === "licenseDenial") console.log(licenseDenial(input));
+    // Static files
+    if (op === "assetRoute") console.log(assetRoute(input));
+    if (op === "assetCache") console.log(assetCache(input));
     // Workspaces
     if (op === "projectLifecycle") console.log(projectLifecycleOp(input));
     if (op === "projectListed") {
@@ -135,8 +136,11 @@ function main(op: string, input: string): void {
         console.log(`${jobListed(facts.archived, facts.includeArchived)}`);
     }
     if (op === "jobsListed") console.log(jobsListed(input));
+    if (op === "openingJob") console.log(openingJob(input).toString());
     if (op === "jobPath") console.log(jobPath(input));
     if (op === "jobRoute") console.log(jobRoute(input));
+    if (op === "pageRoute") console.log(pageRoute(input));
+    if (op === "forgetsScans") console.log(`${forgetsScans(input)}`);
     if (op === "includeArchived") console.log(`${includeArchived(input)}`);
     if (op === "githubRepoCreate") console.log(githubRepoCreate(input));
     if (op === "chatPolicy") console.log(chatPolicy());
@@ -245,23 +249,6 @@ function main(op: string, input: string): void {
     if (op === "registrationKind") console.log(`${registrationKind(input)}`);
     if (op === "registrationProblem") console.log(registrationProblem(input));
     if (op === "notificationProblem") console.log(notificationProblem(input));
-    // Source control
-    if (op === "vcsCatalog") console.log(vcsCatalog());
-    if (op === "vcsHost") console.log(vcsHost(input));
-    if (op === "vcsRemote") console.log(`${vcsRemote(input)}`);
-    if (op === "vcsPath") console.log(vcsPath(input));
-    if (op === "vcsSegment") console.log(`${vcsSegment(input)}`);
-    if (op === "vcsProvider") console.log(`${vcsProvider(input)}`);
-    if (op === "vcsWebHost") console.log(vcsWebHost(input));
-    if (op === "vcsRoute") console.log(vcsRoute(input));
-    if (op === "vcsPlan") console.log(vcsPlan(input));
-    if (op === "pullNumber") console.log(`${pullNumber(input)}`);
-    if (op === "runId") console.log(`${runId(input)}`);
-    if (op === "reviewEvent") console.log(`${reviewEvent(input)}`);
-    if (op === "vcsMerge") console.log(vcsMerge(input));
-    if (op === "vcsMergeable") console.log(vcsMergeable(input));
-    if (op === "vcsApproved") console.log(`${vcsApproved(input)}`);
-    if (op === "vcsBinding") console.log(vcsBinding(input));
     // Context, ideas and the project bridge
     if (op === "contextCatalog") console.log(contextCatalog());
     if (op === "contextPriority") console.log(`${contextPriority(input)}`);
@@ -509,6 +496,8 @@ test(codingQuery(sample("names=[0]|allowed=[0]|scope=../x")) === false);
 test(codingBody(sample("record=true|names=[2]|names/0=action|names/1=approval_id|allowed=[1]|allowed/0=action|path=control")) === true);
 test(codingBody(sample("record=true|reserved=true|names=[0]|allowed=[0]|path=tasks/submit")) === false);
 test(codingBody(sample("record=true|names=[0]|allowed=[0]|path=trust/kill-switch/pause|scope=org")) === false);
+test(codingBody(sample("record=true|names=[1]|names/0=strategy|allowed=[1]|allowed/0=strategy|path=github/pulls/merge|strategy=squash")) === true);
+test(codingBody(sample("record=true|names=[1]|names/0=strategy|allowed=[1]|allowed/0=strategy|path=github/pulls/merge|strategy=rebase")) === false);
 test(codingAccess(sample("signed_in=true|verified=true|viewer=true|method=POST")) === "read_only");
 test(codingAccess(sample("signed_in=true|verified=true|viewer=true|method=GET")) === "");
 test(codingAccess(sample("signed_in=true|verified=false|method=GET")) === "unverified");
@@ -578,10 +567,10 @@ test(githubRepoCreate(sample("name=fresh")) === `{"private":true,"auto_init":tru
 test(githubRepoCreate(sample("name=fresh|private=false|auto_init=false")) === `{"private":false,"auto_init":false}`);
 test(githubRepoCreate(sample("name=fresh|private=true|auto_init=true")) === `{"private":true,"auto_init":true}`);
 
-// Steer, queue and the send preference
+// Steer and queue
 test(chatPolicy().includes(`"default":"queue"`) === true);
-test(chatRoute(sample("method=GET|path=preferences")).includes(`"action":"preference"`) === true);
-test(chatRoute(sample("method=PUT|path=preferences")).includes(`"action":"prefer"`) === true);
+test(chatRoute(sample("method=GET|path=preferences")).includes(`"action":""`) === true);
+test(chatRoute(sample("method=PUT|path=preferences")).includes(`"action":""`) === true);
 test(chatRoute(sample("method=DELETE|path=preferences")).includes(`"action":""`) === true);
 test(chatRoute(sample("method=POST|path=jobs/t1/messages")) === `{"action":"send","id":"t1","item":""}`);
 test(chatRoute(sample("method=DELETE|path=jobs/t1/messages/m1")) === `{"action":"remove","id":"t1","item":"m1"}`);
@@ -591,10 +580,8 @@ test(chatRoute(sample("method=POST|path=jobs/t1/messages/m1")).includes(`"action
 test(chatRoute(sample("method=POST|path=jobs/../messages")).includes(`"action":""`) === true);
 test(chatRoute(sample("method=POST|path=jobs/t1/append")).includes(`"action":""`) === true);
 test(chatMode("{}") === "queue");
-test(chatMode(sample("preference=steer")) === "steer");
-test(chatMode(sample("preference=other")) === "queue");
-test(chatMode(sample("mode=queue|preference=steer")) === "queue");
-test(chatMode(sample("mode=steer|preference=queue")) === "steer");
+test(chatMode(sample("mode=queue")) === "queue");
+test(chatMode(sample("mode=steer")) === "steer");
 test(chatMode(sample("mode=Steer")) === "");
 test(chatMode(sample("mode=null")) === "");
 test(chatMode(sample("mode=true")) === "");
@@ -873,30 +860,6 @@ test(registrationProblem(sample("row/kind=sms")) === "Use a listed registration 
 test(notificationProblem(`{"/row":"o3","/row/id":"s1:n","/row/projectId":"s1:p","/row/title":"s2:Hi"}`) === "");
 test(notificationProblem(`{"/row":"o3","/row/id":"s1:n","/row/projectId":"s1:p","/row/title":"s2:Hi","/createdAt":"n1.5"}`) === "Use createdAt in whole milliseconds since 1970.");
 
-// Source control
-test(vcsHost(sample("host=github.com|api=api.cursor.com")) === "github");
-test(vcsHost(sample("host=evil.test|api=api.cursor.com")) === "");
-test(vcsHost(sample("api=api.cursor.com")) === "");
-test(vcsRemote(sample("protocol=https:|username=git|password=true")) === false);
-test(vcsPath(sample("provider=origin|path=/codebase/acme/app.git")) === `["acme","app"]`);
-test(vcsPath(sample("provider=github|path=/acme/app/tree")) === "");
-test(vcsSegment("..") === false);
-test(vcsRoute(sample("method=POST|path=/api/vcs/pulls/7/merge")) === vcsStep(200, "merge", "7"));
-test(vcsRoute(sample("method=GET|path=/api/vcs/pulls/7/merge")) === vcsStep(405, "late", "7"));
-test(vcsRoute(sample("method=GET|path=/api/vcs/secrets")) === vcsStep(404, "", ""));
-test(vcsPlan(sample("kind=merge|repo=github:a/b")) === `{"action":"github.merge","calls":2}`);
-test(vcsPlan(sample("kind=review|repo=bitbucket:a/b|body=x|event=approve")) === `{"action":"vcs.review","calls":2}`);
-test(pullNumber("07") === false);
-test(runId("{ab-12}") === true);
-test(runId("a/b") === false);
-test(vcsMerge(sample("provider=origin|gateway=false|strategy=rebase")).includes("422") === true);
-test(vcsMerge(sample("provider=bitbucket|strategy=rebase")).includes("rebase_fast_forward") === true);
-test(vcsMergeable(sample("state=open|detail=dirty|mergeable=true")) === "false");
-test(vcsMergeable(sample("state=open|mergeable=null")) === "null");
-test(vcsApproved(sample("mergeable=true|sha=a|wanted_sha=b|base=main|wanted_base=main")) === false);
-test(vcsApproved(sample("mergeable=true|sha=a|wanted_sha=a|base=main|wanted_base=main")) === true);
-test(vcsBinding(sample("product=core|workspace=w|protocol=http:")) === "Expected HTTPS workspace URL");
-
 // Context, ideas and the project bridge
 test(contextPriority(sample("operation=shop.price.v1|cents=999|pct=15")) === 2);
 test(contextPriority(sample("operation=shop.price.v1|cents=4294967295|pct=100")) === 3);
@@ -1027,3 +990,38 @@ test(scanRepo(sample("repo=x/y")) === "");
 test(withSpec(sample("prompt=build|context=rules")).includes("rules") === true);
 test(withSpec(sample("spec=https://example.org|context=rules")) === "{}");
 test(worksheetRoute(sample("method=GET|path=/api/worksheets/w1|format=blastospec")) === routeStep("export", "w1"));
+test(assetRoute(sample("method=GET|path=/vibe/coding.js")) === "/vibe/coding.js");
+test(assetRoute(sample("method=GET|path=/vibe/locales/es.json")) === "/vibe/locales/es.json");
+test(assetRoute(sample("method=GET|path=/settings.js")) === "/vibe/setup.js");
+test(assetRoute(sample("method=GET|path=/settings.css")) === "/vibe/setup.css");
+test(assetRoute(sample("method=GET|path=/repo-icons/vibe.svg|icon=true")) === "/vibe/repo-icons/vibe.svg");
+test(assetRoute(sample("method=GET|path=/vibe/repo-icons/vibe.svg|icon=true")) === "/vibe/repo-icons/vibe.svg");
+test(assetRoute(sample("method=GET|path=/repo-icons/other.svg|icon=false")) === "");
+test(assetRoute(sample("method=POST|path=/vibe/coding.js")) === "");
+test(assetRoute(sample("method=GET|path=/vibe/coding.html")) === "");
+test(assetRoute(sample("method=GET|path=/vibe/")) === "");
+test(assetRoute(sample("method=GET|path=/vibe/locales/fr.json")) === "");
+test(assetRoute(sample("method=GET|path=/vibe/../api/projects")) === "");
+test(assetRoute(sample("method=GET|path=/api/coding/state")) === "");
+test(assetCache(sample("path=/vibe/ui.mjs|current=true")) === "public, max-age=31536000, immutable");
+test(assetCache(sample("path=/vibe/ui.mjs|current=false")) === "public, max-age=300, stale-while-revalidate=86400");
+test(assetCache(sample("path=/vibe/locales/en.json")) === "public, max-age=300, stale-while-revalidate=86400");
+test(assetCache(sample("path=/vibe/coding.html|current=true")) === "no-store");
+test(assetCache(sample("path=/api/coding/state.json|current=true")) === "no-store");
+test(assetCache(sample("path=/")) === "no-store");
+test(pageRoute(sample("method=GET|path=bootstrap")) === `{"action":"bootstrap","id":"","query":["project","include_archived","job"]}`);
+test(pageRoute(sample("method=GET|path=jobs/t1/stream")) === `{"action":"stream","id":"t1","query":["project"]}`);
+test(pageRoute(sample("method=POST|path=jobs/t1/stream")).includes(`"action":""`) === true);
+test(pageRoute(sample("method=POST|path=bootstrap")).includes(`"action":""`) === true);
+test(pageRoute(sample("method=GET|path=jobs/../stream")).includes(`"action":""`) === true);
+test(pageRoute(sample("method=GET|path=jobs/t1")).includes(`"action":""`) === true);
+test(forgetsScans(sample("method=PUT|path=projects/default")) === true);
+test(forgetsScans(sample("method=POST|path=projects")) === true);
+test(forgetsScans(sample("method=POST|path=github/pulls/merge")) === true);
+test(forgetsScans(sample("method=GET|path=projects")) === false);
+test(forgetsScans(sample("method=POST|path=tasks/submit")) === false);
+test(codingPolicy().includes(`"stream":{"every":1000,`) === true);
+test(openingJob("[]") === -1);
+test(openingJob(`[{"hidden":true,"active":9}]`) === -1);
+test(openingJob(`[{"hidden":false,"active":0},{"hidden":false,"active":0}]`) === 1);
+test(openingJob(`[{"hidden":false,"active":1},{"hidden":false,"active":5},{"hidden":true,"active":9},{"hidden":false,"active":3}]`) === 1);

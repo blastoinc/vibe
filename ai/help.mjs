@@ -11,12 +11,12 @@ export const helpAssets = new Map([
   ...uiAssets,
   ["trust.mjs", "text/javascript"], ["trust.css", "text/css"], ["datetime.mjs", "text/javascript"],
   ["help.mjs", "text/javascript"], ["help.css", "text/css"], ["markdown.mjs", "text/javascript"],
-  ["i18n.mjs", "text/javascript"], ["languages.mjs", "text/javascript"],
+  ["i18n.mjs", "text/javascript"], ["languages.mjs", "text/javascript"], ["core-home.mjs", "text/javascript"],
   ["auth-alert.mjs", "text/javascript"],
   ["locales/en.json", "application/json"], ["locales/es.json", "application/json"],
 ]);
 export const helpScope = user => digest("vibe.help." + user.email);
-const release = "2026-12-25";
+const release = "2026-12-26";
 // blasto/help.blasto owns the article IDs, question checks and ranking.
 const ids = catalog("helpArticles");
 

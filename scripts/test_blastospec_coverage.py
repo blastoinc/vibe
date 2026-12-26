@@ -83,8 +83,8 @@ if (path === "/api/after") {}
 
     def test_mounted_tables(self):
         cases = {("blasto/sso.blasto", "login"): "/api/auth/sso/login", ("blasto/bridge.blasto", "project"): "/api/vibe/projects/{}",
-                 ("blasto/bridge.blasto", "context"): "/api/vibe/projects/{}/context", ("blasto/vcs.blasto", "pulls/id/merge"): "/api/vcs/pulls/{}/merge",
-                 ("blasto/system_context.blasto", "/learn"): "/api/context/system/learn", ("blasto/vcs.blasto", "/api/vcs/*"): "/api/vcs/*",
+                 ("blasto/bridge.blasto", "context"): "/api/vibe/projects/{}/context",
+                 ("blasto/system_context.blasto", "/learn"): "/api/context/system/learn",
                  ("blasto/other.blasto", "login"): "login"}
         for (file, path), full in cases.items():
             with self.subTest(file + " " + path):
@@ -106,7 +106,7 @@ if (path === "/api/live") {} // path === "/api/retired-tail"
     def test_repository_route_tables_are_scanned(self):
         routes = coverage.code_routes(REPO)
         for route in ["GET /api/auth/me", "/api/license/status", "/api/trust*", "GET /api/auth/sso/login", "PATCH /api/vibe/projects/{}",
-                      "POST /api/context/system/learn", "POST /api/vcs/pulls/{}/merge", "POST /api/coding/jobs/{}/resume"]:
+                      "POST /api/context/system/learn", "POST /api/coding/jobs/{}/resume"]:
             with self.subTest(route):
                 self.assertTrue(routes.get(route, "").endswith(".blasto"))
 
