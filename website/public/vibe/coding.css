@@ -238,7 +238,8 @@ pre.minus { background: var(--blasto-danger-bg); color: var(--blasto-danger-text
 [data-vibe-minimal] .crow { flex-wrap: nowrap }
 [data-vibe-minimal] .crow > select { flex: 0 1 auto }
 .comp .send {
-  display: grid; place-items: center; gap: 0; flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0;
+  display: grid; place-content: center; place-items: center; gap: 0; flex: none; width: 44px; height: 44px; min-height: 44px;
+  margin-left: auto; padding: 0;
   border: 0; border-radius: 50%; font-size: 0;
 }
 .send::before {
@@ -272,8 +273,9 @@ dialog .row { margin-top: 12px }
   .you { max-width: 76% }
   .compwrap { padding-bottom: max(20px, env(safe-area-inset-bottom)) }
 }
+/* As a column the rail drops the drawer's z-index, which would cover the menus of the top bar. */
 @media (min-width: 1024px) {
-  .rail { grid-area: rail; position: static; width: var(--rail); translate: none; visibility: visible }
+  .rail { grid-area: rail; position: static; width: var(--rail); z-index: auto; translate: none; visibility: visible }
   .rail-closed .rail { margin-left: calc(-1 * var(--rail)); visibility: hidden }
   .scrim, body:not(.rail-closed) #newSession { display: none }
 }

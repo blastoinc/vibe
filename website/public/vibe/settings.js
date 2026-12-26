@@ -1,5 +1,5 @@
 import { starterChoices } from "./ui.mjs";
-import { browserLanguage } from "./languages.mjs";
+import { browserLanguage, localeFor } from "./languages.mjs";
 import { formatDate, formatDateTime } from "./datetime.mjs";
 import { t, translatedValue, showSuspension } from "./i18n.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
@@ -13,14 +13,6 @@ const badge = document.querySelector("#status");
 const detail = document.querySelector("#detail");
 const message = document.querySelector("#message");
 const errorBox = document.querySelector("#error");
-const archivedKey = "vibe.coding.archived";
-
-const archived = () => {
-  try { return JSON.parse(localStorage.getItem(archivedKey) || "[]"); } catch { return []; }
-};
-const saveArchived = ids => {
-  try { localStorage.setItem(archivedKey, JSON.stringify(ids)); } catch { /* Storage disabled */ }
-};
 
 function display(data) {
   if (showSuspension(detail, data, locale)) {
@@ -120,7 +112,7 @@ async function coding(path, body, method = body ? "POST" : "GET") {
   if (!/^(?:v1\/|trust\/|projects|status)/.test(path) || path === "projects" && method === "GET") {
     url.searchParams.set("project", currentProject);
   }
-  const response = await fetch(url, {
+  const response = await guardedFetch(url, {
     method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
@@ -148,9 +140,7 @@ function card(title, sub, extra) {
 }
 
 function renderProjects() {
-  const hidden = new Set(archived());
-  const visible = projects.filter(item => !hidden.has(item.id));
-  document.querySelector("#projectCards").replaceChildren(...(visible.length ? visible.map(item => {
+  document.querySelector("#projectCards").replaceChildren(...(projects.length ? projects.map(item => {
     const extra = document.createElement("div");
     extra.className = "row";
     const open = document.createElement("a");
@@ -163,34 +153,12 @@ function renderProjects() {
     extra.append(open, edit);
     return card(item.name || item.id, (item.repos || []).join(" · ") || item.id, extra);
   }) : [card(copy("settings.no_projects"), "")]));
-  const repos = visible.flatMap(item => (item.repos || []).map(repo => ({ repo, project: item.name || item.id, model: item.model || copy("coding.automatic") })));
+  const repos = projects.flatMap(item => (item.repos || []).map(repo => ({ repo, project: item.name || item.id, model: item.model || copy("coding.automatic") })));
   document.querySelector("#repoTable").replaceChildren(...(repos.length ? repos.map(row => {
     const line = document.createElement("p");
     line.textContent = [row.repo, row.project, row.model].join(" · ");
     return line;
   }) : [Object.assign(document.createElement("p"), { textContent: copy("settings.no_projects") })]));
-  const archivedBox = document.querySelector("#archivedList");
-  const hiddenProjects = projects.filter(item => hidden.has(item.id));
-  archivedBox.replaceChildren(...hiddenProjects.map(item => {
-    const row = document.createElement("div");
-    row.className = "drow";
-    const text = document.createElement("div");
-    text.innerHTML = "";
-    const title = document.createElement("b");
-    title.textContent = item.name || item.id;
-    const note = document.createElement("span");
-    note.textContent = copy("settings.archived");
-    text.append(title, note);
-    const restore = document.createElement("button");
-    restore.type = "button";
-    restore.textContent = copy("settings.restore");
-    restore.onclick = () => {
-      saveArchived(archived().filter(id => id !== item.id));
-      renderProjects();
-    };
-    row.append(text, restore);
-    return row;
-  }));
 }
 
 function openProjectForm(record) {
@@ -239,13 +207,6 @@ function openProjectForm(record) {
 document.querySelector("#projectDialog button[value=close]").onclick = () => document.querySelector("#projectDialog").close();
 document.querySelector("#newProject").onclick = () => openProjectForm();
 
-document.querySelector("#archiveProject").onclick = () => {
-  const id = currentProject;
-  if (!id || archived().includes(id)) return;
-  if (!confirm(copy("settings.confirm_archive", { id }))) return;
-  saveArchived([...archived(), id]);
-  renderProjects();
-};
 document.querySelector("#deleteProject").onclick = async () => {
   const id = document.querySelector("#deleteWorkspace").value;
   const workspace = workspaceProjects.find(item => item.id === id);
@@ -270,6 +231,96 @@ async function loadCoding() {
   renderProjects();
 }
 
+function machineCard(item) {
+  const number = value => new Intl.NumberFormat(localeFor(locale), { maximumFractionDigits: 1 }).format(value);
+  const join = (...parts) => parts.flat().filter(Boolean).join(" · ");
+  const status = { online: copy("coding.online"), offline: copy("coding.offline"), stale: copy("coding.stale") }[item.status] ?? item.status;
+  const { telemetry = {}, active_leases: leases = [] } = item;
+  const server = item.role === "model_server";
+  const article = document.createElement("article");
+  const line = (tag, text, className = "") => {
+    if (text) article.append(Object.assign(document.createElement(tag), { textContent: text, className }));
+  };
+  line("strong", join(item.node_id, status, item.paused === true && copy("coding.status.paused"), item.revoked && copy("coding.revoked")));
+  line("p", server ? join(copy("coding.model_server"), item.backend, item.endpoint_url, item.models)
+    : join(item.managed ? "Cloudflare Container" : item.hostname, item.version, item.repo, item.labels, item.providers));
+  if (item.max_concurrency) {
+    line("p", copy("coding.active_of", { active: number(server ? item.active_requests ?? 0 : leases.length), max: number(item.max_concurrency) }));
+  }
+  if (telemetry.disk_free_pct < 10) {
+    const gib = bytes => number(bytes / 2 ** 30);
+    line("p", copy("coding.low_disk", { free: gib(telemetry.disk_free_bytes), total: gib(telemetry.disk_total_bytes) }), "bad");
+  }
+  const actions = document.createElement("div");
+  actions.className = "row";
+  const act = (text, verb, question) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    if (question) button.className = "del";
+    button.onclick = async () => {
+      if (question && !confirm(question)) return;
+      button.disabled = true;
+      errorBox.textContent = "";
+      try {
+        await coding("nodes/" + encodeURIComponent(item.node_id) + "/" + verb, {});
+        await loadMachines();
+      } catch (error) { errorBox.textContent = error.message; }
+      finally { button.disabled = false; }
+    };
+    actions.append(button);
+  };
+  if (item.revoked) act(copy("coding.delete"), "delete", copy("coding.confirm_delete_machine", { id: item.node_id }));
+  else {
+    if (item.paused === true) act(copy("coding.resume"), "resume");
+    else act(copy("coding.pause"), "pause");
+    act(copy("coding.revoke"), "revoke", copy("coding.confirm_revoke", { id: item.node_id }));
+  }
+  article.append(actions);
+  return article;
+}
+
+async function loadMachines() {
+  const list = document.querySelector("#machineList");
+  if (!list.childElementCount) list.textContent = copy("ui.loading");
+  try {
+    const { nodes = [] } = await coding("state");
+    if (nodes.length) list.replaceChildren(...nodes.map(machineCard));
+    else list.textContent = copy("coding.no_machines");
+  } catch (error) {
+    if (!list.childElementCount) list.textContent = "";
+    throw error;
+  }
+}
+
+const machineDialog = document.querySelector("#machineDialog");
+const joinCommand = document.querySelector("#joinCommand");
+const showMachines = () => {
+  if (activeSection?.dataset.section !== "machines") return;
+  loadMachines().catch(error => { errorBox.textContent = error.message; });
+};
+document.querySelector("#addMachine").onclick = async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  errorBox.textContent = "";
+  try {
+    const { join_command } = await coding("nodes/tokens", {});
+    joinCommand.textContent = join_command.replace(/^\S+ /, "blasto ");
+    machineDialog.showModal();
+  } catch (error) { errorBox.textContent = error.message; }
+  finally { button.disabled = false; }
+};
+document.querySelector("#copyJoin").onclick = async () => {
+  await navigator.clipboard.writeText(joinCommand.textContent);
+  globalThis.BlastoUI.toast(copy("coding.copied"), { kind: "success" });
+};
+document.querySelector("#closeMachine").onclick = () => machineDialog.close();
+// The command holds a one-time secret, so it leaves the page with the dialog.
+machineDialog.onclose = () => {
+  joinCommand.textContent = "";
+  showMachines();
+};
+
 async function coreHome() {
   try {
     const data = await fetch("/api/app-switcher", { cache: "no-store" }).then(response => response.json());
@@ -281,8 +332,7 @@ async function coreHome() {
 
 async function linkCore() {
   const home = await coreHome();
-  for (const [id, path] of [["coreMachines", "/"], ["coreKeys", "/"], ["coreUsage", "/"],
-    ["coreTrust", "/"], ["coreSchedules", "/"], ["coreSetup", "/"]]) {
+  for (const [id, path] of [["coreKeys", "/"], ["coreSchedules", "/"], ["coreSetup", "/"]]) {
     const link = document.querySelector("#" + id);
     if (link) link.href = home + path;
   }
@@ -520,7 +570,10 @@ if (location.protocol !== "file:") {
   mountRepoPickers();
   loadStatus();
   fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
-  loadCoding().catch(error => { errorBox.textContent = error.message; });
+  // Machines need the current project, so a direct link waits for it.
+  loadCoding().catch(error => { errorBox.textContent = error.message; }).then(showMachines);
+  document.querySelector("[data-section=machines]").addEventListener("click", showMachines);
+  window.addEventListener("hashchange", showMachines);
   loadWorkspace().catch(() => {});
   loadSetup().catch(() => {});
   linkCore().catch(() => {});
