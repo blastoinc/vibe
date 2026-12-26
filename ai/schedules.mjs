@@ -1,5 +1,5 @@
 import { allows, holds, verdict } from "../blasto/facts.mjs";
-import { checkWrite, coreRequest, discoverCore, guarded, safetyOutage, TrustError } from "./trust.mjs";
+import { checkWrite, coreRequest, discoverCore, guarded, jobRoute, safetyOutage, TrustError } from "./trust.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 
@@ -48,8 +48,8 @@ function scheduleInput(body, project, previous, lang) {
 function coreClient(options, userId) {
   const token = (options.env ?? process.env).CORE_API_TOKEN;
   if (!token?.trim()) throw new TrustError(503);
-  async function request(path, method = "GET", body) {
-    const response = await coreRequest(options, path, { userId, token, method, body });
+  async function request(path, method = "GET", body, route) {
+    const response = await coreRequest(options, path, { userId, token, method, body, route });
     const data = await response.json().catch(() => null);
     if (safetyOutage(response, data)) throw new TrustError(503, "safety_unavailable");
     if (!response.ok) throw new TrustError(response.status, data?.code, data ?? {});
@@ -65,7 +65,8 @@ function coreClient(options, userId) {
     if (!allows("scheduleId", run.job_id)) return run;
     // Job reports are read on demand. Never expose the raw job, prompt, logs or patch.
     const query = new URLSearchParams({ project: schedule.project });
-    const job = await request("/api/jobs/" + run.job_id + "?" + query).catch(error => {
+    // The schedule may have been edited since this run, so only the run itself can name its model.
+    const job = await request("/api/jobs/" + run.job_id + "?" + query, "GET", undefined, jobRoute(run)).catch(error => {
       if (error.status === 402) throw error;
       return null;
     });

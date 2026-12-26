@@ -16,7 +16,7 @@ import {
 } from "./workspaces.blasto";
 import {
     scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
-    codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, codingAccount, githubRepoCreate, JobFact,
+    codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, jobPick, sharedPick, coreRoute, codingAccount, githubRepoCreate, JobFact,
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts,
 } from "./coding.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
@@ -118,6 +118,10 @@ function main(op: string, input: string): void {
     if (op === "codingStatus") console.log(`${codingStatus(input)}`);
     if (op === "codingFailure") console.log(codingFailure(input));
     if (op === "codingPolicy") console.log(codingPolicy());
+    if (op === "detailFailure") console.log(detailFailure(input));
+    if (op === "jobPick") console.log(jobPick(input));
+    if (op === "sharedPick") console.log(sharedPick(input));
+    if (op === "coreRoute") console.log(coreRoute(input));
     if (op === "codingAccount") console.log(`${codingAccount(input)}`);
     if (op === "jobLifecycle") console.log(jobLifecycleOp(input));
     if (op === "jobListed") {
@@ -494,6 +498,30 @@ test(codingStatus("core_token_rejected") === 403);
 test(codingStatus("anything else") === 500);
 test(codingFailure(sample("status=500|write=true")) === "unconfirmed");
 test(codingFailure(`{"/status":"s3:401","/write":"t"}`) === "core_token_rejected");
+test(codingFailure(`{"/status":"s3:500","/write":"t","/code":"s14:safety_blocked"}`) === "unconfirmed");
+test(codingFailure(`{"/status":"s3:403","/code":"s14:safety_blocked"}`) === "safety_blocked");
+test(codingFailure(`{"/status":"s3:403","/error":"s21:denied safety_blocked"}`) === "safety_blocked");
+test(codingFailure(`{"/status":"s3:403","/error":"s9:Forbidden"}`) === "forbidden");
+test(detailFailure(sample("code=safety_blocked")) === "blocked");
+test(detailFailure(`{"/status":"s3:404","/code":"s9:not_found"}`) === "missing");
+test(detailFailure(sample("code=core_unavailable")) === "retry");
+test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|providers=[2]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=true|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol")) === `{"ok":true,"provider":"claude","model":""}`);
+test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|levels/0/provider=auto|levels/0/model=auto|providers=[2]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=true|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol")) === `{"ok":true,"provider":"claude","model":""}`);
+test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|providers=[2]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=false|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol|smart=off")) === `{"ok":true,"provider":"codex","model":"gpt-6.2-sol"}`);
+test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|providers=[2]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=false|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol|smart=on")) === `{"ok":true,"provider":"codex","model":""}`);
+test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|providers=[3]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=false|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol|providers/2={}|providers/2/name=grok|providers/2/type=grok|providers/2/connected=true|smart=off")) === `{"ok":true,"provider":"","model":""}`);
+test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|levels/0/provider=claude|levels/0/model=opus|providers=[2]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=true|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol")) === `{"ok":true,"provider":"claude","model":"claude-opus-5-6"}`);
+test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|levels/0/model=gpt-6.2-sol|levels/1/provider=codex|providers=[2]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=true|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol")) === `{"ok":true,"provider":"codex","model":"gpt-6.2-sol"}`);
+test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|levels/0/provider=ollama|levels/1/model=sonnet|providers=[2]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=true|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol")) === `{"ok":true,"provider":"ollama","model":""}`);
+test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|levels/0/model=true")) === `{"ok":false,"provider":"","model":""}`);
+test(sharedPick(`{"/picks":"a2","/picks/0/provider":"s6:claude","/picks/0/model":"s0:","/picks/1/provider":"s6:claude","/picks/1/model":"s0:"}`) === `{"provider":"claude","model":""}`);
+test(sharedPick(`{"/picks":"a2","/picks/0/provider":"s6:claude","/picks/0/model":"s0:","/picks/1/provider":"s6:ollama","/picks/1/model":"s0:"}`) === `{"provider":"","model":""}`);
+test(coreRoute(sample("resolved={}|resolved/provider=claude|resolved/model=default|provider=null|model=null")) === `{"provider":"claude"}`);
+test(coreRoute(sample("resolved={}|resolved/provider=claude|resolved/model=sonnet")) === `{"provider":"claude","model":"claude-sonnet"}`);
+test(coreRoute(sample("result_provider=codex|result_model=gpt-6.2-sol|provider=claude")) === `{"provider":"codex","model":"gpt-6.2-sol"}`);
+test(coreRoute(sample("provider=ollama|model=opus")) === `{"provider":"ollama","model":"opus"}`);
+test(coreRoute(sample("provider=auto|model=auto")) === "{}");
+test(coreRoute(sample("provider=claude|model=a, b")) === "{}");
 test(codingAccount(sample("provider=github|limited=true|projects=[1]|projects/0=other|scope=default")) === false);
 test(codingAccount(sample("provider=github|limited=true|projects=[1]|projects/0=*|scope=default")) === true);
 test(jobListed(true, false) === false);

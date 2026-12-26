@@ -531,11 +531,11 @@ test("the focused UI always shows the resolved model of the selected task", asyn
   const $ = id => nodes[id] ??= { hidden: true, textContent: "", replaceChildren(...items) { if (!items.length) this.textContent = ""; }, reset() {} };
   const nothing = () => {}, label = lang => (key, values) => t("coding." + key, lang, values);
   const context = { $, state: { jobs: [] }, page: "work", selected: "", inspection: 0, inspected: undefined, shownJob: {}, offline: false,
-    minimal: true, taskActions: {}, api: async path => jobs[path.slice(5)], c: label("en"), node: nothing, statusText: job => job.status,
+    minimal: true, blocked: new Set(), taskActions: {}, api: async path => jobs[path.slice(5)], c: label("en"), node: nothing, statusText: job => job.status,
     titleOf: job => job.task_id, workTypes: [], pick: nothing, showPull: nothing, taskButton: nothing, button: nothing, showActivity: nothing, showOutput: nothing,
     showHistory: nothing, showQueue: nothing, updateComposer: nothing, selectionChanged: nothing };
   const part = pattern => js.match(pattern)[0];
-  runInNewContext([part(/const join = .*\n/), part(/const routeText = .*\n/), part(/function modelText[\s\S]*?\n\}\n/),
+  runInNewContext([part(/const join = .*\n/), part(/const routeText = .*\n/), part(/function modelText[\s\S]*?\n\}\n/), part(/function clearJob[\s\S]*?\n\}\n/),
     part(/async function inspect\(\)[\s\S]*?\n\}\n/)].join(""), context);
   const show = async (job, lang = "en") => {
     context.c = label(lang);
@@ -778,7 +778,7 @@ test("New session leaves a filtered view so the accepted task stays selected", a
       setAttribute() {}, focus() { focused.push(id); }, click() { this.onclick(); } };
     const old = [job("question", "needs_human"), { ...job("result", "review"), review: {} }, job("finished", "completed")];
     const context = { $, page, filter, view: "ready", selected: "question", drafting: false, listed: "", shown: old, shownJob: {}, minimal: true,
-      showArchived: false,
+      showArchived: false, blocked: new Set(),
       state: { jobs: old }, chatPages: ["work", "input", "review"], checked: new Map(), document: { body: { dataset: {} } }, all: () => [],
       CSS: { escape: String }, matches: () => true, reviewList: () => context.state.jobs.filter(item => item.review), titleOf: item => item.task_id,
       groupOf: () => "active", node: nothing, copy: nothing, number: String, option: nothing, c: String, join: nothing, statusText: nothing,

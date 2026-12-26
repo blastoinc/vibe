@@ -943,6 +943,7 @@
   "coding.activity.writing": "Escribiendo la respuesta…",
   "coding.activity.working": "Trabajando…",
   "coding.technical_details": "Mostrar detalles técnicos",
+  "coding.details_blocked": "Blasto Core Safety bloqueó los detalles de esta sesión. Vibe dejó de consultar si hay novedades.",
   "coding.task_failed": "Algo salió mal con esta tarea.",
   "coding.no_output": "No hay ningún parche, informe ni plan adjunto.",
   "coding.merge": "Fusionar #{{number}}",

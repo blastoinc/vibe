@@ -27,11 +27,11 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
   core.job = id => core.jobs.find(job => job.task_id === id);
   core.claim = (id, events = []) => Object.assign(core.job(id), { status: "running", events });
   core.finish = (id, report) => Object.assign(core.job(id), { status: "review", report, patch: "+" + report });
-  async function send(url, { method, body }) {
+  async function send(url, { method, body, headers }) {
     if (url.hostname !== "core.example.org") return Response.error();
     if (core.down) throw new Error("offline");
     const path = url.pathname.slice("/api/".length), data = body && JSON.parse(body);
-    core.calls.push({ path, method, body: data });
+    core.calls.push({ path, method, body: data, route: [headers["X-Blasto-Provider"], headers["X-Blasto-Model"]] });
     const [, id, action] = path.split("/"), name = action ?? path;
     core.before[name]?.();
     if (core.refuse[name] && method === "POST") return Response.json(core.refuse[name].body, { status: core.refuse[name].status });
@@ -50,6 +50,7 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
     }
     const job = path.startsWith("jobs/") && core.job(id);
     if (!job) return no(404);
+    if (!action && core.blocked?.has(id)) return Response.json({ ok: false, api_version: "v1", code: "safety_blocked" }, { status: 403 });
     if (!action) return done(structuredClone(job));
     if (action === "delete") core.jobs = core.jobs.filter(row => row !== job);
     else if (action === "append") {
@@ -461,4 +462,46 @@ test("deleting a session removes its queue and turns, other sessions stay", asyn
   const read = name => JSON.parse(documents[name].text).accounts[owner];
   assert.deepEqual(Object.keys(read("document").queue), ["default/b"]);
   assert.deepEqual(Object.keys(read("details")).filter(key => key.startsWith("chat/")), ["chat/default/b"]);
+});
+
+test("steered and queued messages name the model of the job to Core", async () => {
+  const { post, core } = setup();
+  const resolved = ["claude", "claude-opus-5-6"];
+  Object.assign(core.claim("a", [note("One.")]), { resolved: { provider: resolved[0], model: resolved[1] } });
+  assert.equal((await post("jobs/a/messages", { text: "Now", mode: "steer" })).result, "steered");
+  await post("jobs/a/stop");
+  await post("jobs/a/resume");
+  const requests = core.calls.filter(row => row.path.startsWith("jobs/a"));
+  assert.deepEqual([...new Set(requests.map(row => row.path))].sort(), ["jobs/a", "jobs/a/append", "jobs/a/resume", "jobs/a/stop"]);
+  for (const { path, route } of requests) assert.deepEqual(route, resolved, path);
+  assert.deepEqual(core.calls.find(row => row.path === "jobs/a/append").body, { text: "Now", provider: resolved[0], model: resolved[1] });
+
+  // The next turn keeps the settings of the session and never sends auto.
+  for (const [asked, expected] of [[{ provider: "ollama", model: "qwen3" }, ["ollama", "qwen3"]], [{ provider: "auto", model: "auto" }, [undefined, undefined]]]) {
+    const next = setup();
+    Object.assign(next.core.claim("a"), asked);
+    await next.post("jobs/a/messages", { text: "Next", mode: "queue" });
+    next.core.finish("a", "Done.");
+    await next.poll();
+    const { route, body } = next.core.calls.find(row => row.path === "tasks/submit");
+    assert.deepEqual([route, [body.provider, body.model]], [expected, expected]);
+  }
+});
+
+test("a queued message reads a job that Core Safety blocks once and is marked as not sent", async () => {
+  const { post, poll, core, sendQueued, documents, writes } = setup();
+  core.claim("a");
+  await post("jobs/a/messages", { text: "Next", mode: "queue" });
+  await poll();
+  core.blocked = new Set(["a"]);
+  core.finish("a", "Done.");
+  await poll();
+  const reads = () => core.calls.filter(row => row.path === "jobs/a").length;
+  const before = reads();
+  for (let turn = 0; turn < 3; turn++) await poll();
+  assert.equal(await sendQueued(), false);
+  assert.equal(reads(), before);
+  assert.deepEqual(writes(), []);
+  const [item] = JSON.parse(documents.document.text).accounts[owner].queue["default/a"];
+  assert.deepEqual([item.text, item.failed], ["Next", "safety_blocked"]);
 });

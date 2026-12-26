@@ -943,6 +943,7 @@
   "coding.activity.writing": "Writing reply…",
   "coding.activity.working": "Working…",
   "coding.technical_details": "Show technical details",
+  "coding.details_blocked": "Blasto Core Safety blocked the details of this session. Vibe stopped checking it for updates.",
   "coding.task_failed": "Something went wrong with this task.",
   "coding.no_output": "No patch, memo or plan attached.",
   "coding.merge": "Merge #{{number}}",
