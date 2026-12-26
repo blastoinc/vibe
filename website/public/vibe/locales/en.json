@@ -629,6 +629,7 @@
   "coding.confirm_delete_machine": "Delete revoked machine {{id}}?",
   "settings.machines": "Machines",
   "settings.machines_help": "The computers that run your coding work. Add, pause or remove them here.",
+  "settings.add_machine": "Add machine · Blasto Node setup",
   "settings.keys": "AI keys",
   "settings.workspace": "Workspace",
   "settings.members": "Members",

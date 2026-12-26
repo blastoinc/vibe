@@ -629,6 +629,7 @@
   "coding.confirm_delete_machine": "¿Desea eliminar la máquina revocada {{id}}?",
   "settings.machines": "Máquinas",
   "settings.machines_help": "Los equipos que ejecutan su trabajo de programación. Aquí puede añadirlos, pausarlos o quitarlos.",
+  "settings.add_machine": "Añadir máquina · Configurar Blasto Node",
   "settings.keys": "Claves de IA",
   "settings.workspace": "Espacio de trabajo",
   "settings.members": "Miembros",
