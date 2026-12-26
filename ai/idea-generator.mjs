@@ -129,8 +129,7 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = stat
   });
 }
 
-// The workspace bundle contains this file too, so the name decides which program starts.
-if (process.argv[1]?.endsWith("idea-generator.mjs") && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (process.argv[1]?.endsWith("idea-generator.mjs") && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT || 3000);
   const contextStore = new SystemContextStore({ filePath: process.env.VIBE_CONTEXT_FILE });
   protect(createVibeServer({ contextStore })).listen(port, "127.0.0.1", () => console.log("Blasto Vibe http://127.0.0.1:" + port));
