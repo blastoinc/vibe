@@ -13,14 +13,6 @@ const badge = document.querySelector("#status");
 const detail = document.querySelector("#detail");
 const message = document.querySelector("#message");
 const errorBox = document.querySelector("#error");
-const archivedKey = "vibe.coding.archived";
-
-const archived = () => {
-  try { return JSON.parse(localStorage.getItem(archivedKey) || "[]"); } catch { return []; }
-};
-const saveArchived = ids => {
-  try { localStorage.setItem(archivedKey, JSON.stringify(ids)); } catch { /* Storage disabled */ }
-};
 
 function display(data) {
   if (showSuspension(detail, data, locale)) {
@@ -148,9 +140,7 @@ function card(title, sub, extra) {
 }
 
 function renderProjects() {
-  const hidden = new Set(archived());
-  const visible = projects.filter(item => !hidden.has(item.id));
-  document.querySelector("#projectCards").replaceChildren(...(visible.length ? visible.map(item => {
+  document.querySelector("#projectCards").replaceChildren(...(projects.length ? projects.map(item => {
     const extra = document.createElement("div");
     extra.className = "row";
     const open = document.createElement("a");
@@ -163,34 +153,12 @@ function renderProjects() {
     extra.append(open, edit);
     return card(item.name || item.id, (item.repos || []).join(" · ") || item.id, extra);
   }) : [card(copy("settings.no_projects"), "")]));
-  const repos = visible.flatMap(item => (item.repos || []).map(repo => ({ repo, project: item.name || item.id, model: item.model || copy("coding.automatic") })));
+  const repos = projects.flatMap(item => (item.repos || []).map(repo => ({ repo, project: item.name || item.id, model: item.model || copy("coding.automatic") })));
   document.querySelector("#repoTable").replaceChildren(...(repos.length ? repos.map(row => {
     const line = document.createElement("p");
     line.textContent = [row.repo, row.project, row.model].join(" · ");
     return line;
   }) : [Object.assign(document.createElement("p"), { textContent: copy("settings.no_projects") })]));
-  const archivedBox = document.querySelector("#archivedList");
-  const hiddenProjects = projects.filter(item => hidden.has(item.id));
-  archivedBox.replaceChildren(...hiddenProjects.map(item => {
-    const row = document.createElement("div");
-    row.className = "drow";
-    const text = document.createElement("div");
-    text.innerHTML = "";
-    const title = document.createElement("b");
-    title.textContent = item.name || item.id;
-    const note = document.createElement("span");
-    note.textContent = copy("settings.archived");
-    text.append(title, note);
-    const restore = document.createElement("button");
-    restore.type = "button";
-    restore.textContent = copy("settings.restore");
-    restore.onclick = () => {
-      saveArchived(archived().filter(id => id !== item.id));
-      renderProjects();
-    };
-    row.append(text, restore);
-    return row;
-  }));
 }
 
 function openProjectForm(record) {
@@ -239,13 +207,6 @@ function openProjectForm(record) {
 document.querySelector("#projectDialog button[value=close]").onclick = () => document.querySelector("#projectDialog").close();
 document.querySelector("#newProject").onclick = () => openProjectForm();
 
-document.querySelector("#archiveProject").onclick = () => {
-  const id = currentProject;
-  if (!id || archived().includes(id)) return;
-  if (!confirm(copy("settings.confirm_archive", { id }))) return;
-  saveArchived([...archived(), id]);
-  renderProjects();
-};
 document.querySelector("#deleteProject").onclick = async () => {
   const id = document.querySelector("#deleteWorkspace").value;
   const workspace = workspaceProjects.find(item => item.id === id);
