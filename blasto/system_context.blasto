@@ -68,6 +68,14 @@ export function contextPeerReply(input: string): string {
 }
 
 /// Only verified identities, token matches and field presence cross the bridge here.
+/// Where a learning batch without a scope belongs. One company entry makes it a
+/// company request, so a member can never save it by leaving the scope out.
+export function contextLearnScope(input: string): string {
+    const m = parsed(input);
+    if (yes(m, "/scoped")) { return "stated"; }
+    return yes(m, "/company") ? "global" : "user";
+}
+
 export function contextRequest(input: string): string {
     const m = parsed(input);
     const read = choice(m, "/action", "list export");

@@ -609,8 +609,9 @@ export class SystemContextStore {
   learn({ scope, entry, entries = [], explicit, required: rule, source_service }) {
     const batch = Array.isArray(entries) ? (entry === undefined ? entries : [entry, ...entries]) : [];
     const company = batch.some(row => row?.scope === "global");
-    const inferred = scope === undefined;
-    if (inferred) scope = company ? "global" : "user";
+    const decided = ask("contextLearnScope", { scoped: scope !== undefined, company });
+    const inferred = decided !== "stated";
+    if (inferred) scope = decided;
     this.authorize("learn", scope, { required: rule, explicit, source_service, shared: company,
       secret: scope === "global" && batch.some(row => record(row) && sensitive(row)), invalid: !Array.isArray(entries) });
     const document = scope === "global" ? this.global : this.personal();

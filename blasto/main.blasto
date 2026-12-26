@@ -51,7 +51,7 @@ import { shortId, lineName, safePath, invalidAsset, invalidProject, assetProblem
 import { registrationKind, registrationProblem, notificationProblem } from "./notifications.blasto";
 import { contextCatalog, contextPriority, contextAsk, withinRange } from "./context.blasto";
 import {
-    withSpec, specContext, utcShape, contextPolicy, contextAccounts, globalContextAdmin, contextRequest, contextSyncPlan,
+    withSpec, specContext, utcShape, contextPolicy, contextAccounts, globalContextAdmin, contextLearnScope, contextRequest, contextSyncPlan,
     contextOutbound, contextPeerReply, contextEpoch, contextFlags, contextEdit, contextVisible, contextEach, contextEntry,
     contextNewer, contextPeer, routeStep, systemContextRoute, contextTopic,
     contextImportCategory, contextImportReview, contextImportSelected,
@@ -258,6 +258,7 @@ function main(op: string, input: string): void {
     if (op === "contextPolicy") console.log(contextPolicy());
     if (op === "contextAccounts") console.log(`${contextAccounts(input)}`);
     if (op === "globalContextAdmin") console.log(`${globalContextAdmin(input)}`);
+    if (op === "contextLearnScope") console.log(contextLearnScope(input));
     if (op === "contextRequest") console.log(contextRequest(input));
     if (op === "contextSyncPlan") console.log(contextSyncPlan(input));
     if (op === "contextOutbound") console.log(contextOutbound(input));
@@ -888,6 +889,11 @@ test(globalContextAdmin(sample("role=admin|sso=true")) === true);
 test(globalContextAdmin(sample("role=owner|sso=true")) === true);
 test(globalContextAdmin(sample("role=member|sso=true")) === false);
 test(globalContextAdmin("{}") === false);
+test(contextLearnScope("{}") === "user");
+test(contextLearnScope(sample("scoped=false|company=false")) === "user");
+test(contextLearnScope(sample("scoped=false|company=true")) === "global");
+test(contextLearnScope(sample("scoped=true|company=true")) === "stated");
+test(contextLearnScope(sample("scoped=true|company=false")) === "stated");
 test(contextRequest(sample("action=importPreview|scope=global|signedIn=true")) === "forbidden");
 test(contextRequest(sample("action=importPreview|scope=user|signedIn=true|text=true|format=chatgpt_memory")) === "");
 test(contextRequest(sample("action=importPreview|scope=user|signedIn=true|text=true|format=unknown")) === "invalid_request");
