@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { invoke } from "../blasto/blasto-runtime.mjs";
-import { allows, ask, catalog, facts, holds, verdict } from "../blasto/facts.mjs";
+import { allows, ask, catalog, each, facts, holds, verdict } from "../blasto/facts.mjs";
 import { projectAccess } from "../blasto/projects.mjs";
 
 const root = new URL("../", import.meta.url);
@@ -19,7 +19,7 @@ test("every operation has a bridge call and every bridge call has an operation",
   assert.equal(new Set(operations).size, operations.length);
   assert.equal(operations.length, main.match(/op === "/g).length);
   const calls = bridge.flatMap(path =>
-    [...read(path).matchAll(/\b(?:invoke|decide|ask|holds|verdict|plain|allows|catalog|accept)\(\s*"(\w+)"/g)].map(match => match[1]));
+    [...read(path).matchAll(/\b(?:invoke|decide|ask|each|holds|verdict|plain|allows|catalog|accept)\(\s*"(\w+)"/g)].map(match => match[1]));
   assert.deepEqual([...new Set(calls)].sort(), operations.toSorted());
 });
 
@@ -53,6 +53,7 @@ const shapes = {
   openingJob: [{ hidden: true, active: 0 }],
   jobPath: {},
   jobRoute: {},
+  contextEach: [],
 };
 
 test("the shipped program answers every operation on one line", () => {
@@ -111,6 +112,14 @@ test("only work on a saved record moves its activity date", () => {
   assert.deepEqual(dates({ ...saved, dated: false, changed: ["resolved"] }), ["created_at", "imported_at"]);
   // What the bridge cannot send in full counts as activity.
   assert.deepEqual(dates({ ...saved, changed: Array(513).fill("resolved") }), ["created_at", "now"]);
+});
+
+test("a rule gives each row the same answer in a shared run", () => {
+  const ops = bridge.flatMap(path => [...read(path).matchAll(/\beach\(\s*"(\w+)"/g)].map(match => match[1]));
+  for (const op of ops) assert.deepEqual(each(op, [{}, {}]), [ask(op, {}), ask(op, {})], op);
+  const rows = Array.from({ length: 601 }, (_, i) => ({ active: i % 3 > 0, matches: true, status: "x".repeat(i === 5 ? 90000 : 900) }));
+  assert.deepEqual(each("contextVisible", rows), rows.map(row => String(row.active)));
+  assert.deepEqual(each("contextVisible", []), []);
 });
 
 test("project roles hold across batches", () => {

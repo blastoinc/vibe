@@ -1,7 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ask, catalog, holds, verdict } from "../blasto/facts.mjs";
+import { ask, catalog, each, holds, verdict } from "../blasto/facts.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { atomicWrite } from "./migrations.mjs";
 import { redactContext } from "./context-redaction.mjs";
@@ -199,20 +199,16 @@ export class SystemContextStore {
     const inactive = enabled(include_forgotten) || enabled(include_inactive);
     const suggested = enabled(include_suggested);
     const query = normalized(q);
-    const entries = [];
-    for (const tier of ["global", "user"]) {
-      if (scope !== "all" && scope !== tier) continue;
-      const rows = tier === "global" ? this.global.state.entries : this.state.entries;
-      for (const row of rows) {
-        const matches = (!category || category === row.category) && (!source_service || source_service === row.source_service) &&
-          normalized(row.content).includes(query);
-        if (!holds("contextVisible", { active: row.active, pinned: row.pinned, status: row.status,
-          matches, admin, inactive, suggested, pin: pinned })) continue;
-        const entry = pick(row, fields);
-        if (tier === "global") Object.assign(entry, { org_id, ...(admin && { updated_by: row.updated_by }) });
-        entries.push(entry);
-      }
-    }
+    const rows = ["global", "user"].filter(tier => scope === "all" || scope === tier)
+      .flatMap(tier => tier === "global" ? this.global.state.entries : this.state.entries);
+    const visible = each("contextVisible", rows.map(row => ({ active: row.active, pinned: row.pinned, status: row.status,
+      matches: (!category || category === row.category) && (!source_service || source_service === row.source_service) &&
+        normalized(row.content).includes(query), admin, inactive, suggested, pin: pinned })));
+    const entries = rows.filter((_, index) => visible[index] === "true").map(row => {
+      const entry = pick(row, fields);
+      if (row.scope === "global") Object.assign(entry, { org_id, ...(admin && { updated_by: row.updated_by }) });
+      return entry;
+    });
     return { ...this.info(scope), ...this.preferences(), service, entries };
   }
 
@@ -460,8 +456,14 @@ export class SystemContextStore {
   }
 }
 
+// Match the encoded path and decode only the segment that can name an entry.
+function contextRoute(method, { pathname }) {
+  const segment = pathname.split("/")[4];
+  return verdict("systemContextRoute", { method, path: pathname, id: segment && decodeURIComponent(segment) });
+}
+
 export function handleSystemContext(store, method, url, body = {}, { authorization, remote } = {}) {
-  const { kind, id } = verdict("systemContextRoute", { method, path: decodeURIComponent(url.pathname) });
+  const { kind, id } = contextRoute(method, url);
   const query = Object.fromEntries(url.searchParams);
   const peer = store.authenticate(authorization);
   if (authorization) store.authorize(kind, "user", { badToken: !peer, peer: !!peer });

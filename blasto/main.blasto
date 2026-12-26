@@ -52,7 +52,7 @@ import { registrationKind, registrationProblem, notificationProblem } from "./no
 import { contextCatalog, contextPriority, contextAsk, withinRange } from "./context.blasto";
 import {
     withSpec, specContext, utcShape, contextPolicy, globalContextAdmin, contextRequest, contextSyncPlan,
-    contextOutbound, contextPeerReply, contextEpoch, contextFlags, contextEdit, contextVisible, contextEntry,
+    contextOutbound, contextPeerReply, contextEpoch, contextFlags, contextEdit, contextVisible, contextEach, contextEntry,
     contextNewer, contextPeer, routeStep, systemContextRoute, contextTopic,
 } from "./system_context.blasto";
 import { contextPromptRows, contextPromptBudget } from "./context_prompt.blasto";
@@ -264,6 +264,7 @@ function main(op: string, input: string): void {
     if (op === "contextFlags") console.log(contextFlags(input));
     if (op === "contextEdit") console.log(contextEdit(input));
     if (op === "contextVisible") console.log(`${contextVisible(input)}`);
+    if (op === "contextEach") console.log(contextEach(input));
     if (op === "contextEntry") console.log(contextEntry(input));
     if (op === "contextNewer") console.log(`${contextNewer(input)}`);
     if (op === "contextPeer") console.log(`${contextPeer(input)}`);
@@ -906,6 +907,13 @@ test(contextEdit(sample("action=learn|enabled=true|old={}|old/active=false")).in
 test(contextEdit(sample("action=clear|old/active=true|old/pinned=true")).includes(`"pinned":false`) === true);
 test(contextVisible(sample("active=true|matches=true|status=suggested|suggested=true")) === false);
 test(contextVisible(sample("active=true|matches=true|status=suggested|suggested=true|admin=true")) === true);
+test(contextEach(JSON.stringify(["contextVisible", sample("active=true|matches=true"), sample("matches=true"), "{}"])) === `["true","false","false"]`);
+test(contextEach(`["contextVisible"]`) === "[]");
+test(contextEach(`["unknown","{}"]`) === `[""]`);
+test(systemContextRoute(sample("method=PATCH|path=/api/context/system/notes%2Fone|id=notes/one")) === routeStep("update", "notes/one"));
+test(systemContextRoute(sample("method=POST|path=/api/context/system/notes%2Fone/pin|id=notes/one")) === routeStep("pin", "notes/one"));
+test(systemContextRoute(sample("method=DELETE|path=/api/context/system/notes/one|id=notes")) === routeStep("", ""));
+test(systemContextRoute(sample("method=DELETE|path=/api/context/system/%6cearn|id=learn")) === routeStep("", ""));
 test(systemContextRoute(sample("method=POST|path=/api/context/system/e1/pin")) === routeStep("pin", "e1"));
 test(systemContextRoute(sample("method=PATCH|path=/api/context/system/global")) === routeStep("", ""));
 test(systemContextRoute(sample("method=DELETE|path=/api/context/system/import")) === routeStep("", ""));
