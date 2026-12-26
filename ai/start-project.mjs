@@ -13,7 +13,7 @@ const freeName = (slug, names) => ask("freeName", { slug, taken: near(slug, name
 export function createStart({ call, load, save, fail }) {
   const running = new Map();
 
-  async function begin({ user, token, scope, surface }, body, fallback) {
+  async function begin({ user, token, scope, account, surface }, body, fallback) {
     const { email } = user;
     const previous = load(email);
     let step = previous?.attempt === body.attempt ? previous : { attempt: body.attempt };
@@ -22,7 +22,6 @@ export function createStart({ call, load, save, fail }) {
       await save(email, step);
     };
     const core = (path, options) => call(token, path, { surface, ...options });
-    const account = body.account_id ? { account_id: body.account_id } : {};
     // An approval belongs to the step that asked for it.
     const approval = at => body.approval_id && step.at === at ? { approval_id: body.approval_id } : {};
     if (step.done) return step.done;
@@ -39,7 +38,7 @@ export function createStart({ call, load, save, fail }) {
       if (!holds("repositoryName", { value: body.repo })) throw fail("invalid_request");
       if (step.repo !== body.repo) await keep({ repo: body.repo, created: false });
     }
-    const query = new URLSearchParams({ project: scope, q: slug, ...account });
+    const query = new URLSearchParams({ project: scope, q: slug, account_id: account });
     for (let turn = 0; !step.repo; turn++) {
       const listed = (await core("github/repos?" + query)).map(row => row.full_name);
       // A lost answer can mean that GitHub made it. The name was free a moment ago, so this one is ours.
@@ -54,7 +53,7 @@ export function createStart({ call, load, save, fail }) {
       await keep({ trying: name, at: "repo" });
       try {
         const made = await core("github/repos?project=" + encodeURIComponent(scope), { method: "POST", body: {
-          ...verdict("githubRepoCreate", { private: body.private }), name, description: step.title, project: scope, ...account, ...given,
+          ...verdict("githubRepoCreate", { private: body.private }), name, description: step.title, project: scope, account_id: account, ...given,
           ...(body.org && { org: body.org }) } });
         await keep({ repo: made.full_name, created: true, trying: undefined });
       } catch (error) {

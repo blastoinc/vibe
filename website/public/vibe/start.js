@@ -11,7 +11,7 @@ const session = {
 };
 const remember = (key, value) => { try { localStorage.setItem("vibe.coding." + key, value); } catch { /* Storage disabled */ } };
 
-let project = "default", services = [], accounts = [], picked, busy = false;
+let project = "default", services = [], account = null, busy = false;
 
 async function api(path, body, scope = project) {
   const url = new URL("/api/coding/" + path, location.origin);
@@ -33,10 +33,8 @@ function show(error) {
   if (!showSuspension($("error"), error.data, lang)) $("error").textContent = error.message;
 }
 
-const chosen = () => accounts.find(row => row.id === picked) ?? accounts.find(row => row.is_default) ?? accounts[0];
 function renderServices() {
   $("services").replaceChildren(...services.map(service => {
-    const account = chosen();
     const button = node("button", { type: "button" }, s(account ? "another_account" : "connect", { service: service.name }));
     button.onclick = () => connect(service).catch(show);
     return node("div", { className: "service" },
@@ -44,24 +42,17 @@ function renderServices() {
         ? node("p", { className: "good" }, s("connected_as", { name: account.account_label || service.name }))
         : node("p", {}, s("about." + service.id))), button);
   }));
-  $("account").replaceChildren(...accounts.map(row => new Option(row.account_label || "GitHub", row.id, false, row.id === chosen()?.id)));
-  $("accountRow").hidden = accounts.length < 2;
+  $("oneAccount").hidden = !account;
 }
 async function connect(service = services[0]) {
   $("error").textContent = "";
-  const account = await connectGithub({ signup: service?.signup });
-  if (!account) return false;
-  accounts = [account, ...accounts.filter(row => row.id !== account.id)];
-  picked = account.id;
+  const connected = await connectGithub({ signup: service?.signup });
+  if (!connected) return false;
+  account = connected;
   renderServices();
   $("repo").repoPicker?.reload();
   return true;
 }
-$("account").onchange = () => {
-  picked = $("account").value;
-  renderServices();
-  $("repo").repoPicker?.reload();
-};
 
 const stages = ["setting_up", "first_version"];
 function progress(at) {
@@ -89,14 +80,14 @@ function attempt(words) {
 }
 async function setUp(idea) {
   const body = { attempt: attempt(idea), idea, private: $("private").checked };
-  for (const [key, value] of Object.entries({ name: $("name").value.trim(), org: $("org").value.trim(), repo: $("repo").value.trim(),
-    account_id: chosen()?.id })) if (value) body[key] = value;
+  for (const [key, value] of Object.entries({ name: $("name").value.trim(), org: $("org").value.trim(),
+    repo: $("repo").value.trim() })) if (value) body[key] = value;
   try { return await api("projects/start", body); }
   catch (error) {
     if (!["github_sign_in_ended", "github_not_connected"].includes(error.code)) throw error;
     // GitHub no longer accepts the saved sign-in, so ask for a new one and go on.
     if (!await connect()) throw error;
-    return api("projects/start", { ...body, account_id: chosen().id });
+    return api("projects/start", body);
   }
 }
 $("start").onsubmit = async event => {
@@ -107,13 +98,13 @@ $("start").onsubmit = async event => {
   $("error").textContent = "";
   $("open").hidden = true;
   try {
-    if (!accounts.length && !await connect()) return;
+    if (!account && !await connect()) return;
     progress(0);
     const made = await setUp(idea);
     progress(1);
     remember("project", made.project);
     remember("repo." + made.project, made.repo);
-    if (chosen()) remember("github." + made.project, chosen().id);
+    if (account) remember("github." + made.project, account.id);
     session.set("start.attempt", null);
     session.set("start.idea", null);
     try { await api("tasks/submit", { spec: idea, kind: "code", work_type: "auto", repo: made.repo }, made.project); }
@@ -138,7 +129,7 @@ $("idea").oninput = () => session.set("start.idea", $("idea").value);
 $("options").addEventListener("toggle", async () => {
   if (!$("options").open || $("repo").repoPicker) return;
   const { enhanceRepoInput } = await import("./repo-picker.mjs");
-  enhanceRepoInput($("repo"), { allowEmpty: true, noneLabel: s("make_new"), project: () => project, accountId: () => chosen()?.id ?? "", ariaLabel: s("existing") });
+  enhanceRepoInput($("repo"), { allowEmpty: true, noneLabel: s("make_new"), project: () => project, accountId: () => account?.id ?? "", ariaLabel: s("existing") });
 });
 // For people whose computer already has the project folder open. The message goes to the coding page unsent.
 $("local").onclick = () => {
@@ -155,7 +146,7 @@ async function load() {
   const mine = projects.filter(row => row.repos?.length);
   $("existing").hidden = !mine.length;
   $("projects").replaceChildren(...mine.map(row => node("li", {}, node("a", { href: address(row.id) }, row.name))));
-  ({ services, accounts } = await api("projects/start"));
+  ({ services, account } = await api("projects/start"));
   renderServices();
 }
 fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});

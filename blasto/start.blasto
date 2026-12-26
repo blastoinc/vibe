@@ -1,5 +1,5 @@
 // Starting a project from a plain description: its name, its address on GitHub and in Blasto Core, and what to do next.
-import { parsed, given, text, digits, lower, trimmed, listHas, isText, isFlag, filled, plainId, quoted } from "./facts.blasto";
+import { parsed, given, yes, is, text, units, item, digits, lower, trimmed, listHas, isText, isFlag, filled, plainId, quoted } from "./facts.blasto";
 
 /// Words that ask for a project, or join words, without saying what it is, in the supported languages.
 export function fillerWords(): string {
@@ -26,7 +26,7 @@ export function bareWord(word: string): string {
 /// A start with an ID of its own and something to go by. The other fields are optional.
 export function startRequest(input: string): boolean {
     const m = parsed(input);
-    for (const field of ["/idea", "/name", "/account_id", "/org", "/repo"]) {
+    for (const field of ["/idea", "/name", "/org", "/repo"]) {
         if (given(m, field) && !isText(m, field)) { return false; }
     }
     return plainId(text(m, "/attempt")) && (filled(m, "/idea") || filled(m, "/name")) &&
@@ -89,6 +89,19 @@ export function startFailure(code: string): string {
 /// signup is where a person without an account gets one.
 export function startServices(): string {
     return `[{"id":"github","name":"GitHub","signup":"https://github.com/signup"}]`;
+}
+
+/// The GitHub account that coding jobs of a new project use, or nothing. It is saved in Connections, because machines never
+/// receive one from Connectors, and it is open to every project. The default comes before the first, as in Blasto Core.
+export function workAccount(input: string): string {
+    const m = parsed(input);
+    let found = "";
+    for (let i: i64 = 0; i < units(m, "/accounts"); i++) {
+        const row = item("/accounts", i);
+        const usable = is(m, row + "/provider", "github") && !is(m, row + "/source", "connectors") && listHas(m, row + "/projects", "*");
+        if (usable && (found === "" || yes(m, row + "/is_default"))) { found = text(m, row + "/id"); }
+    }
+    return found;
 }
 
 /// What an app learns from a sign-in with a code. The account keeps only its ID and name.

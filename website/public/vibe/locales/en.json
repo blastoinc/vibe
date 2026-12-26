@@ -807,6 +807,7 @@
   "start.connect": "Connect {{service}}",
   "start.another_account": "Use another account",
   "start.connected_as": "Connected as {{name}}",
+  "start.one_account": "All your projects use the same GitHub account. If you connect another one, they use that one from then on.",
   "start.options": "More options",
   "start.name": "Name (optional)",
   "start.name_hint": "Vibe picks one from your words",

@@ -817,6 +817,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         throw new CodingError("invalid_request");
       }
       if (path === "github/repos") Object.assign(body, verdict("githubRepoCreate", body));
+      // Jobs use the default account, so the one that the user connects now becomes it.
+      if (path === "connections/device/github") body.is_default = true;
     }
     const job = verdict("jobPath", { path });
     if (job.found && method !== "GET") {
@@ -826,11 +828,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
     if (path === "projects/start") {
       if (method === "GET") {
-        return ok({ services: catalog("startServices"),
-          accounts: githubAccounts(await call(token, "connections?project=" + encodeURIComponent(scope)), scope) });
+        return ok({ services: catalog("startServices"), account: await workAccount(token) });
       }
       if (!holds("startRequest", body)) throw new CodingError("invalid_request");
-      const started = await start({ user, token, scope, surface: requestSurface(headers, body) }, body,
+      const account = await workAccount(token);
+      if (!account) throw new CodingError("github_not_connected");
+      const started = await start({ user, token, scope, account: account.id, surface: requestSurface(headers, body) }, body,
         t("start.fallback", resolveLanguage({ acceptLanguage: headers.get("accept-language") })))
         .finally(() => forgetScans(user.email));
       refresh(user, token, "projects").catch(report);
@@ -878,6 +881,15 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       refresh(user, token, route.sync, scope).catch(report);
     }
     return data;
+  }
+
+  // The GitHub account that coding jobs of a new project use. A project can only live where they can reach it.
+  async function workAccount(token) {
+    const { connections = [] } = await call(token, "connections");
+    const id = ask("workAccount", { accounts: connections.map(row => ({ id: row.id, provider: row.provider, source: row.source,
+      is_default: row.is_default === true, projects: row.projects })) });
+    const row = connections.find(item => item.id === id);
+    return row ? { id, account_label: row.account_label } : null;
   }
 
   // The coding page needs the GitHub account names only.

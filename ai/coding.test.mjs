@@ -235,7 +235,8 @@ function startSetup() {
   const state = setup();
   const { core } = state;
   core.repos = ["team/booking-page"];
-  core.connections = [{ id: "g1", provider: "github", account_label: "casey", is_default: true }];
+  core.connections = [{ id: "g0", provider: "github", account_label: "hub", is_default: true, projects: ["*"], source: "connectors" },
+    { id: "g1", provider: "github", account_label: "casey", is_default: false, projects: ["*"] }];
   core.answer = (path, init, body) => {
     const failure = core.fail?.(path, init.method, body);
     if (failure instanceof Response) return failure;
@@ -268,10 +269,11 @@ function startSetup() {
 test("a description becomes a private repository and a project that uses it", async () => {
   const { api, start, writes, core } = startSetup();
   const page = await (await api("projects/start")).json();
-  assert.deepEqual(page.accounts, [{ id: "g1", account_label: "casey", is_default: true }]);
+  // Machines never receive an account from Connectors, so a new project cannot live there.
+  assert.deepEqual(page.account, { id: "g1", account_label: "casey" });
   assert.deepEqual(page.services.map(row => row.id), ["github"]);
   const idea = "I want to make a booking page for my café";
-  const made = await start({ attempt: "a1", idea, account_id: "g1" });
+  const made = await start({ attempt: "a1", idea });
   assert.deepEqual([made.status, made.project, made.name, made.repo, made.created],
     [200, "booking-page-cafe", "Booking page café", "casey/booking-page-cafe", true]);
   const [repo, project] = writes().map(call => call.body);
@@ -287,6 +289,8 @@ test("a description becomes a private repository and a project that uses it", as
   const existing = await start({ attempt: "a3", idea, name: "Bookings", repo: "team/booking-page" });
   assert.deepEqual([existing.project, existing.repo, existing.created], ["bookings", "team/booking-page", false]);
   assert.equal(core.repos.length, 3);
+  core.connections.pop();
+  assert.equal((await start({ attempt: "a4", idea })).code, "github_not_connected");
 });
 
 test("a start continues where the connection broke", async () => {
@@ -343,6 +347,7 @@ test("a sign-in with a code reaches the page without keys or credentials", async
   let reply = { user_code: "WDJB-MJHT", verification_uri: "https://github.com/login/device", expires_in: 899, interval: 5 };
   core.answer = path => path.startsWith("connections/device/github") ? Response.json(reply) : undefined;
   assert.deepEqual(await (await api("connections/device/github", post)).json(), reply);
+  assert.deepEqual(core.calls.find(call => call.path === "connections/device/github").body, { is_default: true });
   reply = { status: "pending", interval: 5 };
   assert.equal((await (await api("connections/device/github/poll", post)).json()).status, "pending");
   reply = { status: "connected", account: { id: "g2", account_label: "casey", masked_preview: { GITHUB_TOKEN: "****oken" }, projects: ["*"] } };

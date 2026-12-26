@@ -104,7 +104,7 @@ test("the code only ever goes to GitHub's own page", () => {
 });
 
 // The start page itself. answers gives the reply of each request by its path.
-async function startPage({ answers = {}, accounts = [], stored = {}, connects = [] } = {}) {
+async function startPage({ answers = {}, account = null, stored = {}, connects = [] } = {}) {
   const items = {}, calls = [], assigned = [], saved = { ...stored }, kept = {};
   const $ = id => items[id] ??= new Item();
   $("private").checked = true;
@@ -122,7 +122,7 @@ async function startPage({ answers = {}, accounts = [], stored = {}, connects = 
       calls.push([method, path, url.searchParams.get("project"), sent]);
       const list = answers[method + " " + path];
       const [status, data] = list?.length ? list.shift() : path === "projects" ? [200, { projects: [{ id: "old", name: "Old", repos: ["casey/old"] }, { id: "default", name: "Default", repos: [] }], active_project: "default" }] :
-        method === "GET" ? [200, { services: [{ id: "github", name: "GitHub", signup: "https://github.com/signup" }], accounts }] :
+        method === "GET" ? [200, { services: [{ id: "github", name: "GitHub", signup: "https://github.com/signup" }], account }] :
           path === "tasks/submit" ? [200, { task_ids: ["t1"] }] : [200, { project: "recipe-box", repo: "casey/recipe-box" }];
       if (status === 0) throw Error("offline");
       return Response.json(data, { status });
@@ -145,7 +145,7 @@ test("one sentence connects GitHub, sets up the project and starts the first ver
   assert.equal(page.$("projects").textContent, "Old");
   await page.send("A recipe box");
   const [[, path, , start], [, submit, project, task]] = made(page.calls);
-  assert.deepEqual([path, start], ["projects/start", { attempt: "id-1", idea: "A recipe box", private: true, account_id: "g1" }]);
+  assert.deepEqual([path, start], ["projects/start", { attempt: "id-1", idea: "A recipe box", private: true }]);
   assert.deepEqual([submit, project, task], ["tasks/submit", "recipe-box", { spec: "A recipe box", kind: "code", work_type: "auto", repo: "casey/recipe-box" }]);
   assert.deepEqual(page.assigned, ["/vibe/?project=recipe-box"]);
   assert.equal(page.saved["vibe.start.attempt"], undefined);
@@ -159,7 +159,7 @@ test("closing the GitHub steps changes nothing, and a broken start continues und
   assert.equal(made(closed.calls).length, 0);
   assert.equal(closed.$("go").disabled, false);
 
-  const page = await startPage({ accounts: [{ id: "g1", account_label: "casey", is_default: true }],
+  const page = await startPage({ account: { id: "g1", account_label: "casey", is_default: true },
     answers: { "POST projects/start": [[0], [502, { code: "unconfirmed" }]] } });
   await page.send("A recipe box");
   assert.equal(page.$("error").textContent, t("start.lost", "en"));
@@ -173,17 +173,18 @@ test("closing the GitHub steps changes nothing, and a broken start continues und
 });
 
 test("an ended GitHub sign-in is renewed on the way, and a first message that fails is kept", async () => {
-  const page = await startPage({ accounts: [{ id: "g1", account_label: "casey", is_default: true }], connects: [{ id: "g2", account_label: "casey" }],
+  const page = await startPage({ account: { id: "g1", account_label: "casey", is_default: true }, connects: [{ id: "g2", account_label: "casey" }],
     answers: { "POST projects/start": [[409, { code: "github_sign_in_ended" }]], "POST tasks/submit": [[502, { code: "core_unavailable" }]] } });
   await page.send("A recipe box");
-  assert.deepEqual(made(page.calls).map(call => call[3].account_id), ["g1", "g2", undefined]);
+  assert.deepEqual(made(page.calls).map(([, path]) => path), ["projects/start", "projects/start", "tasks/submit"]);
+  assert.equal(page.kept["vibe.coding.github.recipe-box"], "g2");
   assert.equal(page.saved["vibe.starter.recipe-box"], "A recipe box");
   assert.deepEqual([page.$("open").hidden, page.$("open").href], [false, "/vibe/?project=recipe-box"]);
   assert.deepEqual(page.assigned, []);
 });
 
 test("a taken name opens the options, and the words from the coding page come along", async () => {
-  const page = await startPage({ accounts: [{ id: "g1" }], stored: { "vibe.start.idea": "A quiz" },
+  const page = await startPage({ account: { id: "g1" }, stored: { "vibe.start.idea": "A quiz" },
     answers: { "POST projects/start": [[409, { code: "name_taken" }]] } });
   assert.equal(page.$("idea").value, "A quiz");
   await page.send("A quiz");

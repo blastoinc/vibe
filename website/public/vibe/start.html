@@ -35,13 +35,13 @@
   <form id="start">
     <h1><label for="idea" data-copy="start.question"></label></h1>
     <textarea id="idea" rows="4" required maxlength="20000" data-placeholder="start.example" aria-describedby="hint"></textarea>
-    <p id="hint" data-copy="start.hint"></p>
+    <p id="hint" class="hint" data-copy="start.hint"></p>
     <h2 data-copy="start.where"></h2>
     <div id="services" aria-live="polite"></div>
+    <p id="oneAccount" class="hint" hidden data-copy="start.one_account"></p>
     <details id="options">
       <summary data-copy="start.options"></summary>
       <label><span data-copy="start.name"></span><input id="name" maxlength="80" autocomplete="off" data-placeholder="start.name_hint"></label>
-      <label id="accountRow" hidden><span data-copy="coding.github_account"></span><select id="account"></select></label>
       <label class="check"><input id="private" type="checkbox" checked> <span data-copy="start.private"></span></label>
       <label><span data-copy="start.org"></span><input id="org" maxlength="39" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
       <div class="field"><span id="repoLabel" data-copy="start.existing"></span><input type="hidden" id="repo" data-allow-empty="true"></div>
