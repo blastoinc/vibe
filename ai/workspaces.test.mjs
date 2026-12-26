@@ -40,6 +40,7 @@ test("legacy defaults, capabilities and persistent workspace isolation", async t
     in_app_docs: true, help_assistant: true,
     invite_codes: true, invite_only_signup: true, waitlist: true, waitlist_enabled: true,
     multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true,
+    idea_generator: true, system_context: true,
   });
   assert.equal((await api("projects/old")).project.workspace_id, "default");
   const owner = client(handler, "alex", "work");
@@ -192,6 +193,29 @@ test("workspace project creation persists only recognized starter choices", asyn
   }
   const { project } = await api("projects", "POST", { name: "Other", starter_preset: "unknown" });
   assert.equal(project.starter_brief, undefined);
+});
+
+test("workspace serves idea generator sessions, worksheets and context", async () => {
+  const handler = createVibeHandler();
+  const api = client(handler, "alex");
+  const other = client(handler, "blair");
+  const started = await api("idea-generator/sessions", "POST", {});
+  assert.equal(started.ok, true);
+  assert.ok(started.session.id);
+  assert.deepEqual((await api("worksheets")).worksheets, []);
+  const created = await api("worksheets", "POST", { topic: "Garden calendar" });
+  assert.equal(created.ok, true);
+  assert.equal(created.worksheet.title, "Garden calendar");
+  assert.equal((await api("worksheets")).worksheets.length, 1);
+  assert.equal((await other("worksheets")).worksheets.length, 0);
+  const context = await api("context/system");
+  assert.equal(context.ok, true);
+  assert.ok(Array.isArray(context.entries));
+  await api("context/system/learn", "POST", { entry: { category: "goal", content: "Grow tomatoes" } });
+  assert.deepEqual((await api("context/system")).entries.map(row => row.content), ["Grow tomatoes"]);
+  assert.deepEqual((await other("context/system")).entries, []);
+  assert.equal((await api("context/system/clear", "POST", { confirm: "CLEAR" })).cleared_count, 1);
+  await api("context/system/settings", "PUT", { core_url: "http://127.0.0.1:1" }, 403);
 });
 
 // The bundle that Blasto Pulse builds in src/research.ts.

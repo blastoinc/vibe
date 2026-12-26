@@ -815,6 +815,21 @@ test("Idea Generator and Planning Worksheet stay reachable from Coding", () => {
   assert.equal(t("idea.nav", "en"), "Idea Generator & Planning Worksheet");
   assert.equal(t("idea.nav", "es"), "Generador de ideas y hoja de planificación");
   assert.match(read("../../../ai/vibe-server.mjs"), /\["\/vibe\/idea-generator\.html", "text\/html"\]/);
+  assert.match(read("../../../ai/vibe-server.mjs"), /plain\("ideaArea"/);
+  assert.match(read("../../../Dockerfile"), /ai\/idea-generator\.mjs ai\/worksheets\.mjs/);
+  assert.match(read("../../../ai/idea-generator.mjs"), /staticDir = staticDirectory\(\)/);
+  assert.match(read("../../../ai/idea-generator.mjs"), /endsWith\("idea-generator\.mjs"\)/);
+  assert.match(read("idea-generator.js"), /listed\?\.idea_generator/);
+  const preview = JSON.parse(read("idea-preview.js").match(/const catalogs = (\{[\s\S]*?\n\});/)[1]);
+  assert.equal(preview.en["coding.title"], "Coding");
+  assert.equal(preview.es["coding.title"], "Programación");
+});
+
+test("the image build can read every module and Idea Generator file that it needs", () => {
+  const allowed = new Set(read("../../../.dockerignore").split("\n"));
+  const modules = read("../../../Dockerfile").match(/\b(?:ai|blasto)\/[\w-]+\.mjs/g);
+  const pages = read("../../../ai/vibe-server.mjs").match(/\/vibe\/(?:idea-|interview|worksheet)[\w.-]+/g).map(path => "website/public" + path);
+  for (const path of [...modules, ...pages]) assert.ok(allowed.has("!" + path), path);
 });
 
 test("Vibe pages, styles and copy contain no long dashes", () => {

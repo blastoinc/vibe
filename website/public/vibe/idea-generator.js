@@ -54,7 +54,7 @@ function escapeText(value) {
 async function request(path, method = "GET", body) {
   const response = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await response.json();
-  if (!response.ok || !data.ok) throw Error(copy("idea.failure"));
+  if (!response.ok || data.ok === false) throw Error(copy("idea.failure"));
   return data;
 }
 
@@ -216,7 +216,10 @@ find("#add").onsubmit = event => {
 
 async function startInterview() {
   if (!offline) {
-    try { offline = !(await request("/api/capabilities")).capabilities.includes("idea_generator"); }
+    try {
+      const listed = (await request("/api/capabilities")).capabilities;
+      offline = Array.isArray(listed) ? !listed.includes("idea_generator") : !listed?.idea_generator;
+    }
     catch { offline = true; }
   }
   find("#mode").hidden = !offline;
