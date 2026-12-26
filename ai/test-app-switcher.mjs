@@ -155,23 +155,22 @@ test("Blasto hosts fill missing switcher URLs from sibling origins", () => {
   const configured = candidates({ ...license, instance_urls: {} }, { CORE_PUBLIC_URL: instance_urls.core }, "vibe.dev.blasto.dev");
   assert.equal(configured.find(app => app.id === "core").web_url, instance_urls.core);
   assert.equal(configured.find(app => app.id === "vibe").web_url, "https://vibe.dev.blasto.dev");
-  const webIds = ["command-center", "vibe", "pulse", "bots", "admin"];
   assert.equal(switcherDomain("vibe.dev.blasto.dev"), "dev.blasto.dev");
   assert.equal(switcherDomain("localhost"), "blasto.dev");
   assert.equal(clientSiblingDomain("localhost"), undefined);
-  assert.deepEqual(fallbackApps("vibe.blasto.dev").map(app => app.id), webIds);
+  assert.deepEqual(fallbackApps("vibe.blasto.dev").map(app => app.id), ids);
   assert.deepEqual(fallbackApps("vibe.dev.blasto.dev").map(app => app.web_url), [
-    "https://command.dev.blasto.dev", "https://vibe.dev.blasto.dev", "https://pulse.dev.blasto.dev",
+    "https://command.dev.blasto.dev", "https://core.dev.blasto.dev","https://vibe.dev.blasto.dev", "https://pulse.dev.blasto.dev",
     "https://bots.dev.blasto.dev", "https://admin.dev.blasto.dev",
   ]);
   assert.deepEqual(fallbackApps("localhost", "http://localhost:8787").map(app => app.web_url), [
-    "https://command.blasto.dev", "http://localhost:8787", "https://pulse.blasto.dev",
+    "https://command.blasto.dev", "https://core.blasto.dev", "http://localhost:8787", "https://pulse.blasto.dev",
     "https://bots.blasto.dev", "https://admin.blasto.dev",
   ]);
   assert.deepEqual(resolveApps([{ id: "core", name: "Blasto Core", icon_key: "core", web_url: instance_urls.core }],
-    "vibe.dev.blasto.dev").map(app => app.id), ["vibe"]);
-  assert.deepEqual(resolveApps(apps.filter(app => app.id !== "admin" && app.id !== "core"),
-    "vibe.blasto.dev").map(app => app.id), ["command-center", "vibe", "pulse", "bots"]);
+    "vibe.dev.blasto.dev").map(app => app.id), ["core"]);
+  assert.deepEqual(resolveApps(apps.filter(app => app.id !== "admin"),
+    "vibe.blasto.dev").map(app => app.id), ["command-center", "core", "vibe", "pulse", "bots"]);
   assert.equal(resolveApps([{ id: "vibe", name: "Blasto Vibe", icon_key: "vibe" }],
     "vibe.dev.blasto.dev").find(app => app.id === "vibe").web_url, "https://vibe.dev.blasto.dev");
   assert.equal(resolveApps([{ id: "bots", web_url: instance_urls.bots }],
@@ -259,13 +258,14 @@ test("grid switcher, menu focus, current row, modal search, new tab and teardown
   assert.equal(trigger.attrs["aria-expanded"], "true");
   assert.equal(trigger.attrs["aria-haspopup"], "menu");
   assert.equal(document.activeElement, menu.children[1]);
-  assert.equal(menu.children[2].attrs["aria-current"], "page");
-  assert.equal(menu.children[2].children[0].attrs.alt, "");
-  assert.equal(menu.children[2].children[0].attrs.src, "/vibe/repo-icons/vibe.svg");
-  assert.equal(menu.children[2].children[1].children[1].textContent, "Espacio de programación");
+  assert.equal(menu.children[2].children[1].children[0].textContent, "Blasto Core (Configuración)");
+  assert.equal(menu.children[3].attrs["aria-current"], "page");
+  assert.equal(menu.children[3].children[0].attrs.alt, "");
+  assert.equal(menu.children[3].children[0].attrs.src, "/vibe/repo-icons/vibe.svg");
+  assert.equal(menu.children[3].children[1].children[1].textContent, "Espacio de programación");
   key("End");
-  assert.equal(document.activeElement, menu.children[5]);
-  menu.children[2].onclick({});
+  assert.equal(document.activeElement, menu.children[6]);
+  menu.children[3].onclick({});
   assert.ok(menu.hidden);
   assert.equal(document.activeElement, trigger);
   key("k", { ctrlKey: true });
@@ -318,13 +318,13 @@ test("grid switcher, menu focus, current row, modal search, new tab and teardown
   const entitled = payload(apps, {}, operator);
   response = Response.json(entitled);
   await events.get("entitlements-changed")();
-  assert.equal(root.children[1].children.length, 7);
+  assert.equal(root.children[1].children.length, 8);
   response = new Error("offline");
   await events.get("entitlements-changed")();
   assert.equal(root.children[1].children.length, 3);
   response = Response.json(entitled);
   await events.get("entitlements-changed")();
-  assert.equal(root.children[1].children.length, 7);
+  assert.equal(root.children[1].children.length, 8);
   response = Response.json(payload(apps, {}, {}));
   const pending = events.get("entitlements-changed")();
   events.get("vibe-logout")();

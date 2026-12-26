@@ -10,14 +10,6 @@ export const catalog = [
   ["admin", "Blasto Admin", "admin"],
 ];
 
-export const webCatalog = [
-  ["command-center", "Command Center", "command"],
-  ["vibe", "Blasto Vibe", "vibe"],
-  ["pulse", "Blasto Pulse", "pulse"],
-  ["bots", "Blasto Bots", "bots"],
-  ["admin", "Blasto Admin", "admin"],
-];
-
 export function matches(apps, query) {
   const term = query.trim().toLowerCase();
   return apps.filter(app => [app.name, app.description].filter(Boolean).join(" ").toLowerCase().includes(term));
@@ -43,7 +35,7 @@ export function switcherDomain(hostname) {
 export function fallbackApps(hostname = globalThis.location?.hostname, current = globalThis.location?.origin) {
   const domain = switcherDomain(hostname);
   const local = !siblingDomain(hostname);
-  return webCatalog.map(([id, name, host]) => ({
+  return catalog.map(([id, name, host]) => ({
     id, name, icon_key: id,
     web_url: id === "vibe" && local && current ? current : "https://" + host + "." + domain,
   }));
@@ -53,7 +45,7 @@ export function resolveApps(entitled, hostname = globalThis.location?.hostname, 
   const payload = Array.isArray(entitled) ? entitled.filter(app => app?.id) : [];
   const byId = new Map(payload.map(app => [app.id, app]));
   const fallback = new Map(fallbackApps(hostname, current).map(app => [app.id, app]));
-  const resolved = webCatalog.flatMap(([id, name]) => {
+  const resolved = catalog.flatMap(([id, name]) => {
     const app = byId.get(id);
     if (!app) return [];
     const web_url = app.web_url || fallback.get(id)?.web_url;
@@ -106,7 +98,9 @@ export function iconSrc(id) {
 
 export function render(root, apps, lang) {
   const brand = root.firstElementChild;
-  const list = resolveApps(apps).map(app => ({ ...app, description: description(app, lang) }));
+  // Core holds the overall system settings, so its row and search result say so.
+  const list = resolveApps(apps).map(app => ({ ...app, description: description(app, lang),
+    name: app.id === "core" ? t("switcher_name_core", lang) : app.name }));
   if (!list.length) return () => {};
   const trigger = element("button", { class: "app-switch", type: "button", "aria-haspopup": "menu",
     "aria-controls": "app-menu", "aria-expanded": false, "aria-label": t("switcher_aria_label", lang) });
