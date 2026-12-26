@@ -21,6 +21,7 @@ import {
     pageRoute, forgetsScans,
 } from "./coding.blasto";
 import { assetRoute, assetCache } from "./delivery.blasto";
+import { keyName, keyRequest, keyOwner, keyView } from "./keys.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
 import {
     accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
@@ -144,6 +145,10 @@ function main(op: string, input: string): void {
     if (op === "forgetsScans") console.log(`${forgetsScans(input)}`);
     if (op === "includeArchived") console.log(`${includeArchived(input)}`);
     if (op === "githubRepoCreate") console.log(githubRepoCreate(input));
+    if (op === "keyName") console.log(keyName(input));
+    if (op === "keyRequest") console.log(`${keyRequest(input)}`);
+    if (op === "keyOwner") console.log(keyOwner(input));
+    if (op === "keyView") console.log(keyView(input));
     if (op === "chatPolicy") console.log(chatPolicy());
     if (op === "chatRoute") console.log(chatRoute(input));
     if (op === "chatMode") console.log(chatMode(input));
@@ -602,6 +607,24 @@ test(chatMessage(sample("text=Use tabs|mode=queue|queued=[19]")) === "");
 test(chatMessage(sample("text=Use tabs|mode=queue|queued=[20]")) === "queue_full");
 test(chatMessage(sample("text=Use tabs|mode=steer|queued=[20]")) === "");
 test(chatMessage(`{"/text":"l70001:"}`) === "too_large");
+test(keyName(sample("label=Stripe key")) === "APP_STRIPE_KEY");
+test(keyName(sample("label=The key for our Stripe account|taken=[1]|taken/0=APP_KEY_STRIPE_ACCOUNT")) === "APP_KEY_STRIPE_ACCOUNT_2");
+test(keyName(sample("label=Clave de mi tienda")) === "APP_CLAVE_TIENDA");
+test(keyName(sample("label=OPENAI_API_KEY")) === "APP_OPENAI_API_KEY");
+test(keyName(sample("label=path")) === "APP_PATH");
+test(keyName(sample("label=Password")) === "APP_PASSWORD_2");
+test(keyName(sample("label=店")) === "APP_KEY");
+test(keyRequest(sample("action=add|label=Stripe|value=x")) === true);
+test(keyRequest(sample("action=add|label= |value=x")) === false);
+test(keyRequest(sample("action=add|label=Stripe|value= ")) === false);
+test(keyRequest(sample("action=add|value=x")) === false);
+test(keyRequest(sample("action=replace|value=x")) === true);
+test(keyOwner(sample("provider=custom|scope=shop|projects=[1]|projects/0=shop")) === "own");
+test(keyOwner(sample("provider=custom|scope=shop|projects=[2]|projects/0=shop|projects/1=blog")) === "shared");
+test(keyOwner(sample("provider=custom|scope=shop|projects=[1]|projects/0=*")) === "shared");
+test(keyOwner(sample("provider=custom|scope=shop|projects=[1]|projects/0=blog")) === "");
+test(keyOwner(sample("provider=github|scope=shop|projects=[1]|projects/0=shop")) === "");
+test(keyView(sample("id=c1|label= Stripe |name=APP_STRIPE|owner=own|value=secret")) === `{"id":"c1","label":"Stripe","name":"APP_STRIPE","shared":false}`);
 test(chatStep(sample("mode=queue|status=running")) === "wait");
 test(chatStep(sample("mode=queue|status=waiting")) === "wait");
 test(chatStep(sample("mode=queue|status=review")) === "follow_up");

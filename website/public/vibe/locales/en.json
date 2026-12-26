@@ -819,5 +819,19 @@
   "settings.open_core_setup": "Open setup in Blasto Core",
   "settings.share_project": "Project to share",
   "settings.remove_member": "Remove",
-  "settings.projects_moved": "Projects and sharing now live in Settings."
+  "settings.projects_moved": "Projects and sharing now live in Settings.",
+  "keys.title": "Passwords and keys",
+  "keys.about": "Some projects need a password or a key from another service, such as one that takes payments. Put it here and not in a message. Vibe can use it while it works on this project, and it stays out of the project's files.",
+  "keys.none": "Nothing here yet.",
+  "keys.add": "Add one",
+  "keys.label": "What is it for?",
+  "keys.label_hint": "Stripe payments",
+  "keys.value": "Password or key",
+  "keys.publish": "Once saved, nobody can read it here again. When you put the project online, the place where it runs needs it too.",
+  "keys.known_as": "Vibe knows it as {{name}}",
+  "keys.shared": "Used by several projects as {{name}}. Change it in Blasto Core.",
+  "keys.replace": "Replace",
+  "keys.replace_title": "Replace: {{label}}",
+  "keys.remove": "Remove",
+  "keys.confirm_remove": "Remove \"{{label}}\"? Vibe can no longer use it for this project."
 }

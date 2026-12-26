@@ -442,6 +442,10 @@ include them. Each job then has `archived_at`. Delete with
 asks Core to remove the job and then drops Vibe's copy. Only the signed-in
 account that owns the session can archive or delete it.
 
+### Passwords and keys
+
+**Passwords and keys** in the session list keeps what a project needs from other services, such as a payment service. Say what it is for and paste the value. Vibe names it, for example `APP_STRIPE_PAYMENTS`, and saves it in Blasto Core for that project only. Coding jobs of the project receive it as an environment variable, and Core tells the coding tool its name. Nobody can read the value in Vibe again. Replace or remove it in the same window. Keys that an administrator shares with several projects appear there too and change in Core. Your Core account needs permission to manage connections.
+
 ### Steer and queue
 
 While a task runs, a chat message can **Steer** (interrupt the reply and answer

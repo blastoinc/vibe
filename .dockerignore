@@ -54,6 +54,7 @@
 !ai/database.mjs
 !ai/coding.mjs
 !ai/chat.mjs
+!ai/project-keys.mjs
 !ai/system-context.mjs
 !ai/memory-import.mjs
 !ai/context-redaction.mjs

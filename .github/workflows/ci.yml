@@ -24,6 +24,7 @@ jobs:
       - run: node --test ai/test-core-sso.mjs
       - run: node ai/test-i18n.mjs
       - run: node --test ai/test-schedules.mjs
+      - run: node --test ai/test-keys.mjs
       - run: node --test ai/workspaces.test.mjs
       - run: node --test ai/test-licensing.mjs
       - run: node --test ai/coding.test.mjs

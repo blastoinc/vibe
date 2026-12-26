@@ -1,0 +1,58 @@
+// Passwords and keys that a project needs from other services. Blasto Core keeps the values; these rules name them and say who may change one.
+import { parsed, text, units, is, item, digits, lower, trimmed, isText, filled, listHas, quoted } from "./facts.blasto";
+
+/// Words that say nothing about a key, in the supported languages. They stay out of its name.
+export function keyFillers(): string { return " the my our your a an for of to and el la los las mi mis su sus de del para y un una "; }
+
+/// The variable that holds a key: APP_ and up to six plain words of its label, for example APP_STRIPE_KEY.
+/// The prefix keeps it apart from names that computers and AI tools read for themselves, such as PATH or OPENAI_API_KEY.
+/// The host removes accents first. A taken name gets a number.
+export function keyName(input: string): string {
+    const m = parsed(input);
+    const allowed = lower() + digits();
+    const label = text(m, "/label").toLowerCase();
+    let plain = "";
+    for (let i = 0; i < label.length && i < 200; i++) {
+        const c = label.charAt(i);
+        if (allowed.includes(c)) { plain = plain + c; }
+        else if (c !== "'" && c !== "’") { plain = plain + " "; }
+    }
+    let name = "APP";
+    let count = 0;
+    for (const word of plain.split(" ")) {
+        if (word === "" || count === 6 || keyFillers().includes(" " + word + " ")) { continue; }
+        name = name + "_" + word.toUpperCase();
+        count++;
+    }
+    if (count === 0) { name = "APP_KEY"; }
+    name = name.slice(0, 60);
+    // Email accounts in Blasto Core use APP_PASSWORD.
+    for (let i: i64 = 1; i < 2000; i++) {
+        const next = i === 1 ? name : name + "_" + i.toString();
+        if (next !== "APP_PASSWORD" && !listHas(m, "/taken", next)) { return next; }
+    }
+    return "";
+}
+
+/// What the user sent for a key, or false. A new key needs a label and a value, a replacement only the value.
+export function keyRequest(input: string): boolean {
+    const m = parsed(input);
+    if (!isText(m, "/value") || !filled(m, "/value") || units(m, "/value") > 20000) { return false; }
+    return is(m, "/action", "replace") || isText(m, "/label") && filled(m, "/label") && text(m, "/label").chars() <= 80;
+}
+
+/// Whose key an entry of Blasto Core is, seen from one project: "own" belongs to this project alone and can change here,
+/// "shared" also reaches other projects, so it only shows. Everything else, such as a service account, is "".
+export function keyOwner(input: string): string {
+    const m = parsed(input);
+    if (!is(m, "/provider", "custom")) { return ""; }
+    const scope = text(m, "/scope");
+    if (units(m, "/projects") === 1 && is(m, item("/projects", 0), scope)) { return "own"; }
+    return listHas(m, "/projects", scope) || listHas(m, "/projects", "*") ? "shared" : "";
+}
+
+/// What the page learns about a key. Never its value or a part of it.
+export function keyView(input: string): string {
+    const m = parsed(input);
+    return `{"id":${quoted(text(m, "/id"))},"label":${quoted(trimmed(text(m, "/label")))},"name":${quoted(text(m, "/name"))},"shared":${is(m, "/owner", "shared")}}`;
+}

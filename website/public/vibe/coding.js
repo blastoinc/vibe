@@ -129,6 +129,11 @@ function copyButton(id, text) {
   });
 }
 for (const item of all("dialog button[value=close]")) item.onclick = () => item.closest("dialog").close();
+let openKeys;
+click("keys", async () => {
+  openKeys ??= (await import("./keys.js")).keysPanel({ dialog: $("keysDialog"), api, submit, button, copy });
+  await openKeys();
+});
 function openForm(id) {
   const form = $(id).querySelector("form");
   form.reset();

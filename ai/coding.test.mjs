@@ -92,6 +92,21 @@ test("forwards only listed Core routes with the account's own token", async () =
   assert.ok(core.calls.every(call => call.token !== "Bearer service"));
 });
 
+test("a project key passes through to Core and leaves no trace in Vibe", async () => {
+  const { api, code, core, documents } = setup();
+  core.connections = [];
+  const secret = "sk_test_value_1234";
+  const post = body => api("keys?project=shop", { method: "POST", body });
+  const saved = await (await post({ label: "Stripe", value: secret })).text();
+  assert.equal(JSON.parse(saved).name, "APP_STRIPE");
+  assert.deepEqual(core.calls.at(-1).body, { provider: "custom", name: "APP_STRIPE", value: secret, account_label: "Stripe", projects: ["shop"] });
+  assert.ok(![saved, documents.document.text, documents.details.text].some(text => text?.includes(secret)));
+  assert.equal((await post({ label: "Stripe", value: secret, projects: ["*"] })).status, 400);
+  assert.equal(await code("keys/c9?project=shop", { method: "DELETE", body: {} }), "not_found");
+  assert.equal(await code("keys?project=shop", { method: "POST", body: { label: "A", value: "b" }, as: "bot@example.org" }), "bot_account");
+  assert.equal((await api("connections?project=shop", { method: "POST", body: { provider: "custom" } })).status, 404);
+});
+
 test("guards writes", async () => {
   const { api, code, core } = setup();
   const stop = { method: "POST", body: {} };

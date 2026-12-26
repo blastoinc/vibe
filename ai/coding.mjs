@@ -11,6 +11,7 @@ import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stampJobs } from "../blasto/coding-jobs.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
+import { projectKeys } from "./project-keys.mjs";
 
 const api_version = "2026-12-23";
 export const migrationVersion = 1;
@@ -819,6 +820,10 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       const decision = jobLifecycle({ method, section: job.section, archived: !!archivedAt(user.email, scope, job.id),
         canWrite: !bot && !viewer });
       if (!decision.allow) throw new CodingError(decision.reason);
+    }
+    if (path.split("/")[0] === "keys") {
+      return ok(await projectKeys({ scope, method, id: path.split("/")[1], body, fail: code => new CodingError(code),
+        call: (target, options) => call(token, target, { surface: requestSurface(headers, body ?? {}), ...options }) }));
     }
     if (path === "repository-status") return ok(await inspect(user, token, scope, url.searchParams.get("repo")));
     let starter;

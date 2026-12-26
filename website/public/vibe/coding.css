@@ -300,3 +300,6 @@ dialog .row { margin-top: 12px }
 @media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
   body:not(.rail-closed) .rail { transition: margin .22s ease }
 }
+[data-keys] { margin: 12px 0; padding: 0; list-style: none }
+[data-keys] li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 0; border-top: 1px solid var(--blasto-line) }
+[data-keys] li small { flex: 1; min-width: 10rem; color: var(--blasto-muted) }

@@ -819,5 +819,19 @@
   "settings.open_core_setup": "Abrir la configuración en Blasto Core",
   "settings.share_project": "Proyecto que desea compartir",
   "settings.remove_member": "Quitar",
-  "settings.projects_moved": "Los proyectos y el uso compartido ahora están en Configuración."
+  "settings.projects_moved": "Los proyectos y el uso compartido ahora están en Configuración.",
+  "keys.title": "Contraseñas y claves",
+  "keys.about": "Algunos proyectos necesitan una contraseña o una clave de otro servicio, como uno que cobra pagos. Póngala aquí y no en un mensaje. Vibe puede usarla mientras trabaja en este proyecto, y no queda en los archivos del proyecto.",
+  "keys.none": "Todavía no hay nada.",
+  "keys.add": "Añadir una",
+  "keys.label": "¿Para qué sirve?",
+  "keys.label_hint": "Pagos con Stripe",
+  "keys.value": "Contraseña o clave",
+  "keys.publish": "Una vez guardada, nadie podrá volver a leerla aquí. Cuando publique el proyecto en internet, el lugar donde funcione también la necesitará.",
+  "keys.known_as": "Vibe la conoce como {{name}}",
+  "keys.shared": "La usan varios proyectos como {{name}}. Cámbiela en Blasto Core.",
+  "keys.replace": "Reemplazar",
+  "keys.replace_title": "Reemplazar: {{label}}",
+  "keys.remove": "Quitar",
+  "keys.confirm_remove": "¿Quitar \"{{label}}\"? Vibe ya no podrá usarla en este proyecto."
 }
