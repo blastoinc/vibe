@@ -83,6 +83,34 @@ test("legacy files and unscoped clients stay personal, including pin, filters, a
   assert.deepEqual(contents(new SystemContextStore({ filePath }).list(company)), ["Company only"]);
 });
 
+test("an entry id with an encoded slash is one segment and reserved names stay reserved", async t => {
+  const store = new SystemContextStore();
+  const call = await api(t, store);
+  const id = "notes/one";
+  const path = "/" + encodeURIComponent(id);
+  await call("POST", "/learn", { explicit: true, entry: goal("Slash", { id }) });
+  assert.equal((await call("PATCH", path, { content: "Edited" })).entry.id, id);
+  assert.equal((await call("POST", path + "/pin")).entry.pinned, true);
+  await call("DELETE", "/notes/one", undefined, 404);
+  await call("DELETE", "/%6cearn", undefined, 404);
+  await call("PATCH", "/%zz", { content: "Malformed" }, 400);
+  assert.equal((await call("DELETE", path)).forgotten, true);
+});
+
+test("a large list shares a few runs of the rules and keeps every filter", t => {
+  const store = new SystemContextStore();
+  const entries = Array.from({ length: 1000 }, (_, i) => ({ ...legacy, id: "e" + i, scope: "user", status: "approved",
+    content: "Entry " + i, active: i % 4 > 0, pinned: i % 4 === 1 }));
+  store.personal().state.entries = entries;
+  const run = t.mock.method(WebAssembly, "Instance", WebAssembly.Instance);
+  const ids = query => store.list(query).entries.map(row => row.id);
+  assert.deepEqual(ids(), entries.filter(row => row.active).map(row => row.id));
+  assert.ok(run.mock.callCount() < 15, "runs: " + run.mock.callCount());
+  assert.deepEqual(ids({ include_inactive: true }), entries.map(row => row.id));
+  assert.deepEqual(ids({ pinned: "true" }), entries.filter(row => row.pinned).map(row => row.id));
+  assert.deepEqual(ids({ q: "entry 999" }), ["e999"]);
+});
+
 test("verified roles, independent user stores, server provenance, suggestions and every global write gate", async t => {
   const { filePath } = file(t);
   const store = new SystemContextStore({ filePath });

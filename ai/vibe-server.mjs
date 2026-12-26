@@ -2,6 +2,7 @@ import { projectAccess, projectLifecycle } from "../blasto/projects.mjs";
 import { catalog, ask, holds, plain, verdict } from "../blasto/facts.mjs";
 import { decide } from "../blasto/policy.mjs";
 import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
+import { sendAsset, versionedPage } from "./assets.mjs";
 import { accounts, importCaller, serviceTokenValid, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
 import { protect } from "./licensing.mjs";
@@ -11,12 +12,13 @@ import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from 
 import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
 import { acknowledgeStartup } from "./walkthrough.mjs";
 import { createCoding, fileDocument, serveCoding } from "./coding.mjs";
+import { ideaService } from "./idea-generator.mjs";
 import { queueInterval } from "./chat.mjs";
 import { checkIn } from "./check-in.mjs";
 import { readOnly, ssoDiscovery, ssoEnabled, ssoError, ssoFailure } from "./core-sso.mjs";
 import { openDatabase } from "./database.mjs";
 import { contextCaller, readContextBody, handleSystemContext, SystemContextStore } from "./system-context.mjs";
-import { t } from "../website/public/vibe/i18n.mjs";
+import { t, translatedValue } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -28,25 +30,26 @@ export { accounts, queueInterval, serviceTokenValid };
 const api_version = "2026-12-22";
 const files = new Map([
   ["/vibe/index.html", "text/html"],
-  ["/vibe/workspace.css", "text/css"],
-  ["/vibe/workspace.js", "text/javascript"],
   ["/vibe/coding.html", "text/html"],
   ["/vibe/coding.css", "text/css"],
   ["/vibe/coding.js", "text/javascript"],
-  ["/vibe/idea-generator.html", "text/html"],
-  ["/vibe/idea-generator.css", "text/css"],
-  ["/vibe/idea-generator.js", "text/javascript"],
-  ["/vibe/interview.js", "text/javascript"],
-  ["/vibe/worksheet.js", "text/javascript"],
   ["/vibe/activity.mjs", "text/javascript"],
   ["/vibe/settings.html", "text/html"],
   ["/vibe/settings.css", "text/css"],
   ["/vibe/settings.js", "text/javascript"],
-  ["/vibe/schedules.mjs", "text/javascript"],
   ["/vibe/repo-picker.mjs", "text/javascript"],
   ["/vibe/repo-picker.css", "text/css"],
+  ["/vibe/idea-generator.html", "text/html"],
+  ["/vibe/idea-generator.css", "text/css"],
+  ["/vibe/idea-generator.js", "text/javascript"],
+  ["/vibe/idea-preview.js", "text/javascript"],
+  ["/vibe/interview.js", "text/javascript"],
+  ["/vibe/worksheet.js", "text/javascript"],
   ...Array.from([...helpAssets, ...switcherAssets], ([name, type]) => ["/vibe/" + name, type]),
 ]);
+
+const readPublic = path => readFileSync(new URL("../website/public" + path, import.meta.url));
+const modules = [...files.keys()].filter(path => /\.(mjs|json)$/.test(path));
 
 function check(condition, message = "Invalid request", status = 400) {
   if (!condition) throw Object.assign(new Error(message), { status });
@@ -129,7 +132,7 @@ function route(state, { headers, method }, url, body) {
   if (extra.length) nothing();
   if (action === "capabilities") {
     const memory = { system_context: true, context_global: true, memory_import: true };
-    return { ...memory, capabilities: { ...memory, ...helpCapabilities, ...signupCapabilities,
+    return { ...memory, capabilities: { idea_generator: true, ...memory, ...helpCapabilities, ...signupCapabilities,
       multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
   }
 
@@ -272,7 +275,17 @@ export function createVibeHandler(file, options = {}) {
   const context = new SystemContextStore({ sso: true, openDocument: options.contextDocument,
     directory: !options.contextDocument && contextPath ? contextPath + ".d" : undefined,
     fetchImpl: options.send, serviceTokens: options.contextServiceTokens });
-  const resolveContext = contextCaller(context, { env, database: options.database, send: options.send, waitUntil: options.waitUntil });
+  const visitors = new Map();
+  // Without a launcher that signs people in, and before anyone has an account, the host names the caller in a header.
+  // Each caller gets a member's memory that is never saved, so nobody can set the addresses that memory syncs with.
+  function visitor(headers) {
+    const sub = headers.get("x-blasto-user-id") || "default";
+    if (!visitors.has(sub)) visitors.set(sub, new SystemContextStore({ actor: { sub, role: "member" } }));
+    return visitors.get(sub);
+  }
+  const resolveContext = contextCaller(context, { env, database: options.database, send: options.send,
+    passes: options.passes, visitor: options.passes ? undefined : visitor, waitUntil: options.waitUntil });
+  const ideas = ideaService();
   let state;
   function load(text) {
     state = text === undefined ? {} : JSON.parse(text);
@@ -297,12 +310,11 @@ export function createVibeHandler(file, options = {}) {
   const reload = () => load(document ? document.text : file && existsSync(file) ? readFileSync(file, "utf8") : undefined);
   reload();
   document?.onRestore(load);
-
   void acknowledgeStartup({ env: options.env ?? process.env, send: options.send ?? fetch, service: true });
 
   const handler = async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
-    let memory = false;
+    let area = "";
     try {
       if (waitlistPath(request.url)) return handleWaitlist(request, response, waitlist, { env: process.env });
       const url = new URL(request.url, "http://localhost");
@@ -315,17 +327,21 @@ export function createVibeHandler(file, options = {}) {
       if (request.method === "GET" && files.has(url.pathname)) {
         response.setHeader("Content-Security-Policy", options.workspaceCsp ?? "img-src 'self' data:");
         response.setHeader("Content-Type", files.get(url.pathname) + "; charset=utf-8");
-        return response.end(readFileSync(new URL("../website/public" + url.pathname, import.meta.url)));
+        const body = readPublic(url.pathname);
+        if (files.get(url.pathname) !== "text/html") return sendAsset(request, response, url, body);
+        return response.end(versionedPage(body.toString(), modules, path => files.has(path) && readPublic(path)).page);
       }
       check(url.pathname.startsWith("/api/"), "Not found", 404);
       const write = request.method !== "GET";
-      const area = plain("ideaArea", url.pathname);
-      memory = area === "context/system";
-      if (memory) {
+      area = plain("ideaArea", url.pathname);
+      if (area && area !== "capabilities") {
         const expected = [publicOrigin(request, env), options.publicOrigin?.(request)].filter(Boolean);
-        const { scoped, authorization } = await resolveContext(request, area, expected);
-        const body = write ? await readContextBody(request, url) : {};
-        const result = await handleSystemContext(scoped, request.method, url, body, { authorization });
+        const { scoped, key, authorization } = await resolveContext(request, area, expected);
+        const memory = area === "context/system";
+        const body = !write ? {} : memory ? await readContextBody(request, url) : await readBody(request, catalog("contextPolicy").limit);
+        const result = memory ? await handleSystemContext(scoped, request.method, url, body, { authorization })
+          : await ideas(scoped, key, area, request.method, url, body,
+            resolveLanguage({ acceptLanguage: request.headers["accept-language"] }));
         check(result, "Not found", 404);
         response.setHeader("Content-Type", "application/json");
         return response.end(JSON.stringify({ ok: true, api_version, ...result }));
@@ -352,7 +368,7 @@ export function createVibeHandler(file, options = {}) {
       }
       // With Core sign-in the session decides who is asking, not the identity header.
       if (ssoEnabled(env) && url.pathname !== "/api/capabilities") {
-        account ??= await sessionUser(new Headers(request.headers), options.database, env, options.send);
+        account ??= await sessionUser(new Headers(request.headers), options.database, env, options.send, options.passes);
         if (!account) throw ssoError("SIGN_IN_REQUIRED");
         if (write && readOnly(account, env)) throw ssoError("READ_ONLY");
         request.headers["x-blasto-user-id"] = account.email;
@@ -360,7 +376,7 @@ export function createVibeHandler(file, options = {}) {
       const body = write ? await readBody(request, importing ? catalog("importPolicy").limit : undefined) : {};
       const schedules = url.pathname === "/api/schedules" || (projects && parts[4] === "schedules");
       if (!account && (projects || schedules)) {
-        account = await sessionUser(new Headers(request.headers), options.database, env, options.send);
+        account = await sessionUser(new Headers(request.headers), options.database, env, options.send, options.passes);
       }
       if (document) await document.ready();
       function apply(input, user, validate = false) {
@@ -429,9 +445,11 @@ export function createVibeHandler(file, options = {}) {
         return response.end(JSON.stringify({ api_version, ...ssoFailure(error, request.headers) }));
       }
       const invalid = error instanceof SyntaxError || error instanceof URIError;
-      if (memory && (invalid || error.status)) {
+      if (area && area !== "capabilities" && (invalid || error.status)) {
         const code = error.code ?? (error.status === 404 ? "not_found" : "invalid_request");
-        const message = t("memory." + code, resolveLanguage({ acceptLanguage: request.headers["accept-language"] }));
+        const memory = area === "context/system" || ["unauthorized", "forbidden"].includes(code) || !error.code;
+        const message = memory ? translatedValue("memory." + code,
+          resolveLanguage({ acceptLanguage: request.headers["accept-language"] }), error.message) : error.message;
         response.writeHead(error.status ?? 400, { "Content-Type": "application/json" });
         return response.end(JSON.stringify({ api_version, ok: false, code, error: { code, message } }));
       }

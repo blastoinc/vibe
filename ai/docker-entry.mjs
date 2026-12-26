@@ -10,6 +10,7 @@ import { fileDocument } from "./coding.mjs";
 import { openDatabase } from "./database.mjs";
 import { ssoEnabled } from "./core-sso.mjs";
 import { switcherAssets } from "./app-switcher.mjs";
+import { passHeader, sessionPasses } from "./session-pass.mjs";
 import { catalog } from "../blasto/facts.mjs";
 import { decide } from "../blasto/policy.mjs";
 
@@ -33,15 +34,22 @@ async function proxy(req, res, port, extra = {}) {
   }
   const chunks = [];
   if (req.method !== "GET" && req.method !== "HEAD") for await (const chunk of req) chunks.push(chunk);
+  // A visitor who leaves also ends a live stream behind this proxy.
+  const left = new AbortController();
+  res.on("close", () => left.abort());
   const upstream = await fetch("http://127.0.0.1:" + port + req.url, {
-    method: req.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined, redirect: "manual",
+    method: req.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined, redirect: "manual", signal: left.signal,
   });
   const out = {};
   upstream.headers.forEach((value, name) => { if (name !== "set-cookie") out[name] = value; });
   const cookies = upstream.headers.getSetCookie();
-  if (cookies.length) out["Set-Cookie"] = cookies;
+  if (cookies.length) res.setHeader("Set-Cookie", cookies);
   res.writeHead(upstream.status, out);
-  res.end(Buffer.from(await upstream.arrayBuffer()));
+  if (!out["content-type"]?.startsWith("text/event-stream")) return res.end(Buffer.from(await upstream.arrayBuffer()));
+  res.flushHeaders();
+  try { for await (const part of upstream.body) res.write(part); }
+  catch (error) { if (!left.signal.aborted) throw error; }
+  res.end();
 }
 
 async function workspaceOnly() {
@@ -74,9 +82,11 @@ async function withCoreSignIn() {
     document: accountsDoc,
     publicOrigin: req => req.headers["x-blasto-public-origin"] || canonical,
   });
+  const passes = sessionPasses();
   const workspaceServer = createVibeServer(file, {
     env,
     contextDocument: database?.document,
+    passes,
     publicOrigin: req => req.headers["x-blasto-public-origin"],
     document: database ? await database.document("workspace", stored(file)) : undefined,
     database: () => accounts({ text: accountsDoc ? accountsDoc.text : stored(accountsFile) }, Date.now, true),
@@ -139,7 +149,9 @@ async function withCoreSignIn() {
       // Bearer against the company document before opening personal memory.
       extra[identity.user] = user?.email;
       extra[identity.workspace] = identity.id;
-      await proxy(req, res, workspacePort, extra);
+      // The session was confirmed above, so the workspace server does not ask again for this request.
+      const pass = user && passes.issue(user.email);
+      try { await proxy(req, res, workspacePort, { ...extra, [passHeader]: pass?.key }); } finally { pass?.end(); }
     } catch {
       if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: false, error: "Server error" }));

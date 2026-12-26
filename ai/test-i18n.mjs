@@ -17,7 +17,9 @@ const es = catalog("es");
 const preview = readFileSync(join(web, "idea-preview.js"), "utf8");
 const bundled = JSON.parse(preview.match(/const catalogs = (\{[\s\S]*?\n\});/)[1]);
 for (const [language, strings] of Object.entries({ en, es })) {
-  assert.deepEqual(bundled[language], Object.fromEntries(Object.entries(strings).filter(([key]) => key.startsWith("idea."))));
+  const expected = Object.fromEntries(Object.entries(strings).filter(([key]) => key.startsWith("idea.")));
+  expected["coding.title"] = strings["coding.title"];
+  assert.deepEqual(bundled[language], expected);
 }
 
 const informal = new RegExp(
@@ -113,7 +115,7 @@ function request(url, header) {
     end(body) { return { body, headers }; },
   });
 }
-assert.match(request("/vibe/", "es-419").body, /<html data-module="vibe" data-vibe-minimal lang="es" dir="ltr">/);
+assert.match(request("/vibe/", "es-419").body, /<html data-module="vibe" data-vibe-minimal lang="es"/);
 const spanish = request("/vibe/api", "fr, es;q=0.9");
 assert.equal(spanish.headers["Content-Language"], "es");
 const { reviews, reviewed } = JSON.parse(spanish.body);

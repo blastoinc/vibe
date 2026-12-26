@@ -6,7 +6,11 @@ if (location.protocol === "file:") {
   document.head.append(script);
 } else {
   import("./ui.mjs").then(() => {
-    import("./i18n.mjs").then(initializeIdeas);
+    // The worksheet recognizes its default English summary, so this page needs English beside its own language.
+    import("./i18n.mjs").then(async i18n => {
+      await i18n.loadLanguage("en").catch(() => {});
+      initializeIdeas(i18n);
+    });
     import("./app-switcher.mjs");
   });
 }
@@ -94,8 +98,20 @@ async function learn(entries) {
 }
 
 async function start() {
-  if (serverIdeas) ({ session, starter_presets: starters = [] } = await request(sessions, "POST", {}));
-  else session = interview.start(String(++previewId), (await readMemory()).entries);
+  try {
+    if (serverIdeas) ({ session, starter_presets: starters = [] } = await request(sessions, "POST", {}));
+    else {
+      // The server selects approved company and personal entries by the same rules as its own interviews.
+      const { entries, prompt } = await readMemory("?scope=all&include_prompt=true");
+      session = interview.start(String(++previewId), prompt?.entries ?? entries, prompt?.text);
+    }
+  } catch (error) {
+    // Memory belongs to an account. A workspace without one opens the unsaved preview.
+    if (error.status !== 401 || session) throw error;
+    offline = true;
+    serverIdeas = find("#mode").hidden = false;
+    session = interview.start(String(++previewId), memory.entries);
+  }
   render();
 }
 
@@ -676,20 +692,22 @@ async function startInterview() {
     offline = !serverIdeas && !has("system_context");
   }
   find("#mode").hidden = !offline;
-  if (serverIdeas) {
-    const label = document.createElement("label");
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.id = "existing";
-    label.append(input, copy("idea.existing"));
-    find("#topic button").before(label);
-  }
   if (location.hash === "#memory") {
     // Opening Memory from Settings must not start a new interview.
     drawer.onclose = () => location.replace("/vibe/settings.html?locale=" + lang);
     return context();
   }
-  await start();
+  try { await start(); }
+  finally {
+    if (serverIdeas) {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.id = "existing";
+      label.append(input, copy("idea.existing"));
+      find("#topic button").before(label);
+    }
+  }
 }
 
 function controls(q, answer = {}) {

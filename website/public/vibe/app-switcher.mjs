@@ -1,5 +1,6 @@
-import { t, showSuspension } from "./i18n.mjs";
+import { loadedLanguages, t, showSuspension } from "./i18n.mjs";
 import { browserLanguage } from "./languages.mjs";
+import { forgetReads, sharedRead } from "./shared-fetch.mjs";
 
 // The shared Blasto UI owns the app list, its order, the 9-dot menu and the list in the mobile menu.
 const shared = () => globalThis.BlastoUI;
@@ -23,6 +24,8 @@ export function defaultApps(hostname = location.hostname, origin = location.orig
   return shared().getDefaultApps({ hostname }).map(app => app.id === "vibe" && !hosted ? { ...app, web_url: origin } : app);
 }
 
+export { defaultCoreHome } from "./core-home.mjs";
+
 // The apps from the server, with missing names and addresses filled in, or every app when there are none.
 export function resolveApps(entitled, hostname, origin) {
   const defaults = defaultApps(hostname, origin);
@@ -37,7 +40,7 @@ export function resolveApps(entitled, hostname, origin) {
 
 export function describe(app, lang) {
   const text = locale => t("switcher_desc_" + app.id.replaceAll("-", "_"), locale);
-  return { ...app, description: text(lang), descriptions: { en: text("en"), es: text("es") } };
+  return { ...app, description: text(lang), descriptions: Object.fromEntries(loadedLanguages().map(name => [name, text(name)])) };
 }
 
 function element(tag, attributes = {}, text = "") {
@@ -145,6 +148,7 @@ export function mount(root) {
   }
   // Forgets the last answer and drops any that is still on its way.
   function reset(apps) {
+    forgetReads();
     generation++;
     revision = undefined;
     last = 0;
@@ -157,12 +161,11 @@ export function mount(root) {
     if (signedOut) return;
     const request = ++generation;
     last = Date.now();
-    let response, data;
-    try {
-      response = await fetch("/api/app-switcher", { cache: "no-store" });
-      data = await response.json();
-    } catch { /* A failed or unreadable answer shows every app. */ }
+    let response;
+    try { response = await sharedRead("/api/app-switcher"); }
+    catch { /* A failed or unreadable answer shows every app. */ }
     if (request !== generation) return;
+    const data = response?.data;
     if (response?.status === 402) {
       suspend();
       const notice = document.getElementById("error") || document.getElementById("notice") || element("p");
@@ -190,8 +193,8 @@ export function mount(root) {
   window.addEventListener("pageshow", event => {
     if (event.persisted) { reset(); refresh(); }
   });
-  window.addEventListener("entitlements-changed", refresh);
-  show();
+  window.addEventListener("entitlements-changed", () => { forgetReads(); refresh(); });
+  reset();
   quickJump(lang, () => switcher.apps, () => { switcher.close(); shared().closeNavSheet(); });
   refresh();
 }
@@ -204,11 +207,12 @@ export async function mountSignOut() {
   const button = element("button", { id: "logout", type: "button", hidden: "" }, t("auth.sign_out", lang));
   account.append(button);
   const hide = () => { button.hidden = true; };
+  // Asks anew for each sign-in. Other modules on the page share this answer.
   async function signedIn() {
+    forgetReads();
     try {
-      const response = await fetch("/api/auth/me", { cache: "no-store" });
-      const data = await response.json().catch(() => null);
-      button.hidden = !response.ok || !data?.user;
+      const { ok, data } = await sharedRead("/api/auth/me");
+      button.hidden = !ok || !data?.user;
       if (!button.hidden) window.dispatchEvent?.(new Event("vibe-signed-in"));
     } catch {
       hide();

@@ -99,6 +99,7 @@ test("guards writes", async () => {
   assert.equal(await code("jobs/a/stop", { ...stop, headers: { "sec-fetch-site": "cross-site" } }), "cross_site");
   assert.equal(await code("jobs/a/stop", { ...stop, as: "bot@example.org" }), "bot_account");
   assert.equal(await code("tasks/submit", { method: "POST", body: { spec: "x", owner_user_id: "other" } }), "invalid_request");
+  assert.equal(await code("github/pulls/merge", { method: "POST", body: { repo: "team/sample", number: 1, sha: "abc", strategy: "rebase" } }), "invalid_request");
   assert.equal(await code("tasks/submit", { method: "POST", body: { tasks: [{ prompt: "x", bot_id: "b" }] } }), "invalid_request");
   assert.equal(await code("trust/kill-switch/pause", { method: "POST", body: { scope: "org" } }), "invalid_request");
   assert.equal(await code("migrate", { ...stop, as: "member@example.org" }), "owner_only");

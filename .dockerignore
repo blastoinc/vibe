@@ -3,7 +3,10 @@
 !ai/server.mjs
 !ai/docker-entry.mjs
 !ai/app-switcher.mjs
+!ai/assets.mjs
+!ai/session-pass.mjs
 !website/public/vibe/app-switcher.mjs
+!website/public/vibe/shared-fetch.mjs
 !website/public/vibe/app-switcher.css
 !website/public/vibe/repo-icons/*.svg
 !ai/licensing.mjs
@@ -18,18 +21,10 @@
 !ai/recovery.mjs
 !ai/migrations.mjs
 !ai/storage.mjs
-!ai/vcs.mjs
 !website/public/vibe/index.html
 !website/public/vibe/settings.html
 !website/public/vibe/settings.js
 !website/public/vibe/settings.css
-!website/public/vibe/idea-generator.html
-!website/public/vibe/idea-generator.css
-!website/public/vibe/idea-generator.js
-!website/public/vibe/interview.js
-!website/public/vibe/worksheet.js
-!website/public/vibe/workspace.js
-!website/public/vibe/workspace.css
 !website/public/vibe/coding.html
 !website/public/vibe/coding.js
 !website/public/vibe/activity.mjs
@@ -54,7 +49,6 @@
 !ai/signup.mjs
 !ai/turnstile.mjs
 !ai/schedules.mjs
-!website/public/vibe/schedules.mjs
 !website/public/vibe/trust.mjs
 !website/public/vibe/trust.css
 !ai/database.mjs
@@ -64,6 +58,8 @@
 !ai/memory-import.mjs
 !ai/context-redaction.mjs
 !ai/context-prompt.mjs
+!ai/idea-generator.mjs
+!ai/worksheets.mjs
 !ai/walkthrough.mjs
 !blasto/blasto-runtime.mjs
 !blasto/blasto-node.mjs
@@ -80,3 +76,9 @@
 !website/public/vibe/ui.mjs
 !website/public/vibe/ui.css
 !website/public/vibe/onboarding.mjs
+!website/public/vibe/idea-generator.html
+!website/public/vibe/idea-generator.css
+!website/public/vibe/idea-generator.js
+!website/public/vibe/idea-preview.js
+!website/public/vibe/interview.js
+!website/public/vibe/worksheet.js

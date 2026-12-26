@@ -2,13 +2,14 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ask, catalog, holds, verdict } from "../blasto/facts.mjs";
+import { ask, catalog, each, holds, verdict } from "../blasto/facts.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { openStore, sessionUser } from "./accounts.mjs";
 import { readOnly, ssoEnabled } from "./core-sso.mjs";
 import { atomicWrite } from "./migrations.mjs";
 import { redactContext, scrubMemory } from "./context-redaction.mjs";
 import { parseMemoryImport } from "./memory-import.mjs";
+import { selectContextPrompt } from "./context-prompt.mjs";
 export { formatContextPrompt } from "./context-prompt.mjs";
 
 export const api_version = "2026-12-22";
@@ -86,7 +87,7 @@ function timestamp(old) {
 // Read the stream once, before decoding JSON or multipart. An upload allowance
 // applies only to the two import operations, never to arbitrary context writes.
 export async function readContextBody(request, url) {
-  const { kind } = verdict("systemContextRoute", { method: request.method, path: decodeURIComponent(url.pathname) });
+  const { kind } = contextRoute(request.method, url);
   const type = request.headers?.["content-type"] ?? "";
   const multipart = kind === "importPreview" && /^multipart\/form-data\b/i.test(type);
   const limit = kind === "importCommit" || kind === "importPreview" ? limits.body : policy.limit;
@@ -456,20 +457,16 @@ export class SystemContextStore {
     const inactive = enabled(include_forgotten) || enabled(include_inactive);
     const suggested = enabled(include_suggested);
     const query = normalized(q);
-    const entries = [];
-    for (const tier of ["global", "user"]) {
-      if (scope !== "all" && scope !== tier) continue;
-      const rows = tier === "global" ? this.global.state.entries : this.state.entries;
-      for (const row of rows) {
-        const matches = (!category || category === row.category) && (!source_service || source_service === row.source_service) &&
-          normalized(row.content).includes(query);
-        if (!holds("contextVisible", { active: row.active, pinned: row.pinned, status: row.status,
-          matches, admin, inactive, suggested, pin: pinned })) continue;
-        const entry = pick(row, fields);
-        if (tier === "global") Object.assign(entry, { org_id, ...(admin && { updated_by: row.updated_by }) });
-        entries.push(entry);
-      }
-    }
+    const rows = ["global", "user"].filter(tier => scope === "all" || scope === tier)
+      .flatMap(tier => tier === "global" ? this.global.state.entries : this.state.entries);
+    const visible = each("contextVisible", rows.map(row => ({ active: row.active, pinned: row.pinned, status: row.status,
+      matches: (!category || category === row.category) && (!source_service || source_service === row.source_service) &&
+        normalized(row.content).includes(query), admin, inactive, suggested, pin: pinned })));
+    const entries = rows.filter((_, index) => visible[index] === "true").map(row => {
+      const entry = pick(row, fields);
+      if (row.scope === "global") Object.assign(entry, { org_id, ...(admin && { updated_by: row.updated_by }) });
+      return entry;
+    });
     return { ...this.info(scope), ...this.preferences(), service, multi_user: !!this.multiUser, entries };
   }
 
@@ -745,17 +742,17 @@ export class SystemContextStore {
 
 // Resolve a fresh identity for every request. A mobile session Bearer has the
 // same restrictions as a browser cookie. Only a peer can choose a user_ref.
-export function contextCaller(store, { env, database, send, standalone = false, waitUntil }) {
+export function contextCaller(store, { env, database, send, passes, standalone = false, visitor, waitUntil }) {
   store.enableAutoSync(waitUntil);
   const signedIn = store.forAccounts();
   return async (request, area, expected) => {
     const db = await openStore(database, env);
     const { users } = db.state;
-    const managed = holds("contextAccounts", { hosted: !standalone, sso: ssoEnabled(env), accounts: !!users.length });
+    const managed = holds("contextAccounts", { hosted: !standalone && !visitor, sso: ssoEnabled(env), accounts: !!users.length });
     const headers = new Headers(request.headers);
-    const user = managed && await sessionUser(headers, db, env, send);
+    const user = managed && await sessionUser(headers, db, env, send, passes);
     const authorization = user ? undefined : headers.get("authorization");
-    const scoped = managed ? signedIn.forUser(user ? contextActor(user) : {}) : store;
+    const scoped = managed ? signedIn.forUser(user ? contextActor(user) : {}) : visitor?.(headers) ?? store;
     scoped.multiUser = users.length > 1;
     await scoped.global.ready();
     const peer = scoped.authenticate(authorization);
@@ -769,21 +766,28 @@ export function contextCaller(store, { env, database, send, standalone = false, 
       const owner = (user ? [user] : users).find(({ role }) => holds("accountAdmin", { role, sso: false }));
       if (owner) scoped.ownerRef = contextActor(owner).sub;
     }
-    return { scoped, authorization };
+    return { scoped, authorization, key: managed ? scoped.actor.sub : scoped };
   };
 }
 
+// Match the encoded path and decode only the segment that can name an entry.
+function contextRoute(method, { pathname }) {
+  const segment = pathname.split("/")[4];
+  return verdict("systemContextRoute", { method, path: pathname, id: segment && decodeURIComponent(segment) });
+}
+
 export function handleSystemContext(store, method, url, body = {}, { authorization, remote } = {}) {
-  const { kind, id } = verdict("systemContextRoute", { method, path: decodeURIComponent(url.pathname) });
+  const { kind, id } = contextRoute(method, url);
   const query = Object.fromEntries(url.searchParams);
   const peer = store.authenticate(authorization);
   if (authorization) store.authorize(kind, "user", { badToken: !peer, peer: !!peer });
   const run = () => dispatch(store, kind, id, query, body, peer, remote);
-  if (!store.openDocument) return run();
   return withDocuments(store, peer ? store.syncPlan(body, peer, remote).sub : store.actor.sub, run);
 }
 
-async function withDocuments(store, sub, run) {
+// Database documents load before the work and are saved before the answer.
+export async function withDocuments(store, sub, run) {
+  if (!store.openDocument) return run();
   if (sub) await store.personal(sub).ready();
   const result = await run();
   await store.flush(sub);
@@ -791,7 +795,11 @@ async function withDocuments(store, sub, run) {
 }
 
 function dispatch(store, kind, id, query, body, peer, remote) {
-  if (kind === "list") return store.list(query);
+  if (kind === "list") {
+    const result = store.list(query);
+    // An interview in the page gets the same selection as one on the server.
+    return query.include_prompt === "true" ? { ...result, prompt: selectContextPrompt(result.entries) } : result;
+  }
   if (kind === "export") return store.export(query);
   if (kind === "learn") return store.learn(body);
   if (kind === "settings") return store.settings(body);

@@ -61,6 +61,19 @@ export function jobsListed(rows) {
   return listed;
 }
 
+/** The session that the coding page opens first, or undefined. The winner of each batch joins the next one. */
+export function openingJob(jobs) {
+  let best;
+  const rows = Array.isArray(jobs) ? jobs.filter(job => job && typeof job === "object") : [];
+  for (let index = 0; index < rows.length; index += batchSize) {
+    const batch = [...(best ? [best] : []), ...rows.slice(index, index + batchSize)];
+    const place = Number(invoke("openingJob", JSON.stringify(batch.map(job => ({ hidden: !!job.review?.trashed || !!job.archived_at,
+      active: Date.parse(job.updated_at) || Date.parse(job.created_at) || 0 })))));
+    best = batch[place];
+  }
+  return best;
+}
+
 export function jobLifecycle(input) {
   return JSON.parse(invoke("jobLifecycle", JSON.stringify({
     method: typeof input?.method === "string" ? input.method : "",

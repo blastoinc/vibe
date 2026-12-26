@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { accounts, digest } from "./accounts.mjs";
 import { createVibeHandler } from "./vibe-server.mjs";
-import { triggerLabel } from "../website/public/vibe/schedules.mjs";
 
 const owner = "alex@example.org", other = "sam@example.org";
 const base = "/api/v1/schedules";
@@ -205,13 +204,6 @@ test("discover v1, fail closed, commit once and preserve suspensions", async () 
   const renewUrl = "https://blasto.dev/renew";
   replies.push(Response.json({ code: "LICENSE_SUSPENDED", renewUrl }, { status: 402 }));
   assert.equal((await api(path, "GET", null, 402)).renewUrl, renewUrl);
-});
-
-test("localized daily and interval descriptions", () => {
-  const daily = { kind: "daily", time: "17:15", timezone: "UTC" };
-  assert.match(triggerLabel(daily, "en"), /5:15\sPM/);
-  assert.match(triggerLabel(daily, "es"), /17:15/);
-  assert.equal(triggerLabel({ kind: "interval", every_seconds: 120 }, "es"), "Cada 2 min");
 });
 
 test("failed and unavailable jobs preserve paged history without exposing job output", async () => {

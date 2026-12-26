@@ -54,6 +54,28 @@ export const ask = (op, value) => invoke(op, facts(value));
 export const holds = (op, value) => ask(op, value) === "true";
 export const verdict = (op, value) => JSON.parse(ask(op, value));
 
+// The answers of one learned context rule for many rows. Runs of the program start fresh and block
+// the event loop, so rows share a run up to the size that a program reads.
+const MAX_ROWS = 250;
+export function each(op, rows) {
+  const answers = [];
+  let batch = [], room = MAX_TOTAL;
+  function run() {
+    if (batch.length === 1) answers.push(invoke(op, batch[0]));
+    else if (batch.length) answers.push(...JSON.parse(invoke("contextEach", JSON.stringify([op, ...batch]))));
+    batch = [];
+    room = MAX_TOTAL;
+  }
+  for (const row of rows) {
+    const text = facts(row);
+    if (batch.length === MAX_ROWS || text.length > room) run();
+    batch.push(text);
+    room -= text.length;
+  }
+  run();
+  return answers;
+}
+
 // Operations that take one text. No rule accepts a NUL, which an argument cannot carry.
 export const plain = (op, text) => invoke(op, text.replaceAll("\0", "\ufffd").toWellFormed());
 export const allows = (op, text) => typeof text === "string" && text.length <= MAX_TEXT && plain(op, text) === "true";

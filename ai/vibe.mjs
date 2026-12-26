@@ -1,4 +1,3 @@
-import { switcherAssets, uiAssets } from "./app-switcher.mjs";
 import { protect } from "./licensing.mjs";
 // The sample reviewer remains offline. Only --serve opens a local listener.
 import { createServer } from "node:http";
@@ -8,7 +7,6 @@ import { readFileSync, realpathSync } from "node:fs";
 import { createRecovery } from "./recovery.mjs";
 import { object } from "./migrations.mjs";
 import { createVibeServer as createWorkspaceServer } from "./bridge.mjs";
-export * from "./vcs.mjs";
 export { API_VERSION, capabilities, createVibeStore, handleVibeRequest } from "./bridge.mjs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
@@ -159,12 +157,6 @@ export function createVibeServer(options) {
 }
 
 export function createRecoveryServer(dir = process.env.VIBE_DATA_DIR || join(homedir(), ".blasto", "vibe")) {
-  const settings = readFileSync(new URL("settings.html", import.meta.url), "utf8");
-  const assets = new Map([...uiAssets.keys(), ...switcherAssets.keys(), "datetime.mjs", "languages.mjs", "i18n.mjs", "locales/en.json", "locales/es.json"]
-    .flatMap(name => {
-      const body = readFileSync(new URL("../website/public/vibe/" + name, import.meta.url));
-      return name.startsWith("repo-icons/") ? [["/" + name, body], ["/vibe/" + name, body]] : [["/" + name, body]];
-    }));
   const engine = createRecovery(dir);
   engine.boot();
   const routes = new Map([
@@ -189,17 +181,6 @@ export function createRecoveryServer(dir = process.env.VIBE_DATA_DIR || join(hom
         req.headers["sec-fetch-site"] === "cross-site")
       return reply(403, { error: "Local requests only" });
     const path = req.url.split("?")[0];
-    if (req.method === "GET" && assets.has(path)) {
-      res.setHeader("Content-Type", path.endsWith(".json") ? "application/json" : path.endsWith(".css") ? "text/css" : path.endsWith(".svg") ? "image/svg+xml" : "text/javascript");
-      return res.end(assets.get(path));
-    }
-    if (req.method === "GET" && ["/", "/settings"].includes(path)) {
-      res.setHeader("Content-Type", "text/html; charset=utf-8");
-      const query = new URLSearchParams(req.url.split("?")[1] || "");
-      const lang = resolveLanguage({ preferred_language: query.get("preferred_language"),
-        locale: query.get("locale"), acceptLanguage: req.headers["accept-language"] });
-      return res.end(settings.replace("{{lang}}", lang).replace("{{heading}}", t("health.heading", lang)));
-    }
     const route = routes.get(req.method + " " + path);
     if (!route) return reply(404, { error: "Unknown endpoint" });
     let value;
@@ -227,7 +208,7 @@ if (/(^|\/)vibe\.mjs$/.test(process.argv[1] || "") && realpathSync(process.argv[
     const server = createRecoveryServer();
     for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => server.close());
     protect(server).listen(Number(process.env.PORT || 3000), "127.0.0.1", () => {
-      console.log("Blasto Vibe http://127.0.0.1:" + server.address().port + "/settings");
+      console.log("Blasto Vibe recovery http://127.0.0.1:" + server.address().port + "/api/health");
     });
   } else {
     try {

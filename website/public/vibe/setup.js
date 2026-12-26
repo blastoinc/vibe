@@ -176,26 +176,6 @@ on("access", async () => {
   }
 }, "submit");
 
-function showDatabase({ provider, recommended, choices }) {
-  el("databaseCurrent").textContent = copy("database.current", { name: copy("database." + provider) });
-  el("databaseChoices").replaceChildren(...choices.map(choice => {
-    const item = document.createElement("li");
-    item.append(copy("database." + choice.provider));
-    if (choice.provider === recommended) {
-      const badge = document.createElement("b");
-      badge.className = "complete";
-      badge.textContent = copy("database.recommended");
-      item.append(badge);
-    }
-    for (const text of [copy("database." + choice.provider + ".detail"),
-      copy("database.settings", { settings: choice.settings.join(", ") })]) {
-      const line = document.createElement("small");
-      line.textContent = text;
-      item.append(line);
-    }
-    return item;
-  }));
-}
 async function refresh(dismissed) {
   const walk = await (dismissed === undefined ? api("setup/walkthrough") :
     api("setup/walkthrough/progress", { dismissed }));
@@ -238,8 +218,6 @@ async function refresh(dismissed) {
     example.append(title, copy("help.rule"), code);
     el("steps").after(example);
   }
-  el("database").hidden = el("admin").hidden || !walk.database;
-  if (!el("database").hidden) showDatabase(walk.database);
 }
 async function deliveryStatus() {
   if (!el("admin").hidden) {
@@ -269,6 +247,10 @@ async function load() {
     return;
   }
   if (return_path && !ssoError) return location.replace(return_path);
+  if (new URLSearchParams(location.search).get("settings") === "1") {
+    location.replace("/vibe/settings.html#setup");
+    return;
+  }
   el("auth").hidden = true;
   el("identity").textContent = [user.email, translatedValue("setup.role." + user.role, lang, user.role),
     copy(user.verified ? "setup.verified" : "setup.unverified")].join(" · ");

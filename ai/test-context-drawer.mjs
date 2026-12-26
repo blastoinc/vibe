@@ -4,6 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import interview from "../website/public/vibe/interview.js";
 import { t, translatedValue } from "../website/public/vibe/i18n.mjs";
+import { IdeaGenerator } from "./idea-generator.mjs";
 import { handleSystemContext, SystemContextStore } from "./system-context.mjs";
 
 const read = name => readFileSync(new URL("../website/public/vibe/" + name, import.meta.url), "utf8");
@@ -45,6 +46,7 @@ async function page(discovery = { capabilities: ["system_context"] }, protocol =
   async function fetch(url, { method, body, headers }) {
     calls.push([method, url]);
     if (url === "/api/capabilities") return Response.json(discovery);
+    if (url === sessions && store.sso) return Response.json({ ok: false }, { status: 401 });
     if (url === sessions) return Response.json({ ok: true, session: interview.start("server", []) });
     if (body instanceof FormData) assert.equal(headers, undefined);
     const input = body instanceof FormData ? Object.fromEntries(body) : body && JSON.parse(body);
@@ -63,7 +65,7 @@ async function page(discovery = { capabilities: ["system_context"] }, protocol =
     lang = language;
     copy = (key, values) => translate(key, lang, values);
     translatedValue = fallback;
-    startInterview().then(() => learn);
+    run(startInterview).then(() => Object.assign(learn, { session: () => session }));
   `, { document, fetch, interview, location: { protocol, hash: options.hash }, BlastoUI, FormData, Blob,
     URL: { createObjectURL: blob => blob, revokeObjectURL() {} },
     Option: class {}, translate: t, fallback: translatedValue, language: options.lang ?? "en" });
@@ -138,6 +140,39 @@ test("context-only workspaces use server memory, inline editing and confirmed fo
     nodes["#forgotten"].onchange();
     await click(rows()[0], "Restore");
     assert.equal(store.list().entries[0].active, true);
+  }
+});
+
+test("browser interviews apply the company and personal selection of server interviews", async () => {
+  const store = new SystemContextStore();
+  const save = (scope, category, content, fields) =>
+    store.learn({ scope, explicit: true, entry: { category, content, ...fields } });
+  save("global", "convention", "Always use React for web apps", { required: true });
+  save("global", "convention", "Use tabs for indentation");
+  save("user", "preference", "Never use React for web apps");
+  save("user", "preference", "Use tabs instead of spaces");
+  save("user", "interest", "Gardening");
+  store.settings({ global_auto_learn: true });
+  store.learn({ scope: "global", explicit: false, entry: { category: "goal", content: "Pending" } });
+  const { learn } = await page({ capabilities: { system_context: true } }, "https:", { store });
+  const { known_context, context_prompt, profile } = learn.session();
+  const expected = new IdeaGenerator(store).start();
+  assert.deepEqual(known_context.map(row => row.content), expected.known_context.map(row => row.content));
+  assert.equal(context_prompt, expected.context_prompt);
+  assert.match(context_prompt, /Always use React/);
+  assert.doesNotMatch(context_prompt, /Never|Pending|indentation/);
+  assert.equal(profile.interests, "Gardening");
+});
+
+test("a workspace without a signed-in account opens the unsaved preview", async () => {
+  for (const idea_generator of [true, false]) {
+    const signedOut = new SystemContextStore({ sso: true });
+    const { calls, nodes, learn } = await page({ capabilities: { system_context: true, idea_generator } }, "https:", { store: signedOut });
+    assert.equal(nodes["#mode"].hidden, false);
+    assert.match(nodes["#workspace"].innerHTML, /What subjects or activities/);
+    await learn([{ category: "goal", content: "Design a garden" }]);
+    assert.deepEqual(calls.map(([, url]) => url),
+      ["/api/capabilities", idea_generator ? sessions : path + "?scope=all&include_prompt=true"]);
   }
 });
 
