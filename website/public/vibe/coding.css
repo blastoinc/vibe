@@ -9,7 +9,7 @@ body.coding-app {
   --column: 800px;
   --rail: 264px;
   display: grid;
-  grid-template: "rail bar" auto "rail main" minmax(0, 1fr) / auto minmax(0, 1fr);
+  grid-template: "bar bar" auto "rail main" minmax(0, 1fr) / auto minmax(0, 1fr);
   height: 100dvh; min-height: 0; padding: 0; overflow: hidden;
   background: var(--blasto-bg); color: var(--blasto-ink);
   font-size: 15px;
@@ -26,12 +26,7 @@ summary { cursor: pointer }
 button.bad { color: var(--blasto-danger-text) }
 
 /* Top bar */
-body.coding-app header.app-bar {
-  grid-area: bar; min-width: 0; gap: 4px;
-  padding-left: max(6px, env(safe-area-inset-left)); padding-right: max(6px, env(safe-area-inset-right));
-}
-body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
-#railToggle .wide { display: none }
+body.coding-app header.app-bar { grid-area: bar; min-width: 0 }
 .repo-pill {
   position: relative; display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; min-height: 44px;
   padding: 0 26px 0 10px; border-radius: 12px; color: var(--blasto-muted);
@@ -50,14 +45,10 @@ body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
 .repo-pill select:focus-visible { outline: 0 }
 #branch { min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12.5px/1.4 var(--blasto-font-mono) }
 #branch:empty { display: none }
-#title {
-  flex: 1 1 0; min-width: 0; margin: 0; padding-inline: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 15px; font-weight: 600; letter-spacing: -.01em;
-}
 .top-tabs { display: flex; gap: 4px }
 .top-tab { padding: 7px 12px; border-radius: 8px; color: var(--blasto-muted) }
 .top-tab[aria-current="page"] { background: var(--blasto-accent-soft); color: var(--blasto-accent-text) }
-.bar-actions { display: flex; align-items: center; gap: 2px; margin-left: auto }
+header.app-bar .bar-actions { flex: 0 1 auto; gap: 2px; min-width: 0 }
 .bar-actions .icon-btn { color: var(--blasto-muted) }
 #changes, #prLink {
   display: flex; align-items: center; min-height: 44px; padding: 0 10px; border: 0; border-radius: 10px;
@@ -79,7 +70,6 @@ body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
 }
 #actions button { display: flex; justify-content: flex-start; width: 100%; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; font-weight: 500 }
 #actions button:hover { background: var(--blasto-surface-hover) }
-[data-vibe-minimal] .coding-app #logout { display: none }
 
 /* Session rail. Phones and tablets get a drawer, wide screens a column. */
 .rail {
@@ -92,7 +82,6 @@ body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
 .rail-open .rail { translate: 0; visibility: visible; box-shadow: var(--blasto-shadow-overlay) }
 .scrim { position: fixed; inset: 0; z-index: 110; background: rgb(20 19 18 / .4); opacity: 0; pointer-events: none }
 .rail-open .scrim { opacity: 1; pointer-events: auto }
-.rail .vibe-brand { flex: none; padding: 0 10px }
 .rail-row {
   display: flex; align-items: center; gap: 10px; flex: none; width: 100%; min-height: 44px; padding: 0 10px;
   border: 0; border-radius: 10px; background: transparent; color: var(--blasto-ink);
@@ -322,8 +311,6 @@ dialog#browserDialog { width: min(70rem, 96vw) }
   .rail { grid-area: rail; position: static; width: var(--rail); translate: none; visibility: visible }
   .rail-closed .rail { margin-left: calc(-1 * var(--rail)); visibility: hidden }
   .scrim, body:not(.rail-closed) #newSession { display: none }
-  #railToggle .wide { display: inline }
-  #railToggle .narrow { display: none }
 }
 @media (min-width: 1024px) and (pointer: fine) {
   .rail-row, .job button { min-height: 38px }

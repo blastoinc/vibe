@@ -16,13 +16,17 @@
 </head>
 <body>
 <header class="app-bar blasto-topbar">
-  <span class="vibe-brand" data-minimal><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></span>
-  <div id="app-switcher"><button type="button" class="app-switch" aria-haspopup="menu" aria-expanded="false" aria-controls="app-menu" data-aria-label="switcher_aria_label"><span class="app-grid" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></button></div>
-  <nav class="blasto-topbar-nav" data-aria-label="ui.nav">
+  <button type="button" class="icon-btn blasto-topbar-menu" aria-controls="vibe-nav" aria-expanded="false" data-aria-label="ui.menu">☰</button>
+  <div id="app-switcher" class="blasto-app-switcher"><button type="button" class="blasto-app-switcher-btn" data-blasto-app-switcher aria-haspopup="menu" aria-expanded="false" data-aria-label="switcher_aria_label"></button></div>
+  <span class="blasto-topbar-brand"><img src="/vibe/repo-icons/vibe.svg" alt=""><span class="blasto-topbar-name">Blasto Vibe</span></span>
+  <span class="blasto-topbar-title" data-copy="sample"></span>
+  <span class="blasto-topbar-spacer"></span>
+  <nav class="blasto-topbar-nav blasto-topbar-actions" data-aria-label="ui.nav">
     <div class="app-actions">
       <label><span id="language-label"></span> <select id="language"></select></label>
     </div>
   </nav>
+  <div class="blasto-topbar-account"></div>
 </header>
 <main>
   <h1></h1>

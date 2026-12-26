@@ -32,8 +32,8 @@ import {
     licenseAnswer,
 } from "./licensing.blasto";
 import {
-    ssoStatus, ssoPolicy, ssoRoute, ssoIssuer, ssoCookie, ssoVisit, ssoOutage, ssoExchange, ssoCallback, ssoClaims,
-    ssoAccessToken, ssoAccess, readOnly, ssoIdentity, ssoPassword, ssoSession, ssoLogoutToken,
+    ssoStatus, ssoPolicy, ssoRoute, ssoIssuer, ssoCookie, markers, ssoMarkers, ssoVisit, ssoOutage, ssoExchange, ssoCallback,
+    ssoClaims, ssoAccessToken, ssoAccess, readOnly, ssoIdentity, ssoPassword, ssoSession, ssoLogoutToken,
 } from "./sso.blasto";
 import {
     trustCatalog, trustCode, safetyOutage, sameOrigin, trustDiscovery, trustCredential, trustStep, trustRoute, trustReason,
@@ -181,6 +181,7 @@ function main(op: string, input: string): void {
     if (op === "ssoRoute") console.log(ssoRoute(input));
     if (op === "ssoIssuer") console.log(`${ssoIssuer(input)}`);
     if (op === "ssoCookie") console.log(ssoCookie(input));
+    if (op === "ssoMarkers") console.log(ssoMarkers(input));
     if (op === "ssoVisit") console.log(ssoVisit(input));
     if (op === "ssoOutage") console.log(`${ssoOutage(input)}`);
     if (op === "ssoExchange") console.log(ssoExchange(input));
@@ -700,8 +701,16 @@ test(ssoIssuer("http://localhost.evil.test") === false);
 test(ssoIssuer("http://a.localhost:8787") === true);
 test(ssoCookie(sample("kind=session|set=false|secure=true")) === "; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure");
 test(ssoCookie(sample("kind=local|set=true|secure=false")) === "; Path=/; HttpOnly; SameSite=Strict");
-test(ssoCookie(sample("kind=auto|set=true|secure=true")) === "; Path=/; HttpOnly; SameSite=Lax; Max-Age=600; Secure");
+test(ssoCookie(sample("kind=auto|set=true|secure=true")) === "; Path=/; HttpOnly; SameSite=Lax; Max-Age=90; Secure");
+test(ssoCookie(sample("kind=auto|set=false|secure=true")) === "; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure");
 test(ssoCookie(sample("kind=skip|set=true|secure=false")) === "; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800");
+test(ssoMarkers(sample("step=start|silent=true")) === markers("keep", "keep"));
+test(ssoMarkers(sample("step=start|silent=false")) === markers("clear", "clear"));
+test(ssoMarkers(sample("step=refused|code=SIGN_IN_REQUIRED")) === markers("set", "keep"));
+test(ssoMarkers(sample("step=refused|code=MFA_REQUIRED")) === markers("keep", "keep"));
+test(ssoMarkers(sample("step=signed_in")) === markers("clear", "clear"));
+test(ssoMarkers(sample("step=signed_out")) === markers("clear", "set"));
+test(ssoMarkers(sample("step=other")) === markers("keep", "keep"));
 test(ssoVisit(sample("sso=true|signed_in=true")) === "page");
 test(ssoVisit(sample("sso=true")) === "silent");
 test(ssoVisit(sample("sso=true|attempted=true")) === "page");

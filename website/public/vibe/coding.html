@@ -17,21 +17,25 @@
 <script type="module" src="/vibe/app-switcher.mjs"></script>
 </head>
 <body class="coding-app">
-<header class="app-bar blasto-topbar" data-own-menu>
-  <button type="button" id="railToggle" class="icon-btn" aria-controls="rail" aria-expanded="false" data-aria-label="coding.sessions"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="narrow" d="M4 8h16M4 16h11"/><path class="wide" d="M6.500 4.500h11a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3zM9.500 4.500v15"/></svg></button>
-  <div id="app-switcher"><button type="button" class="app-switch" aria-haspopup="menu" aria-expanded="false" aria-controls="app-menu" data-aria-label="switcher_aria_label"><span class="app-grid" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></button></div>
-  <label class="repo-pill"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500A1.500 1.500 0 0 1 5.500 6h4l2 2.200h7A1.500 1.500 0 0 1 20 9.700v7.800a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500z"/></svg><select id="projects" data-aria-label="coding.project"></select><small id="branch"></small></label>
-  <h1 id="title" data-copy="coding.new_session"></h1>
-  <nav class="blasto-topbar-nav" data-aria-label="ui.nav" data-extra>
-    <div class="top-tabs">
+<header class="app-bar blasto-topbar" data-account-in-menu>
+  <button type="button" class="icon-btn blasto-topbar-menu" aria-controls="vibe-nav" aria-expanded="false" data-aria-label="ui.menu">☰</button>
+  <div id="app-switcher" class="blasto-app-switcher"><button type="button" class="blasto-app-switcher-btn" data-blasto-app-switcher aria-haspopup="menu" aria-expanded="false" data-aria-label="switcher_aria_label"></button></div>
+  <a class="blasto-topbar-brand" href="/vibe/"><img src="/vibe/repo-icons/vibe.svg" alt=""><span class="blasto-topbar-name">Blasto Vibe</span></a>
+  <h1 id="title" class="blasto-topbar-title" data-copy="coding.new_session"></h1>
+  <span class="blasto-topbar-spacer"></span>
+  <nav class="blasto-topbar-nav blasto-topbar-actions" data-aria-label="ui.nav">
+    <div class="top-tabs" data-extra>
       <a class="top-tab" href="/vibe/" aria-current="page" data-copy="coding.title"></a>
       <a class="top-tab" href="/vibe/settings.html" data-copy="ui.settings"></a>
     </div>
     <div class="app-actions">
-      <button id="pauseAll" data-copy="coding.pause_all"></button>
+      <a href="/vibe/settings.html" data-copy="ui.settings" data-menu-only></a>
+      <button id="pauseAll" data-copy="coding.pause_all" data-extra></button>
     </div>
   </nav>
-  <div class="bar-actions">
+  <div class="bar-actions blasto-topbar-actions">
+    <label class="repo-pill"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500A1.500 1.500 0 0 1 5.500 6h4l2 2.200h7A1.500 1.500 0 0 1 20 9.700v7.800a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500z"/></svg><select id="projects" data-aria-label="coding.project"></select><small id="branch"></small></label>
+    <button type="button" id="railToggle" class="icon-btn" aria-controls="rail" aria-expanded="false" data-aria-label="coding.sessions"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 4.500h11a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3zM9.500 4.500v15"/></svg></button>
     <button type="button" id="changes" hidden></button>
     <a id="prLink" target="_blank" rel="noopener noreferrer" hidden></a>
     <details id="more" hidden>
@@ -40,10 +44,10 @@
     </details>
     <button type="button" id="newSession" class="icon-btn" data-aria-label="coding.new_session"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H7.500A2.500 2.500 0 0 0 5 7.500v9A2.500 2.500 0 0 0 7.500 19h9a2.500 2.500 0 0 0 2.500-2.500V12"/><path d="M10 14l.6-2.600 7-7a1.400 1.400 0 0 1 2 2l-7 7z"/></svg></button>
   </div>
+  <div class="blasto-topbar-account"></div>
 </header>
 <div class="coding-shell">
   <aside class="rail" id="rail" data-aria-label="coding.sessions">
-    <a class="vibe-brand" href="/vibe/"><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></a>
     <div class="project-tools" data-extra>
       <button id="editProject" data-copy="coding.edit_project"></button>
       <button id="newProject" data-copy="coding.new_project"></button>

@@ -62,14 +62,14 @@ export function minimalUi(root = document.documentElement) {
 }
 
 function navigation(header, copy) {
-  const actions = header.querySelector(".app-actions");
-  const trigger = document.createElement("button");
-  trigger.type = "button";
-  trigger.className = "icon-btn";
-  trigger.setAttribute("aria-controls", "vibe-nav");
-  trigger.setAttribute("aria-label", copy("ui.menu"));
-  trigger.textContent = "☰";
-  header.append(trigger);
+  const moved = [header.querySelector(".app-actions")];
+  // The coding page needs its whole bar for the session on a phone.
+  if (header.hasAttribute("data-account-in-menu")) moved.push(header.querySelector(".blasto-topbar-account"));
+  const places = moved.map(node => {
+    const place = document.createComment("");
+    node.before(place);
+    return place;
+  });
   const sheet = document.createElement("div");
   sheet.className = "blasto-nav-sheet";
   sheet.id = "vibe-nav";
@@ -82,22 +82,26 @@ function navigation(header, copy) {
   close.textContent = "✕";
   const heading = document.createElement("strong");
   heading.textContent = copy("ui.menu");
+  // app-switcher.mjs fills this with the same apps as the 9-dot menu.
+  const apps = document.createElement("div");
+  apps.dataset.blastoAppList = "";
   const appearance = document.createElement("h2");
   appearance.textContent = copy("ui.appearance");
   const theme = document.createElement("div");
   theme.dataset.blastoThemeControl = "";
-  sheet.append(close, heading, appearance, theme);
+  sheet.append(close, heading, apps, appearance, theme);
   document.body.append(sheet);
   // Move the live controls, including late Help and Trust entries. Keep their listeners and IDs.
-  const mobile = matchMedia("(max-width: 959px)");
+  // The shared top bar shows the menu button below the same width.
+  const mobile = matchMedia("(max-width: 767px)");
   function place() {
     ui.closeNavSheet();
-    trigger.hidden = !mobile.matches;
-    if (mobile.matches) appearance.before(actions);
-    else trigger.before(actions);
+    if (mobile.matches) appearance.before(...moved);
+    else moved.forEach((node, index) => places[index].after(node));
   }
-  actions.addEventListener("click", event => {
-    if (event.target.closest("button,a")) ui.closeNavSheet();
+  // The shared sheet closes itself around links, because iPhone Safari drops a link that hides during its tap.
+  for (const node of moved) node.addEventListener("click", event => {
+    if (event.target.closest("button")) ui.closeNavSheet();
   }, true);
   ui.initNavSheet(sheet);
   mobile.addEventListener("change", place);
@@ -134,11 +138,11 @@ if (ui) {
   const { copy } = localizePage();
   const keys = ["working", "done", "stillWorking", "failed", "retry", "dismiss", "details", "status", "requestId",
     "more", "close", "dirty", "saving", "savedNow", "savedAt", "saveFailed", "theme", ...themes];
-  ui.setStrings(Object.fromEntries(keys.map(key => [key, copy("ui." + key)])));
-  const minimal = minimalUi();
+  ui.setStrings({ ...Object.fromEntries(keys.map(key => [key, copy("ui." + key)])),
+    switchApp: copy("switcher_aria_label"), yourApps: copy("switcher_menu_label"), currentApp: copy("switcher_current_badge") });
+  minimalUi();
   const header = document.querySelector("header.app-bar");
-  // Coding and Settings bring their own menu in the focused UI.
-  if (header && !(minimal && header.hasAttribute("data-own-menu"))) navigation(header, copy);
+  if (header) navigation(header, copy);
   ui.initTheme();
   const profile = profileTheme(ui, copy);
   window.addEventListener("vibe-signed-in", profile.load);

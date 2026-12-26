@@ -195,18 +195,23 @@ array grants no tenant products. Only a trusted Core SSO integration can
 supply `session.core_sso.operator = true`. Local password sessions do not
 carry this permission, including owner sessions.
 
-Every Vibe page uses the same sticky 56px top bar. A compact 9-dot control
-with the accessible name Switch Blasto app stays in that bar on desktop and
-on mobile web, including the focused UI. It opens a popover of the entitled apps among Command
-Center, Blasto Vibe, Blasto Pulse, Blasto Bots and Blasto Admin, with a short
-description for each app and Blasto Vibe marked as current. Configured public
-URLs win. Fallback origins fill missing URLs for those entitled apps only.
-On `*.blasto.dev` or `*.dev.blasto.dev`, missing URLs fall back to
-sibling origins on the same environment domain. Localhost and other hosts use
-a configured origin when present and otherwise the matching prod URL.
-Product links sit in `.blasto-topbar-nav`. Signed-in pages pin Sign out to
-the far right. The focused coding page keeps Sign out in Settings. Open the
-menu or press Cmd+K or Ctrl+K to search. Press Escape or click outside to
+Every Vibe page, including coding, uses the sticky 56px top bar from Blasto
+UI. On a computer it starts with the 9-dot button, named Switch Blasto app,
+followed by the Blasto Vibe logo and name, the page title, the page actions
+and Sign out on the far right. The button opens a 280px menu with the apps in
+this order: Command Center, Blasto Core, Blasto Vibe, Blasto Pulse, Blasto Bots
+and Blasto Admin. Each app has a short description and Blasto Vibe has a
+checkmark. On a phone, the menu button on the far left opens a sheet with the
+same apps. The coding page also keeps Sign out in that sheet.
+
+Signed-in people see the apps they can use. When someone is signed out, or
+the app list is empty or cannot be loaded, the page shows all six apps. The
+page's hostname picks the addresses: `*.dev.blasto.dev` pages link to
+development and all other pages link to production. On other hosts Blasto Vibe
+links to its own server. Configured public URLs win over these addresses.
+
+Press Cmd+K or Ctrl+K to search the apps. Press Escape or click outside to
 close. Press Enter to open an app, or Cmd+Enter or Ctrl+Enter for a new tab.
-The page refreshes on sign-in, foreground resume and the
-`entitlements-changed` window event. Suspension hides the switcher.
+The list refreshes on sign-in, foreground resume and the
+`entitlements-changed` window event. An account with a single app and a
+suspended workspace see no switcher.

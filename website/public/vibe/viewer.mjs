@@ -33,7 +33,7 @@ function switchLanguage(locale) {
   document.documentElement.lang = language.value = locale;
   document.documentElement.dir = "ltr";
   document.querySelector("#language-label").textContent = t("language", locale);
-  document.querySelector("#sample-label").textContent = t("sample", locale);
+  document.querySelector("#sample-label").textContent = document.querySelector(".blasto-topbar-title").textContent = t("sample", locale);
   document.querySelector("h1").textContent = t("mode", locale);
   if (!data) {
     panel.textContent = data === null ? t("failure", locale) : "";

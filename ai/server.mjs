@@ -13,8 +13,8 @@ import { pathToFileURL } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 import { accounts, digest, lifetimes, passwordHash, preferences, secret } from "./accounts.mjs";
 import { catalog, allows, ask, holds, plain, verdict } from "../blasto/facts.mjs";
-import { autoCookie, cookieNamed, handleBackchannelLogout, handleCallback, localCookie, logoutUrl, passwordLogin, readOnly,
-  returnPath, revokeAndLogout, savedReturnPath, sessionCookie, skipCookie, ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath,
+import { cookieNamed, handleBackchannelLogout, handleCallback, localCookie, logoutUrl, markerCookies, passwordLogin, readOnly,
+  returnPath, revokeAndLogout, savedReturnPath, sessionCookie, ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath,
   ssoSetupError, ssoUser, startLogin, stateCookie, tokenSession } from "./core-sso.mjs";
 import { databaseSetup, openDatabase } from "./database.mjs";
 import { createMailer } from "./email.mjs";
@@ -236,13 +236,13 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
         user.preferred_language = language;
         save();
       }
-      res.setHeader("Set-Cookie", [sessionCookie(base, token), skipCookie(base), autoCookie(base)]);
+      res.setHeader("Set-Cookie", [sessionCookie(base, token), ...markerCookies(base, { step: "signed_in" })]);
       return { ...ok, user: publicUser(user), token };
     }
     // Works without asking Core, so that people can always sign out.
     if (sso && action === "logout") {
-      // skip stops the next visit from signing the same Core session back in.
-      res.setHeader("Set-Cookie", [sessionCookie(base), skipCookie(base, "1"), autoCookie(base)]);
+      // The next visit must not sign the same Core session back in.
+      res.setHeader("Set-Cookie", [sessionCookie(base), ...markerCookies(base, { step: "signed_out" })]);
       return revokeAndLogout(database, session ?? tokenSession(bearer, env), env, base, sendCore);
     }
     if (action === "signup" || action === "login") {

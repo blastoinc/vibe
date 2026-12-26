@@ -17,16 +17,20 @@
 </head>
 <body hidden>
 <header class="app-bar blasto-topbar">
-  <a class="vibe-brand" href="/vibe/" data-minimal><img src="/vibe/repo-icons/vibe.svg" alt=""><span>Blasto Vibe</span></a>
-  <div id="app-switcher"><button type="button" class="app-switch" aria-haspopup="menu" aria-expanded="false" aria-controls="app-menu" data-aria-label="switcher_aria_label"><span class="app-grid" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></button></div>
-  <nav class="blasto-topbar-nav" data-aria-label="ui.nav">
-    <a class="btn btn-secondary shortcut" href="/?settings=1" data-copy="ui.settings"></a>
+  <button type="button" class="icon-btn blasto-topbar-menu" aria-controls="vibe-nav" aria-expanded="false" data-aria-label="ui.menu">☰</button>
+  <div id="app-switcher" class="blasto-app-switcher"><button type="button" class="blasto-app-switcher-btn" data-blasto-app-switcher aria-haspopup="menu" aria-expanded="false" data-aria-label="switcher_aria_label"></button></div>
+  <a class="blasto-topbar-brand" href="/vibe/"><img src="/vibe/repo-icons/vibe.svg" alt=""><span class="blasto-topbar-name">Blasto Vibe</span></a>
+  <span class="blasto-topbar-title" data-copy="settings.workspace"></span>
+  <span class="blasto-topbar-spacer"></span>
+  <nav class="blasto-topbar-nav blasto-topbar-actions" data-aria-label="ui.nav">
     <div class="app-actions">
+      <a class="btn btn-secondary" href="/?settings=1" data-copy="ui.settings"></a>
       <span data-view="workspace" id="identity"></span>
       <button data-view="bridge" id="refresh" data-copy="vcs.refresh"></button>
       <a id="coding" href="/vibe/" hidden></a>
     </div>
   </nav>
+  <div class="blasto-topbar-account"></div>
 </header>
 <p id="error" role="alert"></p>
 <h1 data-view="bridge" data-copy="vcs.workspace"></h1>
