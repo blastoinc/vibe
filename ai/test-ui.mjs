@@ -52,7 +52,7 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("settings.html"), /data-section="license"/);
   assert.doesNotMatch(read("settings.html"), /data-section="machines"|data-section="schedules"|data-section="trust"|data-section="usage"|data-section="keys"|data-section="chat"/);
   assert.match(read("settings.html"), /id="coreMachines"/);
-  assert.match(read("settings.html"), /id="coreTrust"/);
+  assert.doesNotMatch(read("settings.html") + read("settings.js"), /coreUsage|coreTrust/);
   assert.match(read("settings.html"), /id="archiveProject"/);
   assert.match(read("settings.html"), /id="deleteProject"/);
   assert.match(read("settings.html"), /id="deleteWorkspace"/);

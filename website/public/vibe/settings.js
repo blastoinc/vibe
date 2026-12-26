@@ -281,8 +281,8 @@ async function coreHome() {
 
 async function linkCore() {
   const home = await coreHome();
-  for (const [id, path] of [["coreMachines", "/"], ["coreKeys", "/"], ["coreUsage", "/"],
-    ["coreTrust", "/"], ["coreSchedules", "/"], ["coreSetup", "/"]]) {
+  for (const [id, path] of [["coreMachines", "/"], ["coreKeys", "/"],
+    ["coreSchedules", "/"], ["coreSetup", "/"]]) {
     const link = document.querySelector("#" + id);
     if (link) link.href = home + path;
   }

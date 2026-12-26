@@ -222,8 +222,7 @@ The coding page opens as a focused chat: sessions on the left, the transcript
 in the middle and the composer at the bottom. Sessions slide over the chat on
 phones and tablets. **Settings** opens from your account at the bottom of the
 session list. Settings holds projects and repos, members, setup, appearance
-and the license. Machines, AI keys, usage, schedules and Trust open in Blasto
-Core.
+and the license. Machines, AI keys and schedules open in Blasto Core.
 
 Under **Appearance** in Settings, choose **System**, **Light** or **Dark**. System follows
 the device. The site reads the shared `blasto_theme_preference` cookie and
