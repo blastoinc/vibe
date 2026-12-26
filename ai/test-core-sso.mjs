@@ -403,6 +403,7 @@ test("older apps sign in with a password that Core checks", async () => {
   assert.equal(data.user.email, "dev@example.org");
   assert.equal(data.user.role, "member");
   assert.equal(cookies[0].split(";")[0], "vibe=" + data.token);
+  assert.ok(cookies.some(value => /^blasto_sso_auto=;.*Max-Age=0/.test(value)));
   assert.equal((await me({ authorization: "Bearer " + data.token })).email, "dev@example.org");
   const { data: sent } = idp.calls.find(call => call.path === "/token");
   assert.equal(sent.grant_type, "password");
@@ -501,7 +502,7 @@ test("unauthenticated visits show Vibe sign-in and password recovery", async () 
   const silent = new URL(start.headers.get("location"));
   assert.equal(silent.origin + silent.pathname, core + "/authorize");
   assert.equal(silent.searchParams.get("prompt"), "none");
-  assert.ok(start.cookies.some(value => /^blasto_sso_auto=1;.*Max-Age=600/.test(value)));
+  assert.ok(!start.cookies.some(value => value.startsWith("blasto_sso_auto=")));
   const login = await app("/api/auth/sso/login", { status: 302 });
   assert.ok(login.headers.get("location").startsWith(core + "/authorize?"));
   assert.equal(new URL(login.headers.get("location")).searchParams.get("prompt"), null);
@@ -537,11 +538,6 @@ test("a signed-in session never starts silent Core sign-in", async () => {
 
 test("silent Core sign-in falls back to the sign-in card without looping", async () => {
   const { app, authorize } = await setup();
-  const first = await app("/", { status: 302, accept: "text/html" });
-  const auto = first.cookies.find(value => value.startsWith("blasto_sso_auto=")).split(";")[0];
-  const again = await app("/", { status: 200, accept: "text/html", cookie: auto });
-  assert.match(again.text, /id="forgot"/);
-  assert.match(again.text, /data-copy="sso.button"/);
   const failed = await app("/?sso_error=ACCESS_DENIED", { status: 200, accept: "text/html" });
   assert.match(failed.text, /id="ssoOther"/);
 
@@ -553,13 +549,45 @@ test("silent Core sign-in falls back to the sign-in card without looping", async
   const refused = await app("/api/auth/sso/callback?error=login_required&state=" + silentQuery.state, {
     status: 302, cookie: silentState, accept: "text/html" });
   assert.equal(refused.headers.get("location"), "/");
+  const markers = refused.cookies.filter(value => value.startsWith("blasto_sso_auto="));
+  assert.equal(markers.length, 1);
+  assert.match(markers[0], /^blasto_sso_auto=1; /);
+  const age = Number(markers[0].match(/Max-Age=(\d+)/)[1]);
+  assert.ok(age >= 60 && age <= 120, "a short pause of " + age + " seconds");
   const page = await app("/", { status: 200, accept: "text/html",
     cookie: refused.cookies.map(value => value.split(";")[0]).join("; ") });
   assert.match(page.text, /data-copy="signup.forgot"/);
+  assert.match(page.text, /data-copy="sso.button"/);
+  // Once the marker expires, the next visit checks Core again.
+  await app("/", { status: 302, accept: "text/html" });
 
   const denied = await app("/api/auth/sso/callback?error=interaction_required&state=" + query.state, {
     status: 302, cookie: state, accept: "text/html" });
   assert.equal(denied.headers.get("location"), "/?sso_error=MFA_REQUIRED");
+});
+
+test("only a silent check that finds no Core session pauses the next one, and signing in ends the pause", async () => {
+  const { app, authorize } = await setup();
+  const auto = response => response.cookies.filter(value => value.startsWith("blasto_sso_auto="));
+  // A check that never came back leaves nothing behind, so the next visit checks again.
+  for (let visit = 0; visit < 2; visit++) assert.deepEqual(auto(await app("/", { status: 302, accept: "text/html" })), []);
+  // Other answers do not pause it either.
+  for (const error of ["temporarily_unavailable", "interaction_required"]) {
+    const start = await app("/api/auth/sso/login?prompt=none", { status: 302 });
+    assert.deepEqual(auto(start), []);
+    const state = new URL(start.headers.get("location")).searchParams.get("state");
+    const failed = await app("/api/auth/sso/callback?error=" + error + "&state=" + state, {
+      status: 302, cookie: start.cookies[0].split(";")[0], accept: "text/html" });
+    assert.deepEqual(auto(failed), [], error);
+  }
+  // Choosing to sign in and signing in both clear the marker.
+  const marker = "blasto_sso_auto=1";
+  const click = await app("/api/auth/sso/login", { status: 302, cookie: marker });
+  assert.match(auto(click)[0], /^blasto_sso_auto=;.*Max-Age=0/);
+  const { query, state } = await authorize("dev");
+  const done = await app("/api/auth/sso/callback?code=code&state=" + query.state, {
+    status: 302, cookie: state + "; " + marker, accept: "text/html" });
+  assert.match(auto(done)[0], /^blasto_sso_auto=;.*Max-Age=0/);
 });
 
 test("explicit sign-out shows the sign-in card instead of silent Core sign-in", async () => {

@@ -124,7 +124,7 @@ function installDom() {
     "forgot", "forgotRow", "choices", "requestInvite",
     "waitlist", "workspace", "identity", "verify", "open", "guide", "steps", "refresh", "dismiss",
     "database", "databaseCurrent", "databaseChoices", "admin", "delivery", "test", "invite",
-    "preferences", "logout", "openWorkspace", "progress", "loading", "retry",
+    "preferences", "logout", "openWorkspace", "pageTitle", "progress", "loading", "retry",
   ];
   const byId = new Map();
   const documentElement = createNode("html");
@@ -355,12 +355,16 @@ if (["missing-api", "complete", "dismissed", "incomplete", "checks-error"].inclu
     page.scripts[0].onload();
     await waitFor(() => !page.byId.get("auth").hidden, "sign-in after missing Turnstile API");
     assert.equal(page.byId.get("openWorkspace").hidden, true);
+    assert.equal(page.byId.get("pageTitle").textContent, "");
     await page.access.dispatch("submit");
   }
   if (["complete", "dismissed"].includes(selected)) {
     await waitFor(() => redirects.length, "workspace redirect");
     assert.deepEqual(redirects, ["/vibe/"]);
     assert.ok(page.byId.get("workspace").hidden);
+  } else if (selected === "missing-api") {
+    await waitFor(() => redirects.length, "Settings Setup redirect");
+    assert.deepEqual(redirects, ["/vibe/settings.html#setup"]);
   } else {
     await waitFor(() => !page.byId.get("workspace").hidden, "settings after sign-in");
     assert.deepEqual(redirects, []);
@@ -368,6 +372,7 @@ if (["missing-api", "complete", "dismissed", "incomplete", "checks-error"].inclu
     assert.equal(page.preferences.hidden, false);
     assert.equal(page.byId.get("identity").textContent.includes("owner@example.org"), true);
     assert.equal(page.byId.get("openWorkspace").hidden, false);
+    assert.ok(page.byId.get("pageTitle").textContent);
     if (selected === "checks-error") assert.ok(page.byId.get("notice").textContent);
     else assert.equal(page.byId.get("progress").status.kind, "info");
     if (selected === "incomplete") {

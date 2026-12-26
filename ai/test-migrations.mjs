@@ -162,7 +162,7 @@ test("local Settings and versioned HTTP endpoints", async t => {
     return data;
   }
   try {
-    assert.match(await (await request("/settings")).text(), /System Health/);
+    assert.equal((await request("/settings")).status, 404);
     const health = await api("health");
     assert.equal(health.safe_mode, false);
     assert.equal(health.schema_version, 1);

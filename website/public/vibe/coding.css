@@ -9,14 +9,14 @@ body.coding-app {
   --column: 800px;
   --rail: 264px;
   display: grid;
-  grid-template: "rail bar" auto "rail main" minmax(0, 1fr) / auto minmax(0, 1fr);
+  grid-template: "bar bar" auto "rail main" minmax(0, 1fr) / auto minmax(0, 1fr);
   height: 100dvh; min-height: 0; padding: 0; overflow: hidden;
   background: var(--blasto-bg); color: var(--blasto-ink);
   font-size: 15px;
 }
 .coding-shell { display: contents }
 .icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
-.row, .crow, .filters, .project-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+.row, .crow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
 h2 { margin: 0; font-size: 1rem }
 h3 { margin: 10px 0 4px; font-size: .95rem }
 p { margin-block: 6px }
@@ -26,12 +26,7 @@ summary { cursor: pointer }
 button.bad { color: var(--blasto-danger-text) }
 
 /* Top bar */
-body.coding-app header.app-bar {
-  grid-area: bar; min-width: 0; gap: 4px;
-  padding-left: max(6px, env(safe-area-inset-left)); padding-right: max(6px, env(safe-area-inset-right));
-}
-body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
-#railToggle .wide { display: none }
+body.coding-app header.app-bar { grid-area: bar; min-width: 0 }
 .repo-pill {
   position: relative; display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; min-height: 44px;
   padding: 0 26px 0 10px; border-radius: 12px; color: var(--blasto-muted);
@@ -50,14 +45,7 @@ body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
 .repo-pill select:focus-visible { outline: 0 }
 #branch { min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12.5px/1.4 var(--blasto-font-mono) }
 #branch:empty { display: none }
-#title {
-  flex: 1 1 0; min-width: 0; margin: 0; padding-inline: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 15px; font-weight: 600; letter-spacing: -.01em;
-}
-.top-tabs { display: flex; gap: 4px }
-.top-tab { padding: 7px 12px; border-radius: 8px; color: var(--blasto-muted) }
-.top-tab[aria-current="page"] { background: var(--blasto-accent-soft); color: var(--blasto-accent-text) }
-.bar-actions { display: flex; align-items: center; gap: 2px; margin-left: auto }
+header.app-bar .bar-actions { flex: 0 1 auto; gap: 2px; min-width: 0 }
 .bar-actions .icon-btn { color: var(--blasto-muted) }
 #changes, #prLink {
   display: flex; align-items: center; min-height: 44px; padding: 0 10px; border: 0; border-radius: 10px;
@@ -79,7 +67,6 @@ body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
 }
 #actions button { display: flex; justify-content: flex-start; width: 100%; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; font-weight: 500 }
 #actions button:hover { background: var(--blasto-surface-hover) }
-[data-vibe-minimal] .coding-app #logout { display: none }
 
 /* Session rail. Phones and tablets get a drawer, wide screens a column. */
 .rail {
@@ -96,7 +83,6 @@ body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
 .rail-open .rail { translate: 0; visibility: visible; box-shadow: var(--blasto-shadow-overlay) }
 .scrim { position: fixed; inset: 0; z-index: 110; background: rgb(20 19 18 / .4); opacity: 0; pointer-events: none }
 .rail-open .scrim { opacity: 1; pointer-events: auto }
-.rail .vibe-brand { flex: none; padding: 0 10px }
 .rail-row {
   display: flex; align-items: center; gap: 10px; flex: none; width: 100%; min-height: 44px; padding: 0 10px;
   border: 0; border-radius: 10px; background: transparent; color: var(--blasto-ink);
@@ -115,7 +101,6 @@ body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
 .list:has(.job-menu[open]) { overflow: visible }
 #jobs { color: var(--blasto-muted); font-size: 14px }
 #jobs:not(:has(*)) { padding: 10px }
-.grp { display: flex; gap: 7px; padding: 14px 10px 6px; font-size: 12px; font-weight: 500 }
 .job { display: flex; align-items: center; gap: 6px; position: relative }
 .job-menu { flex: none; position: relative }
 .job-menu summary { list-style: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; color: var(--blasto-muted); cursor: pointer }
@@ -137,7 +122,6 @@ body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
 /* The focused UI shows a small dot for work that runs or waits on someone. Its text stays for screen readers. */
 [data-vibe-minimal] .job button { display: flex; align-items: center; gap: 10px }
 [data-vibe-minimal] .job b { flex: 1; min-width: 0 }
-[data-vibe-minimal] .grp b { display: none }
 [data-vibe-minimal] .job .badge { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 [data-vibe-minimal] .job .badge:is([data-status="running"], [data-status="needs_human"], [data-status="blocked"]) {
   position: static; flex: none; width: 8px; height: 8px; border-radius: 50%; clip-path: none; text-indent: 12px;
@@ -145,17 +129,6 @@ body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
 [data-vibe-minimal] .job .badge[data-status="running"] { background: var(--blasto-accent) }
 [data-vibe-minimal] .job .badge[data-status="needs_human"] { background: var(--blasto-warning) }
 [data-vibe-minimal] .job .badge[data-status="blocked"] { background: var(--blasto-danger) }
-
-/* Full UI controls in the rail */
-.project-tools { margin: 4px 0 8px }
-#search { flex: none; width: 100% }
-.filters { flex: none; gap: 4px; margin: 8px 0 }
-.f { min-height: 32px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--blasto-muted); font-size: 12.5px }
-.f[aria-pressed="true"] { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
-#counts { flex: none; margin: 4px 0 }
-#tabs { display: flex; flex: none; gap: 4px; margin: 6px 0; overflow-x: auto; border-bottom: 1px solid var(--blasto-line) }
-#tabs button { flex: none; border: 0; border-radius: 8px 8px 0 0; background: transparent; white-space: nowrap }
-#tabs [aria-current="true"], main [aria-pressed="true"] { background: var(--blasto-accent-soft); color: var(--blasto-accent-text) }
 
 /* Main column */
 main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; background: var(--blasto-bg) }
@@ -186,27 +159,31 @@ main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min
 .ended { align-self: flex-start; color: var(--blasto-muted); font-size: 13.5px }
 #nextTurn { align-self: flex-start }
 :is(#output, .output), :is(#activity, .activity) .message { font: var(--reply-size)/1.6 var(--reply-font); text-wrap: pretty }
-:is(#output, .output) > :is(p, li) { margin: 0 0 .6em }
-:is(#output, .output) > p:empty { display: none }
-:is(#output, .output) li { margin-left: 1.2em }
+:is(#output, .output) > p { margin: 0 0 .6em }
 :is(#activity, .activity) { display: grid; gap: 10px }
 :is(#activity, .activity) > * { min-width: 0; margin: 0 }
-:is(#activity, .activity) .message { white-space: pre-wrap }
 [data-vibe-minimal] :is(#activity, .activity) > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-:is(#activity, .activity) > :is(.step, .good), #state { display: flex; align-items: center; gap: 10px; color: var(--blasto-muted); font: 14.5px/1.5 var(--blasto-font-body) }
-#activity > .good { color: var(--blasto-ink) }
+:is(#activity, .activity) > :is(.step, .good), #sending > .good, #state { display: flex; align-items: center; gap: 10px; color: var(--blasto-muted); font: 14.5px/1.5 var(--blasto-font-body) }
+:is(#activity, #sending) > .good { color: var(--blasto-ink) }
 :is(#activity, .activity) > .step::before {
   content: ""; flex: none; width: 16px; height: 16px; background: currentColor;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.500 12.500l4.300 4.300 8.700-9.300'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-#activity > .good::before { content: ""; flex: none; width: 14px; height: 14px; margin: 1px; border: 2px solid var(--blasto-line-strong); border-top-color: var(--blasto-accent); border-radius: 50% }
+:is(#activity, #sending) > .good::before { content: ""; flex: none; width: 14px; height: 14px; margin: 1px; border: 2px solid var(--blasto-line-strong); border-top-color: var(--blasto-accent); border-radius: 50% }
+/* Shows where a session or the list will appear. It leaves once an error explains why nothing did. */
+.skeleton { display: grid; gap: 12px; padding: 10px }
+.skeleton > i { height: 14px; border-radius: 7px; background: var(--blasto-surface-alt) }
+.skeleton > :nth-child(2) { width: 82% }
+.skeleton > :last-child { width: 58% }
+.col:has(#sending:not([hidden])) .skeleton, body:has(#error:not(:empty)) .skeleton { display: none }
 #state::before { content: ""; flex: none; width: 8px; height: 8px; margin: 4px; border-radius: 50%; background: var(--blasto-warning) }
-:is(#activity, .activity) details > summary, .prlink > summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--blasto-muted); font-size: 13.5px; font-weight: 500 }
+:is(#activity, .activity) details > summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--blasto-muted); font-size: 13.5px; font-weight: 500 }
 pre {
   max-height: 60vh; margin: 6px 0; padding: 10px 12px; overflow: auto; border-radius: 10px;
   background: var(--blasto-bg-sunken); font: 12.5px/1.55 var(--blasto-font-mono); white-space: pre-wrap;
 }
 pre:empty { display: none }
+.blasto-md pre { max-height: none; white-space: pre }
 pre.minus { background: var(--blasto-danger-bg); color: var(--blasto-danger-text) }
 
 /* Changes */
@@ -240,8 +217,7 @@ pre.minus { background: var(--blasto-danger-bg); color: var(--blasto-danger-text
 /* Pull request and questions */
 .prcard, #answer:not([hidden]) { padding: 12px 16px; border: 1px solid var(--blasto-line); border-radius: 16px; background: var(--blasto-surface) }
 .prcard .row + .row { margin-top: 10px }
-.prlink input { flex: 1 1 200px }
-#question { margin: 0; white-space: pre-wrap }
+#question { margin: 0 }
 #options:not(:empty) { margin-top: 10px }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 8px; background: var(--blasto-surface-alt); font-size: 12px; font-weight: 600 }
 .badge[data-status="running"] { background: var(--blasto-success-bg); color: var(--blasto-success-text) }
@@ -263,11 +239,11 @@ pre.minus { background: var(--blasto-danger-bg); color: var(--blasto-danger-text
 .crow { gap: 4px; padding: 2px 6px 6px }
 .crow select { min-width: 0; max-width: 220px; border: 0; border-radius: 12px; background: transparent; color: var(--blasto-muted); font-size: 14px; font-weight: 500; field-sizing: content }
 .crow select:hover { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
-#workPick { display: flex; min-width: 0; margin-left: auto }
 [data-vibe-minimal] .crow { flex-wrap: nowrap }
 [data-vibe-minimal] .crow > select { flex: 0 1 auto }
 .comp .send {
-  display: grid; place-items: center; gap: 0; flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0;
+  display: grid; place-content: center; place-items: center; gap: 0; flex: none; width: 44px; height: 44px; min-height: 44px;
+  margin-left: auto; padding: 0;
   border: 0; border-radius: 50%; font-size: 0;
 }
 .send::before {
@@ -276,28 +252,12 @@ pre.minus { background: var(--blasto-danger-bg); color: var(--blasto-danger-text
 }
 .send.stop::before { width: 13px; height: 13px; border-radius: 3px; mask: none }
 .send:is([data-state="busy"], [data-state="pending"], [data-state="success"])::before { display: none }
-.comp #sendOther { flex: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--blasto-muted); font-size: 14px; font-weight: 500 }
-.comp #sendOther:hover { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
 #queued:not([hidden]) { display: grid; gap: 4px; max-width: calc(var(--column) - 32px); max-height: 30dvh; margin: 0 auto 6px; padding: 0; overflow-y: auto; list-style: none }
 #queued li { display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: 12px; border: 1px solid var(--blasto-line); border-radius: 14px; background: var(--blasto-surface) }
 #queued .badge { flex: none }
 #queued .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px }
 #queued button { flex: none; min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: var(--blasto-muted); font-size: 13.5px; font-weight: 500 }
 #queued button:hover { color: var(--blasto-ink) }
-#repoStatus:not(:empty) { padding: 10px 14px 0 }
-.hint { margin: 8px auto 0; color: var(--blasto-muted); font-size: 12px; text-align: center }
-
-/* Usage, machines, schedules and review */
-main > section:not(.chat) { flex: none; width: 100%; max-width: 1100px; margin-inline: auto; padding: 16px }
-main > section h2 { margin: 24px 0 0 }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px }
-section > .grid { margin-top: 12px }
-.grid > article { padding: 14px 16px; border: 1px solid var(--blasto-line); border-radius: 16px; background: var(--blasto-surface) }
-main > .review-tools { max-height: 45%; overflow: auto; border-radius: 16px 16px 0 0 }
-.track { height: 6px; margin: 4px 0; overflow: hidden; border-radius: 3px; background: var(--blasto-line) }
-.fill { height: 100%; background: var(--blasto-accent) }
-.fill.low { background: var(--blasto-danger) }
-main > footer { flex: none; margin: 8px 16px }
 
 /* Dialogs */
 dialog:not(.trust, #vibe-help, #app-jump) { width: min(34rem, 94vw); max-height: 90dvh; padding: 20px; border: 1px solid var(--blasto-line); border-radius: 16px }
@@ -305,15 +265,10 @@ dialog::backdrop { background: rgb(20 19 18 / .5) }
 dialog label { display: block; margin-top: 10px }
 dialog label :is(input, select, textarea) { display: block; width: 100% }
 dialog .row { margin-top: 12px }
-dialog#browserDialog { width: min(70rem, 96vw) }
-#frame { display: block; width: 100% }
-#choices { max-height: 35vh; overflow: auto }
-#choices span { flex: 1 }
 
 @media (max-width: 699px) {
   /* The pill names the project here. The session title stays available to screen readers. */
-  body:not([data-page="machines"], [data-page="usage"], [data-page="schedules"]) #title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-  body:is([data-page="machines"], [data-page="usage"], [data-page="schedules"]) .repo-pill,
+  #title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
   .bar-actions:has(#prLink:not([hidden])) #changes, #branch { display: none }
   .crow select { max-width: 42vw }
 }
@@ -322,12 +277,11 @@ dialog#browserDialog { width: min(70rem, 96vw) }
   .you { max-width: 76% }
   .compwrap { padding-bottom: max(20px, env(safe-area-inset-bottom)) }
 }
+/* As a column the rail drops the drawer's z-index, which would cover the menus of the top bar. */
 @media (min-width: 1024px) {
-  .rail { grid-area: rail; position: static; width: var(--rail); translate: none; visibility: visible }
+  .rail { grid-area: rail; position: static; width: var(--rail); z-index: auto; translate: none; visibility: visible }
   .rail-closed .rail { margin-left: calc(-1 * var(--rail)); visibility: hidden }
   .scrim, body:not(.rail-closed) #newSession { display: none }
-  #railToggle .wide { display: inline }
-  #railToggle .narrow { display: none }
 }
 @media (min-width: 1024px) and (pointer: fine) {
   .rail-row, .job button { min-height: 38px }
@@ -343,7 +297,9 @@ dialog#browserDialog { width: min(70rem, 96vw) }
   .rail { transition: translate .22s ease, margin .22s ease, visibility 0s .22s }
   .rail-open .rail { transition: translate .22s ease }
   .scrim { transition: opacity .22s }
-  #activity > .good::before { animation: blasto-spin .9s linear infinite }
+  :is(#activity, #sending) > .good::before { animation: blasto-spin .9s linear infinite }
+  .skeleton { animation: skeleton 1.2s ease-in-out infinite alternate }
+  @keyframes skeleton { to { opacity: .45 } }
 }
 @media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
   body:not(.rail-closed) .rail { transition: margin .22s ease }

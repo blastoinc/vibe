@@ -1,4 +1,4 @@
-// Steering, queued messages and the send preference against a Core that behaves like the real one:
+// Steering and queued messages against a Core that behaves like the real one:
 // only waiting jobs accept text, a finished job cannot continue and a new start clears the earlier activity.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -27,11 +27,11 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
   core.job = id => core.jobs.find(job => job.task_id === id);
   core.claim = (id, events = []) => Object.assign(core.job(id), { status: "running", events });
   core.finish = (id, report) => Object.assign(core.job(id), { status: "review", report, patch: "+" + report });
-  async function send(url, { method, body }) {
+  async function send(url, { method, body, headers }) {
     if (url.hostname !== "core.example.org") return Response.error();
     if (core.down) throw new Error("offline");
     const path = url.pathname.slice("/api/".length), data = body && JSON.parse(body);
-    core.calls.push({ path, method, body: data });
+    core.calls.push({ path, method, body: data, route: [headers["X-Blasto-Provider"], headers["X-Blasto-Model"]] });
     const [, id, action] = path.split("/"), name = action ?? path;
     core.before[name]?.();
     if (core.refuse[name] && method === "POST") return Response.json(core.refuse[name].body, { status: core.refuse[name].status });
@@ -50,6 +50,7 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
     }
     const job = path.startsWith("jobs/") && core.job(id);
     if (!job) return no(404);
+    if (!action && core.blocked?.has(id)) return Response.json({ ok: false, api_version: "v1", code: "safety_blocked" }, { status: 403 });
     if (!action) return done(structuredClone(job));
     if (action === "delete") core.jobs = core.jobs.filter(row => row !== job);
     else if (action === "append") {
@@ -81,21 +82,64 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
 const texts = rows => rows.map(row => row.text);
 const note = summary => ({ type: "message", summary });
 
-test("the send preference defaults to queue and is saved per account", async () => {
-  const { call, documents } = setup();
-  const put = (body, more) => call("preferences", { method: "PUT", body, ...more });
-  assert.equal((await call("preferences")).chat_send_mode, "queue");
-  assert.deepEqual(await put({ chat_send_mode: "steer" }), { status: 200, ok: true, api_version: "2026-12-23", chat_send_mode: "steer" });
-  assert.equal((await call("preferences")).chat_send_mode, "steer");
-  assert.equal((await call("preferences", { as: "member@example.org" })).chat_send_mode, "queue");
-  for (const body of [{}, { chat_send_mode: "Steer" }, { chat_send_mode: null }, { chat_send_mode: true }, { chat_send_mode: "queue", other: 1 }, [], "steer"]) {
-    assert.equal((await put(body)).code, "invalid_request", JSON.stringify(body));
+test("saved accounts drop chat_send_mode and a message without a mode queues", async () => {
+  const documents = {
+    document: memory(JSON.stringify({ version: 1, accounts: {
+      [owner]: { chat_send_mode: "steer", records: {} },
+      "member@example.org": { chat_send_mode: "queue", queue: {} },
+    } })),
+    details: memory(),
+  };
+  const { call, post, documents: saved } = setup(documents);
+  const accounts = JSON.parse(saved.document.text).accounts;
+  assert.equal(Object.hasOwn(accounts[owner], "chat_send_mode"), false);
+  assert.equal(Object.hasOwn(accounts["member@example.org"], "chat_send_mode"), false);
+  assert.equal((await call("preferences")).status, 404);
+  assert.equal((await call("preferences", { method: "PUT", body: { chat_send_mode: "steer" } })).status, 404);
+  setup(saved);
+  const again = JSON.parse(saved.document.text).accounts;
+  assert.equal(Object.hasOwn(again[owner], "chat_send_mode"), false);
+  assert.equal(Object.hasOwn(again["member@example.org"], "chat_send_mode"), false);
+  const queued = await post("jobs/a/messages", { text: "Later" });
+  assert.equal(queued.result, "queued");
+});
+
+test("send-mode cleanup survives a failed flush and a later restore", async () => {
+  let restore;
+  let broken = false;
+  const document = {
+    text: JSON.stringify({ version: 1, accounts: { [owner]: { chat_send_mode: "steer", records: {} } } }),
+    onRestore(callback) { restore = callback; },
+    async ready() {
+      if (!broken) return;
+      restore(this.text);
+      broken = false;
+    },
+    write(value) {
+      if (broken) throw Object.assign(new Error("unavailable"), { code: "DATABASE_UNAVAILABLE" });
+      this.text = value;
+    },
+    async flush() {
+      if (this.fail) {
+        this.fail = false;
+        broken = true;
+        throw Object.assign(new Error("unavailable"), { code: "DATABASE_UNAVAILABLE" });
+      }
+    },
+    fail: true,
+  };
+  const rejections = [];
+  const onReject = error => rejections.push(error);
+  process.on("unhandledRejection", onReject);
+  try {
+    const { call, documents } = setup({ document, details: memory() });
+    await tick();
+    assert.equal(rejections.length, 0);
+    assert.equal((await call("status")).status, 200);
+    assert.equal(Object.hasOwn(JSON.parse(documents.document.text).accounts[owner], "chat_send_mode"), false);
+  } finally {
+    process.off("unhandledRejection", onReject);
   }
-  assert.equal((await put({ chat_send_mode: "queue" }, { as: null })).status, 401);
-  assert.equal((await put({ chat_send_mode: "queue" }, { headers: { origin: "https://other.example.org" } })).code, "cross_site");
-  // It works before the account has a Core token and survives a restart.
-  assert.equal((await put({ chat_send_mode: "steer" }, { as: "new@example.org" })).chat_send_mode, "steer");
-  assert.equal((await setup(documents).call("preferences")).chat_send_mode, "steer");
 });
 
 test("steering interrupts the turn, keeps its partial output and the session continues", async () => {
@@ -444,9 +488,9 @@ test("messages follow the coding access rules", async () => {
   assert.deepEqual(writes(), []);
   // Queues belong to one account.
   assert.equal((await call("jobs/a", { as: "member@example.org" })).chat_queue.length, 0);
-  // The account's preference decides when a message names no mode.
-  await call("preferences", { method: "PUT", body: { chat_send_mode: "steer" } });
-  assert.equal((await send({ text: "Now" })).result, "steered");
+  // A message without a mode still queues, even when the queue is full.
+  assert.equal((await send({ text: "Now" })).code, "queue_full");
+  assert.equal((await send({ text: "Now", mode: "steer" })).result, "steered");
 });
 
 test("deleting a session removes its queue and turns, other sessions stay", async () => {
@@ -461,4 +505,46 @@ test("deleting a session removes its queue and turns, other sessions stay", asyn
   const read = name => JSON.parse(documents[name].text).accounts[owner];
   assert.deepEqual(Object.keys(read("document").queue), ["default/b"]);
   assert.deepEqual(Object.keys(read("details")).filter(key => key.startsWith("chat/")), ["chat/default/b"]);
+});
+
+test("steered and queued messages name the model of the job to Core", async () => {
+  const { post, core } = setup();
+  const resolved = ["claude", "claude-opus-5-6"];
+  Object.assign(core.claim("a", [note("One.")]), { resolved: { provider: resolved[0], model: resolved[1] } });
+  assert.equal((await post("jobs/a/messages", { text: "Now", mode: "steer" })).result, "steered");
+  await post("jobs/a/stop");
+  await post("jobs/a/resume");
+  const requests = core.calls.filter(row => row.path.startsWith("jobs/a"));
+  assert.deepEqual([...new Set(requests.map(row => row.path))].sort(), ["jobs/a", "jobs/a/append", "jobs/a/resume", "jobs/a/stop"]);
+  for (const { path, route } of requests) assert.deepEqual(route, resolved, path);
+  assert.deepEqual(core.calls.find(row => row.path === "jobs/a/append").body, { text: "Now", provider: resolved[0], model: resolved[1] });
+
+  // The next turn keeps the settings of the session and never sends auto.
+  for (const [asked, expected] of [[{ provider: "ollama", model: "qwen3" }, ["ollama", "qwen3"]], [{ provider: "auto", model: "auto" }, [undefined, undefined]]]) {
+    const next = setup();
+    Object.assign(next.core.claim("a"), asked);
+    await next.post("jobs/a/messages", { text: "Next", mode: "queue" });
+    next.core.finish("a", "Done.");
+    await next.poll();
+    const { route, body } = next.core.calls.find(row => row.path === "tasks/submit");
+    assert.deepEqual([route, [body.provider, body.model]], [expected, expected]);
+  }
+});
+
+test("a queued message reads a job that Core Safety blocks once and is marked as not sent", async () => {
+  const { post, poll, core, sendQueued, documents, writes } = setup();
+  core.claim("a");
+  await post("jobs/a/messages", { text: "Next", mode: "queue" });
+  await poll();
+  core.blocked = new Set(["a"]);
+  core.finish("a", "Done.");
+  await poll();
+  const reads = () => core.calls.filter(row => row.path === "jobs/a").length;
+  const before = reads();
+  for (let turn = 0; turn < 3; turn++) await poll();
+  assert.equal(await sendQueued(), false);
+  assert.equal(reads(), before);
+  assert.deepEqual(writes(), []);
+  const [item] = JSON.parse(documents.document.text).accounts[owner].queue["default/a"];
+  assert.deepEqual([item.text, item.failed], ["Next", "safety_blocked"]);
 });

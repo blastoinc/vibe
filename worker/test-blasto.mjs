@@ -50,6 +50,7 @@ const shapes = {
   jobLifecycle: { method: "POST", section: "archive", archived: false, includeArchived: false, canWrite: false },
   jobListed: { archived: true, includeArchived: false },
   jobsListed: [{ archived: true, includeArchived: false }],
+  openingJob: [{ hidden: true, active: 0 }],
   jobPath: {},
   jobRoute: {},
 };
@@ -67,12 +68,12 @@ test("access rules refuse without evidence", () => {
     gate: "denied", session: "anonymous", workspace: "unauthorized", projectListed: "false",
     projectAccess: '[{"role":"","listed":true}]', roleAllows: "false", accountAdmin: "false", attemptAllowed: "false",
     passwordAllowed: "false", signupRefusal: "400", themeRefusal: "403", heartbeatService: "false", codingAccess: "sign_in",
-    codingCredentials: "core_not_connected", codingQuery: "false", codingBody: "false", chatMessage: "invalid_request", chatStep: "hold", chatRetry: "false", chatUncertain: "false", jobListed: "false",
+    codingCredentials: "core_not_connected", codingQuery: "false", codingBody: "false", chatMessage: "invalid_request", chatStep: "hold", chatRetry: "false", chatUncertain: "false", jobListed: "false", openingJob: "-1",
     turnstileInput: "TURNSTILE_REQUIRED",
     turnstileVerdict: "false", credentialShape: "false", checkInReady: "missing_key", licenseReply: "invalid", licensedApps: "[]",
     ssoCallback: "SIGN_IN_FAILED", ssoClaims: "false", ssoAccessToken: "false", ssoSession: "none", ssoLogoutToken: "false",
     ssoPassword: "false", trustCredential: "forbidden", stopScope: "false", importCaller: "unauthorized", scheduleUser: "false", scheduleOwned: "false",
-    returnPath: "", switcherOrigin: "false", bridgeOrigin: "false", vcsRemote: "false", vcsApproved: "false", vcsMergeable: "false",
+    returnPath: "", switcherOrigin: "false", bridgeOrigin: "false",
   };
   for (const [op, refusal] of Object.entries(refusals)) assert.equal(invoke(op, JSON.stringify(shapes[op] ?? {})), refusal, op);
   assert.equal(JSON.parse(invoke("projectLifecycle", JSON.stringify(shapes.projectLifecycle))).allow, false);
@@ -98,6 +99,18 @@ test("evidence keeps its types and refuses what does not fit", () => {
   assert.equal(allows("themeName", "light"), true);
   assert.equal(ask("choiceError", { list: "roles", value: "owner" }), "Expected one of viewer, collaborator, editor, admin");
   assert.equal(catalog("accountPolicy"), catalog("accountPolicy"));
+});
+
+test("only work on a saved record moves its activity date", () => {
+  const saved = { known: true, saved: true, dated: true };
+  const dates = value => Object.values(verdict("recordDates", value));
+  assert.deepEqual(dates({}), ["now", "now"]);
+  assert.deepEqual(dates({ known: false, saved: false, dated: false, changed: ["status"] }), ["now", "now"]);
+  assert.deepEqual(dates({ ...saved, changed: ["status"] }), ["created_at", "now"]);
+  assert.deepEqual(dates({ ...saved, changed: ["attachments", "resolved", "lease_expires_at"] }), ["created_at", "updated_at"]);
+  assert.deepEqual(dates({ ...saved, dated: false, changed: ["resolved"] }), ["created_at", "imported_at"]);
+  // What the bridge cannot send in full counts as activity.
+  assert.deepEqual(dates({ ...saved, changed: Array(513).fill("resolved") }), ["created_at", "now"]);
 });
 
 test("project roles hold across batches", () => {

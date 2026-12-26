@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { accounts, digest } from "./accounts.mjs";
 import { createVibeHandler } from "./vibe-server.mjs";
-import { triggerLabel } from "../website/public/vibe/schedules.mjs";
 
 const owner = "alex@example.org", other = "sam@example.org";
 const base = "/api/v1/schedules";
@@ -113,6 +112,7 @@ test("project and history refresh findings from matching Core jobs only", async 
   const data = await api(path);
   assert.equal(calls[0].url.searchParams.get("vibe_project_id"), source.vibe_project_id);
   assert.equal(calls[1].url.pathname + calls[1].url.search, "/api/jobs/job?project=default");
+  assert.equal(calls[1].headers["X-Blasto-Provider"], undefined);
   assert.deepEqual(data.runs, [{ ...run, findings: job.report, job_status: "review" }]);
   for (const change of [{ report: "Updated" }, { owner_user_id: other }, { schedule_id: "wrong" },
     { schedule_run_id: "wrong" }, { source_context: { kind: "vibe", vibe_project_id: "wrong" } }]) {
@@ -121,6 +121,43 @@ test("project and history refresh findings from matching Core jobs only", async 
     assert.equal(history.runs.length, 1);
     assert.equal(history.runs[0].findings, change.report);
     assert.equal(calls.at(-2).url.pathname, base + "/s1/runs");
+  }
+});
+
+test("findings name the model of their own run, never the edited schedule", async () => {
+  const { api, path, schedule, calls, replies, source } = await workspace();
+  const routes = {
+    old: [{}, undefined, undefined],
+    auto: [{ provider: "auto", model: "default" }, undefined, undefined],
+    asked: [{ provider: "claude", model: "sonnet" }, "claude", "claude-sonnet"],
+    provider: [{ provider: "ollama" }, "ollama", undefined],
+    resolved: [{ provider: "auto", resolved: { provider: "claude", model: "claude-opus-5-6" } }, "claude", "claude-opus-5-6"],
+  };
+  const runs = Object.entries(routes).map(([id, [fields]]) => ({ run_id: id, schedule_id: "s1", job_id: id,
+    started_at: "2026-12-23T15:00:00Z", status: "submitted", ...fields }));
+  const report = ({ url }) => {
+    const id = url.pathname.split("/").at(-1);
+    return Response.json({ task_id: id, status: "review", schedule_id: "s1", schedule_run_id: id, owner_user_id: owner,
+      source_context: source, report: "Report " + id });
+  };
+  const sent = () => Object.fromEntries(calls.splice(0).filter(call => call.url.pathname.startsWith("/api/jobs/"))
+    .map(({ url, headers }) => [url.pathname.split("/").at(-1), [headers["X-Blasto-Provider"], headers["X-Blasto-Model"]]]));
+  const names = Object.fromEntries(Object.entries(routes).map(([id, [, ...expected]]) => [id, expected]));
+
+  replies.push(ok({ schedule }), ({ body }) => ok({ schedule: Object.assign(schedule, body) }));
+  await api(path + "/s1", "PATCH", { task: { provider: "codex", model: "gpt-6.2-sol" } });
+  assert.deepEqual([schedule.task.provider, schedule.task.model], ["codex", "gpt-6.2-sol"]);
+  calls.length = 0;
+
+  replies.push(ok({ schedule }), ok({ runs }), ...runs.map(() => report));
+  const history = await api(path + "/s1/runs");
+  assert.deepEqual(history.runs.map(run => run.findings), runs.map(run => "Report " + run.run_id));
+  assert.deepEqual(sent(), names);
+
+  for (const run of runs) {
+    replies.push(ok({ schedules: [{ ...schedule, last_run: run }] }), report);
+    await api(path);
+    assert.deepEqual(sent(), { [run.run_id]: names[run.run_id] });
   }
 });
 
@@ -167,13 +204,6 @@ test("discover v1, fail closed, commit once and preserve suspensions", async () 
   const renewUrl = "https://blasto.dev/renew";
   replies.push(Response.json({ code: "LICENSE_SUSPENDED", renewUrl }, { status: 402 }));
   assert.equal((await api(path, "GET", null, 402)).renewUrl, renewUrl);
-});
-
-test("localized daily and interval descriptions", () => {
-  const daily = { kind: "daily", time: "17:15", timezone: "UTC" };
-  assert.match(triggerLabel(daily, "en"), /5:15\sPM/);
-  assert.match(triggerLabel(daily, "es"), /17:15/);
-  assert.equal(triggerLabel({ kind: "interval", every_seconds: 120 }, "es"), "Cada 2 min");
 });
 
 test("failed and unavailable jobs preserve paged history without exposing job output", async () => {

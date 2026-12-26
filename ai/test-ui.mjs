@@ -35,68 +35,63 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   const primary = /<a class="btn btn-primary[^"]*"[^>]*href="\/vibe\/"[^>]*data-copy="ui.openWorkspace"/;
   assert.match(header(setup), primary);
   assert.match(setup.match(/<section id="guide"[\s\S]*?<\/section>/)[0], primary);
-  assert.match(header(read("index.html")), /href="\/\?settings=1" data-copy="ui.settings"/);
-  assert.match(read("coding.html"), /id="search"/);
+  assert.match(header(read("index.html")), /href="\/vibe\/settings.html#projects" data-copy="ui.settings"/);
   assert.match(read("coding.html"), /id="newTask"/);
-  assert.match(read("coding.html"), /id="filters"/);
   assert.match(read("coding.html"), /id="submit"/);
   assert.match(read("coding.html"), /href="\/vibe\/settings.html"/);
   assert.match(read("coding.html"), /id="repo"[^>]*data-repo-picker/);
   assert.match(read("coding.html"), /name="repos"[^>]*data-repo-picker[^>]*data-multiple="true"/);
   assert.match(read("settings.html"), /name="repos"[^>]*data-repo-picker/);
   assert.match(read("settings.html"), /name="repo"[^>]*data-repo-picker/);
-  assert.match(read("vcs.html"), /name="url"[^>]*data-repo-picker/);
   assert.match(read("repo-picker.mjs"), /github\/repos/);
   assert.match(read("repo-picker.mjs"), /repoPicker\./);
   assert.match(read("settings.html"), /data-section="projects"/);
-  assert.match(read("settings.html"), /data-section="machines"/);
-  assert.match(read("settings.html"), /data-section="schedules"/);
-  assert.match(read("settings.html"), /data-section="trust"/);
-  assert.match(read("settings.html"), /data-section="usage"/);
-  assert.match(read("settings.html"), /data-section="keys"/);
   assert.match(read("settings.html"), /data-section="members"/);
+  assert.match(read("settings.html"), /data-section="setup"/);
   assert.match(read("settings.html"), /data-section="appearance"/);
   assert.match(read("settings.html"), /data-section="license"/);
-  assert.match(read("settings.html"), /id="archiveProject"/);
+  assert.doesNotMatch(read("settings.html"), /id="coreMachines"|data-section="schedules"|data-section="trust"|data-section="usage"|data-section="keys"|data-section="chat"/);
+  assert.match(read("settings.html"), /data-section="machines"/);
+  assert.doesNotMatch(read("settings.html") + read("settings.js"), /coreUsage|coreTrust/);
+  assert.doesNotMatch(read("settings.html") + read("settings.js") + read("coding.js"), /archiveProject|vibe\.coding\.archived/);
   assert.match(read("settings.html"), /id="deleteProject"/);
   assert.match(read("settings.html"), /id="deleteWorkspace"/);
   assert.match(read("settings.js"), /guardedFetch/);
   assert.match(read("settings.js"), /workspaceApi\("\/" \+ encodeURIComponent\(workspace\.id\), "DELETE"\)/);
   assert.doesNotMatch(read("settings.js"), /workspaceProjects\[0\]/);
   assert.match(read("settings.js"), /record\.primary_repo/);
-  assert.match(read("settings.js"), /health\(item\.status\)/);
-  assert.equal(t("coding.online", "es"), "En línea");
-  assert.equal(t("coding.offline", "es"), "Sin conexión");
-  assert.equal(t("coding.stale", "es"), "Sin actualizar");
+  assert.match(read("settings.js"), /linkCore/);
+  assert.match(read("settings.html"), /id="projectActivity"/);
+  assert.match(read("settings.html"), /id="markedActivity"/);
+  assert.match(read("settings.html"), /id="postActivity"/);
+  assert.match(read("settings.js"), /\/activity/);
+  assert.match(read("settings.js"), /marked=true/);
+  assert.match(read("settings.js"), /inviteMember"\)\.hidden = me\.sso_enabled === true/);
+  assert.match(read("settings.js"), /defaultCoreHome/);
+  assert.doesNotMatch(read("settings.js"), /https:\/\/core\.blasto\.dev/);
+  assert.doesNotMatch(read("trust.mjs"), /https:\/\/core\.blasto\.dev/);
+  assert.match(readFileSync(new URL("./server.mjs", import.meta.url), "utf8"), /--viewer[\s\S]*createVibeServer/);
   assert.equal(t("settings.select_workspace_project", "es"), "Seleccione un proyecto del espacio de trabajo antes de eliminarlo.");
   assert.match(read("settings.html"), /data-blasto-theme-control/);
   assert.match(read("../../../ai/vibe-server.mjs"), /url.pathname = "\/vibe\/coding.html"/);
   assert.match(setup, /data-copy="ui.appearance"[\s\S]*data-blasto-theme-control/);
   assert.equal(t("ui.openWorkspace", "en"), "Open Workspace");
   assert.equal(t("ui.openWorkspace", "es"), "Abrir el espacio de trabajo");
-  for (const file of ["index", "setup", "coding", "vcs", "idea-generator", "settings", "viewer"]) {
+  for (const file of ["index", "setup", "coding", "idea-generator", "settings"]) {
     const html = read(file + ".html");
     const bar = header(html);
     assert.match(bar, /blasto-topbar/);
     assert.match(bar, /id="app-switcher"/);
-    assert.match(bar, /class="app-switch"/);
-    assert.match(bar, /class="app-grid"/);
+    assert.match(bar, /class="blasto-app-switcher-btn" data-blasto-app-switcher /);
     assert.match(bar, /data-aria-label="switcher_aria_label"/);
-    if (file !== "coding") assert.match(bar, /Blasto Vibe/);
-    else assert.match(html, /Blasto Vibe/);
-    assert.match(bar, /class="blasto-topbar-nav"/);
+    assert.match(bar, /Blasto Vibe/);
+    assert.match(bar, /class="blasto-topbar-nav blasto-topbar-actions"/);
     assert.match(bar, /class="app-actions"/);
     assert.match(html, /app-switcher\.mjs/);
     assert.match(html, /app-switcher\.css/);
     assert.match(html, /src="\/vibe\/repo-icons\/vibe\.svg"/);
     assert.doesNotMatch(html, /src="\.\/repo-icons\//);
   }
-  const recovery = read("../../../ai/settings.html");
-  assert.match(header(recovery), /id="app-switcher"/);
-  assert.match(header(recovery), /class="app-switch"/);
-  assert.match(recovery, /src="\.\/repo-icons\/vibe\.svg"/);
-  assert.match(header(recovery), /class="blasto-topbar-nav"/);
-  assert.match(recovery, /app-switcher\.mjs/);
   assert.match(read("ui.css"), /--blasto-topbar-h: 56px/);
   assert.match(read("coding.html"), /id="app-switcher"/);
 });
@@ -110,7 +105,7 @@ test("mobile Settings switches between the list and a single linked panel", () =
   assert.match(css, /\.settings-back \{ display: none;/);
   assert.match(css, /@media \(max-width: 900px\)[\s\S]*\.has-detail \.snav,\s*\.settings-shell:not\(\.has-detail\) \.scontent \{ display: none;/);
 
-  const location = new URL("file:///settings.html?locale=es#machines");
+  const location = new URL("file:///settings.html?locale=es#setup");
   const events = {};
   const addEventListener = (name, handler) => { events[name] = handler; };
   const mobile = { matches: true, addEventListener };
@@ -138,7 +133,7 @@ test("mobile Settings switches between the list and a single linked panel", () =
   runInNewContext(read("settings.js").replace(/^import .*$/gm, ""), {
     window: { matchMedia: () => mobile, addEventListener }, document, history, location, browserLanguage: () => "es"
   });
-  assert.deepEqual(visible(), ["machines"]);
+  assert.deepEqual(visible(), ["setup"]);
   back.onclick();
   assert.equal(location.href, "file:///settings.html?locale=es");
   assert.equal(detail, false);
@@ -168,15 +163,15 @@ test("mobile Settings switches between the list and a single linked panel", () =
   history.previous = null;
   items[1].onclick();
   assert.equal(history.previous, null);
-  assert.equal(location.hash, "#machines");
+  assert.equal(location.hash, "#members");
   mobile.matches = true;
   events.change();
   assert.equal(detail, true);
-  assert.deepEqual(visible(), ["machines"]);
+  assert.deepEqual(visible(), ["members"]);
 });
 
 test("every screen loads the synchronous theme script before styles, including recovery", () => {
-  for (const file of [...readdirSync(web).filter(file => file.endsWith(".html")), "../../../ai/settings.html"]) {
+  for (const file of readdirSync(web).filter(file => file.endsWith(".html"))) {
     const html = read(file);
     assert.match(html, /<html data-module="vibe"/, file);
     assert.match(html, /<head>\s*<meta charset="utf-8">\s*<script src="[^"]*theme-head.js"><\/script>\s*<link rel="stylesheet" href="[^"]*blasto-ui.css">/, file);
@@ -208,7 +203,7 @@ test("Blasto UI caches a choice on Blasto hosts, with a host-only cookie elsewhe
     const cache = new Map();
     runInNewContext(read("blasto-ui.js"), { window, document, CustomEvent,
       localStorage: { setItem: (key, value) => cache.set(key, value) }, location: { hostname, protocol: "https:" } });
-    assert.equal(window.BlastoUI.version, "2.0.0");
+    assert.equal(window.BlastoUI.version, "2.1.0");
     assert.equal(window.BlastoUI.setPreference("system"), "dark");
     assert.equal(window.BlastoUI.setPreference("light"), "light");
     assert.equal(root["data-theme"], "light");
@@ -219,24 +214,16 @@ test("Blasto UI caches a choice on Blasto hosts, with a host-only cookie elsewhe
 });
 
 test("workspace projects can be archived, restored and deleted with confirmation", () => {
-  const html = read("index.html");
-  const js = read("workspace.js");
+  const html = read("settings.html");
+  const js = read("settings.js");
   assert.match(html, /id="showArchived"/);
   assert.match(html, /data-copy="workspace.showArchived"/);
-  assert.match(html, /id="deleteDialog"/);
-  assert.match(html, /id="confirmDelete"/);
+  assert.match(html, /id="deleteProject"/);
   assert.match(js, /include_archived=1/);
   assert.match(js, /\/archive/);
   assert.match(js, /\/unarchive/);
   assert.match(js, /"DELETE"/);
-  assert.match(js, /confirmDelete/);
-  assert.match(js, /workspace.confirmDelete/);
-  assert.match(js, /showModal/);
-  assert.match(js, /const project = current/);
-  assert.match(js, /A failed refresh must not offer to repeat a committed deletion/);
-  assert.match(js, /await run\(\(\) => load\(\)\)/);
-  assert.match(js, /archiveChanged/);
-  assert.match(js, /Boolean\(current\?\.archived_at\) !== Boolean\(project\.archived_at\)/);
+  assert.match(js, /confirm\(copy\("settings.confirm_delete"/);
   assert.equal(t("workspace.archive", "en"), "Archive");
   assert.equal(t("workspace.unarchive", "en"), "Unarchive");
   assert.equal(t("workspace.delete", "en"), "Delete");
@@ -295,30 +282,24 @@ test("coding sessions can be archived, restored and deleted with confirmation", 
   assert.match(server, /includeArchived/);
 });
 
-test("coding machines can pause and resume, and Bots chat jobs stay filtered", () => {
-  const js = read("coding.js");
+test("coding keeps one session list and leaves machines to Settings", () => {
+  const js = read("coding.js"), html = read("coding.html");
   assert.doesNotMatch(js, /coding-jobs\.mjs|botsChatJob|codingView\(/);
   assert.match(js, /state\?include_archived=1" : "state"/);
   assert.match(js, /copy\?include_archived=1" : "copy"/);
-  assert.match(js, /item\.paused === true/);
-  assert.match(js, /c\(paused \? "resume" : "pause"\)/);
-  assert.match(js, /c\("status\.paused"\)/);
-  assert.match(js, /nodes\/" \+ item\.node_id \+ "\/" \+ \(paused \? "resume" : "pause"\)/);
-  assert.match(js, /item\.revoked === true \? button\(c\("delete"\)/);
-  assert.match(js, /nodes\/" \+ item\.node_id \+ "\/delete"/);
-  assert.match(js, /c\("confirm_delete_machine"/);
-  assert.match(js, /"bad", c\("confirm_delete_machine"/);
-  assert.match(js, /await refresh\(\)/);
+  assert.doesNotMatch(html, /id="tabs"|id="filters"|id="search"|id="sort"|id="pauseAll"|class="project-tools"/);
+  assert.doesNotMatch(js, /nodes\/" \+ item\.node_id/);
+  assert.match(read("settings.html"), /data-panel="machines"/);
   assert.equal(t("coding.pause", "en"), "Pause");
-  assert.equal(t("coding.resume", "en"), "Resume");
+  assert.equal(t("coding.pause_task", "en"), "Pause task");
+  assert.equal(t("coding.resume_task", "en"), "Resume task");
   assert.equal(t("coding.status.paused", "en"), "Paused");
   assert.equal(t("coding.pause", "es"), "Pausar");
-  assert.equal(t("coding.resume", "es"), "Reanudar");
+  assert.equal(t("coding.pause_task", "es"), "Pausar tarea");
+  assert.equal(t("coding.resume_task", "es"), "Reanudar tarea");
   assert.equal(t("coding.status.paused", "es"), "En pausa");
   assert.equal(t("coding.delete", "en"), "Delete");
   assert.equal(t("coding.delete", "es"), "Eliminar");
-  assert.equal(t("coding.confirm_delete_machine", "en"), "Delete revoked machine {{id}}?");
-  assert.equal(t("coding.confirm_delete_machine", "es"), "¿Desea eliminar la máquina revocada {{id}}?");
 });
 
 test("coding events map to plain-language steps", () => {
@@ -370,18 +351,19 @@ test("coding messages show readable prose and hide JSON, code and logs", () => {
     "2026-12-24T10:00:00Z start\n2026-12-24T10:00:01Z stop", "src/a.js:12:3: error TS1005", "diff --git a/a.js b/a.js\n@@ -1 +1 @@"])
     assert.equal(messageText(text), "", String(text));
   assert.equal(messageText("I updated the login form and its tests:\n```js\nlet a;\n```"), "I updated the login form and its tests:");
+  assert.equal(messageText("[Docs](https://blasto.dev) are ready.\n[API](/api) too."), "[Docs](https://blasto.dev) are ready.\n[API](/api) too.");
   assert.equal(messageText("a".repeat(300)), "a".repeat(300));
   assert.equal(messageText("😀".repeat(400)), "😀".repeat(299) + "…");
 });
 
-test("Live activity keeps raw commands, payloads and errors in one closed toggle", () => {
+test("Live activity stays short and never shows raw technical details", () => {
   const source = read("coding.js").match(/function showActivity\(job\) \{[\s\S]*?\n\}\nfunction activityParts[\s\S]*?\n\}/)[0];
   const node = (tag, props, ...children) => ({ tag, ...props, children });
   const text = item => typeof item === "string" ? item : item.children.map(text).join("\n");
   for (const lang of ["en", "es"]) {
     let shown = [];
     const activity = { querySelector: tag => shown.find(item => item.tag === tag), replaceChildren(...items) { shown = items; } };
-    const show = runInNewContext(source + "\nshowActivity", { activitySteps, node, $: () => activity, c: key => t("coding." + key, lang) });
+    const show = runInNewContext(source + "\nshowActivity", { activitySteps, node, markdown: text => text, $: () => activity, c: key => t("coding." + key, lang) });
     const job = { status: "running", error: "SECRET stack", events: [
       { type: "thinking", summary: "SECRET thought" },
       { type: "tool_call", summary: "SECRET", data: { name: "Read", input: { file_path: "/SECRET.js" } } },
@@ -393,19 +375,13 @@ test("Live activity keeps raw commands, payloads and errors in one closed toggle
       { type: "status", summary: "running" },
     ] };
     show(job);
-    assert.equal(shown.filter(item => item.tag === "details").length, 1);
-    const details = shown.at(-1);
-    assert.equal(details.tag, "details");
-    assert.equal(details.open, false);
-    assert.equal(details.children.length, 14);
-    const visible = [...shown.slice(0, -1), details.children[0]].map(text);
+    assert.equal(shown.filter(item => item.tag === "details").length, 0);
+    const visible = shown.map(text);
     const phrases = keys => keys.map(key => t("coding." + key, lang));
     assert.deepEqual(visible, [...phrases(["live_activity", "activity.thinking_done", "activity.reading_done", "activity.checks_done"]),
-      "I'll update the login form.", ...phrases(["activity.writing", "task_failed", "technical_details"])]);
+      "I'll update the login form.", ...phrases(["activity.writing", "task_failed"])]);
     assert.equal(visible.filter(line => line.endsWith("…")).length, 1);
-    details.open = true;
-    show(job);
-    assert.equal(shown.at(-1).open, true, "a refresh keeps the user's choice");
+    assert.doesNotMatch(visible.join("\n"), /SECRET|technical_details/);
     show({ status: "review", events: [{ type: "message", summary: "[1]" }] });
     assert.equal(text(shown[1]), t("coding.activity.writing", lang));
     show({ status: "waiting" });
@@ -447,7 +423,7 @@ test("profile reads never echo a write or overwrite a newer choice, failures off
   assert.equal(writes.length, 3);
 });
 
-const pages = ["index", "setup", "coding", "vcs", "idea-generator", "settings", "viewer"];
+const pages = ["index", "setup", "coding", "idea-generator", "settings"];
 const palette = Object.fromEntries([...read("ui.css").matchAll(/--blasto-([\w-]+): light-dark\((#\w{6}), (#\w{6})\)/g)]
   .map(([, name, light, dark]) => [name, { light, dark }]));
 
@@ -482,52 +458,42 @@ test("Warm Light and Focused Dark set one palette with readable contrast", () =>
   for (const theme of ["system", "light", "dark"]) for (const lang of ["en", "es"]) assert.ok(t("ui." + theme, lang));
 });
 
-test("the focused UI hides the extra controls and one stored choice shows them again", () => {
+test("the focused UI is the only UI and removed controls stay gone", () => {
   const css = read("ui.css");
-  assert.match(css, /\[data-vibe-minimal\] \[data-extra\],\s*\[data-vibe-minimal\] :is\(#help-entry, #trust-entry\),[\s\S]{0,80}display: none !important/);
+  assert.match(css, /#help-entry \{ display: none !important \}/);
+  assert.doesNotMatch(css, /#trust-entry/);
+  assert.doesNotMatch(css, /data-extra|vibe\.full_ui/);
+  assert.doesNotMatch(read("ui.mjs"), /vibe\.full_ui/);
   assert.doesNotMatch(css, /\[data-vibe-minimal\][^{]*#app-switcher/);
-  const switcher = read("app-switcher.css");
-  assert.match(switcher, /#app-switcher \.app-switch \{[\s\S]*min-width: 44px; min-height: 44px/);
-  assert.match(switcher, /@media \(max-width: 430px\) \{[\s\S]*#app-menu \{[\s\S]*position: fixed/);
+  assert.match(read("blasto-ui.css"), /\.blasto-app-switcher-btn \{[^}]*width: 44px; height: 44px/);
   assert.equal(t("switcher_aria_label", "en"), "Switch Blasto app");
+  assert.match(read("blasto-ui.js"), /APP_SWITCHER_ORDER = \["command-center", "core", "vibe", "pulse", "bots", "admin"\]/);
+  assert.equal(t("switcher_desc_core", "en"), "Settings and connections");
+  assert.equal(t("switcher_desc_core", "es"), "Configuración y conexiones");
   for (const file of pages) assert.match(read(file + ".html"), /<html data-module="vibe" data-vibe-minimal lang="en"[ >]/, file);
-  const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  const using = getItem => Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem } });
-  const root = () => ({ dataset: { vibeMinimal: "" } });
-  try {
-    using(() => null);
-    assert.equal(minimalUi(root()), true);
-    using(() => { throw Error("Storage disabled"); });
-    assert.equal(minimalUi(root()), true);
-    using(key => key === "vibe.full_ui" ? "1" : null);
-    const full = root();
-    assert.equal(minimalUi(full), false);
-    assert.deepEqual(full.dataset, {});
-  } finally {
-    if (previous) Object.defineProperty(globalThis, "localStorage", previous);
-    else delete globalThis.localStorage;
-  }
+  assert.equal(minimalUi({ dataset: { vibeMinimal: "" } }), true);
+  assert.equal(minimalUi({ dataset: {} }), false);
 
   const html = read("coding.html");
   const tag = id => html.match(new RegExp(`<[^>]*\\sid="${id}"[^>]*>`))?.[0];
-  for (const id of ["search", "filters", "counts", "tabs", "kind", "workType", "dependsOn", "repoStatus", "append", "meta", "queueStatus"])
-    assert.match(tag(id), /\sdata-extra\b/, id);
-  for (const id of ["railToggle", "projects", "newTask", "newSession", "archivedToggle", "jobs", "account", "spec", "repo", "workPick", "send", "stop", "changes", "prLink", "modelRoute"])
-    assert.doesNotMatch(tag(id), /\sdata-extra\b/, id);
-  assert.match(html, /class="blasto-topbar-nav"[^>]*data-extra>[\s\S]*?id="pauseAll"/);
-  // Every element the script looks up is still on the page.
+  for (const id of ["search", "filters", "counts", "tabs", "kind", "workType", "dependsOn", "serial", "sendMode", "sort", "pauseAll", "workPick"])
+    assert.equal(tag(id), undefined, id);
+  for (const id of ["railToggle", "projects", "newTask", "newSession", "archivedToggle", "jobs", "account", "spec", "repo", "send", "stop", "changes", "prLink", "modelRoute"])
+    assert.ok(tag(id), id);
   const js = read("coding.js");
   for (const [, id] of js.matchAll(/(?:\$|click|openForm)\("([\w-]+)"/g)) assert.ok(tag(id), id);
-  // Settings keeps the ways in that left the top bar.
   assert.match(html, /<a class="rail-row account" id="account" href="\/vibe\/settings\.html">/);
-  for (const entry of ["help-entry", "trust-entry"]) assert.match(read("settings.html"), new RegExp(`data-opens="${entry}"`));
-  assert.match(read("settings.html"), /href="\/\?settings=1" data-copy="setup\.title"/);
+  assert.match(read("settings.html"), /data-opens="help-entry"/);
+  assert.match(read("settings.html"), /data-section="setup"/);
+  assert.match(read("settings.html"), /id="coreSetup"/);
+  assert.doesNotMatch(read("coding.html"), /data-extra/);
+  assert.doesNotMatch(read("settings.html"), /id="sendMode"|license key|redemption/i);
 });
 
 test("the focused UI always shows the resolved model of the selected task", async () => {
   const html = read("coding.html"), css = read("coding.css"), js = read("coding.js");
   // Neither the line nor the section around it is hidden with the extra controls.
-  assert.match(html, /<section class="chat" data-on="work input review">\s*<small id="meta" class="cmeta" data-extra><\/small>\s*<small id="modelRoute" class="cmeta" data-minimal hidden><\/small>/);
+  assert.match(html, /<section class="chat">\s*<small id="modelRoute" class="cmeta" hidden><\/small>/);
   assert.match(css, /\n#modelRoute \{[^}]*overflow-wrap: anywhere/);
   assert.doesNotMatch(css, /#modelRoute[^{]*\{[^}]*(display:|nowrap|ellipsis)/);
 
@@ -535,11 +501,11 @@ test("the focused UI always shows the resolved model of the selected task", asyn
   const $ = id => nodes[id] ??= { hidden: true, textContent: "", replaceChildren(...items) { if (!items.length) this.textContent = ""; }, reset() {} };
   const nothing = () => {}, label = lang => (key, values) => t("coding." + key, lang, values);
   const context = { $, state: { jobs: [] }, page: "work", selected: "", inspection: 0, inspected: undefined, shownJob: {}, offline: false,
-    minimal: true, taskActions: {}, api: async path => jobs[path.slice(5)], c: label("en"), node: nothing, statusText: job => job.status,
+    minimal: true, blocked: new Set(), taskActions: {}, api: async path => jobs[path.slice(5)], c: label("en"), node: nothing, statusText: job => job.status,
     titleOf: job => job.task_id, workTypes: [], pick: nothing, showPull: nothing, taskButton: nothing, button: nothing, showActivity: nothing, showOutput: nothing,
     showHistory: nothing, showQueue: nothing, updateComposer: nothing, selectionChanged: nothing };
   const part = pattern => js.match(pattern)[0];
-  runInNewContext([part(/const join = .*\n/), part(/const routeText = .*\n/), part(/function modelText[\s\S]*?\n\}\n/),
+  runInNewContext([part(/const join = .*\n/), part(/const routeText = .*\n/), part(/function modelText[\s\S]*?\n\}\n/), part(/function clearJob[\s\S]*?\n\}\n/),
     part(/async function inspect\(\)[\s\S]*?\n\}\n/)].join(""), context);
   const show = async (job, lang = "en") => {
     context.c = label(lang);
@@ -562,34 +528,30 @@ test("the focused UI always shows the resolved model of the selected task", asyn
   assert.equal(nodes.modelRoute.textContent, "");
 });
 
-test("the composer steers or queues while a task runs and follows the saved default", () => {
+test("the composer always queues while a task runs", () => {
   const html = read("coding.html"), js = read("coding.js");
   assert.match(html, /<ol id="queued" data-aria-label="coding.message_queue" hidden>/);
-  assert.match(html, /<select id="sendMode"[^>]*>\s*<option value="queue"[^>]*><\/option>\s*<option value="steer"/);
+  assert.doesNotMatch(html, /id="sendMode"/);
   const part = pattern => js.match(pattern)[0];
   const nodes = {}, $ = id => nodes[id] ??= { value: "", hidden: false, style: {} };
-  const context = { $, minimal: true, selected: "a", inspected: undefined, sendMode: "queue", CSS: { supports: () => true }, c: key => key };
-  runInNewContext(part(/function replyTo\(\)[\s\S]*?\n\}\nconst otherMode.*\n/) + part(/function updateComposer\(\)[\s\S]*?\n\}\n/), context);
+  const context = { $, selected: "a", inspected: undefined, CSS: { supports: () => true }, c: key => key };
+  runInNewContext(part(/function replyTo\(\)[\s\S]*?\n\}\n/) + part(/function updateComposer\(\)[\s\S]*?\n\}\n/), context);
   const shown = (status, text = "", extra = {}) => {
     context.inspected = { task_id: "a", status, ...extra };
     $("spec").value = text;
     context.updateComposer();
-    return ["send", "stop", "sendMode", "sendOther"].filter(id => !nodes[id].hidden).join(" ");
+    return ["send", "stop"].filter(id => !nodes[id].hidden).join(" ");
   };
-  assert.equal(shown("running"), "stop sendMode");
-  assert.equal(shown("running", "Hi"), "send sendMode sendOther");
-  assert.deepEqual([nodes.send.ariaLabel, nodes.sendOther.textContent, context.replyTo()], ["queue", "steer", "queue"]);
-  context.sendMode = "steer";
-  shown("running", "Hi");
-  assert.deepEqual([nodes.send.ariaLabel, nodes.sendOther.textContent, context.replyTo()], ["steer", "queue", "steer"]);
-  for (const [status, kind] of [["needs_human", "answer"], ["waiting", "append"], ["stopped", "steer"], ["paused", "steer"], ["review", undefined]]) {
+  assert.equal(shown("running"), "stop");
+  assert.equal(shown("running", "Hi"), "send");
+  assert.deepEqual([nodes.send.ariaLabel, context.replyTo()], ["send", "queue"]);
+  for (const [status, kind] of [["needs_human", "answer"], ["waiting", "append"], ["stopped", "queue"], ["paused", "queue"], ["review", undefined]]) {
     assert.equal(shown(status, "Hi"), "send", status);
     assert.equal(nodes.send.ariaLabel, "send");
     assert.equal(context.replyTo(), kind, status);
   }
   shown("running", "Hi", { archived_at: "2026-01-01" });
   assert.equal(context.replyTo(), undefined);
-  assert.equal(nodes.sendMode.hidden, true);
 });
 
 test("a session shows earlier turns, what an interrupted turn had shown and its queue", async () => {
@@ -599,13 +561,14 @@ test("a session shows earlier turns, what an interrupted turn had shown and its 
   for (const lang of ["en", "es"]) {
     const nodes = {}, calls = [];
     const $ = id => nodes[id] ??= { replaceChildren(...items) { this.items = items; } };
-    const c = key => t("coding." + key, lang);
-    const context = { $, node, c, activitySteps, patchFiles, shownJob: {}, Infinity, badge: label => node("span", {}, label),
-      diffCard: files => node("section", {}, ...files.map(file => file.name)), select() {}, refresh: async () => {},
+    const c = (key, values) => t("coding." + key, lang, values);
+    const context = { $, node, c, activitySteps, patchFiles, markdown: text => text, shownJob: {}, Infinity, badge: label => node("span", {}, label),
+      number: String, diffCard: files => node("section", {}, ...files.map(file => file.name)), select() {}, refresh: async () => {},
       button: (label, task) => ({ ...node("button", {}, label), task }), steering: task => task(),
       api: async (path, body, method = "POST") => { calls.push(method + " " + path); } };
     runInNewContext(part(/function showHistory\(job\)[\s\S]*?\n\}\n/) + part(/function showQueue\(job\)[\s\S]*?\n\}\n/) +
-      part(/function activityParts[\s\S]*?\n\}\n/) + part(/function reportParts[\s\S]*?\n\}\n/), context);
+      part(/function activityParts[\s\S]*?\n\}\n/) + part(/function changeList[\s\S]*?\n\}\n/) +
+      part(/function resultParts[\s\S]*?\n\}\n/) + part(/const total = .*\n/) + part(/function reportParts[\s\S]*?\n\}\n/), context);
     const events = Array.from({ length: 20 }, (_, index) => ({ type: "message", summary: "Step " + index + " is done." }));
     context.showHistory({ chat_history: [
       { task_id: "a", status: "finished", messages: ["Build a shop"], report: "The shop is ready.", patch: "diff --git a/a.js b/a.js\n@@ -1 +1 @@\n-a\n+b" },
@@ -613,7 +576,7 @@ test("a session shows earlier turns, what an interrupted turn had shown and its 
       { task_id: "b", status: "stopped", messages: ["Use blue"], events: [], question: "Which blue?" },
     ] });
     const [first, second, third] = nodes.history.items.map(text);
-    assert.deepEqual(first, ["Build a shop", "The shop is ready.", "a.js"]);
+    assert.deepEqual(first, ["Build a shop", "The shop is ready.", t("coding.show_changes", lang, { added: "1", removed: "1" }), "a.js"]);
     // Every message of the interrupted turn stays, not only the latest steps.
     for (const event of events) assert.ok(second.includes(event.summary));
     assert.equal(second.at(-1), t("coding.interrupted", lang));
@@ -641,36 +604,48 @@ test("a session shows earlier turns, what an interrupted turn had shown and its 
   }
 });
 
-test("the page follows a queued message into the next turn, and Settings changes the default", async () => {
+test("the page follows a queued message into the next turn", () => {
   const js = read("coding.js");
   assert.match(js, /if \(!job\.chat_next\) shownJob\.latest = true;/);
   assert.match(js, /shownJob\.latest && state\.jobs\.some\(item => item\.task_id === job\.chat_next\)\) return select\(job\.chat_next\)/);
-  const html = read("settings.html"), settings = read("settings.js");
-  assert.match(html, /data-section="chat" data-copy="coding.chat"/);
-  assert.match(html, /<label for="sendMode" data-copy="coding.send_mode"><\/label>\s*<select id="sendMode">/);
-  const source = settings.match(/const sendMode = [\s\S]*?\nasync function loadSendMode\(\)[\s\S]*?\n\}/)[0];
-  const nodes = {}, store = {}, calls = [];
-  let answer = { chat_send_mode: "steer" };
-  const context = { document: { querySelector: id => nodes[id] ??= {} }, errorBox: {}, copy: key => key,
-    localStorage: { getItem: key => store[key] ?? null, setItem: (key, value) => { store[key] = value; } },
-    coding: async (...args) => { calls.push(args); if (answer instanceof Error) throw answer; return answer; } };
+  assert.doesNotMatch(read("settings.html"), /id="sendMode"/);
+  assert.doesNotMatch(read("settings.js"), /chat_send_mode|loadSendMode/);
+  assert.match(js, /kind: "code", work_type: "auto"/);
+  assert.match(js, /strategy: "squash"/);
+  assert.match(js, /c\("open_pr"\)/);
+  assert.doesNotMatch(js, /pr_link|technical_details/);
+});
+
+test("Settings lists machines with the actions their state allows", async () => {
+  const source = read("settings.js").match(/function machineCard[\s\S]*?(?=\nconst machineDialog)/)[0];
+  const element = tag => ({ tag, children: [], append(...items) { this.children.push(...items); },
+    replaceChildren(...items) { this.children = items; }, get childElementCount() { return this.children.length; } });
+  const list = element("div"), errorBox = {}, calls = [];
+  let nodes = [
+    { node_id: "mac", status: "online", hostname: "studio", max_concurrency: 2, active_leases: [{}],
+      telemetry: { disk_free_pct: 5, disk_free_bytes: 2 ** 30, disk_total_bytes: 2 ** 34 } },
+    { node_id: "old", status: "offline", revoked: true },
+    { node_id: "gpu", role: "model_server", status: "online", paused: true, max_concurrency: 4, active_requests: 1 },
+  ];
+  const context = { locale: "en", localeFor: () => "en-US", copy: (key, values) => t(key, "en", values), errorBox, Intl,
+    document: { createElement: element, querySelector: () => list }, confirm: () => true, encodeURIComponent,
+    coding: async (path, body) => { calls.push([path, body]); return { nodes }; } };
   runInNewContext(source, context);
-  const select = nodes["#sendMode"];
-  await context.loadSendMode();
-  assert.deepEqual([select.value, store["vibe.coding.chat_send_mode"]], ["steer", "steer"]);
-  answer = { chat_send_mode: "queue" };
-  select.value = "queue";
-  await select.onchange();
-  assert.equal(JSON.stringify(calls.at(-1)), '["preferences",{"chat_send_mode":"queue"},"PUT"]');
-  assert.equal(nodes["#sendModeStatus"].textContent, "coding.saved");
-  // A refused change shows the saved choice again. A failed load falls back to the browser copy.
-  answer = new Error("offline");
-  select.value = "steer";
-  await select.onchange();
-  assert.deepEqual([select.value, context.errorBox.textContent, store["vibe.coding.chat_send_mode"]], ["queue", "offline", "queue"]);
-  store["vibe.coding.chat_send_mode"] = "steer";
-  await assert.rejects(context.loadSendMode());
-  assert.equal(select.value, "steer");
+  await context.loadMachines();
+  const text = card => card.children.filter(item => item.tag !== "div").map(item => item.textContent);
+  const buttons = card => card.children.at(-1).children;
+  assert.deepEqual(list.children.map(text), [["mac · Online", "studio", "Active: 1 of 2", "Low disk space: 1 GiB free of 16 GiB"],
+    ["old · Offline · Revoked"], ["gpu · Online · Paused", "Model server", "Active: 1 of 4"]]);
+  assert.deepEqual(list.children.map(card => buttons(card).map(item => item.textContent)),
+    [["Pause", "Revoke"], ["Delete"], ["Resume", "Revoke"]]);
+  await buttons(list.children[0])[0].onclick();
+  assert.deepEqual(calls.slice(1).map(([path, body]) => [path, JSON.stringify(body)]), [["nodes/mac/pause", "{}"], ["state", undefined]]);
+  nodes = [];
+  list.children = [];
+  await context.loadMachines();
+  assert.equal(list.textContent, t("coding.no_machines", "en"));
+  // The one-time join secret is cleared with the dialog.
+  assert.match(read("settings.js"), /machineDialog\.onclose = \(\) => \{\s*joinCommand\.textContent = "";/);
 });
 
 test("one responsive layout: a rail on wide screens, a drawer on phones and tablets", () => {
@@ -679,7 +654,8 @@ test("one responsive layout: a rail on wide screens, a drawer on phones and tabl
   assert.match(css, /--column: 800px;\s*--rail: 264px;/);
   assert.match(css, /height: 100dvh; min-height: 0; padding: 0; overflow: hidden;/);
   assert.match(css, /\n\.rail \{\s*position: fixed;[^}]*width: min\(304px, 84vw\)[^}]*visibility: hidden;/);
-  assert.match(css, /@media \(min-width: 1024px\) \{\s*\.rail \{[^}]*position: static; width: var\(--rail\)[^}]*visibility: visible/);
+  assert.match(css, /@media \(min-width: 1024px\) \{\s*\.rail \{[^}]*position: static; width: var\(--rail\)[^}]*z-index: auto;[^}]*visibility: visible/);
+  assert.match(css, /\.comp \.send \{[^}]*place-content: center;[^}]*margin-left: auto;/);
   assert.match(css, /\.compwrap \{[^}]*env\(safe-area-inset-bottom\)/);
   assert.match(css, /#spec \{[^}]*font-size: 16px;[^}]*field-sizing: content/);
   for (const selector of ["\\.rail-row", "\\.job button", "\\.repo-pill", "\\.comp \\.send"])
@@ -771,36 +747,63 @@ test("changes keep end-of-file newline markers so adding and removing a final ne
   assert.deepEqual(patchFiles("+a\n" + marker.text)[0].lines, [{ kind: "add", number: 0, text: "a" }, marker]);
 });
 
-test("New session leaves a filtered view so the accepted task stays selected", async () => {
+test("New session keeps the accepted task selected", async () => {
   const js = read("coding.js"), part = pattern => js.match(pattern)[0];
-  const source = [/const activeStatus = .*\n/, /const doneStatus = .*\n/, /function renderJobs\(\) \{[\s\S]*?\n\}\n/, /function select\(id\) \{[\s\S]*?\n\}\n/,
-    /function open\(name\) \{[\s\S]*?\n\}\n/, /\$\("newTask"\)\.onclick = [\s\S]*?\n\};\n/, /\$\("newSession"\)\.onclick = .*\n/].map(part).join("");
+  const source = [/function renderJobs\(\) \{[\s\S]*?\n\}\n/, /function select\(id\) \{[\s\S]*?\n\}\n/,
+    /\$\("newTask"\)\.onclick = [\s\S]*?\n\};\n/, /\$\("newSession"\)\.onclick = .*\n/].map(part).join("");
   const nothing = () => {}, job = (task_id, status) => ({ task_id, status, prompt: task_id });
-  for (const [page, filter] of [["input", "input"], ["review", "review"], ["work", "done"], ["machines", "all"], ["work", "all"]]) {
-    const nodes = {}, focused = [];
-    const $ = id => nodes[id] ??= { value: "", children: [], replaceChildren: nothing, querySelector: () => null,
-      setAttribute() {}, focus() { focused.push(id); }, click() { this.onclick(); } };
-    const old = [job("question", "needs_human"), { ...job("result", "review"), review: {} }, job("finished", "completed")];
-    const context = { $, page, filter, view: "ready", selected: "question", drafting: false, listed: "", shown: old, shownJob: {}, minimal: true,
-      showArchived: false,
-      state: { jobs: old }, chatPages: ["work", "input", "review"], checked: new Map(), document: { body: { dataset: {} } }, all: () => [],
-      CSS: { escape: String }, matches: () => true, reviewList: () => context.state.jobs.filter(item => item.review), titleOf: item => item.task_id,
-      groupOf: () => "active", node: nothing, copy: nothing, number: String, option: nothing, c: String, join: nothing, statusText: nothing,
-      routeText: nothing, kindText: nothing, jobRow: nothing, inspect: nothing, selectionChanged: nothing, closeDrawer: nothing,
-      refresh: nothing, run: (control, task) => task() };
-    runInNewContext(source, context);
-    nodes.newSession.click();
-    assert.deepEqual([context.page, context.filter, context.selected, context.drafting], ["work", "all", "", true], page);
-    assert.deepEqual(focused, ["spec"]);
-    context.renderJobs();
-    assert.equal(context.selected, "", "a refresh keeps the draft open");
-    // The task is accepted and selected, then the next refresh arrives.
-    context.state = { jobs: [...old, job("queued", "waiting")] };
-    context.select("queued");
-    context.renderJobs();
-    assert.equal(context.selected, "queued", page + " " + filter);
-    assert.ok(context.shown.some(item => item.task_id === "queued"));
-  }
+  const nodes = {}, focused = [];
+  const $ = id => nodes[id] ??= { value: "", children: [], replaceChildren: nothing, querySelector: () => null,
+    setAttribute() {}, focus() { focused.push(id); }, click() { this.onclick(); } };
+  const old = [job("question", "needs_human"), { ...job("result", "review"), review: {} }, job("finished", "completed")];
+  const context = { $, page: "work", selected: "question", drafting: false, listed: "", shown: old, shownJob: {},
+    showArchived: false, blocked: new Set(),
+    state: { jobs: old }, chatPages: ["work"], document: { body: { dataset: {} } },
+    CSS: { escape: String }, titleOf: item => item.task_id,
+    sortJobs: jobs => jobs, node: nothing, c: String, statusText: nothing,
+    jobRow: nothing, inspect: nothing, selectionChanged: nothing, closeDrawer: nothing,
+    refresh: nothing, run: (control, task) => task() };
+  runInNewContext(source, context);
+  nodes.newSession.click();
+  assert.deepEqual([context.selected, context.drafting], ["", true]);
+  assert.deepEqual(focused, ["spec"]);
+  context.renderJobs();
+  assert.equal(context.selected, "", "a refresh keeps the draft open");
+  context.state = { jobs: [...old, job("queued", "waiting")] };
+  context.select("queued");
+  context.renderJobs();
+  assert.equal(context.selected, "queued");
+  assert.ok(context.shown.some(item => item.task_id === "queued"));
+});
+
+test("sessions sort by recently active", () => {
+  const js = read("coding.js"), html = read("coding.html");
+  const source = js.match(/function sortJobs\(jobs\) \{[\s\S]*?\n\}\n/)[0];
+  const jobs = [
+    { task_id: "1", title: "banana", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-09T00:00:00Z" },
+    { task_id: "2", title: "Cherry", created_at: "2026-01-03T00:00:00Z", updated_at: null },
+    { task_id: "3", prompt: "Apple\nsecond line", created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
+    { task_id: "4", title: "date 10" },
+    { task_id: "5", title: "Date 9" },
+  ];
+  const context = {};
+  runInNewContext(source + "\nglobalThis.sorted = sortJobs;", context);
+  assert.equal(context.sorted(jobs).map(job => job.task_id).join(""), "13254");
+  assert.equal(jobs.map(job => job.task_id).join(""), "12345", "sorting leaves the loaded list alone");
+  assert.match(js, /shown = sortJobs\(state\.jobs\.filter/);
+  assert.doesNotMatch(html, /id="sort"/);
+});
+
+test("every place that shows assistant text formats it, and typed text stays as typed", () => {
+  const js = read("coding.js"), help = read("help.mjs"), css = read("help.css");
+  assert.match(js, /import \{ markdown \} from "\.\/markdown\.mjs";/);
+  for (const call of ["markdown(text)", "markdown(turn.question)", "markdown(job.report)", "markdown([question.question, question.context]"])
+    assert.ok(js.includes(call), call);
+  assert.match(js, /node\("p", \{ className: "you" \}, message\)/);
+  assert.match(help, /message\.role === "assistant" \? markdown\(message\.content\) : element\("p", message\.content\)/);
+  assert.match(css, /\.blasto-md \.scroll \{[^}]*overflow-x: auto/);
+  for (const page of ["index.html", "settings.html", "setup.html", "coding.html"]) assert.match(read(page), /help\.css/, page);
+  assert.doesNotMatch(read("markdown.mjs"), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });
 
 test("Vibe pages, styles and copy contain no long dashes", () => {

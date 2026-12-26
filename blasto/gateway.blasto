@@ -18,7 +18,7 @@ export function account(path: string, view: string, asset: boolean): boolean {
         "/api/profile/theme", "/vibe/theme-head.js", "/vibe/blasto-ui.js", "/vibe/blasto-ui.css",
         "/vibe/ui.mjs", "/vibe/ui.css", "/vibe/onboarding.mjs",
         "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css", "/vibe/help.css",
-        "/vibe/help.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs",
+        "/vibe/help.mjs", "/vibe/markdown.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs",
         "/vibe/languages.mjs", "/vibe/datetime.mjs", "/vibe/auth-alert.mjs",
         "/vibe/locales/en.json", "/vibe/locales/es.json"];
     if (pages.includes(path)) return true;

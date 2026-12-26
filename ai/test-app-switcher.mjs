@@ -3,15 +3,24 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { accounts, digest } from "./accounts.mjs";
 import { candidates, origin, payload, serveSwitcher, siblingDomain, siblingOrigin, switcherAssets } from "./app-switcher.mjs";
-import { fallbackApps, iconSrc, matches, mount, mountSignOut, move, render, resolveApps, siblingDomain as clientSiblingDomain, switcherDomain } from "../website/public/vibe/app-switcher.mjs";
+import "../website/public/vibe/blasto-ui.js";
+import { defaultApps, describe, iconSrc, matches, mountSignOut, move, resolveApps } from "../website/public/vibe/app-switcher.mjs";
+import { defaultCoreHome } from "../website/public/vibe/core-home.mjs";
+import { t as copy } from "../website/public/vibe/i18n.mjs";
+import { openPage, settle } from "./test-dom.mjs";
 import { createVibe, handleRequest } from "./server.mjs";
 import { createVibeServer } from "./vibe-server.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ids = ["command-center", "core", "vibe", "pulse", "bots", "admin"];
 const names = ["Command Center", "Blasto Core", "Blasto Vibe", "Blasto Pulse", "Blasto Bots", "Blasto Admin"];
+const hosts = ["command", "core", "vibe", "pulse", "bots", "admin"];
+const production = hosts.map(host => "https://" + host + ".blasto.dev");
+const development = hosts.map(host => "https://" + host + ".dev.blasto.dev");
+const webPages = ["index", "setup", "coding", "idea-generator", "settings"].map(name => "website/public/vibe/" + name + ".html");
+const pages = webPages;
 const instance_urls = Object.fromEntries(ids.map(id => [id, "https://" + id + ".tenant.test"]));
 const license = { valid: true, status: "active", instance_urls, entitlements: { products: [...ids].reverse().concat("bots", "other") } };
 const operator = { core_sso: { operator: true } };
@@ -155,29 +164,39 @@ test("Blasto hosts fill missing switcher URLs from sibling origins", () => {
   const configured = candidates({ ...license, instance_urls: {} }, { CORE_PUBLIC_URL: instance_urls.core }, "vibe.dev.blasto.dev");
   assert.equal(configured.find(app => app.id === "core").web_url, instance_urls.core);
   assert.equal(configured.find(app => app.id === "vibe").web_url, "https://vibe.dev.blasto.dev");
-  const webIds = ["command-center", "vibe", "pulse", "bots", "admin"];
-  assert.equal(switcherDomain("vibe.dev.blasto.dev"), "dev.blasto.dev");
-  assert.equal(switcherDomain("localhost"), "blasto.dev");
-  assert.equal(clientSiblingDomain("localhost"), undefined);
-  assert.deepEqual(fallbackApps("vibe.blasto.dev").map(app => app.id), webIds);
-  assert.deepEqual(fallbackApps("vibe.dev.blasto.dev").map(app => app.web_url), [
-    "https://command.dev.blasto.dev", "https://vibe.dev.blasto.dev", "https://pulse.dev.blasto.dev",
-    "https://bots.dev.blasto.dev", "https://admin.dev.blasto.dev",
-  ]);
-  assert.deepEqual(fallbackApps("localhost", "http://localhost:8787").map(app => app.web_url), [
-    "https://command.blasto.dev", "http://localhost:8787", "https://pulse.blasto.dev",
-    "https://bots.blasto.dev", "https://admin.blasto.dev",
-  ]);
-  assert.deepEqual(resolveApps([{ id: "core", name: "Blasto Core", icon_key: "core", web_url: instance_urls.core }],
-    "vibe.dev.blasto.dev").map(app => app.id), ["vibe"]);
-  assert.deepEqual(resolveApps(apps.filter(app => app.id !== "admin" && app.id !== "core"),
-    "vibe.blasto.dev").map(app => app.id), ["command-center", "vibe", "pulse", "bots"]);
-  assert.equal(resolveApps([{ id: "vibe", name: "Blasto Vibe", icon_key: "vibe" }],
-    "vibe.dev.blasto.dev").find(app => app.id === "vibe").web_url, "https://vibe.dev.blasto.dev");
-  assert.equal(resolveApps([{ id: "bots", web_url: instance_urls.bots }],
-    "localhost", "http://localhost:8787").find(app => app.id === "bots").web_url, instance_urls.bots);
-  assert.deepEqual(resolveApps([], "vibe.blasto.dev").map(app => app.id), ["vibe"]);
-  assert.equal(resolveApps([], "localhost", "http://localhost:8787")[0].web_url, "http://localhost:8787");
+});
+
+test("browser fallbacks list all six apps for the page's environment", () => {
+  const urls = (...args) => defaultApps(...args).map(app => app.web_url);
+  assert.deepEqual(defaultApps("vibe.blasto.dev", "https://vibe.blasto.dev").map(app => app.id), ids);
+  assert.deepEqual(urls("vibe.blasto.dev", "https://vibe.blasto.dev"), production);
+  assert.deepEqual(urls("vibe.dev.blasto.dev", "https://vibe.dev.blasto.dev"), development);
+  assert.equal(defaultCoreHome("vibe.blasto.dev"), "https://core.blasto.dev");
+  assert.equal(defaultCoreHome("vibe.dev.blasto.dev"), "https://core.dev.blasto.dev");
+  assert.equal(defaultCoreHome("localhost"), "https://core.blasto.dev");
+  // Elsewhere Vibe stays on this server.
+  assert.deepEqual(urls("localhost", "http://localhost:8787"), production.with(2, "http://localhost:8787"));
+  assert.deepEqual(urls("notblasto.dev", "https://notblasto.dev"), production.with(2, "https://notblasto.dev"));
+  for (const empty of [undefined, null, [], {}, [{ id: "other" }], [null]]) {
+    assert.deepEqual(resolveApps(empty, "vibe.dev.blasto.dev", "https://vibe.dev.blasto.dev").map(app => app.web_url), development);
+  }
+  // An answer keeps its own apps in the shared order, Core included. Only missing names and addresses are filled in.
+  const some = resolveApps([{ id: "bots", web_url: instance_urls.bots }, { id: "vibe" }, { id: "core" }, { id: "bots" }, { id: "other" }],
+    "vibe.dev.blasto.dev", "https://vibe.dev.blasto.dev");
+  assert.deepEqual(some.map(app => app.id), ["core", "vibe", "bots"]);
+  assert.deepEqual(some.map(app => app.name), ["Blasto Core", "Blasto Vibe", "Blasto Bots"]);
+  assert.deepEqual(some.map(app => app.web_url), [development[1], development[2], instance_urls.bots]);
+});
+
+test("app descriptions match the shared Blasto UI in both languages, except Vibe's own text for Core", () => {
+  const core = { en: "Settings and connections", es: "Configuración y conexiones" };
+  for (const lang of ["en", "es"]) {
+    for (const app of globalThis.BlastoUI.getDefaultApps({ hostname: "vibe.blasto.dev", lang })) {
+      const expected = app.id === "core" ? core : { ...app.descriptions };
+      assert.equal(describe(app, lang).description, expected[lang]);
+      assert.deepEqual(describe(app, lang).descriptions, expected);
+    }
+  }
 });
 
 test("session and bearer lookup reject spoofed identity, scopes and operator status", async () => {
@@ -215,122 +234,207 @@ test("local substring filtering, empty state and wrapping", () => {
   assert.equal(move(0, "ArrowDown", 0), -1);
 });
 
-test("grid switcher, menu focus, current row, modal search, new tab and teardown", async t => {
-  const listeners = new Map();
-  const opened = [];
-  const events = new Map();
-  function node(tag) {
-    return { tag, children: [], attrs: {}, get firstElementChild() { return this.children[0]; },
-      append(...children) { this.children.push(...children); },
-      replaceChildren(...children) { this.children = children; },
-      setAttribute(k, v) { this.attrs[k] = String(v); if (k === "hidden") this.hidden = true; },
-      removeAttribute(k) { delete this.attrs[k]; },
-      cloneNode() { return { childNodes: [] }; },
-      focus() { document.activeElement = this; }, scrollIntoView() {},
-      showModal() { this.open = true; }, close() { this.open = false; } };
+const failures = {
+  "signed out": () => Response.json({ error: "UNAUTHORIZED" }, { status: 401 }),
+  "server error": () => Response.json({}, { status: 503 }),
+  "network error": () => { throw new TypeError("offline"); },
+  "unreadable answer": () => new Response("<html>"),
+  "empty list": () => Response.json(payload([], {}, {})),
+};
+// Answers the switcher call and treats every other call as signed out.
+const answers = list => async path => path === "/api/app-switcher" ? list() : Response.json({}, { status: 401 });
+
+test("a page without entitlements shows all six apps on production and development, never only Vibe", async t => {
+  for (const [reason, answer] of Object.entries(failures)) {
+    for (const [url, expected] of [["https://vibe.blasto.dev/vibe/", production], ["https://vibe.dev.blasto.dev/vibe/", development]]) {
+      const page = await openPage(t, "website/public/vibe/setup.html", { url, fetch: answers(answer) });
+      for (const list of [page.menu, page.list]) {
+        assert.deepEqual(page.apps(list), ids, reason + " " + url);
+        assert.deepEqual(list.querySelectorAll(".blasto-app-item").map(row => row.getAttribute("href")), expected, reason + " " + url);
+      }
+      assert.equal(page.trigger.hidden, false);
+      assert.equal(page.list.hidden, false);
+    }
   }
-  for (const [name, value] of Object.entries({
-    location: { search: "", hostname: "localhost", origin: "http://localhost", pathname: "/vibe/" }, BroadcastChannel: undefined,
-    document: { documentElement: { lang: "es" }, createElement: node, querySelector: () => null,
-      addEventListener: (k, fn) => listeners.set(k, fn), removeEventListener: k => listeners.delete(k) },
-    window: { addEventListener: (k, fn) => events.set(k, fn), open: (...args) => opened.push(args) },
-  })) {
-    const original = Object.getOwnPropertyDescriptor(globalThis, name);
-    globalThis[name] = value;
-    t.after(() => {
-      if (original) Object.defineProperty(globalThis, name, original);
-      else delete globalThis[name];
-    });
+});
+
+test("every page has the same top bar and the same six apps in the mobile menu", async t => {
+  for (const lang of ["en", "es"]) for (const file of pages) {
+    const page = await openPage(t, file, { lang, fetch: answers(failures["signed out"]) });
+    const { header, sheet } = page;
+    // 9 dots first on a computer. The menu button before them shows on phones only.
+    const order = header.children.filter(node => node.localName !== "comment")
+      .map(node => node.className.split(" ").findLast(name => name.startsWith("blasto-")));
+    const actions = file.endsWith("coding.html") ? ["blasto-topbar-actions", "blasto-topbar-actions"] : ["blasto-topbar-actions"];
+    assert.deepEqual(order, ["blasto-topbar-menu", "blasto-app-switcher", "blasto-topbar-brand", "blasto-topbar-title",
+      "blasto-topbar-spacer", ...actions, "blasto-topbar-account"], file);
+    assert.ok(header.classList.contains("blasto-topbar"), file);
+    assert.equal(header.querySelector(".blasto-topbar-brand").children[0].localName, "img", file);
+    assert.equal(header.querySelector(".blasto-topbar-name").textContent, "Blasto Vibe", file);
+    assert.equal(page.trigger.getAttribute("aria-label"), copy("switcher_aria_label", lang));
+    assert.equal(page.trigger.querySelectorAll("circle").length, 9);
+    assert.ok(header.querySelector(".blasto-topbar-account").contains(page.document.getElementById("logout")), file);
+
+    for (const list of [page.menu, page.list]) {
+      assert.deepEqual(page.apps(list), ids, file);
+      const rows = list.querySelectorAll(".blasto-app-item");
+      assert.deepEqual(rows.map(row => row.querySelector(".blasto-app-item-desc").textContent),
+        ids.map(id => copy("switcher_desc_" + id.replace("-", "_"), lang)), file);
+      assert.deepEqual(rows.filter(row => row.hasAttribute("aria-current")).map(row => row.dataset.blastoApp), ["vibe"]);
+      assert.ok(rows[2].querySelector(".blasto-app-item-check"));
+    }
+    assert.ok(sheet.contains(page.list));
+    assert.equal(sheet.hidden, true);
+    header.querySelector(".blasto-topbar-menu").click();
+    assert.equal(sheet.hidden, false, file);
   }
-  const root = node("div"), brand = node("div");
-  root.append(brand);
-  const one = render(root, apps.slice(2, 3), "es");
-  assert.equal(root.firstElementChild.tag, "button");
-  assert.equal(root.firstElementChild.attrs["aria-haspopup"], "menu");
-  assert.equal(root.firstElementChild.attrs["aria-label"], "Cambiar de aplicación de Blasto");
-  assert.equal(root.firstElementChild.attrs.class, "app-switch");
-  assert.equal(root.children[1].children[1].attrs["aria-current"], "page");
-  one();
-  const clear = render(root, apps, "es");
-  const [trigger, menu, dialog] = root.children;
-  const key = (key, extra) => listeners.get("keydown")({ key, target: document.activeElement,
-    preventDefault() {}, stopPropagation() {}, ...extra });
-  trigger.onclick();
-  assert.equal(trigger.attrs["aria-expanded"], "true");
-  assert.equal(trigger.attrs["aria-haspopup"], "menu");
-  assert.equal(document.activeElement, menu.children[1]);
-  assert.equal(menu.children[2].attrs["aria-current"], "page");
-  assert.equal(menu.children[2].children[0].attrs.alt, "");
-  assert.equal(menu.children[2].children[0].attrs.src, "/vibe/repo-icons/vibe.svg");
-  assert.equal(menu.children[2].children[1].children[1].textContent, "Espacio de programación");
+});
+
+test("the shared styles make the bar 56px and frosted, and the menu 280px, with no overrides in Vibe", () => {
+  const css = name => readFileSync(new URL("../website/public/vibe/" + name, import.meta.url), "utf8");
+  const shared = css("blasto-ui.css");
+  assert.match(shared, /--blasto-topbar-h: 56px/);
+  assert.match(shared, /\.blasto-app-menu \{[^}]*width: 280px/);
+  const bar = shared.match(/\n:?(?:is\()?\.blasto-topbar[^{]*\{[^}]*\}/)[0];
+  assert.match(bar, /min-height: calc\(var\(--blasto-topbar-h\) \+ env\(safe-area-inset-top, 0px\)\)/);
+  assert.match(bar, /backdrop-filter: var\(--blasto-blur-topbar\)/);
+  assert.match(bar, /border-bottom: 1px solid/);
+  assert.match(css("ui.css"), /--blasto-topbar-bg: color-mix\(in srgb, var\(--blasto-bg\) 82%, transparent\)/);
+  for (const name of readdirSync(new URL("../website/public/vibe/", import.meta.url)).filter(name => name.endsWith(".css") && name !== "blasto-ui.css")) {
+    const own = css(name);
+    assert.doesNotMatch(own, /--blasto-blur-topbar/, name);
+    for (const [, body] of own.matchAll(/(?:^|\n)\s*(?:header)?\.(?:app-bar|blasto-topbar)(?:\.blasto-topbar)? \{([^}]*)\}/g)) {
+      assert.doesNotMatch(body, /(?:^|[\s;])(?:height|min-height|padding[\w-]*|background|order|border[\w-]*|position)\s*:/, name);
+    }
+  }
+});
+
+test("the menu opens, moves with the keyboard, marks Vibe and follows links", async t => {
+  const page = await openPage(t, webPages[0], { lang: "es", fetch: answers(() => Response.json(payload(apps, {}, operator))) });
+  const { trigger, menu, document, key } = page;
+  trigger.click();
+  assert.equal(menu.hidden, false);
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  assert.equal(document.activeElement.dataset.blastoApp, "command-center");
   key("End");
-  assert.equal(document.activeElement, menu.children[5]);
-  menu.children[2].onclick({});
-  assert.ok(menu.hidden);
+  assert.equal(document.activeElement.dataset.blastoApp, "admin");
+  key("ArrowDown");
+  assert.equal(document.activeElement.dataset.blastoApp, "command-center");
+  key("Escape");
+  assert.equal(menu.hidden, true);
   assert.equal(document.activeElement, trigger);
+  const rows = menu.querySelectorAll(".blasto-app-item");
+  assert.equal(rows[1].querySelector("img").src, "/vibe/repo-icons/core.svg");
+  assert.equal(rows[1].querySelector(".blasto-app-item-name").textContent, "Blasto Core");
+  assert.equal(rows[1].querySelector(".blasto-app-item-desc").textContent, "Configuración y conexiones");
+  assert.equal(rows[2].querySelector("img").src, "/vibe/repo-icons/vibe.svg");
+  trigger.click();
+  rows[2].click();
+  await settle();
+  assert.equal(menu.hidden, true);
+  assert.deepEqual(page.assigned, []);
+  trigger.click();
+  rows[4].click();
+  assert.deepEqual(page.assigned, [instance_urls.bots + "/"]);
+  assert.equal(menu.hidden, true);
+});
+
+test("links in the mobile menu open once and the page actions move into it", async t => {
+  const page = await openPage(t, webPages[2], { mobile: true, fetch: answers(failures["signed out"]) });
+  const { header, sheet, document, list } = page;
+  const actions = document.querySelector(".app-actions"), account = document.querySelector(".blasto-topbar-account");
+  assert.ok(sheet.contains(actions) && sheet.contains(account));
+  // iPhone Safari drops a tap on a link that is hidden before the tap ends, so the sheet opens the address itself.
+  header.querySelector(".blasto-topbar-menu").click();
+  const tap = list.querySelectorAll(".blasto-app-item")[1].click();
+  assert.equal(tap.defaultPrevented, true);
+  assert.deepEqual(page.assigned, ["https://core.blasto.dev/"]);
+  assert.equal(sheet.hidden, true);
+  header.querySelector(".blasto-topbar-menu").click();
+  let hiddenDuringTap;
+  const settings = actions.querySelector("a");
+  settings.addEventListener("click", () => { hiddenDuringTap = sheet.hidden; });
+  settings.click();
+  assert.equal(hiddenDuringTap, false);
+  assert.deepEqual(page.assigned, ["https://core.blasto.dev/", "https://vibe.blasto.dev/vibe/settings.html"]);
+  page.resize(false);
+  assert.equal(actions.parentNode.localName, "nav");
+  assert.equal(header.children.at(-1), account);
+});
+
+test("Cmd+K or Ctrl+K searches the same apps and opens them", async t => {
+  const page = await openPage(t, webPages[2], { lang: "es", fetch: answers(() => Response.json(payload(apps, {}, operator))) });
+  const { jump, key, document } = page;
   key("k", { ctrlKey: true });
-  const [field, dismiss] = dialog.children[0].children.slice(1);
-  assert.ok(dialog.open);
+  assert.ok(jump.open);
+  const field = jump.querySelector("input"), results = jump.querySelector("#app-results");
+  const shown = () => results.children.map(node => node.id);
   assert.equal(document.activeElement, field);
+  assert.deepEqual(shown(), ids.map(id => "jump-" + id));
+  assert.equal(results.children[2].getAttribute("aria-current"), "page");
+  assert.equal(results.children[2].querySelector(".blasto-app-item-desc").textContent, "Cree software con IA");
   key("Tab");
-  assert.equal(document.activeElement, dismiss);
+  assert.equal(document.activeElement.localName, "button");
   key("Tab", { shiftKey: true });
   field.value = "missing";
   field.oninput();
   key("Enter");
-  assert.ok(dialog.open);
+  assert.ok(jump.open);
   field.value = "bla";
   field.oninput();
   key("ArrowUp");
-  assert.equal(field.attrs["aria-activedescendant"], "jump-admin");
+  assert.equal(field.getAttribute("aria-activedescendant"), "jump-admin");
   key("Enter", { metaKey: true });
-  assert.deepEqual(opened, [[instance_urls.admin, "_blank", "noopener,noreferrer"]]);
+  assert.deepEqual(page.opened, [[instance_urls.admin, "_blank", "noopener,noreferrer"]]);
   key("K", { metaKey: true });
   key("Escape");
-  assert.equal(document.activeElement, trigger);
-  clear();
-  assert.deepEqual(root.children, [brand]);
-  assert.equal(listeners.size, 0);
+  assert.equal(jump.open, false);
+});
 
-  let response;
-  const calls = t.mock.method(globalThis, "fetch", async () => {
-    if (response instanceof Error) throw response;
-    return response;
-  });
-  const settle = () => new Promise(resolve => setImmediate(resolve));
-  response = Response.json(payload(apps, {}, operator));
-  mount(root);
-  await settle();
-  assert.equal(root.firstElementChild.tag, "button");
-  events.get("focus")();
-  assert.equal(calls.mock.callCount(), 1);
-  response = Response.json(payload(apps, { product_scopes: ["vibe"] }, {}));
-  await events.get("entitlements-changed")();
-  assert.equal(root.firstElementChild.tag, "button");
-  assert.equal(root.children[1].children[1].attrs["aria-current"], "page");
-  assert.equal(root.children[1].children.length, 3);
-  response = Response.json({}, { status: 503 });
-  await events.get("entitlements-changed")();
-  response = Response.json(payload(apps, {}, operator));
-  events.get("focus")();
-  await settle();
-  assert.equal(root.firstElementChild.tag, "button");
-  const entitled = payload(apps, {}, operator);
-  response = Response.json(entitled);
-  await events.get("entitlements-changed")();
-  assert.equal(root.children[1].children.length, 7);
-  response = new Error("offline");
-  await events.get("entitlements-changed")();
-  assert.equal(root.children[1].children.length, 3);
-  response = Response.json(entitled);
-  await events.get("entitlements-changed")();
-  assert.equal(root.children[1].children.length, 7);
-  response = Response.json(payload(apps, {}, {}));
-  const pending = events.get("entitlements-changed")();
-  events.get("vibe-logout")();
-  await pending;
-  assert.deepEqual(root.children, [brand]);
-  assert.ok(!listeners.has("keydown"));
+test("answers, sign-out, failures and suspension update both app lists", async t => {
+  let answer = () => Response.json(payload(apps, {}, operator)), calls = 0;
+  const page = await openPage(t, webPages[1], { fetch: answers(() => { calls++; return answer(); }) });
+  const { window, trigger, menu, list, jump, key } = page;
+  const send = async type => { window.dispatchEvent(new Event(type)); await settle(); };
+  const shows = expected => {
+    assert.deepEqual(page.apps(menu), expected);
+    assert.deepEqual(page.apps(list), expected);
+    assert.equal(trigger.hidden, expected.length < 2);
+    assert.equal(list.hidden, expected.length < 2);
+  };
+  shows(ids);
+  assert.equal(menu.querySelectorAll(".blasto-app-item")[4].getAttribute("href"), instance_urls.bots);
+  await send("focus");
+  assert.equal(calls, 1);
+  answer = () => Response.json(payload(apps, {}, {}));
+  await send("entitlements-changed");
+  shows(ids.slice(0, 5));
+  answer = failures["network error"];
+  await send("entitlements-changed");
+  shows(ids);
+  // An account with only Vibe needs no switcher and no shortcut.
+  answer = () => Response.json(payload(apps, { product_scopes: ["vibe"] }, {}));
+  await send("entitlements-changed");
+  shows(["vibe"]);
+  key("k", { ctrlKey: true });
+  assert.ok(!jump.open);
+
+  // Sign-out forgets the account's apps, also when an answer is still on its way.
+  answer = () => Response.json(payload(apps, {}, {}));
+  window.dispatchEvent(new Event("entitlements-changed"));
+  await send("vibe-logout");
+  shows(ids);
+  assert.equal(menu.querySelectorAll(".blasto-app-item")[4].getAttribute("href"), production[4]);
+  const before = calls;
+  await send("entitlements-changed");
+  assert.equal(calls, before);
+  await send("vibe-auth");
+  shows(ids.slice(0, 5));
+
+  answer = () => Response.json({ code: "LICENSE_SUSPENDED", renewUrl: "https://admin.test/renew" }, { status: 402 });
+  await send("entitlements-changed");
+  shows(["vibe"]);
+  assert.match(page.document.body.textContent, new RegExp(copy("license.renew", "en")));
 });
 
 test("workspace header sign-out appears for a signed-in user and follows logout_url", async t => {
@@ -343,14 +447,14 @@ test("workspace header sign-out appears for a signed-in user and follows logout_
       setAttribute(k, v) { this.attrs[k] = String(v); if (k === "hidden") this.hidden = true; },
       get lastElementChild() { return this.children.at(-1); } };
   }
-  const header = node("header");
+  const account = node("div");
   const sessionStorage = { "vibe.help.keep": "1", other: "1" };
   Object.defineProperty(sessionStorage, "removeItem", { value(key) { delete this[key]; } });
   for (const [name, value] of Object.entries({
     location: { search: "?preferred_language=en", assign: url => assigned.push(url) },
     sessionStorage,
     document: { documentElement: { lang: "en" }, createElement: node,
-      getElementById: () => null, querySelector: selector => selector === "header.app-bar" ? header : null },
+      getElementById: () => null, querySelector: selector => selector === ".blasto-topbar-account" ? account : null },
     window: { addEventListener: (k, fn) => events.set(k, fn), dispatchEvent() {} },
   })) {
     const original = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -369,7 +473,7 @@ test("workspace header sign-out appears for a signed-in user and follows logout_
     return Response.json({}, { status: 404 });
   });
   await mountSignOut();
-  const button = header.lastElementChild;
+  const button = account.lastElementChild;
   assert.equal(button.attrs.id, "logout");
   assert.equal(button.textContent, "Sign out");
   assert.equal(button.hidden, false);
@@ -387,11 +491,11 @@ test("workspace header sign-out stays hidden when signed out", async t => {
       setAttribute(k, v) { this.attrs[k] = String(v); if (k === "hidden") this.hidden = true; },
       get lastElementChild() { return this.children.at(-1); } };
   }
-  const header = node("header");
+  const account = node("div");
   for (const [name, value] of Object.entries({
     location: { search: "?preferred_language=es" },
     document: { documentElement: { lang: "es" }, createElement: node,
-      getElementById: () => null, querySelector: selector => selector === "header.app-bar" ? header : null },
+      getElementById: () => null, querySelector: selector => selector === ".blasto-topbar-account" ? account : null },
     window: { addEventListener() {} },
   })) {
     const original = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -403,7 +507,7 @@ test("workspace header sign-out stays hidden when signed out", async t => {
   }
   t.mock.method(globalThis, "fetch", async () => Response.json({ user: null }));
   await mountSignOut();
-  assert.equal(header.lastElementChild.attrs.id, "logout");
-  assert.equal(header.lastElementChild.textContent, "Cerrar sesión");
-  assert.equal(header.lastElementChild.hidden, true);
+  assert.equal(account.lastElementChild.attrs.id, "logout");
+  assert.equal(account.lastElementChild.textContent, "Cerrar sesión");
+  assert.equal(account.lastElementChild.hidden, true);
 });
