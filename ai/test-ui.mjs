@@ -817,6 +817,9 @@ test("Idea Generator and Planning Worksheet stay reachable from Coding", () => {
   assert.match(read("../../../ai/vibe-server.mjs"), /\["\/vibe\/idea-generator\.html", "text\/html"\]/);
   assert.match(read("../../../ai/vibe-server.mjs"), /plain\("ideaArea"/);
   assert.match(read("../../../Dockerfile"), /ai\/idea-generator\.mjs ai\/worksheets\.mjs/);
+  for (const file of ["ai/idea-generator.mjs", "ai/worksheets.mjs", "website/public/vibe/idea-generator.html",
+    "website/public/vibe/idea-generator.js", "website/public/vibe/interview.js", "website/public/vibe/worksheet.js"])
+    assert.match(read("../../../.dockerignore"), new RegExp("!" + file.replaceAll(".", "\\.") + "$", "m"), file);
   assert.match(read("../../../ai/idea-generator.mjs"), /staticDir = staticDirectory\(\)/);
   assert.match(read("../../../ai/idea-generator.mjs"), /endsWith\("idea-generator\.mjs"\)/);
   assert.match(read("idea-generator.js"), /listed\?\.idea_generator/);
