@@ -8,7 +8,6 @@ import { assets } from "./assets.mjs";
 import { invoke } from "../blasto/blasto-runtime.mjs";
 import { decide, denied, licensed, noStore } from "../blasto/policy.mjs";
 import { openDatabase } from "../ai/database.mjs";
-import settingsHtml from "../ai/settings.html";
 
 const STATE = "/data/vibe-state.json";
 const ACCOUNTS = "/data/vibe-accounts.json";
@@ -19,7 +18,6 @@ const PUBLIC_ORIGIN = "x-blasto-public-origin";
 
 function seedAssets() {
   for (const [path, b64] of Object.entries(assets)) seed("/blasto-assets" + path, Buffer.from(b64, "base64"));
-  seed("/blasto-assets/ai/settings.html", Buffer.from(settingsHtml));
 }
 
 // With VIBE_DATABASE or BLASTO_DATABASE set, both servers save to D1 or MySQL and this object only orders the writes.

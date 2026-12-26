@@ -362,6 +362,9 @@ if (["missing-api", "complete", "dismissed", "incomplete", "checks-error"].inclu
     await waitFor(() => redirects.length, "workspace redirect");
     assert.deepEqual(redirects, ["/vibe/"]);
     assert.ok(page.byId.get("workspace").hidden);
+  } else if (selected === "missing-api") {
+    await waitFor(() => redirects.length, "Settings Setup redirect");
+    assert.deepEqual(redirects, ["/vibe/settings.html#setup"]);
   } else {
     await waitFor(() => !page.byId.get("workspace").hidden, "settings after sign-in");
     assert.deepEqual(redirects, []);

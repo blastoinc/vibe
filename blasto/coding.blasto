@@ -123,7 +123,7 @@ export function codingRoutes(): string {
         "POST;github/repos;project;name org description private auto_init project account_id;",
         "GET;github/pulls;project repo account_id;;",
         "POST;github/pulls/link;project;task_id repo number account_id;jobs",
-        "POST;github/pulls/merge;project;repo number sha account_id;jobs",
+        "POST;github/pulls/merge;project;repo number sha account_id strategy;jobs",
         "POST;nodes/tokens;project;role;",
         "POST;nodes/model-server;project;node_id backend endpoint_url max_concurrency labels models;",
         "POST;nodes/container;project;name labels max_concurrency providers;",
@@ -195,6 +195,10 @@ export function codingBody(input: string): boolean {
     for (let i: i64 = 0; i < units(m, "/names"); i++) {
         const name = text(m, item("/names", i));
         if (name !== "approval_id" && !listHas(m, "/allowed", name)) { return false; }
+    }
+    if (text(m, "/path") === "github/pulls/merge") {
+        const strategy = text(m, "/strategy");
+        if (strategy !== "" && strategy !== "squash") { return false; }
     }
     return !text(m, "/path").startsWith("trust/") || choice(m, "/scope", "tenant user");
 }

@@ -1,9 +1,10 @@
-import { action, starterChoices } from "./ui.mjs";
+import { starterChoices } from "./ui.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { formatDate, formatDateTime } from "./datetime.mjs";
 import { t, translatedValue, showSuspension } from "./i18n.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
 import { enhanceRepoInput, mountRepoPickers } from "./repo-picker.mjs";
+import { defaultCoreHome } from "./core-home.mjs";
 
 const locale = browserLanguage();
 const label = (key, values) => t("license." + key, locale, values);
@@ -20,10 +21,6 @@ const archived = () => {
 const saveArchived = ids => {
   try { localStorage.setItem(archivedKey, JSON.stringify(ids)); } catch { /* Storage disabled */ }
 };
-
-function enableForms(enabled) {
-  for (const fields of document.querySelectorAll("[data-panel=license] fieldset")) fields.disabled = !enabled;
-}
 
 function display(data) {
   if (showSuspension(detail, data, locale)) {
@@ -46,6 +43,10 @@ function display(data) {
     info.push(label(data.status === "unavailable" ? "retry" : "prompt"));
   }
   detail.textContent = info.join(" · ");
+  const renew = document.querySelector("#renewLicense");
+  const href = typeof data.renewUrl === "string" && /^https:\/\//.test(data.renewUrl) ? data.renewUrl : "https://blasto.dev/";
+  renew.href = href;
+  renew.hidden = data.valid && data.mode !== "grace";
 }
 
 async function loadStatus() {
@@ -55,47 +56,7 @@ async function loadStatus() {
     const data = await response.json();
     if (data.api_version !== "1" || typeof data.valid !== "boolean") return;
     display(data);
-    enableForms(true);
-  } catch { /* Keep the static, disabled view. */ }
-}
-
-for (const form of document.querySelectorAll("[data-panel=license] form")) {
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    const input = form.querySelector("input");
-    const activate = input.id === "key";
-    const button = event.submitter || form.querySelector("button");
-    if (!input.value.trim()) return;
-    action(button, async () => {
-      const value = input.value.trim();
-      enableForms(false);
-      message.textContent = "";
-      try {
-        const response = await fetch("/api/license/" + (activate ? "activate" : "redeem"), {
-          method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
-          body: JSON.stringify(activate ? { license_key: value } : { code: value }),
-          signal: AbortSignal.timeout(20000),
-        });
-        const data = await response.json();
-        if (response.status === 402 && data.code === "LICENSE_SUSPENDED") {
-          display(data);
-          throw Error(t("license.unpaid", locale));
-        }
-        if (!response.ok || !data.valid) {
-          const errors = { environment_key: "managed", admin_required: "admin",
-            invalid: activate ? "checkKey" : "checkCode", expired: "expiredError" };
-          throw Error(label(errors[data.status] || "failure"));
-        }
-        display(data);
-        form.reset();
-        message.textContent = label(activate ? "activated" : "redeemed");
-      } catch (error) {
-        throw error instanceof TypeError || error.name === "TimeoutError" ? Error(label("network")) : error;
-      } finally {
-        enableForms(true);
-      }
-    }, { toast: label(activate ? "activated" : "redeemed") });
-  });
+  } catch { /* Keep the static view. */ }
 }
 
 const mobile = window.matchMedia("(max-width: 900px)");
@@ -171,6 +132,8 @@ async function coding(path, body, method = body ? "POST" : "GET") {
 let currentProject = "default";
 let projects = [], starters = [];
 let workspaceProjects = [];
+let workspaceCurrent;
+let activityRevision = 0;
 
 function card(title, sub, extra) {
   const article = document.createElement("article");
@@ -300,73 +263,30 @@ document.querySelector("#deleteProject").onclick = async () => {
   }
 };
 
-document.querySelector("#pauseAll").onclick = async event => {
-  if (!confirm(copy("coding.confirm_pause_all"))) return;
-  try {
-    await coding("trust/kill-switch/pause", { scope: "tenant" });
-    document.querySelector("#resumeAll").hidden = false;
-  } catch (error) { errorBox.textContent = error.message; }
-};
-document.querySelector("#resumeAll").onclick = async () => {
-  const reason = prompt(copy("coding.resume_reason"))?.trim();
-  if (!reason) return;
-  try {
-    await coding("trust/kill-switch/resume", { scope: "tenant", reason });
-    document.querySelector("#resumeAll").hidden = true;
-  } catch (error) { errorBox.textContent = error.message; }
-};
-
-// What a chat message does while a task runs. Coding reads the same browser copy when it cannot load the setting.
-const sendMode = document.querySelector("#sendMode");
-let savedMode = "queue";
-function showSendMode(mode) {
-  sendMode.value = savedMode = mode;
-  try { localStorage.setItem("vibe.coding.chat_send_mode", mode); } catch { /* Storage disabled */ }
-}
-sendMode.onchange = async () => {
-  const status = document.querySelector("#sendModeStatus");
-  status.textContent = errorBox.textContent = "";
-  sendMode.disabled = true;
-  try {
-    showSendMode((await coding("preferences", { chat_send_mode: sendMode.value }, "PUT")).chat_send_mode);
-    status.textContent = copy("coding.saved");
-  } catch (error) {
-    sendMode.value = savedMode;
-    errorBox.textContent = error.message;
-  } finally { sendMode.disabled = false; }
-};
-async function loadSendMode() {
-  try { savedMode = localStorage.getItem("vibe.coding.chat_send_mode") === "steer" ? "steer" : "queue"; } catch { /* Storage disabled */ }
-  sendMode.value = savedMode;
-  showSendMode((await coding("preferences")).chat_send_mode);
-}
-
 async function loadCoding() {
   const data = await coding("projects");
   starters = data.starter_presets ?? [];
   projects = data.projects || [];
   currentProject = data.active_project || projects[0]?.id || "default";
   renderProjects();
-  const providers = data.providers || {};
-  document.querySelector("#providerCards").replaceChildren(...Object.entries(providers).map(([name, info]) =>
-    card(name, [info.model, info.type].filter(Boolean).join(" · "))));
+}
+
+async function coreHome() {
   try {
-    const state = await coding("state");
-    document.querySelector("#machineCards").replaceChildren(...((state.nodes || []).length ? state.nodes.map(item =>
-      card(item.node_id, [health(item.status), item.paused && copy("coding.status.paused")].filter(Boolean).join(" · "))) :
-      [card(copy("coding.no_machines"), "")]));
-    document.querySelector("#usageCards").replaceChildren(...Object.entries(state.provider_metrics || {}).map(([name, item]) =>
-      card(name, copy("coding.active_of", { active: item.active_jobs ?? 0, max: item.max_concurrency || 1 }))));
-  } catch { /* Core may be offline. */ }
-  try {
-    const { schedules } = await coding("v1/schedules");
-    document.querySelector("#scheduleCards").replaceChildren(...((schedules || []).length ? schedules.map(item =>
-      card(item.name, item.prompt || item.id)) : [card(copy("coding.schedule_none"), "")]));
-  } catch { /* Schedules stay empty when Core is unavailable. */ }
-  try {
-    const { stops } = await coding("trust/kill-switch");
-    document.querySelector("#resumeAll").hidden = !(stops || []).some(stop => stop.scope === "tenant");
-  } catch { /* Trust controls stay in their default state. */ }
+    const data = await fetch("/api/app-switcher", { cache: "no-store" }).then(response => response.json());
+    const url = data.switcher?.entitled_apps?.find(app => app.id === "core")?.web_url;
+    if (typeof url === "string" && /^https?:\/\//.test(url)) return url.replace(/\/$/, "");
+  } catch { /* Keep the Core address for this host. */ }
+  return defaultCoreHome();
+}
+
+async function linkCore() {
+  const home = await coreHome();
+  for (const [id, path] of [["coreMachines", "/"], ["coreKeys", "/"], ["coreUsage", "/"],
+    ["coreTrust", "/"], ["coreSchedules", "/"], ["coreSetup", "/"]]) {
+    const link = document.querySelector("#" + id);
+    if (link) link.href = home + path;
+  }
 }
 
 async function workspaceApi(path = "", method = "GET", body) {
@@ -378,36 +298,222 @@ async function workspaceApi(path = "", method = "GET", body) {
   return data;
 }
 
-const health = status => ["online", "offline", "stale"].includes(status) ? copy("coding." + status) : status;
+function activityRole(role) {
+  return ["collaborator", "editor"].includes(role) ? copy("workspace." + role)
+    : ["admin", "viewer"].includes(role) ? copy("setup.role." + role) : role;
+}
 
-async function loadWorkspace() {
-  const data = await workspaceApi();
+async function showActivity(project) {
+  workspaceCurrent = project;
+  const section = document.querySelector("#projectActivity");
+  section.hidden = !project;
+  if (!project) return;
+  document.querySelector("#activityTitle").textContent = project.name + " · " + copy("workspace.activity");
+  const archived = Boolean(project.archived_at);
+  document.querySelector("#postActivity").hidden = archived || project.role === "viewer";
+  const version = ++activityRevision;
+  const path = "/" + encodeURIComponent(project.id);
+  const filter = document.querySelector("#markedActivity").checked ? "?marked=true" : "";
+  const feed = document.querySelector("#activityFeed");
+  feed.textContent = copy("ui.loading");
+  const { activity } = await workspaceApi(path + "/activity" + filter);
+  if (activityRevision !== version) return;
+  feed.replaceChildren();
+  if (!activity.length) {
+    feed.textContent = copy("workspace.noActivity");
+    return;
+  }
+  for (const entry of activity) {
+    const node = document.createElement("div");
+    node.className = "entry";
+    const bot = entry.author?.kind === "bot";
+    const kind = document.createElement("span");
+    kind.className = bot ? "bot" : "human";
+    kind.textContent = bot ? "◆ " + copy("workspace.bot") : copy("workspace.human");
+    const author = document.createElement("strong");
+    author.textContent = entry.author?.name || "";
+    const when = document.createElement("small");
+    when.textContent = formatDateTime(entry.created_at, locale);
+    const message = document.createElement("p");
+    message.textContent = entry.message;
+    node.append(kind, author, " · " + (entry.kind || "") + " · ", when, message);
+    if (entry.marked) {
+      const mark = document.createElement("strong");
+      mark.textContent = "★ " + (entry.mark_label || copy("workspace.star"));
+      node.append(mark);
+    }
+    if (!archived && project.role !== "viewer") {
+      const row = document.createElement("div");
+      row.className = "row";
+      const label = document.createElement("input");
+      label.placeholder = copy("workspace.label");
+      label.setAttribute("aria-label", label.placeholder);
+      if (!entry.marked) row.append(label);
+      const mark = document.createElement("button");
+      mark.type = "button";
+      mark.textContent = copy(entry.marked ? "workspace.unmark" : "workspace.mark");
+      mark.onclick = async () => {
+        try {
+          await workspaceApi(path + "/activity/" + encodeURIComponent(entry.id) + "/mark", "PATCH",
+            { marked: !entry.marked, mark_label: label.value.trim() });
+          await showActivity(workspaceCurrent);
+        } catch (error) { errorBox.textContent = error.message; }
+      };
+      row.append(mark);
+      node.append(row);
+    }
+    feed.append(node);
+  }
+}
+
+async function loadWorkspace(preferred) {
+  const archived = document.querySelector("#showArchived").checked;
+  const data = await workspaceApi(archived ? "?include_archived=1" : "");
   workspaceProjects = data.projects || [];
-  document.querySelector("#workspaceProjects").replaceChildren(...workspaceProjects.map(item =>
-    card(item.name, [item.repo, item.role].filter(Boolean).join(" · "))));
+  document.querySelector("#workspaceProjects").replaceChildren(...workspaceProjects.map(item => {
+    const extra = document.createElement("div");
+    extra.className = "row";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = copy("workspace.activity");
+    open.onclick = () => showActivity(item).catch(error => { errorBox.textContent = error.message; });
+    extra.append(open);
+    if (item.role === "admin") {
+      const archive = document.createElement("button");
+      archive.type = "button";
+      archive.textContent = copy(item.archived_at ? "workspace.unarchive" : "workspace.archive");
+      archive.onclick = async () => {
+        try {
+          await workspaceApi("/" + encodeURIComponent(item.id) + (item.archived_at ? "/unarchive" : "/archive"), "POST", {});
+          await loadWorkspace(item.id);
+        } catch (error) { errorBox.textContent = error.message; }
+      };
+      extra.append(archive);
+    }
+    return card(item.name, [item.repo, activityRole(item.role), item.archived_at && copy("workspace.archived")].filter(Boolean).join(" · "), extra);
+  }));
   const select = document.querySelector("#deleteWorkspace");
   const chosen = select.value;
   select.replaceChildren(new Option(copy("settings.select_workspace"), ""),
     ...workspaceProjects.map(item => new Option(item.name, item.id)));
   select.value = workspaceProjects.some(item => item.id === chosen) ? chosen : "";
+  const shareTarget = document.querySelector("#shareTarget");
+  const shareChosen = shareTarget.value;
+  const adminProjects = workspaceProjects.filter(item => item.role === "admin");
+  shareTarget.replaceChildren(...adminProjects.map(item => new Option(item.name, item.id)));
+  shareTarget.value = adminProjects.some(item => item.id === shareChosen) ? shareChosen : adminProjects[0]?.id ?? "";
   const members = [];
-  for (const project of workspaceProjects) {
-    if (project.role !== "admin") continue;
+  for (const project of adminProjects) {
     try {
       const shares = await workspaceApi("/" + encodeURIComponent(project.id) + "/shares");
-      for (const share of shares.shares || []) members.push(card(share.display_name || share.user_id, project.name + " · " + share.role));
+      for (const share of shares.shares || []) {
+        const extra = document.createElement("div");
+        extra.className = "row";
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = copy("settings.remove_member");
+        remove.onclick = async () => {
+          try {
+            await workspaceApi("/" + encodeURIComponent(project.id) + "/shares/" + encodeURIComponent(share.user_id), "DELETE");
+            await loadWorkspace();
+          } catch (error) { errorBox.textContent = error.message; }
+        };
+        extra.append(remove);
+        const role = ["collaborator", "editor"].includes(share.role) ? copy("workspace." + share.role)
+          : ["admin", "viewer"].includes(share.role) ? copy("setup.role." + share.role) : share.role;
+        members.push(card(share.display_name || share.user_id, project.name + " · " + role, extra));
+      }
     } catch { /* Skip projects the account cannot list. */ }
   }
   document.querySelector("#memberList").replaceChildren(...(members.length ? members : [card(copy("settings.no_members"), "")]));
+  const selected = preferred || new URLSearchParams(location.search).get("project") || workspaceCurrent?.id;
+  await showActivity(workspaceProjects.find(item => item.id === selected) ?? workspaceProjects.at(0));
 }
+
+document.querySelector("#showArchived").onchange = () => loadWorkspace().catch(error => { errorBox.textContent = error.message; });
+document.querySelector("#markedActivity").onchange = () => showActivity(workspaceCurrent).catch(error => { errorBox.textContent = error.message; });
+document.querySelector("#postActivity").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  if (!workspaceCurrent) return;
+  try {
+    await workspaceApi("/" + encodeURIComponent(workspaceCurrent.id) + "/activity", "POST", { message: form.message.value });
+    form.reset();
+    await showActivity(workspaceCurrent);
+  } catch (error) { errorBox.textContent = error.message; }
+};
 
 document.querySelector("#createWorkspace").onsubmit = async event => {
   event.preventDefault();
   const form = event.target;
   try {
-    await workspaceApi("", "POST", { name: form.name.value, repo: form.repo.value || undefined });
+    const created = await workspaceApi("", "POST", { name: form.name.value, repo: form.repo.value || undefined });
     form.reset();
+    await loadWorkspace(created.project?.id);
+  } catch (error) { errorBox.textContent = error.message; }
+};
+
+document.querySelector("#shareProject").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  const recipient = form.recipient.value.trim();
+  try {
+    await workspaceApi("/" + encodeURIComponent(form.project.value) + "/shares", "POST",
+      { [recipient.includes("@") ? "email" : "user_id"]: recipient, role: form.role.value });
+    form.recipient.value = "";
     await loadWorkspace();
+  } catch (error) { errorBox.textContent = error.message; }
+};
+
+async function setupApi(path, body, method = body ? "POST" : "GET") {
+  const response = await fetch("/api/" + path, {
+    method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Error(data.error || copy("coding.error.unavailable"));
+  return data;
+}
+
+async function loadSetup() {
+  const me = await setupApi("auth/me");
+  const admin = ["owner", "admin"].includes(me.user?.role);
+  document.querySelector("#setupAdmin").hidden = !admin;
+  document.querySelector("#inviteMember").hidden = me.sso_enabled === true;
+  if (admin) {
+    try {
+      const status = await setupApi("email/status");
+      document.querySelector("#delivery").textContent = status.configured ?
+        copy(status.tested ? "setup.accepted" : "setup.testPending") : copy("setup.outbox");
+    } catch { /* Email status stays empty when Core is unavailable. */ }
+  }
+  const prefs = await setupApi("notifications/email/preferences");
+  const form = document.querySelector("#preferences");
+  for (const box of form.querySelectorAll("input")) box.checked = !!prefs[box.name];
+  form.hidden = false;
+}
+
+document.querySelector("#testEmail").onclick = async () => {
+  try {
+    const status = await setupApi("email/test", {});
+    document.querySelector("#delivery").textContent = copy(status.tested ? "setup.testSent" : "setup.localTest");
+  } catch (error) { errorBox.textContent = error.message; }
+};
+document.querySelector("#inviteMember").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  try {
+    await setupApi("invites", { email: form.email.value });
+    form.reset();
+  } catch (error) { errorBox.textContent = error.message; }
+};
+document.querySelector("#preferences").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  const data = {};
+  for (const box of form.querySelectorAll("input")) data[box.name] = box.checked;
+  try {
+    await setupApi("notifications/email/preferences", data, "PUT");
+    form.querySelector(".form-status").textContent = copy("setup.saved");
   } catch (error) { errorBox.textContent = error.message; }
 };
 
@@ -417,6 +523,7 @@ if (location.protocol !== "file:") {
   fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
   loadCoding().catch(error => { errorBox.textContent = error.message; });
   loadWorkspace().catch(() => {});
-  loadSendMode().catch(() => {});
+  loadSetup().catch(() => {});
+  linkCore().catch(() => {});
   import("./help.mjs");
 }

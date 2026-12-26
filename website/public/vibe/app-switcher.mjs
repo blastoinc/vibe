@@ -23,6 +23,8 @@ export function defaultApps(hostname = location.hostname, origin = location.orig
   return shared().getDefaultApps({ hostname }).map(app => app.id === "vibe" && !hosted ? { ...app, web_url: origin } : app);
 }
 
+export { defaultCoreHome } from "./core-home.mjs";
+
 // The apps from the server, with missing names and addresses filled in, or every app when there are none.
 export function resolveApps(entitled, hostname, origin) {
   const defaults = defaultApps(hostname, origin);

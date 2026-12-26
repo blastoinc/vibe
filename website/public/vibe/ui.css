@@ -83,11 +83,8 @@
   --blasto-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
 }
 
-/* The focused UI. data-vibe-minimal on <html> hides everything marked data-extra without removing it.
-   Set localStorage "vibe.full_ui" to "1" to show it all, or drop data-extra from one element to bring it back. */
-[data-vibe-minimal] [data-extra],
-[data-vibe-minimal] :is(#help-entry, #trust-entry),
-:root:not([data-vibe-minimal]) [data-minimal] { display: none !important }
+/* Help and Trust open from Settings. */
+:is(#help-entry, #trust-entry) { display: none !important }
 /* Links that only the mobile menu needs, because the page shows them elsewhere on wide screens. */
 header [data-menu-only] { display: none }
 

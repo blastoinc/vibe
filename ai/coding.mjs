@@ -652,6 +652,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       body = await request.json().catch(() => null);
       const tasks = Array.isArray(body?.tasks) ? body.tasks : [];
       if (!holds("codingBody", { path, record: object(body), names: Object.keys(body ?? {}), allowed: route.fields, scope: body?.scope,
+        strategy: typeof body?.strategy === "string" ? body.strategy : "",
         reserved: [...tasks, body?.task].some(task => object(task) && reserved.some(key => Object.hasOwn(task, key))) })) {
         throw new CodingError("invalid_request");
       }
