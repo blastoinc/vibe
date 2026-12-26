@@ -1,0 +1,89 @@
+From 49ea2fe1e6292e288f91078c7278730d04b91ef9 Mon Sep 17 00:00:00 2001
+From: Codex <codex@localhost>
+Date: Sat, 26 Dec 2026 04:22:35 -0500
+Subject: [PATCH] Distinguish slow Cloudflare invocations by trigger type
+
+Map successful non-HTTP traces to fixed messages before Blasto groups them. Preserve the existing fallback for unknown triggers and keep payloads private. Reproduce cf_850165000020707 and cover grouping and redaction.
+---
+ cloudflare/telemetry-tail/src/index.ts          | 17 ++++++++++++++++-
+ .../telemetry-tail/test/telemetry.test.mjs      | 15 +++++++++++++++
+ spec/telemetry-tail.blastospec                  |  2 +-
+ 3 files changed, 32 insertions(+), 2 deletions(-)
+
+diff --git a/cloudflare/telemetry-tail/src/index.ts b/cloudflare/telemetry-tail/src/index.ts
+index 678c311..d2abe49 100644
+--- a/cloudflare/telemetry-tail/src/index.ts
++++ b/cloudflare/telemetry-tail/src/index.ts
+@@ -1,6 +1,19 @@
+ import { invoke, isBlastoRuntimeError } from "./blasto-runtime"
+ import { deliver, field, forward, policy, poll, type Env, type Sample } from "./poller"
+ 
++// Map Cloudflare event shapes to fixed labels. Never copy trigger payloads.
++function triggerMessage(event: TraceItem["event"]): string {
++  if (!event) return ""
++  if ("cron" in event) return "Scheduled invocation"
++  if ("scheduledTime" in event) return "Alarm invocation"
++  if ("queue" in event) return "Queue invocation"
++  if ("rpcMethod" in event) return "RPC invocation"
++  if ("getWebSocketEvent" in event) return "WebSocket invocation"
++  if ("mailFrom" in event) return "Email invocation"
++  if ("consumedEvents" in event) return "Tail invocation"
++  return ""
++}
++
+ function trace(item: TraceItem): Sample {
+   const event = item.event
+   const error = item.exceptions?.[0]
+@@ -19,7 +32,9 @@ function trace(item: TraceItem): Sample {
+     errors: item.exceptions?.length ?? 0, requests: 1,
+     timestamp: new Date(item.eventTimestamp ?? Date.now()).toISOString(),
+     path: field(path, 256),
+-    name: field(error?.name, 64), message: field(error?.message, 256), logs: field(logs, 512),
++    name: field(error?.name, 64),
++    message: field(error || item.outcome !== "ok" ? error?.message : triggerMessage(event), 256),
++    logs: field(logs, 512),
+   }
+ }
+ 
+diff --git a/cloudflare/telemetry-tail/test/telemetry.test.mjs b/cloudflare/telemetry-tail/test/telemetry.test.mjs
+index a38cb36..0617eb3 100644
+--- a/cloudflare/telemetry-tail/test/telemetry.test.mjs
++++ b/cloudflare/telemetry-tail/test/telemetry.test.mjs
+@@ -142,6 +142,21 @@ test("classifies exceptions, 5xx and slow wall or CPU time, including non-HTTP t
+   assert.deepEqual(calls.slice(1).map(c => [c.body.signal, c.body.count]), [["error", 2], ["invariant", 1]])
+ })
+ 
++test("separates slow triggers without forwarding event details", async () => {
++  const slow = event => trace(0, { event, scriptName: "blastoinc-dev-core", wallTime: 3701, cpuTime: 443 })
++  const scheduled = slow({ cron: "private-schedule", scheduledTime: now })
++  await tail([scheduled, scheduled, slow({ queue: "private-queue", batchSize: 1 }),
++    slow({ scheduledTime: new Date(now) }), slow(null)])
++  const events = calls[0].body.events
++  assert.deepEqual(events.map(e => [e.message, e.occurrences]), [
++    ["Scheduled invocation", 2], ["Queue invocation", 1], ["Alarm invocation", 1], ["slow_wall 0", 1],
++  ])
++  assert.equal(new Set(events.map(e => e.attributes.fingerprint)).size, 4)
++  assert.equal(events[3].attributes.fingerprint, "cf_850165000020707")
++  assert.ok(events.every(e => e.route === "" && e.status_code === 0 && e.attributes.kind === "slow_wall"))
++  assert.doesNotMatch(JSON.stringify(calls), /private-/)
++})
++
+ test("drops healthy, unnamed, recursive and out-of-scan traces without making requests", async () => {
+   const loop = url => trace(0, { event: { request: { url }, response: { status: 502 } } })
+   await tail([trace(200), trace(500, { scriptName: null }), trace(500, { scriptName: "blasto-cf-telemetry-tail" }),
+diff --git a/spec/telemetry-tail.blastospec b/spec/telemetry-tail.blastospec
+index 1917108..76afa5d 100644
+--- a/spec/telemetry-tail.blastospec
++++ b/spec/telemetry-tail.blastospec
+@@ -9,7 +9,7 @@
+     "other": "Return 404 NOT_FOUND for every other path or method."
+   },
+   "sources": {
+-    "cf_tail": "Read up to 128 producer TraceItems per invocation. Map scriptName, outcome, response status, wallTime and cpuTime in milliseconds, event timestamp, exception count, first exception name and message, and up to four log entries. A trace represents one request. Ignore this consumer and requests to both delivery paths.",
++    "cf_tail": "Read up to 128 producer TraceItems per invocation. Map scriptName, outcome, response status, wallTime and cpuTime in milliseconds, event timestamp, exception count, first exception name and message, and up to four log entries. For successful traces without exceptions, map recognized non-HTTP triggers to fixed invocation messages (scheduled, alarm, queue, RPC, WebSocket, email or tail) so fingerprints distinguish trigger types. Never include trigger payloads. A trace represents one request. Ignore this consumer and requests to both delivery paths.",
+     "cf_analytics": "Every five minutes query workersInvocationsAdaptive at https://api.cloudflare.com/client/v4/graphql with the CLOUDFLARE_ANALYTICS_TOKEN bearer. Filter CLOUDFLARE_ACCOUNT_ID by the configured script names and the five minutes preceding scheduledTime, inclusive start and exclusive end. Group by scriptName, status and httpResponseStatus. For up to 128 groups, retain request and error sums and floor P99 wall and CPU microseconds to milliseconds. Ignore unlisted scripts and this consumer. Reject partial results with GraphQL errors."
+   },
+   "policy": {
+-- 
+2.47.3
+
