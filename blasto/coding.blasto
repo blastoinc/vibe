@@ -251,6 +251,31 @@ export function detailFailure(input: string): string {
     return is(m, "/status", "404") ? "missing" : "retry";
 }
 
+/// Fields that can change without any work on the job. Only job details carry attachments, a routing change
+/// only picks another model and a heartbeat only moves the lease.
+export function quietFields(): string { return "attachments resolved lease_expires_at"; }
+
+/// Whether the changed fields of a saved record count as activity. A list too large to inspect does.
+export function recordActivity(m: Map<string,string>): boolean {
+    if (!isList(m, "/changed")) { return true; }
+    for (let i: i64 = 0; i < units(m, "/changed"); i++) {
+        if (!choice(m, item("/changed", i), quietFields())) { return true; }
+    }
+    return false;
+}
+
+/// Which time each date of a saved record takes: now, or a date its ledger entry already has.
+/// Entries from before activity was dated only have the time of their import.
+export function recordDates(input: string): string {
+    const m = parsed(input);
+    const created = yes(m, "/known") ? "created_at" : "now";
+    let updated = "now";
+    if (yes(m, "/known") && yes(m, "/saved") && !recordActivity(m)) {
+        updated = yes(m, "/dated") ? "updated_at" : "imported_at";
+    }
+    return `{"created_at":"${created}","updated_at":"${updated}"}`;
+}
+
 /// A stated provider or model. Core writes default when a provider picks its own model.
 export function named(value: string): string {
     const name = value.trim();

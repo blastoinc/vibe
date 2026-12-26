@@ -16,7 +16,7 @@ import {
 } from "./workspaces.blasto";
 import {
     scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
-    codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, jobPick, sharedPick, coreRoute, codingAccount, githubRepoCreate, JobFact,
+    codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, recordDates, jobPick, sharedPick, coreRoute, codingAccount, githubRepoCreate, JobFact,
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts,
 } from "./coding.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
@@ -119,6 +119,7 @@ function main(op: string, input: string): void {
     if (op === "codingFailure") console.log(codingFailure(input));
     if (op === "codingPolicy") console.log(codingPolicy());
     if (op === "detailFailure") console.log(detailFailure(input));
+    if (op === "recordDates") console.log(recordDates(input));
     if (op === "jobPick") console.log(jobPick(input));
     if (op === "sharedPick") console.log(sharedPick(input));
     if (op === "coreRoute") console.log(coreRoute(input));
@@ -506,6 +507,15 @@ test(codingFailure(`{"/status":"s3:403","/error":"s9:Forbidden"}`) === "forbidde
 test(detailFailure(sample("code=safety_blocked")) === "blocked");
 test(detailFailure(`{"/status":"s3:404","/code":"s9:not_found"}`) === "missing");
 test(detailFailure(sample("code=core_unavailable")) === "retry");
+test(recordDates("{}") === `{"created_at":"now","updated_at":"now"}`);
+test(recordDates(sample("known=false|saved=false|dated=false|changed=[0]")) === `{"created_at":"now","updated_at":"now"}`);
+test(recordDates(sample("known=true|saved=true|dated=true|changed=[1]|changed/0=status")) === `{"created_at":"created_at","updated_at":"now"}`);
+test(recordDates(sample("known=true|saved=true|dated=true|changed=[3]|changed/0=attachments|changed/1=resolved|changed/2=lease_expires_at")) === `{"created_at":"created_at","updated_at":"updated_at"}`);
+test(recordDates(sample("known=true|saved=true|dated=true|changed=[2]|changed/0=resolved|changed/1=status")) === `{"created_at":"created_at","updated_at":"now"}`);
+test(recordDates(sample("known=true|saved=true|dated=true|changed=[0]")) === `{"created_at":"created_at","updated_at":"updated_at"}`);
+test(recordDates(sample("known=true|saved=true|dated=false|changed=[1]|changed/0=resolved")) === `{"created_at":"created_at","updated_at":"imported_at"}`);
+test(recordDates(sample("known=true|saved=false|dated=true|changed=[0]")) === `{"created_at":"created_at","updated_at":"now"}`);
+test(recordDates(`{"/known":"t","/saved":"t","/dated":"t","/changed":"A"}`) === `{"created_at":"created_at","updated_at":"now"}`);
 test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|providers=[2]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=true|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol")) === `{"ok":true,"provider":"claude","model":""}`);
 test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|levels/0/provider=auto|levels/0/model=auto|providers=[2]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=true|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol")) === `{"ok":true,"provider":"claude","model":""}`);
 test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|providers=[2]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=false|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol|smart=off")) === `{"ok":true,"provider":"codex","model":"gpt-6.2-sol"}`);

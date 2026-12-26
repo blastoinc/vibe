@@ -44,8 +44,9 @@ export function fileDocument(file) {
 const canonical = value => JSON.stringify(value, (key, item) => key === "lease_expires_at" ? undefined :
   object(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : 1)) : item);
 
-// Only job details carry attachments, and a routing change is not work on the job.
-const activity = ({ attachments, resolved, ...job }) => canonical(job);
+// The names of the fields that differ. blasto/coding.blasto decides which of them count as activity.
+const changedFields = (before, after) => [...new Set([...Object.keys(before), ...Object.keys(after)])]
+  .filter(name => canonical(before[name]) !== canonical(after[name]));
 
 function split({ events, patch, report, tasks, ...summary }) {
   return { summary, detail: { events, patch, report, tasks } };
@@ -117,10 +118,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
           ledger[key] = present;
         } else {
           counts[entry ? "updated" : "imported"]++;
-          const same = entry && records[key] && activity(records[key]) === activity(data);
+          const from = verdict("recordDates", { known: !!entry, saved: !!records[key], dated: !!entry?.updated_at,
+            changed: changedFields(records[key] ?? {}, data) });
+          const dates = { ...entry, now: time() };
           records[key] = data;
-          ledger[key] = { source: "core", source_version, imported_at: time(), created_at: entry ? entry.created_at : time(),
-            updated_at: same ? entry.updated_at ?? entry.imported_at : time(),
+          ledger[key] = { source: "core", source_version, imported_at: dates.now,
+            created_at: dates[from.created_at], updated_at: dates[from.updated_at],
             source_updated_at: data.updated_at ?? data.review?.updated_at ?? data.created_at ?? null };
         }
         changed = true;
