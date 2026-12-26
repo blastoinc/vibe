@@ -1,0 +1,64 @@
+// Project approved memories into a prompt. Only normalized words, counts and
+// flags enter the rules. The host keeps the original text and assembles lines.
+import { parsed, text, yes, given, item, units, amount, is } from "./facts.blasto";
+import { contextTopic } from "./system_context.blasto";
+
+export interface PromptRow {
+    index: i64;
+    scope: string;
+    rank: float;
+    key: string;
+    suppress: string;
+    label: string;
+}
+
+/// Suppression keys work across batches. A required company rule blocks its
+/// personal topic. A personal rule blocks only optional company conventions.
+export function contextPromptRows(input: string): string {
+    const m = parsed(input);
+    const rows: PromptRow[] = [];
+    for (let i: i64 = 0; i < units(m, "/rows"); i++) {
+        const base = item("/rows", i);
+        if (!yes(m, base + "/active") || (given(m, base + "/status") && !is(m, base + "/status", "approved"))) { continue; }
+        const company = is(m, base + "/scope", "global");
+        const required = company && yes(m, base + "/required");
+        const category = text(m, base + "/category");
+        const topic = contextTopic(category, text(m, base + "/words"));
+        const scope = company ? "global" : "user";
+        const optional = company && !required && category === "convention";
+        const key = topic !== "" && (!company || optional) ? scope + ":" + topic : "";
+        const suppress = topic !== "" && (!company || required) ? (company ? "user:" : "global:") + topic : "";
+        const standing = category === "convention" || yes(m, base + "/standing");
+        const matches = amount(m, base + "/matches", 0.0);
+        const rank = (yes(m, base + "/pinned") ? 100.0 : 0.0) + (standing ? 4.0 : 0.0)
+            + (matches < 10.0 ? matches * 2.0 : 20.0) + amount(m, base + "/confidence", 0.0);
+        rows.push({ index: i, scope: scope, rank: rank, key: key, suppress: suppress,
+            label: required ? category + ", required" : category });
+    }
+    return JSON.stringify(rows);
+}
+
+/// Select whole lines in rank order. First reserve 40/60 of the available
+/// tokens. A second pass spends both tiers' unused tokens on remaining lines.
+export function contextPromptBudget(input: string): string {
+    const m = parsed(input);
+    const room = amount(m, "/budget", 6000.0) - amount(m, "/header", 0.0);
+    const share = Math.floor(room * 0.4);
+    let company = amount(m, "/globalLeft", share);
+    let personal = amount(m, "/userLeft", room - share);
+    if (yes(m, "/spill")) { company = company + personal; personal = 0.0; }
+    const chosen: i64[] = [];
+    for (let i: i64 = 0; i < units(m, "/rows"); i++) {
+        const base = item("/rows", i);
+        const cost = amount(m, base + "/cost", 0.0);
+        if (yes(m, "/spill") || is(m, base + "/scope", "global")) {
+            if (cost > company) { continue; }
+            company = company - cost;
+        } else {
+            if (cost > personal) { continue; }
+            personal = personal - cost;
+        }
+        chosen.push(i);
+    }
+    return `{"globalLeft":${company},"userLeft":${personal},"chosen":${JSON.stringify(chosen)}}`;
+}

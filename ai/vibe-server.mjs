@@ -298,7 +298,8 @@ export function createVibeHandler(file, options = {}) {
   function ideasFor(user) {
     const key = user || "default";
     if (!ideaUsers.has(key)) {
-      const store = new SystemContextStore();
+      // A member of an empty company, so nobody here can set the addresses that memory syncs with.
+      const store = new SystemContextStore({ actor: { sub: key, role: "member" } });
       ideaUsers.set(key, { store, generator: new IdeaGenerator(store), worksheets: new Map() });
     }
     return ideaUsers.get(key);
@@ -357,7 +358,7 @@ export function createVibeHandler(file, options = {}) {
       const area = plain("ideaArea", url.pathname);
       if (area && area !== "capabilities") {
         const ideas = ideasFor(request.headers["x-blasto-user-id"]);
-        const result = area === "context/system" ? handleSystemContext(ideas.store, request.method, url, body)
+        const result = area === "context/system" ? await handleSystemContext(ideas.store, request.method, url, body)
           : area === "idea-generator/sessions" ? handleIdeaGenerator(ideas.generator, request.method, url, body)
           : handleWorksheets(ideas.worksheets, ideas.generator, ideas.store, request.method, url, body,
             resolveLanguage({ acceptLanguage: request.headers["accept-language"] }));

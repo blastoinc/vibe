@@ -828,6 +828,13 @@ test("Idea Generator and Planning Worksheet stay reachable from Coding", () => {
   assert.equal(preview.es["coding.title"], "Programación");
 });
 
+test("the image build can read every module and Idea Generator file that it needs", () => {
+  const allowed = new Set(read("../../../.dockerignore").split("\n"));
+  const modules = read("../../../Dockerfile").match(/\b(?:ai|blasto)\/[\w-]+\.mjs/g);
+  const pages = read("../../../ai/vibe-server.mjs").match(/\/vibe\/(?:idea-|interview|worksheet)[\w.-]+/g).map(path => "website/public" + path);
+  for (const path of [...modules, ...pages]) assert.ok(allowed.has("!" + path), path);
+});
+
 test("Vibe pages, styles and copy contain no long dashes", () => {
   for (const file of [...readdirSync(web).filter(file => /\.(html|css|m?js)$/.test(file) && !/^(blasto-ui|theme-head)\./.test(file)), "locales/en.json", "locales/es.json"])
     assert.doesNotMatch(read(file), /\u2014|&mdash;|\\u2014/i, file);

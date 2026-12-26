@@ -1,10 +1,91 @@
 // Learned system context: valid entries, merge order between services, peers and routes.
-import { parsed, given, yes, text, units, amount, is, isText, isFlag, isWhole, isNumber, isNull, choice, filled, madeOf, digits, part, partCount, hasAny, quoted } from "./facts.blasto";
+import { parsed, given, yes, text, units, amount, is, isText, isFlag, isWhole, isNull, choice, filled, madeOf, digits, part, hasAny, quoted } from "./facts.blasto";
 
 /// Text such as 2026-12-22T10:00:00Z. The host reports whether it names a real time.
 export function utcShape(value: string): boolean {
     if (value.chars() < 12 || !value.endsWith("Z") || value.charAt(4) !== "-" || value.charAt(7) !== "-" || value.charAt(10) !== "T") { return false; }
     return madeOf(value.slice(0, 4) + value.slice(5, 7) + value.slice(8, 10), digits());
+}
+
+export function contextPolicy(): string {
+    return `{"capabilities":["system_context","sync","auto_learn","context_global","memory_clear","memory_export","memory_import","clear_epoch"],"peers":["core","vibe","bots","pulse","command_center"],"errors":{"unauthorized":401,"forbidden":403,"not_found":404,"invalid_request":400,"confirmation_required":400,"secret_detected":400,"user_required":400,"sync_failed":502}}`;
+}
+
+export function contextSources(): string {
+    return "core vibe bots vibe-mobile bots-mobile vibe-app bots-app pulse command-center pulse-mobile pulse-app command-center-mobile command-center-app core-desktop vibe-desktop bots-desktop pulse-desktop command-center-desktop";
+}
+
+/// Local mode is explicit. Otherwise the role comes from ssoAccess.
+export function globalContextAdmin(input: string): boolean {
+    const m = parsed(input);
+    return choice(m, "/role", "owner admin") || (isFlag(m, "/sso") && !yes(m, "/sso") && !given(m, "/role"));
+}
+
+/// Legacy snapshots are personal. An explicit global array, epoch or tagged row requires global authority.
+export function contextSyncScope(m: Map<string,string>): string {
+    if (given(m, "/scope") && !choice(m, "/scope", "user global all")) { return ""; }
+    if (!yes(m, "/company") && !choice(m, "/scope", "global all")) { return "user"; }
+    return yes(m, "/personal") || is(m, "/scope", "all") ? "all" : "global";
+}
+
+/// Only a verified peer may select the receiver's personal store. A snapshot never triggers another push.
+export function contextSyncPlan(input: string): string {
+    const m = parsed(input);
+    const scope = contextSyncScope(m);
+    const peer = yes(m, "/peer");
+    const target = !peer ? "session" : scope === "global" ? "none" : yes(m, "/hasRef") ? "subject" : "owner";
+    const push = !peer && !yes(m, "/remote") && !yes(m, "/snapshot");
+    return `{"scope":"${scope}","target":"${target}","push":${push}}`;
+}
+
+/// Decide which data may leave the server. Unauthenticated legacy exchange is owner-only.
+export function contextOutbound(input: string): string {
+    const m = parsed(input);
+    const authenticated = yes(m, "/token");
+    const safe = !authenticated || yes(m, "/https") || yes(m, "/loopback");
+    const user = safe && !is(m, "/scope", "global") && (authenticated || yes(m, "/owner"));
+    const company = safe && !is(m, "/scope", "user") && authenticated && yes(m, "/admin");
+    return `{"personal":${user},"company":${company},"unsupported":${!is(m, "/scope", "user") && !company}}`;
+}
+
+/// A peer may know only the legacy personal contract. Never import a different subject or organization.
+export function contextPeerReply(input: string): string {
+    const m = parsed(input);
+    const user = yes(m, "/personal");
+    const company = yes(m, "/company") && yes(m, "/supports") && !yes(m, "/unsupported");
+    if (!yes(m, "/ok") || (user && (!yes(m, "/rows") || yes(m, "/wrongUser"))) ||
+        (company && !yes(m, "/sameOrg"))) { return "failed"; }
+    return company ? "global" : "legacy";
+}
+
+/// Only verified identities, token matches and field presence cross the bridge here.
+export function contextRequest(input: string): string {
+    const m = parsed(input);
+    const read = choice(m, "/action", "list export");
+    const peer = yes(m, "/peer");
+    const sync = is(m, "/action", "sync");
+    if (yes(m, "/badToken") || (!peer && !yes(m, "/signedIn"))) { return "unauthorized"; }
+    if (peer && !sync) { return "forbidden"; }
+    if (!choice(m, "/scope", read || sync ? "user global all" : "user global")) { return "invalid_request"; }
+    const company = !is(m, "/scope", "user") || yes(m, "/shared");
+    if (!read && company && !yes(m, "/admin") && !peer) { return "forbidden"; }
+    const remote = yes(m, "/untrusted") || (!yes(m, "/sso") && choice(m, "/source_service", "core vibe bots pulse command-center"));
+    if (sync && company && (yes(m, "/wrongOrg") || (peer ? !yes(m, "/sameOrg") : remote))) { return "forbidden"; }
+    if (peer && yes(m, "/personal") && !yes(m, "/hasRef") && !yes(m, "/ownerPeer")) { return "user_required"; }
+    if (is(m, "/action", "clear") && !is(m, "/confirm", "CLEAR")) { return "confirmation_required"; }
+    if (given(m, "/source_service") && !choice(m, "/source_service", contextSources())) { return "invalid_request"; }
+    if (given(m, "/format") && !choice(m, "/format", "json markdown")) { return "invalid_request"; }
+    if (given(m, "/pinned") && !isFlag(m, "/pinned") && !(read && choice(m, "/pinned", "true false"))) { return "invalid_request"; }
+    for (const key of ["/auto_learn", "/global_auto_learn", "/disable_auto_learn", "/required", "/active", "/explicit"]) {
+        if (given(m, key) && !isFlag(m, key)) { return "invalid_request"; }
+    }
+    if (yes(m, "/secret") && company) { return "secret_detected"; }
+    if (given(m, "/status") && !choice(m, "/status", company ? "approved suggested" : "approved")) { return "invalid_request"; }
+    for (const key of ["/clear_epoch", "/revision", "/global_revision"]) {
+        if (given(m, key) && (!isWhole(m, key) || amount(m, key, -1.0) < 0.0)) { return "invalid_request"; }
+    }
+    if (yes(m, "/invalid") || (yes(m, "/required") && !company)) { return "invalid_request"; }
+    return "";
 }
 
 /// The first problem of a context entry, or nothing.
@@ -13,45 +94,128 @@ export function contextEntry(input: string): string {
     if (!filled(m, "/id")) { return "Provide a non-empty id."; }
     if (!filled(m, "/content")) { return "Provide a non-empty content."; }
     if (!choice(m, "/category", "background interest preference convention project_learning goal")) { return "Unknown context category."; }
-    if (!choice(m, "/source_service", "core vibe bots vibe-mobile bots-mobile vibe-app bots-app") || !isText(m, "/source_ref")) { return "Invalid source."; }
+    if (!choice(m, "/source_service", contextSources()) || !isText(m, "/source_ref")) { return "Invalid source."; }
     const confidence = amount(m, "/confidence", -1.0);
     if (!(confidence >= 0.0 && confidence <= 1.0)) { return "Confidence must be between 0 and 1."; }
     if (!isFlag(m, "/pinned") || !isFlag(m, "/active")) { return "Use boolean flags."; }
     if (!isWhole(m, "/version") || amount(m, "/version", 0.0) < 1.0) { return "Invalid entry version."; }
+    if (given(m, "/scope") && !choice(m, "/scope", "user global")) { return "Invalid scope."; }
+    if (given(m, "/expected") && !is(m, "/scope", text(m, "/expected"))) { return "Invalid scope."; }
+    if (given(m, "/required") && !isFlag(m, "/required")) { return "Invalid required flag."; }
+    if (given(m, "/status") && !choice(m, "/status", "approved suggested")) { return "Invalid status."; }
+    if (!is(m, "/scope", "global") && (yes(m, "/required") || is(m, "/status", "suggested"))) { return "Company entry required."; }
+    if (given(m, "/clear_epoch") && (!isWhole(m, "/clear_epoch") || amount(m, "/clear_epoch", -1.0) < 0.0)) { return "Invalid clear epoch."; }
+    if (is(m, "/scope", "global") && yes(m, "/secret")) { return "secret_detected"; }
     return utcShape(text(m, "/updated_at")) && yes(m, "/dated") ? "" : "Use a UTC timestamp.";
 }
 
-/// Version orders edits. At equal clocks a forget wins, then a pin.
+/// Epochs are independent. At the same epoch retain the later cutoff.
+export function contextEpoch(input: string): string {
+    const m = parsed(input);
+    const epoch = amount(m, "/epoch", -1.0);
+    if (!isWhole(m, "/epoch") || epoch < 0.0) { return "invalid_request"; }
+    if (epoch > 0.0 && (!utcShape(text(m, "/at")) || !yes(m, "/dated"))) { return "invalid_request"; }
+    if (epoch === 0.0 && given(m, "/at") && !isNull(m, "/at") && !is(m, "/at", "")) { return "invalid_request"; }
+    const old = amount(m, "/old", 0.0);
+    if (epoch > old || (epoch === old && amount(m, "/time", 0.0) > amount(m, "/oldTime", 0.0))) { return "adopt"; }
+    return "keep";
+}
+
+export function contextLive(m: Map<string,string>, base: string): boolean {
+    return yes(m, base + "/active") && (amount(m, base + "/clear_epoch", 0.0) >= amount(m, "/clear_epoch", 0.0) ||
+        amount(m, base + "/time", 0.0) > amount(m, "/cleared_time", 0.0));
+}
+
+/// Normalize even a previously unseen copy before storing it.
+export function contextFlags(input: string): string {
+    const m = parsed(input);
+    const active = contextLive(m, "/new");
+    return `{"active":${active},"pinned":${active && yes(m, "/new/pinned")}}`;
+}
+
+/// Compare only within a tier. At equal versions a tombstone beats every live copy, regardless of clock.
 export function contextNewer(input: string): boolean {
     const m = parsed(input);
-    for (const key of ["version", "time"]) {
-        const incoming = amount(m, "/new/" + key, 0.0);
-        const saved = amount(m, "/old/" + key, 0.0);
-        if (incoming !== saved) { return incoming > saved; }
-    }
-    if (yes(m, "/new/active") !== yes(m, "/old/active")) { return yes(m, "/old/active"); }
-    return yes(m, "/new/pinned") && !yes(m, "/old/pinned");
+    const nextScope = given(m, "/new/scope") ? text(m, "/new/scope") : "user";
+    const oldScope = given(m, "/old/scope") ? text(m, "/old/scope") : "user";
+    if (nextScope !== oldScope) { return false; }
+    const incoming = amount(m, "/new/version", 0.0);
+    const saved = amount(m, "/old/version", 0.0);
+    if (incoming !== saved) { return incoming > saved; }
+    const live = contextLive(m, "/new");
+    if (live !== contextLive(m, "/old")) { return !live; }
+    const time = amount(m, "/new/time", 0.0);
+    const previous = amount(m, "/old/time", 0.0);
+    if (time !== previous) { return time > previous; }
+    return live && yes(m, "/new/pinned") && !yes(m, "/old/pinned");
+}
+
+/// Build local edits in the current epoch. Automatic learning cannot restore or replace approved company rules.
+export function contextEdit(input: string): string {
+    const m = parsed(input);
+    const learn = is(m, "/action", "learn");
+    const company = is(m, "/scope", "global");
+    const auto = learn && (yes(m, "/suggested") || (given(m, "/explicit") ? !yes(m, "/explicit") : !company));
+    const approve = is(m, "/action", "approve");
+    const suggested = is(m, "/old/status", "suggested");
+    const live = yes(m, "/old/active");
+    if (auto && (!yes(m, "/enabled") || yes(m, "/forgotten") || (given(m, "/old") && (!live || (company && !suggested))))) { return `{"skip":true}`; }
+    if ((approve && (!live || !suggested)) || (is(m, "/action", "clear") && !live)) { return `{"skip":true}`; }
+    const active = !choice(m, "/action", "forget clear") && (given(m, "/active") ? yes(m, "/active") : learn || live);
+    const pin = yes(m, "/old/pinned");
+    const pinned = given(m, "/pinned") ? yes(m, "/pinned") || (auto && pin) : is(m, "/action", "pin") || pin;
+    const pending = company && (auto || (!learn && !approve && suggested));
+    const version = i64(amount(m, "/old/version", 0.0)) + 1;
+    return `{"version":${version},"active":${active},"pinned":${active && pinned},"status":"${pending ? "suggested" : "approved"}"}`;
+}
+
+export function contextVisible(input: string): boolean {
+    const m = parsed(input);
+    if (!yes(m, "/active") && !yes(m, "/inactive")) { return false; }
+    if (is(m, "/status", "suggested") && !(yes(m, "/admin") && yes(m, "/suggested"))) { return false; }
+    if (given(m, "/pin") && yes(m, "/pinned") !== (yes(m, "/pin") || is(m, "/pin", "true"))) { return false; }
+    return yes(m, "/matches");
 }
 
 /// An HTTP or HTTPS peer without a query, fragment or credentials. Empty text removes the peer.
 export function contextPeer(input: string): boolean {
     const m = parsed(input);
+    if (yes(m, "/credentials") || yes(m, "/suffix") || yes(m, "/invalidToken")) { return false; }
     if (is(m, "/value", "")) { return true; }
     const value = text(m, "/value").toLowerCase();
-    return yes(m, "/parses") && (value.startsWith("http://") || value.startsWith("https://")) && !hasAny(value, "?#") && !yes(m, "/credentials");
+    return yes(m, "/parses") && (value.startsWith("http://") || value.startsWith("https://")) && !hasAny(value, "?#");
+}
+
+/// One rule applied to many rows in a single run of the program. The first item names the rule.
+/// Each other item is the evidence of one row. Answers keep the order of the rows.
+export function contextEach(input: string): string {
+    const rows: string[] = JSON.parse(input);
+    const answers: string[] = [];
+    const rule = rows[0] ?? "";
+    for (let i: u32 = 1; i < rows.length; i++) {
+        const row = rows[i] ?? "{}";
+        answers.push(rule === "contextVisible" ? `${contextVisible(row)}` : "");
+    }
+    return JSON.stringify(answers);
 }
 
 export function routeStep(kind: string, id: string): string { return `{"kind":"${kind}","id":${quoted(id)}}`; }
 
+/// The path stays encoded, so an encoded slash never adds a segment. The host decodes only the segment that can name an entry.
 export function systemContextRoute(input: string): string {
     const m = parsed(input);
     const path = text(m, "/path").stripPrefix("/api/context/system");
     const known = match (text(m, "/method") + " " + path) {
-        "GET " => "list", "POST /learn" => "learn", "PUT /settings" => "settings", "POST /sync" => "sync", _ => ""
+        "GET " => "list", "GET /" => "list", "POST /learn" => "learn", "PUT /settings" => "settings",
+        "POST /sync" => "sync", "POST /clear" => "clear", "GET /export" => "export",
+        "POST /global/approve" => "approve", "POST /import/preview" => "importPreview", "POST /import/commit" => "importCommit", _ => ""
     };
     if (known !== "") { return routeStep(known, ""); }
-    const id = path.stripPrefix("/");
-    if (!path.startsWith("/") || id === "" || id.includes("/")) { return routeStep("", ""); }
+    const segment = part(path, "/", 1);
+    const id = given(m, "/id") ? text(m, "/id") : segment;
+    if (!path.startsWith("/") || segment === "" || id === "" || ["learn", "settings", "sync", "clear", "export", "import", "global"].includes(id)) { return routeStep("", ""); }
+    if (path === "/" + segment + "/pin" && is(m, "/method", "POST")) { return routeStep("pin", id); }
+    if (path !== "/" + segment) { return routeStep("", ""); }
     return routeStep(is(m, "/method", "PATCH") ? "update" : is(m, "/method", "DELETE") ? "forget" : "", id);
 }
 
@@ -81,4 +245,21 @@ export function withSpec(input: string): string {
     if (prompt === "" && (spec.startsWith("https://") || spec.startsWith("http://") || spec.trim().startsWith("{") || spec.trim().startsWith("["))) { return "{}"; }
     const field = prompt === "" ? "spec" : "prompt";
     return `{"${field}":${quoted(value + "\n\n" + context)}}`;
+}
+
+/// The first object after a recognized rule opener. The bridge supplies normalized
+/// words. Other categories and unrecognized phrases never conflict.
+export function contextTopic(category: string, words: string): string {
+    if (category !== "convention" && category !== "preference") { return ""; }
+    for (const lead of ["always use ", "never use ", "we use ", "i prefer ", "use ", "my preference is ", "our convention is "]) {
+        if (!words.startsWith(lead)) { continue; }
+        const parts: string[] = words.stripPrefix(lead).split(" ");
+        const topic: string[] = [];
+        for (const word of parts) {
+            if (["for", "when", "with", "on", "in", "instead", "over", "to", "and", "or", "but"].includes(word)) { break; }
+            topic.push(word);
+        }
+        return topic.join(" ");
+    }
+    return "";
 }

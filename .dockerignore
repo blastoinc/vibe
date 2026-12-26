@@ -52,6 +52,8 @@
 !ai/coding.mjs
 !ai/chat.mjs
 !ai/system-context.mjs
+!ai/context-redaction.mjs
+!ai/context-prompt.mjs
 !ai/idea-generator.mjs
 !ai/worksheets.mjs
 !ai/walkthrough.mjs

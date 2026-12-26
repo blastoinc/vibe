@@ -13,6 +13,7 @@ jobs:
       - run: node scripts/build-blasto.mjs --check
       - run: node --test worker/test-policy.mjs
       - run: node --test worker/test-blasto.mjs
+      - run: node --test ai/test-idea-context.mjs ai/test-context-*.mjs
       - run: node --test ai/test-app-switcher.mjs
       - run: node --test ai/test-ui.mjs
       - run: node ai/test-vibe.mjs

@@ -1,4 +1,12 @@
 {
+  "memory.unauthorized": "Sign in to access your context.",
+  "memory.forbidden": "Your account does not have permission for this action.",
+  "memory.not_found": "Context entry not found.",
+  "memory.invalid_request": "Check the context fields and try again.",
+  "memory.confirmation_required": "Type CLEAR to confirm.",
+  "memory.secret_detected": "Remove secrets and personal contact details before sharing.",
+  "memory.user_required": "Provide the Core user ID for personal sync.",
+  "memory.sync_failed": "Peer sync failed.",
   "ui.working": "Working…",
   "ui.done": "Done",
   "ui.stillWorking": "Still working…",

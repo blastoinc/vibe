@@ -211,6 +211,11 @@ test("workspace serves idea generator sessions, worksheets and context", async (
   const context = await api("context/system");
   assert.equal(context.ok, true);
   assert.ok(Array.isArray(context.entries));
+  await api("context/system/learn", "POST", { entry: { category: "goal", content: "Grow tomatoes" } });
+  assert.deepEqual((await api("context/system")).entries.map(row => row.content), ["Grow tomatoes"]);
+  assert.deepEqual((await other("context/system")).entries, []);
+  assert.equal((await api("context/system/clear", "POST", { confirm: "CLEAR" })).cleared_count, 1);
+  await api("context/system/settings", "PUT", { core_url: "http://127.0.0.1:1" }, 403);
 });
 
 // The bundle that Blasto Pulse builds in src/research.ts.
