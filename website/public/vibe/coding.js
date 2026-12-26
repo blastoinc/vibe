@@ -29,6 +29,8 @@ let state = { jobs: [], nodes: [], counts: {}, provider_metrics: {} };
 let starters = [], scan = 0;
 let current, providers = {}, paused, selected = "", shownJob = "", offline = false, drafting = false, showArchived = false;
 let pendingDelete = "";
+// Jobs whose details Core Safety blocked. Live updates skip them until someone opens one again or changes something.
+const blocked = new Set();
 // The account's choice for messages sent while a task runs. The saved copy covers a failed load.
 let sendMode = stored("chat_send_mode") === "steer" ? "steer" : "queue";
 
@@ -62,6 +64,8 @@ async function api(path, body, method = body ? "POST" : "GET") {
     throw Object.assign(Error(translatedValue("coding.error." + data.code, lang, text)),
       { status: response.status, code: data.code, data });
   }
+  // A new turn or any other change can make blocked details readable again.
+  if (method !== "GET") blocked.clear();
   return data;
 }
 
@@ -523,12 +527,29 @@ function select(id) {
   if (!chatPages.includes(page)) open("work");
   drafting = !id;
   selected = id;
+  blocked.delete(id);
   selectionChanged();
   $("jobs").querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
   run(null, inspect);
 }
 $("search").oninput = () => { checked.clear(); run(null, renderJobs); };
 
+function showBlocked(id) {
+  if (shownJob.text === "blocked") return;
+  shownJob = { id, text: "blocked" };
+  inspected = undefined;
+  clearJob();
+  $("activity").replaceChildren(node("p", { className: "bad" }, c("details_blocked")), button(copy("ui.retry"), async () => select(id)));
+  $("activity").firstChild.setAttribute("role", "alert");
+  selectionChanged();
+}
+function clearJob() {
+  for (const key of ["meta", "modelRoute", "pull", "actions", "history", "queued", "prompt", "activity", "output", "branch", "changes"]) $(key).replaceChildren();
+  for (const key of ["modelRoute", "answer", "append", "state", "changes", "prLink", "more", "queued", "nextTurn"]) $(key).hidden = true;
+  $("more").open = false;
+  $("append").reset();
+  updateComposer();
+}
 async function inspect() {
   const request = ++inspection, id = selected;
   if (shownJob.id !== id) {
@@ -536,14 +557,19 @@ async function inspect() {
     inspected = undefined;
     $("title").textContent = id ? titleOf(state.jobs.find(job => job.task_id === id) ?? { task_id: id })
       : c({ usage: "ai_usage_load", machines: "machines", schedules: "schedules" }[page] ?? (minimal ? "new_session" : "select_a_job"));
-    for (const key of ["meta", "modelRoute", "pull", "actions", "history", "queued", "prompt", "activity", "output", "branch", "changes"]) $(key).replaceChildren();
-    for (const key of ["modelRoute", "answer", "append", "state", "changes", "prLink", "more", "queued", "nextTurn"]) $(key).hidden = true;
-    $("more").open = false;
-    $("append").reset();
-    updateComposer();
+    clearJob();
   }
   if (!id) return;
-  const job = offline ? (await api("copy?job=" + encode(id))).job : await api("jobs/" + id);
+  if (!offline && blocked.has(id)) return showBlocked(id);
+  let job;
+  try { job = offline ? (await api("copy?job=" + encode(id))).job : await api("jobs/" + id); }
+  catch (error) {
+    if (error.code !== "safety_blocked") throw error;
+    // A refusal that arrives after a retry or a new turn must not stop the newer read.
+    if (request !== inspection || id !== selected) return;
+    blocked.add(id);
+    return showBlocked(id);
+  }
   if (request !== inspection || id !== selected) return;
   // A queued message became the next turn of the session on screen, so follow it. An older turn opened by hand stays.
   if (!job.chat_next) shownJob.latest = true;
