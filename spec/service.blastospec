@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 36,
+  "revision": 37,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -229,7 +229,7 @@
     },
     {
       "id": "idea-generator",
-      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted. Coding, Settings and the workspace header have a localized Idea Generator & Planning Worksheet link to /vibe/idea-generator.html. The coding rail keeps that link on desktop and in the slide-over drawer. The idea generator header links back to Coding at /vibe/.",
+      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted. Coding, Settings and the workspace header have a localized Idea Generator & Planning Worksheet link to /vibe/idea-generator.html. The coding rail keeps that link on desktop and in the slide-over drawer. The idea generator header links back to Coding at /vibe/. The workspace server serves that page and the Idea Generator, Planning Worksheet and system context APIs. Workspace discovery lists idea_generator and system_context.",
       "severity": "must"
     },
     {
@@ -566,7 +566,7 @@
               "type": "object"
             }
           },
-          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Workspace discovery preserves the outer version and capabilities object, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring base /api/trust and supported Core v1 flags. Configured workspaces mirror Core schedules and schedules_api_version v1."
+          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Workspace discovery preserves the outer version and capabilities object, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring base /api/trust and supported Core v1 flags. Configured workspaces mirror Core schedules and schedules_api_version v1. The workspace lists idea_generator and system_context so the Idea Generator can use its APIs."
         },
         {
           "method": "POST",

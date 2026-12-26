@@ -12,6 +12,9 @@ import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from 
 import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
 import { acknowledgeStartup } from "./walkthrough.mjs";
 import { createCoding, fileDocument, serveCoding } from "./coding.mjs";
+import { IdeaGenerator, handleIdeaGenerator } from "./idea-generator.mjs";
+import { handleWorksheets } from "./worksheets.mjs";
+import { SystemContextStore, handleSystemContext } from "./system-context.mjs";
 import { queueInterval } from "./chat.mjs";
 import { checkIn } from "./check-in.mjs";
 import { readOnly, ssoDiscovery, ssoEnabled, ssoError, ssoFailure } from "./core-sso.mjs";
@@ -129,7 +132,7 @@ function route(state, { headers, method }, url, body) {
   const nothing = () => check(false, status === 405 ? "Method not allowed" : "Not found", status);
   if (extra.length) nothing();
   if (action === "capabilities") {
-    return { capabilities: { ...helpCapabilities, ...signupCapabilities, multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
+    return { capabilities: { ...helpCapabilities, ...signupCapabilities, multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true, idea_generator: true, system_context: true } };
   }
 
   // On share requests user_id identifies the recipient, never the caller.
@@ -291,6 +294,15 @@ export function createVibeHandler(file, options = {}) {
   const reload = () => load(document ? document.text : file && existsSync(file) ? readFileSync(file, "utf8") : undefined);
   reload();
   document?.onRestore(load);
+  const ideaUsers = new Map();
+  function ideasFor(user) {
+    const key = user || "default";
+    if (!ideaUsers.has(key)) {
+      const store = new SystemContextStore();
+      ideaUsers.set(key, { store, generator: new IdeaGenerator(store), worksheets: new Map() });
+    }
+    return ideaUsers.get(key);
+  }
 
   void acknowledgeStartup({ env: options.env ?? process.env, send: options.send ?? fetch, service: true });
 
@@ -342,6 +354,17 @@ export function createVibeHandler(file, options = {}) {
         request.headers["x-blasto-user-id"] = account.email;
       }
       const body = write ? await readBody(request, importing ? catalog("importPolicy").limit : undefined) : {};
+      const area = plain("ideaArea", url.pathname);
+      if (area && area !== "capabilities") {
+        const ideas = ideasFor(request.headers["x-blasto-user-id"]);
+        const result = area === "context/system" ? handleSystemContext(ideas.store, request.method, url, body)
+          : area === "idea-generator/sessions" ? handleIdeaGenerator(ideas.generator, request.method, url, body)
+          : handleWorksheets(ideas.worksheets, ideas.generator, ideas.store, request.method, url, body,
+            resolveLanguage({ acceptLanguage: request.headers["accept-language"] }));
+        check(result, "Not found", 404);
+        response.setHeader("Content-Type", "application/json");
+        return response.end(JSON.stringify({ ok: true, api_version, ...result }));
+      }
       const schedules = url.pathname === "/api/schedules" || (projects && parts[4] === "schedules");
       if (!account && (projects || schedules)) {
         account = await sessionUser(new Headers(request.headers), options.database, env, options.send, options.passes);

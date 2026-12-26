@@ -815,6 +815,11 @@ test("Idea Generator and Planning Worksheet stay reachable from Coding", () => {
   assert.equal(t("idea.nav", "en"), "Idea Generator & Planning Worksheet");
   assert.equal(t("idea.nav", "es"), "Generador de ideas y hoja de planificación");
   assert.match(read("../../../ai/vibe-server.mjs"), /\["\/vibe\/idea-generator\.html", "text\/html"\]/);
+  assert.match(read("../../../ai/vibe-server.mjs"), /plain\("ideaArea"/);
+  assert.match(read("idea-generator.js"), /listed\?\.idea_generator/);
+  const preview = JSON.parse(read("idea-preview.js").match(/const catalogs = (\{[\s\S]*?\n\});/)[1]);
+  assert.equal(preview.en["coding.title"], "Coding");
+  assert.equal(preview.es["coding.title"], "Programación");
 });
 
 test("Vibe pages, styles and copy contain no long dashes", () => {
