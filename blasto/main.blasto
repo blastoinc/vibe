@@ -20,7 +20,7 @@ import {
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
     pageRoute, forgetsScans,
 } from "./coding.blasto";
-import { startRequest, projectTitle, projectSlug, freeName, startFailure, startServices, workAccount, connectReply } from "./start.blasto";
+import { startRequest, projectTitle, projectSlug, startStep, startsKept, startFailure, startServices, workAccount, connectReply } from "./start.blasto";
 import { assetRoute, assetCache } from "./delivery.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
 import {
@@ -148,7 +148,8 @@ function main(op: string, input: string): void {
     if (op === "startRequest") console.log(`${startRequest(input)}`);
     if (op === "projectTitle") console.log(projectTitle(input));
     if (op === "projectSlug") console.log(projectSlug(input));
-    if (op === "freeName") console.log(freeName(input));
+    if (op === "startStep") console.log(startStep(input));
+    if (op === "startsKept") console.log(startsKept().toString());
     if (op === "startFailure") console.log(startFailure(input));
     if (op === "startServices") console.log(startServices());
     if (op === "workAccount") console.log(workAccount(input));
@@ -552,8 +553,18 @@ test(startRequest(sample("attempt=a1|name=Shop|private=yes")) === false);
 test(startRequest(sample("attempt=a1|name=Shop|org=null")) === false);
 test(projectSlug("店") === "project");
 test(projectSlug("abcdefghij abcdefghij abcdefghij abcdefg hij") === "abcdefghij-abcdefghij-abcdefghij-abcdefg");
-test(freeName(sample("slug=shop|taken=[0]")) === "shop");
-test(freeName(sample("slug=shop|taken=[2]|taken/0=shop|taken/1=shop-2")) === "shop-3");
+test(startStep(sample("slug=shop")) === `{"do":"repository","name":"shop"}`);
+test(startStep(sample("slug=shop|listed=[1]|listed/0=shop|taken=[1]|taken/0=shop-2")) === `{"do":"repository","name":"shop-3"}`);
+test(startStep(sample("slug=shop|trying=shop")) === `{"do":"repository","name":"shop"}`);
+test(startStep(sample("slug=shop|trying=shop|listed=[1]|listed/0=shop|tries=5")) === `{"do":"adopt","name":"shop"}`);
+test(startStep(sample("slug=shop|trying=shop|listed=[1]|listed/0=shop|others=[1]|others/0=shop")) === `{"do":"repository","name":"shop-2"}`);
+test(startStep(sample("slug=shop|tries=4")) === `{"do":"repository","name":"shop"}`);
+test(startStep(sample("slug=shop|tries=5")) === `{"do":"refuse","code":"name_taken"}`);
+test(startStep(sample("slug=shop|repo=casey/shop|listed=[1]|listed/0=shop")) === `{"do":"project","name":"shop-2"}`);
+test(startStep(sample("slug=shop|repo=casey/shop|tries=5")) === `{"do":"refuse","code":"conflict"}`);
+test(startStep(sample("slug=shop|repo=casey/shop|home=casey/other")) === `{"do":"project","name":"shop"}`);
+test(startStep(sample("slug=shop|repo=casey/shop|home=casey/shop|listed=[1]|listed/0=shop")) === `{"do":"finish"}`);
+test(startsKept() === 20);
 test(startFailure("unconfirmed") === "lost");
 test(startFailure("name_taken") === "taken");
 test(startFailure("conflict") === "taken");

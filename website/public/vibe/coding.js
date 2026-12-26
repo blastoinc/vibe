@@ -291,6 +291,8 @@ submit($("submit"), async () => {
   if (!spec || sending) return;
   const kind = replyTo();
   if (kind) return reply(kind);
+  // A first message can be faster than the account list. When the list cannot be read, the message is sent as before.
+  if (fresh() && !accounts) ({ accounts } = await api("connections").catch(() => ({})));
   if (needsStart()) {
     // The words go along, so nobody types them twice.
     try { sessionStorage.setItem("vibe.start.idea", spec); } catch { /* Storage disabled */ }

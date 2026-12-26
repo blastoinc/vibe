@@ -1,5 +1,5 @@
 // Starting a project from a plain description: its name, its address on GitHub and in Blasto Core, and what to do next.
-import { parsed, given, yes, is, text, units, item, digits, lower, trimmed, listHas, isText, isFlag, filled, plainId, quoted } from "./facts.blasto";
+import { parsed, given, yes, is, text, amount, units, item, digits, lower, trimmed, listHas, isText, isFlag, filled, plainId, quoted } from "./facts.blasto";
 
 /// Words that ask for a project, or join words, without saying what it is, in the supported languages.
 export function fillerWords(): string {
@@ -65,17 +65,35 @@ export function projectSlug(name: string): string {
     return slug === "" ? "project" : slug;
 }
 
-/// The first address that is not taken: the slug itself, then the slug with -2, -3 and so on. Nothing means that all are taken.
-/// Evidence lists the taken names in small letters, because GitHub does not tell them apart by case.
-export function freeName(input: string): string {
+/// How often a start tries another name for one thing before it asks the user for one.
+export function startTries(): float { return 5.0; }
+
+/// How many starts of one account stay known. A repeated request continues its own start as long as it is among them.
+export function startsKept(): i64 { return 20; }
+
+/// What a start does next. A repository comes first, then the project that uses it.
+/// repo is the repository that the start already has, trying the name it last asked GitHub for without an answer,
+/// others the repositories of the user's other starts, taken the names that were refused, listed the names in use
+/// (repositories before the start has one, projects after that) and home the repository of the start's own project.
+export function startStep(input: string): string {
     const m = parsed(input);
-    const slug = text(m, "/slug");
-    if (!listHas(m, "/taken", slug)) { return slug; }
-    for (let i: i64 = 2; i < 200; i++) {
-        const name = slug + "-" + i.toString();
-        if (!listHas(m, "/taken", name)) { return name; }
+    const repo = text(m, "/repo");
+    const trying = text(m, "/trying");
+    if (repo !== "" && text(m, "/home") === repo) { return `{"do":"finish"}`; }
+    // A lost answer can mean that GitHub made it. The name was free a moment ago, so this one belongs to the start.
+    if (repo === "" && trying !== "" && listHas(m, "/listed", trying) && !listHas(m, "/others", trying)) {
+        return `{"do":"adopt","name":${quoted(trying)}}`;
     }
-    return "";
+    const slug = text(m, "/slug");
+    let name = "";
+    for (let i: i64 = 1; i < 200 && name === ""; i++) {
+        const next = i === 1 ? slug : slug + "-" + i.toString();
+        if (!listHas(m, "/listed", next) && !listHas(m, "/taken", next)) { name = next; }
+    }
+    if (name === "" || amount(m, "/tries", 0.0) >= startTries()) {
+        return `{"do":"refuse","code":${quoted(repo === "" ? "name_taken" : "conflict")}}`;
+    }
+    return `{"do":${quoted(repo === "" ? "repository" : "project")},"name":${quoted(name)}}`;
 }
 
 /// What a failed step of a start means. "lost" says that the step may have happened, so the next try looks before it acts.

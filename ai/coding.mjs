@@ -608,7 +608,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   });
 
   const start = createStart({ call, fail: code => new CodingError(code),
-    load: email => account(email).start, save: (email, start) => saveAccount(email, { start }) });
+    load: email => account(email).starts, save: (email, change) => saveAccount(email, previous => ({ starts: change(previous.starts) })) });
 
   const queued = () => Object.keys(state.accounts).some(email => chat.pending(email).length);
   /** Sends queued messages while nobody has the page open. Answers whether some still wait. */

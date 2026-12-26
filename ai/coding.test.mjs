@@ -285,6 +285,8 @@ test("a description becomes a private repository and a project that uses it", as
   // Another start with the same words gets names of its own.
   const second = await start({ attempt: "a2", idea });
   assert.deepEqual([second.project, second.repo], ["booking-page-cafe-2", "casey/booking-page-cafe-2"]);
+  // Going back to the first one still finds it, as with two tabs or a late retry.
+  assert.deepEqual([(await start({ attempt: "a1", idea })).project, writes().length], [made.project, 4]);
   // A repository that is already there is used as it is, under the typed name.
   const existing = await start({ attempt: "a3", idea, name: "Bookings", repo: "team/booking-page" });
   assert.deepEqual([existing.project, existing.repo, existing.created], ["bookings", "team/booking-page", false]);

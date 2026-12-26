@@ -1,25 +1,24 @@
 // Starts a project from a plain description: a home for it on GitHub and a project in Blasto Core that uses it.
 // Each finished step is saved, so a repeated request continues instead of making a second copy.
-import { ask, holds, plain, verdict } from "../blasto/facts.mjs";
+import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 
-const tries = 5;
 // The rules know plain letters only. Everything else becomes a hyphen there.
 const slugOf = title => plain("projectSlug", title.normalize("NFKD").replace(/\p{M}/gu, ""));
 const nameOf = full => String(full).split("/")[1]?.toLowerCase() ?? "";
-const near = (slug, names) => names.filter(name => name.startsWith(slug)).slice(0, 250);
-const freeName = (slug, names) => ask("freeName", { slug, taken: near(slug, names) });
+/** The starts of one account after a step, newest last. */
+const withStart = (starts = [], step) => [...starts.filter(row => row.attempt !== step.attempt), step].slice(-catalog("startsKept"));
 
-/** call reads and writes Core, load and save keep the open start of one account, fail names an error. */
+/** call reads and writes Core, load answers with the starts of one account, save changes them, fail names an error. */
 export function createStart({ call, load, save, fail }) {
   const running = new Map();
 
   async function begin({ user, token, scope, account, surface }, body, fallback) {
     const { email } = user;
-    const previous = load(email);
-    let step = previous?.attempt === body.attempt ? previous : { attempt: body.attempt };
+    const own = row => row.attempt === body.attempt;
+    let step = load(email)?.find(own) ?? { attempt: body.attempt };
     const keep = async change => {
       step = { ...step, ...change };
-      await save(email, step);
+      await save(email, starts => withStart(starts, step));
     };
     const core = (path, options) => call(token, path, { surface, ...options });
     // An approval belongs to the step that asked for it.
@@ -39,45 +38,41 @@ export function createStart({ call, load, save, fail }) {
       if (step.repo !== body.repo) await keep({ repo: body.repo, created: false });
     }
     const query = new URLSearchParams({ project: scope, q: slug, account_id: account });
-    for (let turn = 0; !step.repo; turn++) {
-      const listed = (await core("github/repos?" + query)).map(row => row.full_name);
-      // A lost answer can mean that GitHub made it. The name was free a moment ago, so this one is ours.
-      const made = step.trying && listed.find(full => nameOf(full) === step.trying);
-      if (made) {
-        await keep({ repo: made, created: true, trying: undefined });
-        break;
+    const ids = projects.map(row => row.id.toLowerCase());
+    // The rules decide each step. This loop only does what they say and saves what came of it.
+    for (let tries = 0; ; ) {
+      const listed = step.repo ? ids : (await core("github/repos?" + query)).map(row => row.full_name);
+      const near = names => names.filter(name => name.startsWith(slug)).slice(0, 250);
+      const next = verdict("startStep", { slug, tries, repo: step.repo, trying: step.trying, taken: step.repo ? [] : near(step.taken ?? []),
+        listed: near(step.repo ? listed : listed.map(nameOf)), others: (load(email) ?? []).filter(row => !own(row) && row.repo).map(row => nameOf(row.repo)),
+        home: projects.find(row => row.id === step.project)?.primary_repo });
+      if (next.do === "finish") break;
+      if (next.do === "refuse") throw fail(next.code);
+      if (next.do === "adopt") {
+        await keep({ repo: listed.find(full => nameOf(full) === next.name), created: true, trying: undefined });
+        tries = 0;
+        continue;
       }
-      const name = freeName(slug, [...listed.map(nameOf), ...(step.taken ?? [])]);
-      if (!name || turn === tries) throw fail("name_taken");
-      const given = approval("repo");
-      await keep({ trying: name, at: "repo" });
+      tries++;
+      const given = approval(next.do);
+      await keep({ at: next.do, ...(next.do === "project" ? { project: next.name } : { trying: next.name }) });
       try {
+        if (next.do === "project") {
+          await core("projects", { method: "POST", body: { id: next.name, name: step.title, repos: [step.repo], primary_repo: step.repo, ...given } });
+          break;
+        }
         const made = await core("github/repos?project=" + encodeURIComponent(scope), { method: "POST", body: {
-          ...verdict("githubRepoCreate", { private: body.private }), name, description: step.title, project: scope, account_id: account, ...given,
+          ...verdict("githubRepoCreate", { private: body.private }), name: next.name, description: step.title, project: scope, account_id: account, ...given,
           ...(body.org && { org: body.org }) } });
         await keep({ repo: made.full_name, created: true, trying: undefined });
+        tries = 0;
       } catch (error) {
         const outcome = plain("startFailure", error.code ?? "");
-        if (outcome === "lost") throw error;
-        await keep({ trying: undefined, ...(outcome === "taken" && { taken: [...(step.taken ?? []), name] }) });
-        if (outcome === "stop") throw error;
-      }
-    }
-
-    const ids = projects.map(row => row.id.toLowerCase());
-    for (let turn = 0; ; turn++) {
-      const mine = projects.find(row => row.id === step.project && row.primary_repo === step.repo);
-      if (mine) break;
-      const id = freeName(slug, ids);
-      if (!id || turn === tries) throw fail("conflict");
-      const given = approval("project");
-      await keep({ project: id, at: "project" });
-      try {
-        await core("projects", { method: "POST", body: { id, name: step.title, repos: [step.repo], primary_repo: step.repo, ...given } });
-        break;
-      } catch (error) {
-        if (plain("startFailure", error.code ?? "") !== "taken") throw error;
-        ids.push(id);
+        if (outcome === "taken" && next.do === "project") ids.push(next.name);
+        else if (outcome !== "lost" && next.do === "repository") {
+          await keep({ trying: undefined, ...(outcome === "taken" && { taken: [...(step.taken ?? []), next.name] }) });
+        }
+        if (outcome !== "taken") throw error;
       }
     }
     const done = { project: step.project, name: step.title, repo: step.repo, created: step.created };

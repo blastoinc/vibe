@@ -74,7 +74,7 @@ async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash
       if (path.startsWith("jobs/") && method === "GET") return respond(200, jobs.find(job => "jobs/" + job.task_id === path));
       if (path === "projects") return respond(200, project);
       if (path === "state") return respond(200, { ...state, jobs: [...jobs].reverse() }); // Core lists new sessions last.
-      return respond(200, { ok: true, accounts });
+      return respond(200, { ok: true, accounts: await accounts });
     },
     ...(streams && { EventSource: Source }),
   };
@@ -433,6 +433,16 @@ test("a first message without GitHub goes on to the start page with its words", 
   assert.deepEqual(first.assigned, ["/vibe/start.html"]);
   assert.equal(first.kept["vibe.start.idea"], "A recipe box");
   assert.equal(first.count("POST tasks/submit"), 0);
+  // A message that is faster than the account list waits for it.
+  let known;
+  const listed = new Promise(resolve => { known = resolve; });
+  const quick = await page({ jobs: [], accounts: listed });
+  await quick.press("A quiz");
+  await settle();
+  assert.deepEqual([quick.assigned.length, quick.count("POST tasks/submit")], [0, 0]);
+  known([]);
+  await settle();
+  assert.deepEqual([quick.assigned, quick.count("POST tasks/submit")], [["/vibe/start.html"], 0]);
   // With GitHub connected, or with a project folder on a computer, the message is sent as before.
   for (const options of [{ accounts: [{ id: "g1", account_label: "casey" }] }, { stored: { "vibe.coding.local": "1" } }]) {
     const ready = await page({ jobs: [], ...options });
