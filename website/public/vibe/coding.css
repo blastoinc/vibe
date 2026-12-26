@@ -86,8 +86,12 @@ body.coding-app #railToggle { order: -1; color: var(--blasto-muted) }
   position: fixed; inset: 0 auto 0 0; z-index: 120; width: min(304px, 84vw); min-height: 0;
   display: flex; flex-direction: column; gap: 2px;
   padding: max(8px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  background: var(--blasto-bg-sunken); border-right: 1px solid var(--blasto-line);
+  background: var(--blasto-bg-sunken);
+  border-right: 1px solid var(--blasto-line);
   translate: -100%; visibility: hidden;
+}
+@supports (color: light-dark(#000, #fff)) {
+  .rail { background: light-dark(#ebe7df, var(--blasto-bg-sunken)) }
 }
 .rail-open .rail { translate: 0; visibility: visible; box-shadow: var(--blasto-shadow-overlay) }
 .scrim { position: fixed; inset: 0; z-index: 110; background: rgb(20 19 18 / .4); opacity: 0; pointer-events: none }
