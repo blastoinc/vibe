@@ -76,6 +76,10 @@ test("hosted file storage keeps personal and approved company memory across relo
   const all = await reload("member", "GET", "/?scope=all");
   assert.deepEqual(contents(all), ["Shared", "Keep this private"]);
   assert.equal(all.entries[1].pinned, true);
+  assert.equal(all.prompt, undefined);
+  const { prompt } = await reload("member", "GET", "?scope=all&include_prompt=true");
+  assert.deepEqual(contents(prompt), ["Shared", "Keep this private"]);
+  assert.match(prompt.text, /Company context[^]*Shared[^]*Personal context[^]*Keep this private/);
   assert.ok(!("updated_by" in all.entries[0]));
   assert.deepEqual(contents(await reload("owner", "GET", "?user_ref=member-sub")), []);
   await reload("owner", "DELETE", "/" + mine.id, undefined, 404);

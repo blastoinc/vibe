@@ -55,7 +55,7 @@ function escapeText(value) {
 async function request(path, method = "GET", body) {
   const response = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await response.json();
-  if (!response.ok || data.ok === false) throw Error(copy("idea.failure"));
+  if (!response.ok || data.ok === false) throw Object.assign(Error(copy("idea.failure")), { status: response.status });
   return data;
 }
 
@@ -80,9 +80,9 @@ function remember(entry) {
   }
 }
 
-async function readMemory() {
+async function readMemory(query = "") {
   if (offline) return memory;
-  const data = await request(contextPath);
+  const data = await request(contextPath + query);
   memory.auto_learn = data.auto_learn;
   return data;
 }
@@ -95,7 +95,17 @@ async function learn(entries) {
 
 async function start() {
   if (serverIdeas) ({ session, starter_presets: starters = [] } = await request(sessions, "POST", {}));
-  else session = interview.start(String(++previewId), (await readMemory()).entries);
+  else {
+    // The server selects approved company and personal entries by the same rules as its own interviews.
+    const { entries, prompt } = await readMemory("?scope=all&include_prompt=true").catch(error => {
+      // Memory belongs to an account. A workspace without one opens the unsaved preview.
+      if (error.status !== 401 || session) throw error;
+      offline = true;
+      find("#mode").hidden = false;
+      return memory;
+    });
+    session = interview.start(String(++previewId), prompt?.entries ?? entries, prompt?.text);
+  }
   render();
 }
 

@@ -230,7 +230,7 @@
     },
     {
       "id": "idea-generator",
-      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted. Coding, Settings and the workspace header have a localized Idea Generator & Planning Worksheet link to /vibe/idea-generator.html. The coding rail keeps that link on desktop and in the slide-over drawer. The idea generator header links back to Coding at /vibe/. Its memory drawer reads and writes /api/context/system whenever discovery advertises system_context or idea_generator. Use the unsaved browser preview only when both capabilities are absent.",
+      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted. Coding, Settings and the workspace header have a localized Idea Generator & Planning Worksheet link to /vibe/idea-generator.html. The coding rail keeps that link on desktop and in the slide-over drawer. The idea generator header links back to Coding at /vibe/. Its memory drawer reads and writes /api/context/system whenever discovery advertises system_context or idea_generator. Use the unsaved browser preview only when both capabilities are absent, or when the page opens on a workspace without a signed-in account and memory answers 401. When idea_generator is absent, interviews and worksheets run in the page. They start from the server's selection of company and personal memory (scope all with include_prompt) and save what they learn to the account.",
       "severity": "must"
     },
     {
@@ -1332,7 +1332,8 @@
             "pinned": { "type": "boolean", "required": false },
             "include_inactive": { "type": "boolean", "default": false },
             "include_forgotten": { "type": "boolean", "default": false, "description": "Legacy alias for include_inactive." },
-            "include_suggested": { "type": "boolean", "default": false, "description": "Global admins only." }
+            "include_suggested": { "type": "boolean", "default": false, "description": "Global admins only." },
+            "include_prompt": { "type": "boolean", "default": false, "description": "Also return prompt, selected from the listed entries." }
           },
           "response_fields": {
             "ok": { "type": "boolean" },
@@ -1343,6 +1344,7 @@
             "can_edit_global": { "type": "boolean" },
             "capabilities": { "type": "array", "description": "system_context, sync, auto_learn, context_global, memory_clear, memory_export, memory_import (reserved) and clear_epoch." },
             "entries": { "type": "array", "description": "Each entry has id, category, content, source_service, source_ref, confidence (0 to 1), pinned, active, updated_at (UTC) and version (integer from 1). Additive fields are scope (user or global), clear_epoch (nonnegative integer), status (approved or suggested), required (boolean for global rules), org_id and updated_by (server audit id visible only to admins)." },
+            "prompt": { "type": "object", "required": false, "description": "Only with include_prompt. entries holds the active, approved entries selected for an interview, company first. text presents them as labeled data blocks, like context_prompt." },
             "revision": { "type": "integer", "description": "Company revision for scope global, personal revision for user or all." },
             "global_revision": { "type": "integer" },
             "clear_epoch": { "type": "integer", "default": 0 },

@@ -4,6 +4,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import interview from "../website/public/vibe/interview.js";
+import { IdeaGenerator } from "./idea-generator.mjs";
 import { handleSystemContext, SystemContextStore } from "./system-context.mjs";
 
 const source = readFileSync(new URL("../website/public/vibe/idea-generator.js", import.meta.url), "utf8");
@@ -11,8 +12,7 @@ const path = "/api/context/system";
 const sessions = "/api/idea-generator/sessions";
 
 // Exercise the page's discovery and event handlers without loading browser modules.
-async function page(discovery, protocol = "https:") {
-  const store = new SystemContextStore();
+async function page(discovery, protocol = "https:", store = new SystemContextStore()) {
   const calls = [];
   const nodes = { "#add select": { value: "interest" }, "#add textarea": { value: "Gardening" } };
   const find = key => nodes[key] ??= {};
@@ -30,7 +30,9 @@ async function page(discovery, protocol = "https:") {
     calls.push([method, url]);
     if (url === "/api/capabilities") return Response.json(discovery);
     if (url === sessions) return Response.json({ ok: true, session: interview.start("server", []) });
-    const result = await handleSystemContext(store, method, new URL(url, "https://vibe.blasto.dev"), body && JSON.parse(body));
+    let result;
+    try { result = await handleSystemContext(store, method, new URL(url, "https://vibe.blasto.dev"), body && JSON.parse(body)); }
+    catch ({ status, code }) { return Response.json({ ok: false, error: { code } }, { status }); }
     assert.ok(result, url);
     return Response.json({ ok: true, ...result });
   }
@@ -38,7 +40,7 @@ async function page(discovery, protocol = "https:") {
   const learn = await runInNewContext(source.slice(source.indexOf("let copy,")) + `
     copy = key => key;
     translatedValue = (key, lang, fallback) => fallback;
-    startInterview().then(() => learn);
+    run(startInterview).then(() => Object.assign(learn, { session: () => session }));
   `, { document, fetch, interview, location: { protocol }, BlastoUI });
   return { calls, store, nodes, buttons, learn };
 }
@@ -77,6 +79,36 @@ test("context-only workspaces use server memory for the drawer and browser inter
       ["PATCH", path + "/" + entry.id], ["PATCH", path + "/" + entry.id], ["DELETE", path + "/" + entry.id],
     ]);
   }
+});
+
+test("browser interviews apply the company and personal selection of server interviews", async () => {
+  const store = new SystemContextStore();
+  const save = (scope, category, content, fields) =>
+    store.learn({ scope, explicit: true, entry: { category, content, ...fields } });
+  save("global", "convention", "Always use React for web apps", { required: true });
+  save("global", "convention", "Use tabs for indentation");
+  save("user", "preference", "Never use React for web apps");
+  save("user", "preference", "Use tabs instead of spaces");
+  save("user", "interest", "Gardening");
+  store.settings({ global_auto_learn: true });
+  store.learn({ scope: "global", explicit: false, entry: { category: "goal", content: "Pending" } });
+  const { learn } = await page({ capabilities: { system_context: true } }, "https:", store);
+  const { known_context, context_prompt, profile } = learn.session();
+  const expected = new IdeaGenerator(store).start();
+  assert.deepEqual(known_context.map(row => row.content), expected.known_context.map(row => row.content));
+  assert.equal(context_prompt, expected.context_prompt);
+  assert.match(context_prompt, /Always use React/);
+  assert.doesNotMatch(context_prompt, /Never|Pending|indentation/);
+  assert.equal(profile.interests, "Gardening");
+});
+
+test("a workspace without a signed-in account opens the unsaved preview", async () => {
+  const signedOut = new SystemContextStore({ sso: true });
+  const { calls, nodes, learn } = await page({ capabilities: { system_context: true } }, "https:", signedOut);
+  assert.equal(nodes["#mode"].hidden, false);
+  assert.match(nodes["#workspace"].innerHTML, /idea\.question\.interests/);
+  await learn([{ category: "goal", content: "Design a garden" }]);
+  assert.deepEqual(calls.map(([method]) => method), ["GET", "GET"]);
 });
 
 test("learning from browser interviews follows the hosted auto-learn preference", async () => {

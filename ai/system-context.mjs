@@ -7,6 +7,7 @@ import { openStore, sessionUser } from "./accounts.mjs";
 import { readOnly, ssoEnabled } from "./core-sso.mjs";
 import { atomicWrite } from "./migrations.mjs";
 import { redactContext } from "./context-redaction.mjs";
+import { selectContextPrompt } from "./context-prompt.mjs";
 export { formatContextPrompt } from "./context-prompt.mjs";
 
 export const api_version = "2026-12-22";
@@ -587,7 +588,11 @@ async function withDocuments(store, sub, run) {
 }
 
 function dispatch(store, kind, id, query, body, peer, remote) {
-  if (kind === "list") return store.list(query);
+  if (kind === "list") {
+    const result = store.list(query);
+    // An interview in the page gets the same selection as one on the server.
+    return query.include_prompt === "true" ? { ...result, prompt: selectContextPrompt(result.entries) } : result;
+  }
   if (kind === "export") return store.export(query);
   if (kind === "learn") return store.learn(body);
   if (kind === "settings") return store.settings(body);
