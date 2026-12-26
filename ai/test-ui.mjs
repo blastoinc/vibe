@@ -52,6 +52,10 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("settings.html"), /data-section="license"/);
   assert.doesNotMatch(read("settings.html"), /data-section="machines"|data-section="schedules"|data-section="trust"|data-section="usage"|data-section="keys"|data-section="chat"/);
   assert.match(read("settings.html"), /id="coreMachines"/);
+  assert.match(read("settings.html"), /id="addMachine" href="https:\/\/blasto\.dev\/node\/#add-machine" data-copy="settings\.add_machine"/);
+  assert.match(read("settings.html"), /id="coreMachines"[^\n]*\n[^\n]*id="addMachine"/);
+  assert.equal(t("settings.add_machine", "en"), "Add machine · Blasto Node setup");
+  assert.equal(t("settings.add_machine", "es"), "Añadir máquina · Configurar Blasto Node");
   assert.match(read("settings.html"), /id="coreTrust"/);
   assert.match(read("settings.html"), /id="archiveProject"/);
   assert.match(read("settings.html"), /id="deleteProject"/);
