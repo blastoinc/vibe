@@ -260,8 +260,9 @@ export class SystemContextStore {
       secret: scope === "global" && batch.some(row => record(row) && sensitive(row)), invalid: !Array.isArray(entries) });
     const document = scope === "global" ? this.global : this.personal();
     const { auto_learn: enabled, clear_epoch: epoch } = document.state;
-    const suggested = batch.some(row => row?.status === "suggested");
-    const disabled = verdict("contextEdit", { action: "learn", scope, enabled, explicit, suggested }).skip;
+    // A suggestion never changes how the other entries of its batch are handled.
+    const off = [false, true].map(suggested => !!verdict("contextEdit", { action: "learn", scope, enabled, explicit, suggested }).skip);
+    const disabled = row => off[Number(row?.status === "suggested")];
     const rows = [...document.state.entries];
     const learned = [];
     for (const input of batch) {
@@ -269,7 +270,7 @@ export class SystemContextStore {
       this.authorize("learn", scope, { pinned: input.pinned, required: input.required, source_service: input.source_service,
         status: input.status, active: input.active, clear_epoch: input.clear_epoch,
         invalid: (input.scope ?? (inferred ? "user" : scope)) !== scope || input.scope === null });
-      if (disabled) continue;
+      if (disabled(input)) continue;
       const values = pick(input, [...learnedFields, "id"]);
       if (rule !== undefined && values.required === undefined) values.required = rule;
       const byId = rows.find(row => row.id === input.id);
@@ -277,13 +278,13 @@ export class SystemContextStore {
       const old = byId || match(rows, values);
       const candidate = { category: values.category ?? old?.category, content: values.content };
       const forgotten = rows.some(row => !row.active && sameContent(row, candidate));
-      const row = this.edit("learn", scope, old, values, { explicit, enabled, epoch, forgotten, suggested });
+      const row = this.edit("learn", scope, old, values, { explicit, enabled, epoch, forgotten, suggested: input.status === "suggested" });
       if (!row) continue;
       if (old) rows[rows.indexOf(old)] = row;
       else rows.push(row);
       learned.push(row);
     }
-    if (disabled) return { ...this.info(scope), skipped: true, learned: [] };
+    if (batch.length ? batch.every(disabled) : off[0]) return { ...this.info(scope), skipped: true, learned: [] };
     if (learned.length) document.save({ entries: rows }, learned.length);
     return { ...this.info(scope), learned, entries: this.list({ scope }).entries };
   }
