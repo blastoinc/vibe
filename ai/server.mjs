@@ -1,4 +1,5 @@
 import { serveSwitcher, switcherAssets, uiAssets } from "./app-switcher.mjs";
+import { allowInline, sendAsset, versionedPage } from "./assets.mjs";
 import { protect } from "./licensing.mjs";
 
 import { coreRequest, coreUrl, discoveryWithTrust, serveTrust, TrustError, trustFailure } from "./trust.mjs";
@@ -85,6 +86,8 @@ const setupAssets = new Map([
   ["/settings.js", "/setup.js"],
   ["/settings.css", "/setup.css"],
 ]);
+const modules = [...setupAssets.keys()].filter(path => /^\/vibe\/.*\.(mjs|json)$/.test(path));
+const readAsset = file => readFile(new URL("../website/public/vibe" + file, import.meta.url));
 const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities,
   capabilities: [...Object.keys(helpCapabilities), "setup_walkthrough", "database_setup_choice", "email_preferences",
   "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions", ...Object.keys(signupCapabilities)] };
@@ -405,7 +408,12 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
         }
         res.setHeader("Content-Type", file.endsWith(".svg") ? "image/svg+xml" : file.endsWith(".json") ? "application/json" : file.endsWith("js") ? "text/javascript" :
           file.endsWith("css") ? "text/css" : "text/html; charset=utf-8");
-        return res.end(await readFile(new URL("../website/public/vibe" + file, import.meta.url)));
+        const body = await readAsset(file);
+        if (!file.endsWith(".html")) return sendAsset(req, res, url, body);
+        const bodies = new Map(await Promise.all(Array.from(setupAssets, async ([path, file]) => [path, await readAsset(file)])));
+        const { page, inline } = versionedPage(body.toString(), modules, path => bodies.get(path));
+        res.setHeader("Content-Security-Policy", allowInline(accountCsp ?? turnstileCsp(env), inline));
+        return res.end(page);
       }
       res.setHeader("Content-Type", "application/json");
       if (req.headers.origin && req.method !== "GET") check(req.headers.origin === origin, 403);

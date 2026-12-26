@@ -109,7 +109,10 @@ export async function importCaller(headers, database, env, send) {
   return { service, account: found[caller], refusal: caller };
 }
 
-export async function sessionUser(headers, database, env, send) {
+// passes holds the sessions that this process's own launcher has already confirmed for the running request.
+export async function sessionUser(headers, database, env, send, passes) {
+  const confirmed = passes?.email(headers);
+  if (confirmed) return (await openStore(database, env)).state.users.find(user => user.email === confirmed);
   return (await sessionAccount(headers, database, env, send))?.user;
 }
 

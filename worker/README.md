@@ -11,6 +11,9 @@ https://vibe.blasto.dev and https://vibe.blastolabs.com serve.
 - Inside the Durable Object, the Node workspace server (`ai/vibe-server.mjs`) and the Node
   account server (`ai/server.mjs`) run through `cloudflare:node`. Their files are kept in the
   Durable Object's SQLite storage by `fs-shim.mjs`.
+- Public scripts, styles, icons and copy are answered by the Worker itself after the license check,
+  without the Durable Object. `blasto/delivery.blasto` lists them and decides how long browsers keep them.
+- `GET /api/coding/jobs/{id}/stream` stays open for up to 50 seconds and the browser then opens the next one.
 - `vibe-bundle.mjs`, `account-bundle.mjs` and `assets.mjs` are generated and not committed.
   Run `npm ci && node worker/build.mjs` before every deploy.
 
