@@ -5,6 +5,7 @@ import { accounts, digest } from "./accounts.mjs";
 import { candidates, origin, payload, serveSwitcher, siblingDomain, siblingOrigin, switcherAssets } from "./app-switcher.mjs";
 import "../website/public/vibe/blasto-ui.js";
 import { defaultApps, describe, iconSrc, matches, mountSignOut, move, resolveApps } from "../website/public/vibe/app-switcher.mjs";
+import { defaultCoreHome } from "../website/public/vibe/core-home.mjs";
 import { t as copy } from "../website/public/vibe/i18n.mjs";
 import { openPage, settle } from "./test-dom.mjs";
 import { createVibe, handleRequest } from "./server.mjs";
@@ -18,8 +19,8 @@ const names = ["Command Center", "Blasto Core", "Blasto Vibe", "Blasto Pulse", "
 const hosts = ["command", "core", "vibe", "pulse", "bots", "admin"];
 const production = hosts.map(host => "https://" + host + ".blasto.dev");
 const development = hosts.map(host => "https://" + host + ".dev.blasto.dev");
-const webPages = ["index", "setup", "coding", "vcs", "idea-generator", "settings", "viewer"].map(name => "website/public/vibe/" + name + ".html");
-const pages = [...webPages, "ai/settings.html"];
+const webPages = ["index", "setup", "coding", "idea-generator", "settings"].map(name => "website/public/vibe/" + name + ".html");
+const pages = webPages;
 const instance_urls = Object.fromEntries(ids.map(id => [id, "https://" + id + ".tenant.test"]));
 const license = { valid: true, status: "active", instance_urls, entitlements: { products: [...ids].reverse().concat("bots", "other") } };
 const operator = { core_sso: { operator: true } };
@@ -170,6 +171,9 @@ test("browser fallbacks list all six apps for the page's environment", () => {
   assert.deepEqual(defaultApps("vibe.blasto.dev", "https://vibe.blasto.dev").map(app => app.id), ids);
   assert.deepEqual(urls("vibe.blasto.dev", "https://vibe.blasto.dev"), production);
   assert.deepEqual(urls("vibe.dev.blasto.dev", "https://vibe.dev.blasto.dev"), development);
+  assert.equal(defaultCoreHome("vibe.blasto.dev"), "https://core.blasto.dev");
+  assert.equal(defaultCoreHome("vibe.dev.blasto.dev"), "https://core.dev.blasto.dev");
+  assert.equal(defaultCoreHome("localhost"), "https://core.blasto.dev");
   // Elsewhere Vibe stays on this server.
   assert.deepEqual(urls("localhost", "http://localhost:8787"), production.with(2, "http://localhost:8787"));
   assert.deepEqual(urls("notblasto.dev", "https://notblasto.dev"), production.with(2, "https://notblasto.dev"));
@@ -348,11 +352,14 @@ test("links in the mobile menu open once and the page actions move into it", asy
   assert.equal(sheet.hidden, true);
   header.querySelector(".blasto-topbar-menu").click();
   let hiddenDuringTap;
-  const settings = actions.querySelector("a");
+  const settings = actions.querySelector('a[href="/vibe/settings.html"]');
   settings.addEventListener("click", () => { hiddenDuringTap = sheet.hidden; });
   settings.click();
   assert.equal(hiddenDuringTap, false);
   assert.deepEqual(page.assigned, ["https://core.blasto.dev/", "https://vibe.blasto.dev/vibe/settings.html"]);
+  header.querySelector(".blasto-topbar-menu").click();
+  actions.querySelector('a[href="/vibe/idea-generator.html"]').click();
+  assert.deepEqual(page.assigned, ["https://core.blasto.dev/", "https://vibe.blasto.dev/vibe/settings.html", "https://vibe.blasto.dev/vibe/idea-generator.html"]);
   page.resize(false);
   assert.equal(actions.parentNode.localName, "nav");
   assert.equal(header.children.at(-1), account);

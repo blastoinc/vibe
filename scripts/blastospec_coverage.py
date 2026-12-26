@@ -23,7 +23,6 @@ MOUNTS = {
     "blasto/coding.blasto": ("/api/coding", {}),
     "blasto/sso.blasto": ("/api/auth/sso", {}),
     "blasto/system_context.blasto": ("/api/context/system", {}),
-    "blasto/vcs.blasto": ("/api/vcs", {"id": "{}"}),
 }
 INTERP = r"\$(?:\w+|\{(?:[^{}]|\{[^}]*\})*\})"
 

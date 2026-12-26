@@ -6,7 +6,6 @@ import { closeSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } 
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";
 import { read } from "./context.mjs";
-import { checkVcs } from "./test-vcs.mjs";
 import { checkHelp } from "./test-help.mjs";
 import { checkTrust } from "./test-trust.mjs";
 import "./test-login-errors.mjs";
@@ -682,7 +681,6 @@ async function checkBridge() {
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   checkVibe();
-  await checkVcs();
   await checkBridge();
   await checkHelp();
   await checkTrust();

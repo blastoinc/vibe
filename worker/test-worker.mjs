@@ -162,6 +162,23 @@ try {
     assert.equal(asset.status, 200, file);
     assert.match(asset.headers.get("content-type"), file.endsWith(".css") ? /text\/css/ : /javascript/);
   }
+  // Public files come straight from the Worker with an ETag. Only the address of the current content is kept for good.
+  const plain = await fetch(base + "/vibe/coding.js"), etag = plain.headers.get("etag"), version = etag?.slice(1, -1);
+  assert.deepEqual([plain.status, plain.headers.get("cache-control")], [200, "public, max-age=300, stale-while-revalidate=86400"]);
+  assert.match(await plain.text(), /EventSource/);
+  const unchanged = await fetch(base + "/vibe/coding.js", { headers: { "If-None-Match": etag } });
+  assert.deepEqual([unchanged.status, unchanged.headers.get("etag"), await unchanged.text()], [304, etag, ""]);
+  const cached = async path => (await fetch(base + path)).headers.get("cache-control");
+  assert.equal(await cached("/vibe/coding.js?v=" + version), "public, max-age=31536000, immutable");
+  assert.equal(await cached("/vibe/coding.js?v=0000000000000000"), "public, max-age=300, stale-while-revalidate=86400");
+  assert.equal(await cached("/vibe/locales/es.json"), "public, max-age=300, stale-while-revalidate=86400");
+  assert.equal(await cached("/api/auth/me"), "no-store");
+  const signIn = await fetch(base + "/"), html = await signIn.text();
+  assert.equal(signIn.headers.get("cache-control"), "no-store");
+  const { imports } = JSON.parse(/<script type="importmap">(.*?)<\/script>/.exec(html)[1]);
+  for (const path of [imports["/vibe/ui.mjs"], imports["/vibe/locales/en.json"]]) {
+    assert.equal(await cached(path), "public, max-age=31536000, immutable", path);
+  }
   await call("profile/theme", { status: 401 });
   await call("projects", { status: 401 });
   const page = await fetch(base + "/vibe/", { headers: { Accept: "text/html" }, redirect: "manual" });
@@ -280,6 +297,32 @@ try {
   assert.equal((await call("projects", { token: login.token })).projects.length, 5);
   // A queued message goes out after the turn ends, although nobody opens the page again.
   await call("auth/verify-email/confirm", { body: { token: secret }, origin: base });
+  const first = await call("coding/bootstrap?project=default", { token: login.token });
+  assert.deepEqual([first.projects.projects.length, first.state.jobs.length, first.job.task_id], [1, 1, "a"]);
+  await call("coding/bootstrap", { status: 401 });
+  await call("coding/jobs/a/stream", { status: 401 });
+  const coding = await fetch(base + "/vibe/coding.html", { headers: { Authorization: "Bearer " + login.token } }), codingPage = await coding.text();
+  assert.equal(coding.headers.get("cache-control"), "no-store");
+  assert.match(codingPage, new RegExp(`<link rel="modulepreload" href="/vibe/coding\\.js\\?v=${version}">`));
+  assert.match(codingPage, new RegExp(`<script type="module" src="/vibe/coding\\.js\\?v=${version}">`));
+  // The stream stays open through the Durable Object and brings the change without another request.
+  const visitor = new AbortController();
+  const stream = await fetch(base + "/api/coding/jobs/a/stream?project=default",
+    { headers: { Authorization: "Bearer " + login.token }, signal: visitor.signal });
+  assert.equal(stream.status, 200);
+  assert.match(stream.headers.get("content-type"), /^text\/event-stream/);
+  const events = stream.body.getReader(), decoder = new TextDecoder();
+  let received = "";
+  const until = async text => {
+    const limit = AbortSignal.timeout(15000);
+    limit.addEventListener("abort", () => visitor.abort());
+    while (!received.includes(text)) received += decoder.decode((await events.read()).value, { stream: true });
+  };
+  await until('"Build a shop"');
+  jobs[0].events = [{ type: "message", summary: "Adding the cart" }];
+  await until("Adding the cart");
+  visitor.abort();
+  jobs[0].events = [];
   await call("coding/state?project=default", { token: login.token });
   const queued = await call("coding/jobs/a/messages?project=default", { token: login.token, body: { text: "Add a footer" } });
   assert.deepEqual([queued.result, queued.chat_queue.map(item => item.text)], ["queued", ["Add a footer"]]);

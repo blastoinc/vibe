@@ -3,6 +3,7 @@ window.ideaPreview = (() => {
   const catalogs = {
   "en": {
     "idea.title": "Idea Generator · Blasto Vibe",
+    "idea.nav": "Idea Generator & Planning Worksheet",
     "idea.context": "System Context",
     "idea.offline": "Offline preview · Changes last until you reload.",
     "idea.workspace": "Workspace",
@@ -145,6 +146,7 @@ window.ideaPreview = (() => {
   },
   "es": {
     "idea.title": "Generador de ideas · Blasto Vibe",
+    "idea.nav": "Generador de ideas y hoja de planificación",
     "idea.context": "Contexto del sistema",
     "idea.offline": "Vista previa sin conexión · Los cambios se perderán al recargar la página.",
     "idea.workspace": "Espacio de trabajo",

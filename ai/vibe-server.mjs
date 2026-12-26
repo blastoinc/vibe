@@ -2,6 +2,7 @@ import { projectAccess, projectLifecycle } from "../blasto/projects.mjs";
 import { catalog, ask, holds, plain, verdict } from "../blasto/facts.mjs";
 import { decide } from "../blasto/policy.mjs";
 import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
+import { sendAsset, versionedPage } from "./assets.mjs";
 import { accounts, importCaller, serviceTokenValid, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
 import { protect } from "./licensing.mjs";
@@ -28,25 +29,26 @@ export { accounts, queueInterval, serviceTokenValid };
 const api_version = "2026-12-22";
 const files = new Map([
   ["/vibe/index.html", "text/html"],
-  ["/vibe/workspace.css", "text/css"],
-  ["/vibe/workspace.js", "text/javascript"],
   ["/vibe/coding.html", "text/html"],
   ["/vibe/coding.css", "text/css"],
   ["/vibe/coding.js", "text/javascript"],
-  ["/vibe/idea-generator.html", "text/html"],
-  ["/vibe/idea-generator.css", "text/css"],
-  ["/vibe/idea-generator.js", "text/javascript"],
-  ["/vibe/interview.js", "text/javascript"],
-  ["/vibe/worksheet.js", "text/javascript"],
   ["/vibe/activity.mjs", "text/javascript"],
   ["/vibe/settings.html", "text/html"],
   ["/vibe/settings.css", "text/css"],
   ["/vibe/settings.js", "text/javascript"],
-  ["/vibe/schedules.mjs", "text/javascript"],
   ["/vibe/repo-picker.mjs", "text/javascript"],
   ["/vibe/repo-picker.css", "text/css"],
+  ["/vibe/idea-generator.html", "text/html"],
+  ["/vibe/idea-generator.css", "text/css"],
+  ["/vibe/idea-generator.js", "text/javascript"],
+  ["/vibe/idea-preview.js", "text/javascript"],
+  ["/vibe/interview.js", "text/javascript"],
+  ["/vibe/worksheet.js", "text/javascript"],
   ...Array.from([...helpAssets, ...switcherAssets], ([name, type]) => ["/vibe/" + name, type]),
 ]);
+
+const readPublic = path => readFileSync(new URL("../website/public" + path, import.meta.url));
+const modules = [...files.keys()].filter(path => /\.(mjs|json)$/.test(path));
 
 function check(condition, message = "Invalid request", status = 400) {
   if (!condition) throw Object.assign(new Error(message), { status });
@@ -272,7 +274,8 @@ export function createVibeHandler(file, options = {}) {
   const context = new SystemContextStore({ sso: true, openDocument: options.contextDocument,
     directory: !options.contextDocument && contextPath ? contextPath + ".d" : undefined,
     fetchImpl: options.send, serviceTokens: options.contextServiceTokens });
-  const resolveContext = contextCaller(context, { env, database: options.database, send: options.send, waitUntil: options.waitUntil });
+  const resolveContext = contextCaller(context, { env, database: options.database, send: options.send,
+    passes: options.passes, waitUntil: options.waitUntil });
   let state;
   function load(text) {
     state = text === undefined ? {} : JSON.parse(text);
@@ -315,7 +318,9 @@ export function createVibeHandler(file, options = {}) {
       if (request.method === "GET" && files.has(url.pathname)) {
         response.setHeader("Content-Security-Policy", options.workspaceCsp ?? "img-src 'self' data:");
         response.setHeader("Content-Type", files.get(url.pathname) + "; charset=utf-8");
-        return response.end(readFileSync(new URL("../website/public" + url.pathname, import.meta.url)));
+        const body = readPublic(url.pathname);
+        if (files.get(url.pathname) !== "text/html") return sendAsset(request, response, url, body);
+        return response.end(versionedPage(body.toString(), modules, path => files.has(path) && readPublic(path)).page);
       }
       check(url.pathname.startsWith("/api/"), "Not found", 404);
       const write = request.method !== "GET";
@@ -352,7 +357,7 @@ export function createVibeHandler(file, options = {}) {
       }
       // With Core sign-in the session decides who is asking, not the identity header.
       if (ssoEnabled(env) && url.pathname !== "/api/capabilities") {
-        account ??= await sessionUser(new Headers(request.headers), options.database, env, options.send);
+        account ??= await sessionUser(new Headers(request.headers), options.database, env, options.send, options.passes);
         if (!account) throw ssoError("SIGN_IN_REQUIRED");
         if (write && readOnly(account, env)) throw ssoError("READ_ONLY");
         request.headers["x-blasto-user-id"] = account.email;
@@ -360,7 +365,7 @@ export function createVibeHandler(file, options = {}) {
       const body = write ? await readBody(request, importing ? catalog("importPolicy").limit : undefined) : {};
       const schedules = url.pathname === "/api/schedules" || (projects && parts[4] === "schedules");
       if (!account && (projects || schedules)) {
-        account = await sessionUser(new Headers(request.headers), options.database, env, options.send);
+        account = await sessionUser(new Headers(request.headers), options.database, env, options.send, options.passes);
       }
       if (document) await document.ready();
       function apply(input, user, validate = false) {

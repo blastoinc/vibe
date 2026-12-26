@@ -15,6 +15,17 @@
 <link rel="stylesheet" href="/vibe/repo-picker.css">
 <link rel="stylesheet" href="/vibe/app-switcher.css">
 <script type="module" src="/vibe/app-switcher.mjs"></script>
+<link rel="modulepreload" href="/vibe/coding.js">
+<link rel="modulepreload" href="/vibe/i18n.mjs">
+<link rel="modulepreload" href="/vibe/languages.mjs">
+<link rel="modulepreload" href="/vibe/datetime.mjs">
+<link rel="modulepreload" href="/vibe/shared-fetch.mjs">
+<link rel="modulepreload" href="/vibe/trust.mjs">
+<link rel="modulepreload" href="/vibe/activity.mjs">
+<link rel="modulepreload" href="/vibe/core-home.mjs">
+<link rel="modulepreload" href="/vibe/markdown.mjs">
+<link rel="modulepreload" href="/vibe/repo-picker.mjs">
+<link rel="modulepreload" href="/vibe/help.mjs">
 </head>
 <body class="coding-app">
 <header class="app-bar blasto-topbar" data-account-in-menu>
@@ -24,13 +35,9 @@
   <h1 id="title" class="blasto-topbar-title" data-copy="coding.new_session"></h1>
   <span class="blasto-topbar-spacer"></span>
   <nav class="blasto-topbar-nav blasto-topbar-actions" data-aria-label="ui.nav">
-    <div class="top-tabs" data-extra>
-      <a class="top-tab" href="/vibe/" aria-current="page" data-copy="coding.title"></a>
-      <a class="top-tab" href="/vibe/settings.html" data-copy="ui.settings"></a>
-    </div>
     <div class="app-actions">
+      <a href="/vibe/idea-generator.html" data-copy="idea.nav"></a>
       <a href="/vibe/settings.html" data-copy="ui.settings" data-menu-only></a>
-      <button id="pauseAll" data-copy="coding.pause_all" data-extra></button>
     </div>
   </nav>
   <div class="bar-actions blasto-topbar-actions">
@@ -48,43 +55,11 @@
 </header>
 <div class="coding-shell">
   <aside class="rail" id="rail" data-aria-label="coding.sessions">
-    <div class="project-tools" data-extra>
-      <button id="editProject" data-copy="coding.edit_project"></button>
-      <button id="newProject" data-copy="coding.new_project"></button>
-      <span id="github" class="row"></span>
-    </div>
     <button type="button" id="newTask" class="rail-row"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-copy="coding.new_session"></span></button>
     <button type="button" id="archivedToggle" class="rail-row" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.500h16v3H4zM6 10.500h12v8A1.500 1.500 0 0 1 16.500 20h-9A1.500 1.500 0 0 1 6 18.500z"/></svg><span data-copy="coding.archived"></span></button>
-    <input id="search" type="search" data-placeholder="coding.search_tasks" data-aria-label="coding.search_tasks" data-extra>
-    <div class="filters" id="filters" role="group" data-aria-label="coding.title" data-extra>
-      <button type="button" class="f" data-filter="all" aria-pressed="true"><span data-copy="coding.filter_all"></span> <b id="allCount"></b></button>
-      <button type="button" class="f" data-filter="active"><span data-copy="ui.active"></span> <b id="activeCount"></b></button>
-      <button type="button" class="f" data-filter="input"><span data-copy="coding.needs_your_input"></span> <b id="inputFilterCount"></b></button>
-      <button type="button" class="f" data-filter="review"><span data-copy="coding.filter_review"></span> <b id="reviewFilterCount"></b></button>
-      <button type="button" class="f" data-filter="done"><span data-copy="coding.done"></span> <b id="doneCount"></b></button>
-    </div>
-    <div id="counts" class="status-strip" data-extra></div>
-    <nav id="tabs" data-aria-label="coding.title" data-extra>
-      <button data-page="work" aria-current="true" data-copy="coding.work"></button>
-      <button data-page="input"><span data-copy="coding.needs_your_input"></span> <b id="inputCount"></b></button>
-      <button data-page="review"><span data-copy="coding.ready_for_review"></span> <b id="reviewCount"></b></button>
-      <button data-page="usage" data-copy="coding.ai_usage_load"></button>
-      <button data-page="machines" data-copy="coding.machines"></button>
-      <button data-page="schedules" data-copy="coding.schedules"></button>
-    </nav>
-    <div class="list" id="panes" data-on="work input review">
-      <select id="sort" data-aria-label="coding.sort">
-        <option value="recent" data-copy="coding.sort_recent"></option>
-        <option value="created" data-copy="coding.sort_created"></option>
-        <option value="oldest" data-copy="coding.sort_oldest"></option>
-        <option value="name" data-copy="coding.sort_name"></option>
-      </select>
-      <div class="row" id="selection" hidden>
-        <label><input type="checkbox" id="selectAll"> <span data-copy="coding.select_all"></span></label>
-        <small id="selected"></small>
-      </div>
-      <div id="jobs"></div>
-      <small id="shortcuts" data-copy="coding.shortcuts" hidden></small>
+    <a class="rail-row" id="ideas" href="/vibe/idea-generator.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.500 10.900V16h-7v-2.100A6 6 0 0 1 12 3z"/></svg><span data-copy="idea.nav"></span></a>
+    <div class="list" id="panes">
+      <div id="jobs"><div class="skeleton" role="status" data-aria-label="coding.loading"><i></i><i></i><i></i></div></div>
     </div>
     <a class="rail-row account" id="account" href="/vibe/settings.html"><b id="avatar" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="9" r="3.500"/><path d="M5.500 19a6.500 6.500 0 0 1 13 0"/></svg></b><span id="accountName" data-copy="ui.settings"></span></a>
   </aside>
@@ -94,18 +69,11 @@
       <p id="error" class="bad" role="alert"></p>
       <p id="notice" role="status" hidden></p>
       <button id="toggle" class="primary" hidden></button>
-      <button id="resumeAll" data-copy="coding.resume_all" hidden></button>
     </div>
-    <section class="chat" data-on="work input review">
-      <small id="meta" class="cmeta" data-extra></small>
-      <small id="modelRoute" class="cmeta" data-minimal hidden></small>
+    <section class="chat">
+      <small id="modelRoute" class="cmeta" hidden></small>
       <div class="row" id="reviewActions" hidden>
         <button data-action="approve" class="primary" data-copy="coding.approve"></button>
-        <button data-action="reopen" data-copy="coding.reopen"></button>
-        <button data-action="restore" data-copy="coding.restore"></button>
-        <button data-action="move" data-copy="coding.move"></button>
-        <button data-action="labels" data-copy="coding.labels"></button>
-        <button data-action="trash" class="bad" data-copy="coding.trash_action"></button>
       </div>
       <div class="thread">
         <div class="col">
@@ -116,96 +84,26 @@
           <p id="state" class="step" hidden></p>
           <button type="button" id="nextTurn" data-copy="coding.next_message" hidden></button>
           <div id="pull"></div>
+          <div id="sending" class="turn" hidden></div>
           <form id="answer" hidden>
             <div id="question"></div>
             <div class="row" id="options"></div>
-            <div class="row" data-extra><input required data-placeholder="coding.your_answer" data-aria-label="coding.your_answer">
-              <button class="primary" data-copy="coding.answer"></button></div>
-          </form>
-          <form id="append" class="row" hidden data-extra>
-            <textarea rows="2" required data-placeholder="coding.add_instructions" data-aria-label="coding.add_instructions"></textarea>
-            <button data-copy="coding.append_to_task"></button>
           </form>
         </div>
       </div>
       <div class="compwrap">
         <ol id="queued" data-aria-label="coding.message_queue" hidden></ol>
         <form id="submit" class="comp">
-          <div class="row" id="repoStatus" data-extra></div>
           <textarea id="spec" rows="1" required data-placeholder="coding.describe_change" data-aria-label="coding.spec"></textarea>
           <div class="crow">
-            <select id="kind" data-aria-label="coding.type_of_work" data-extra>
-              <option value="code" data-copy="coding.code_change"></option>
-              <option value="research" data-copy="coding.research_memo"></option>
-              <option value="plan" data-copy="coding.plan"></option>
-            </select>
-            <select id="workType" data-aria-label="coding.work_type_for_routing" data-extra>
-              <option value="auto" data-copy="coding.detect_work_type"></option>
-              <option value="ui_ux" data-copy="coding.ui_ux"></option>
-              <option value="backend_code" data-copy="coding.backend_code"></option>
-              <option value="quick_edit" data-copy="coding.quick_edit"></option>
-              <option value="review_analysis" data-copy="coding.review_analysis"></option>
-              <option value="chat" data-copy="coding.chat"></option>
-              <option value="voice" data-copy="coding.voice"></option>
-            </select>
             <input type="hidden" id="repo" data-repo-picker data-compact="true" data-allow-empty="true" data-aria-label="coding.target_repository">
             <select id="githubAccount" data-aria-label="coding.github_account" hidden></select>
-            <input id="dependsOn" list="taskIds" data-placeholder="coding.depends_on_ids" data-aria-label="coding.depends_on_ids" data-extra>
-            <datalist id="taskIds"></datalist>
-            <label data-extra><input type="checkbox" id="serial"> <span data-copy="coding.run_json_tasks_in_order"></span></label>
-            <span id="queueStatus" role="status" data-extra></span>
-            <span id="workPick"></span>
-            <select id="sendMode" data-aria-label="coding.send_mode" hidden>
-              <option value="queue" data-copy="coding.queue"></option>
-              <option value="steer" data-copy="coding.steer"></option>
-            </select>
-            <button type="button" id="sendOther" hidden></button>
             <button class="primary send" id="send" data-copy="coding.send"></button>
             <button type="button" class="primary send stop" id="stop" data-copy="coding.stop_task" hidden></button>
           </div>
         </form>
-        <p class="hint" data-copy="coding.composer_hint" data-extra></p>
       </div>
     </section>
-
-    <section data-on="review" class="card review-tools" hidden>
-      <div class="row">
-        <div class="row" id="views" role="group" data-aria-label="coding.review_status">
-          <button data-view="ready"><span data-copy="coding.ready"></span> <b></b></button>
-          <button data-view="cleared"><span data-copy="coding.cleared"></span> <b></b></button>
-          <button data-view="trash"><span data-copy="coding.trash"></span> <b></b></button>
-        </div>
-        <select id="folder" data-aria-label="coding.filter_by_folder"></select>
-        <select id="label" data-aria-label="coding.filter_by_label"></select>
-        <button id="resetFilters" data-copy="coding.reset_filters" hidden></button>
-        <button id="approveAll" class="primary" hidden></button>
-        <button id="pulls" data-copy="coding.inspect_pull_requests"></button>
-      </div>
-      <p id="reviewNotice" role="status" hidden><span></span> <button id="undo" data-copy="coding.undo"></button></p>
-      <div id="pullList"></div>
-    </section>
-
-    <section id="usage" data-on="usage" class="grid" hidden></section>
-
-    <section data-on="machines" hidden>
-      <div class="row">
-        <button id="addMachine" class="primary" data-copy="coding.add_machine"></button>
-        <button id="addServer" data-copy="coding.server_add"></button>
-        <button id="addContainer" data-copy="coding.add_container"></button>
-        <span id="machineStatus" role="status"></span>
-      </div>
-      <div id="nodes" class="grid"></div>
-      <h2 data-copy="coding.browser_sessions"></h2>
-      <div id="browsers" class="grid"></div>
-      <h2 data-copy="coding.workspaces"></h2>
-      <div id="workspaces" class="grid"></div>
-    </section>
-
-    <section data-on="schedules" hidden>
-      <div class="row"><button id="addSchedule" class="primary" data-copy="coding.schedule_new"></button></div>
-      <div id="schedules" class="grid"></div>
-    </section>
-    <footer class="row" data-extra><small id="copyStatus"></small><button id="migrate" data-copy="coding.copy_now" hidden></button></footer>
   </main>
 </div>
 
@@ -224,85 +122,7 @@
   <label><span data-copy="coding.project_id"></span><input name="id" required pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*"></label>
   <label><span data-copy="coding.repositories"></span><input name="repos" data-repo-picker data-multiple="true"></label>
   <label><span data-copy="coding.tasks_url"></span><input name="tasks_url" type="url"></label>
-  <div><span data-copy="coding.default_model"></span><span class="row" id="projectPick"></span></div>
   <label><span data-copy="coding.max_active_tasks"></span><input name="max_active_tasks" type="number" min="1" step="1" data-placeholder="coding.no_limit"></label>
-  <p class="bad" role="alert"></p>
-  <div class="row"><button class="primary" data-copy="coding.save"></button><button type="button" value="close" data-copy="coding.cancel"></button></div>
-</form></dialog>
-
-<dialog id="reviewDialog"><form>
-  <h2></h2><p id="reviewSummary"></p><div id="choices"></div>
-  <label id="nameLabel"><span></span><input id="reviewName" autocomplete="off"></label>
-  <p class="bad" role="alert"></p>
-  <div class="row"><button class="primary"></button><button type="button" value="close" data-copy="coding.cancel"></button></div>
-</form></dialog>
-
-<dialog id="machineDialog">
-  <h2 data-copy="coding.add_machine"></h2>
-  <p data-copy="coding.machine_steps"></p>
-  <pre>codex login
-claude auth login</pre>
-  <p data-copy="coding.machine_secret"></p>
-  <pre id="joinCommand"></pre>
-  <div class="row"><button id="copyJoin" class="primary" data-copy="coding.copy_command"></button><button type="button" value="close" data-copy="coding.done"></button></div>
-</dialog>
-
-<dialog id="serverDialog"><h2 data-copy="coding.server_add"></h2>
-  <form>
-    <label><span data-copy="coding.server_setup"></span><select name="mode"><option value="cli">CLI</option><option value="docker">Docker</option>
-      <option value="external" data-copy="coding.server_external"></option></select></label>
-    <small id="serverNote"></small>
-    <label><span data-copy="coding.server_node"></span><input name="node_id" required placeholder="gpu-1" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*"></label>
-    <label><span data-copy="coding.server_backend"></span><select name="backend"><option value="ollama">Ollama</option><option value="vllm">vLLM</option>
-      <option value="llamacpp">llama.cpp</option><option value="openai_compatible" data-copy="coding.server_compat"></option></select></label>
-    <label><span data-copy="coding.server_url"></span><input name="endpoint_url" type="url" required placeholder="http://gpu.example.org:11434"></label>
-    <label id="serverModels"><span data-copy="coding.models"></span><input name="models" placeholder="qwen2.5-coder:7b, llama3"></label>
-    <label><span data-copy="coding.server_capacity"></span><input name="max_concurrency" type="number" min="1" value="1" required></label>
-    <label><span data-copy="coding.labels"></span><input name="labels" placeholder="gpu, local"></label>
-    <p class="bad" role="alert"></p>
-    <div class="row"><button class="primary" data-copy="coding.continue"></button><button type="button" value="close" data-copy="coding.cancel"></button></div>
-  </form>
-  <div id="serverPreset" hidden>
-    <p data-copy="coding.server_run"></p><pre id="serverCommand"></pre>
-    <div class="row"><button id="copyServer" class="primary" data-copy="coding.copy_command"></button><button id="copyToken" data-copy="coding.server_token"></button>
-      <button type="button" value="close" data-copy="coding.done"></button></div>
-  </div>
-</dialog>
-
-<dialog id="containerDialog"><form>
-  <h2 data-copy="coding.add_container"></h2>
-  <p data-copy="coding.container_note"></p>
-  <label><span data-copy="coding.worker_name"></span><input name="name" required placeholder="cloud-1" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*"></label>
-  <label><span data-copy="coding.parallel_jobs"></span><input name="max_concurrency" type="number" min="1" value="1" required></label>
-  <label><span data-copy="coding.api_providers"></span><input name="providers" list="apiProviders" required></label>
-  <datalist id="apiProviders"></datalist>
-  <small data-copy="coding.container_keys"></small>
-  <label><span data-copy="coding.labels"></span><input name="labels" placeholder="linux, cloud"></label>
-  <p class="bad" role="alert"></p>
-  <div class="row"><button class="primary" data-copy="coding.add_worker"></button><button type="button" value="close" data-copy="coding.cancel"></button></div>
-</form></dialog>
-
-<dialog id="browserDialog">
-  <h2></h2><p role="status"></p>
-  <img id="frame" alt="">
-  <form id="typing" class="row" hidden>
-    <input required autocomplete="off" data-placeholder="coding.type_into_the_page" data-aria-label="coding.type_into_the_page">
-    <button data-copy="coding.send_text"></button><button type="button" id="enter" data-copy="coding.press_enter"></button>
-  </form>
-  <p class="bad" role="alert"></p>
-  <div class="row"><button id="takeover" class="primary"></button><button type="button" value="close" data-copy="coding.close"></button></div>
-</dialog>
-
-<dialog id="scheduleDialog"><form>
-  <h2 data-copy="coding.schedule"></h2>
-  <label><span data-copy="coding.name"></span><input name="name" required></label>
-  <label><span data-copy="coding.schedule_prompt"></span><textarea name="prompt" rows="4" required></textarea></label>
-  <label><span data-copy="coding.schedule_trigger"></span><select name="kind"><option value="interval" data-copy="coding.schedule_interval"></option>
-    <option value="daily" data-copy="coding.schedule_daily"></option><option value="event" data-copy="coding.schedule_event"></option></select></label>
-  <label data-kind="interval"><span data-copy="coding.schedule_seconds"></span><input name="every_seconds" type="number" min="60" step="any" required></label>
-  <label data-kind="daily"><span data-copy="coding.schedule_time"></span><input name="time" type="time" required></label>
-  <label data-kind="daily"><span data-copy="coding.schedule_zone"></span><input name="timezone" required></label>
-  <label data-kind="event"><span data-copy="coding.schedule_event_type"></span><input name="event_type" required></label>
   <p class="bad" role="alert"></p>
   <div class="row"><button class="primary" data-copy="coding.save"></button><button type="button" value="close" data-copy="coding.cancel"></button></div>
 </form></dialog>

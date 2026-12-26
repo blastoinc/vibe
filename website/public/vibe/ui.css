@@ -83,21 +83,18 @@
   --blasto-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
 }
 
-/* The focused UI. data-vibe-minimal on <html> hides everything marked data-extra without removing it.
-   Set localStorage "vibe.full_ui" to "1" to show it all, or drop data-extra from one element to bring it back. */
-[data-vibe-minimal] [data-extra],
-[data-vibe-minimal] :is(#help-entry, #trust-entry),
-:root:not([data-vibe-minimal]) [data-minimal] { display: none !important }
+/* Help opens from Settings. */
+#help-entry { display: none !important }
 /* Links that only the mobile menu needs, because the page shows them elsewhere on wide screens. */
 header [data-menu-only] { display: none }
 
 :root { --blasto-topbar-h: 56px; scroll-padding-top: 72px }
 body { margin: 0; padding-bottom: max(32px, env(safe-area-inset-bottom)); --content: 70rem }
-body > :where(main, h1, p, details, section, output, .project-tools, #tabs, #counts, footer) {
+body > :where(main, h1, p, details, section, output, footer) {
   width: min(calc(100% - 2 * clamp(12px, 4vw, 32px)), var(--content));
   margin-inline: auto;
 }
-body > :where(main, h1, .project-tools) { margin-top: clamp(16px, 3vw, 32px) }
+body > :where(main, h1) { margin-top: clamp(16px, 3vw, 32px) }
 h1, h2, h3 { font-family: var(--blasto-font-display); line-height: 1.2; letter-spacing: -.025em; text-wrap: balance }
 h1 { font-size: clamp(1.55rem, 4vw, 2.1rem); margin-block: 0 16px }
 h2 { font-size: 1.2rem; margin: 0 0 12px }

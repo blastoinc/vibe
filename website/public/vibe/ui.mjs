@@ -53,11 +53,8 @@ export function profileTheme(ui, copy, request = fetch) {
   };
 }
 
-// Hides the controls marked data-extra. Nothing is removed, so the full UI stays one stored choice away.
+// The focused UI is the only UI. Hidden leftover controls are gone from the pages.
 export function minimalUi(root = document.documentElement) {
-  let full = false;
-  try { full = localStorage.getItem("vibe.full_ui") === "1"; } catch { /* Storage disabled */ }
-  if (full && root.dataset) delete root.dataset.vibeMinimal;
   return root.dataset?.vibeMinimal !== undefined;
 }
 
@@ -111,7 +108,14 @@ function navigation(header, copy) {
 export function action(button, task, options = {}) {
   const primary = button.matches(".primary, form > button:not([type=button])");
   button.classList.add("btn", primary ? "btn-primary" : "btn-secondary");
-  return ui.runAction(button, task, options);
+  const running = ui.runAction(button, task, { stillWorkingMs: 4500, ...options });
+  // The shared button waits longer before it shows that it is working.
+  const early = setTimeout(() => {
+    if (button.getAttribute("aria-busy") !== "true") return;
+    button.querySelector(".btn-spinner").hidden = false;
+    button.querySelector(".btn-label").textContent = options.pendingLabel || t("ui.working", document.documentElement.lang);
+  }, 45);
+  return running.finally(() => clearTimeout(early));
 }
 
 // A new edit made during an in-flight save is still dirty after the response.

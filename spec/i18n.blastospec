@@ -1,6 +1,6 @@
 {
   "version": 5,
-  "screens": ["ai/settings.html", "website/public/vibe/index.html", "website/public/vibe/coding.html", "website/public/vibe/idea-generator.html", "website/public/vibe/settings.html", "website/public/vibe/setup.html", "website/public/vibe/vcs.html", "website/public/vibe/viewer.html"],
+  "screens": ["website/public/vibe/index.html", "website/public/vibe/coding.html", "website/public/vibe/idea-generator.html", "website/public/vibe/settings.html", "website/public/vibe/setup.html"],
   "supported_languages": ["en", "es"],
   "default_language": "en",
   "intl_locales": { "en": "en-US", "es": "es-ES" },

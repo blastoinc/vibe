@@ -195,8 +195,22 @@ export function contextPeer(input: string): boolean {
     return yes(m, "/parses") && (value.startsWith("http://") || value.startsWith("https://")) && !hasAny(value, "?#");
 }
 
+/// One rule applied to many rows in a single run of the program. The first item names the rule.
+/// Each other item is the evidence of one row. Answers keep the order of the rows.
+export function contextEach(input: string): string {
+    const rows: string[] = JSON.parse(input);
+    const answers: string[] = [];
+    const rule = rows[0] ?? "";
+    for (let i: u32 = 1; i < rows.length; i++) {
+        const row = rows[i] ?? "{}";
+        answers.push(rule === "contextVisible" ? `${contextVisible(row)}` : "");
+    }
+    return JSON.stringify(answers);
+}
+
 export function routeStep(kind: string, id: string): string { return `{"kind":"${kind}","id":${quoted(id)}}`; }
 
+/// The path stays encoded, so an encoded slash never adds a segment. The host decodes only the segment that can name an entry.
 export function systemContextRoute(input: string): string {
     const m = parsed(input);
     const path = text(m, "/path").stripPrefix("/api/context/system");
@@ -206,10 +220,11 @@ export function systemContextRoute(input: string): string {
         "POST /global/approve" => "approve", "POST /import/preview" => "importPreview", "POST /import/commit" => "importCommit", _ => ""
     };
     if (known !== "") { return routeStep(known, ""); }
-    const id = part(path, "/", 1);
-    if (!path.startsWith("/") || id === "" || ["learn", "settings", "sync", "clear", "export", "import", "global"].includes(id)) { return routeStep("", ""); }
-    if (path === "/" + id + "/pin" && is(m, "/method", "POST")) { return routeStep("pin", id); }
-    if (path !== "/" + id) { return routeStep("", ""); }
+    const segment = part(path, "/", 1);
+    const id = given(m, "/id") ? text(m, "/id") : segment;
+    if (!path.startsWith("/") || segment === "" || id === "" || ["learn", "settings", "sync", "clear", "export", "import", "global"].includes(id)) { return routeStep("", ""); }
+    if (path === "/" + segment + "/pin" && is(m, "/method", "POST")) { return routeStep("pin", id); }
+    if (path !== "/" + segment) { return routeStep("", ""); }
     return routeStep(is(m, "/method", "PATCH") ? "update" : is(m, "/method", "DELETE") ? "forget" : "", id);
 }
 

@@ -9,12 +9,9 @@ You do not need technical knowledge to install Vibe. The most you need to know i
 | [Stack installer](https://github.com/blastoinc/stack-installer) | Handles the technical setup of Vibe and the other Blasto services. Use its windows or its command line. |
 | [Blasto Node](https://github.com/blastoinc/node-desktop) | Installs compute and the AI worker on the computer that will do the work. |
 
-Setup gives you one choice, the database that keeps your accounts and projects:
+The installer chooses Hyperdrive with MySQL for accounts and projects. App screens do not offer a database choice.
 
-- **Hyperdrive with MySQL (recommended)** is more reliable than D1.
-- **D1** is supported and works well for many workspaces.
-
-If you are not sure, keep the recommended choice. When the installation finishes, open your Vibe address, create the owner account with your email, a password and your Blasto invite code, then follow the setup walkthrough. **Workspace settings** shows which database is in use.
+When the installation finishes, open your Vibe address, create the owner account with your email, a password and your Blasto invite code, then follow the setup walkthrough. Settings Setup holds email notices and invites. The setup checklist lives in Blasto Core.
 
 > **Status:** the stack installer is still in development. Until it is released, an administrator completes the technical setup below. Everything after this point is for administrators and installer developers.
 
@@ -49,7 +46,7 @@ VIBE_DEV_OUTBOX=1 node ai/server.mjs
 
 1. Open [the local workspace](http://localhost:8787) using the exact hostname shown. Choose **Create account**. Enter your email, a password of at least 12 characters, the initial owner key printed at startup, and a Blasto invite code. Request a code in the signup form or at [the waitlist](https://blasto.dev/#waitlist).
 2. Open the verification link printed in the terminal. Click **Verify email** to confirm. A link opens a form so loading it alone cannot consume the token.
-3. Walk through **Workspace settings**. Use **Refresh checks** after making changes. **Dismiss** saves your choice. **Open setup walkthrough** brings the list back.
+3. Walk through the setup list. Use **Refresh checks** after making changes. **Dismiss** saves your choice. **Open setup walkthrough** brings the list back.
 4. Under **Cloudflare Email Sending**, choose **Send test email**. Locally the message appears in the terminal. Only an accepted Cloudflare send completes this check. Confirm inbox delivery separately.
 5. Use **Invite a member** to send a 24-hour invitation. Open it in another browser profile, enter the exact invited address and a Blasto invite code, then choose a password. The invitation proves control of that address. Members can change their own preferences. Only the owner can invite people, inspect delivery status, or send a test to their own address.
 6. Sign out and try **Forgot password?**. Follow the newest link and choose a new password. Both unknown and known addresses get the same API response. Up to three reset requests per address are processed per 15 minutes. Tokens expire after 30 minutes and work once. A reset ends all that account's sessions and sends a security alert. Verification links last 24 hours.
@@ -58,7 +55,7 @@ Without sending credentials, messages go to the last 100 entries in `createVibe(
 
 ## 2. Plan storage and tenant boundaries
 
-Setup offers Hyperdrive with MySQL (recommended) or D1. The stack installer applies the choice. To do it by hand on Cloudflare, use Hyperdrive with MySQL or D1 as described in [the Worker guide](../worker/README.md). On your own server set `VIBE_DATABASE=mysql` and `VIBE_DATABASE_URL`, as described in [self-hosting](self-hosting.md). Without `VIBE_DATABASE` or `BLASTO_DATABASE`, or with only `BLASTO_DATABASE=d1` on your own server, Vibe uses the local files below. The owner sees the active database and the choices under **Database** in Workspace settings.
+The installer chooses Hyperdrive with MySQL. App screens do not offer a database choice. To do it by hand on Cloudflare, use Hyperdrive with MySQL or D1 as described in [the Worker guide](../worker/README.md). On your own server set `VIBE_DATABASE=mysql` and `VIBE_DATABASE_URL`, as described in [self-hosting](self-hosting.md). Without `VIBE_DATABASE` or `BLASTO_DATABASE`, or with only `BLASTO_DATABASE=d1` on your own server, Vibe uses the local files below.
 
 Run **one Node process per workspace**. The default `.vibe.json` stores scrypt password hashes, SHA-256 token and session digests, preferences, and setup progress. Vibe replaces the file on updates. Choose a private persistent directory with write access and back it up securely. Use separate files, hosts, owner keys and integration credentials for different tenants. There is no tenant selector or cross-workspace access. Stop the process before restoring a backup. Multiple replicas sharing the file are unsupported.
 
