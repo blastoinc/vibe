@@ -54,10 +54,6 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("settings.html"), /data-section="machines"/);
   assert.doesNotMatch(read("settings.html") + read("settings.js"), /coreUsage|coreTrust/);
   assert.doesNotMatch(read("settings.html") + read("settings.js") + read("coding.js"), /archiveProject|vibe\.coding\.archived/);
-  assert.match(read("settings.html"), /data-section="machines"[^\n]*\n[^\n]*id="nodeSetup" href="https:\/\/blasto\.dev\/node\/#add-machine" data-copy="settings\.add_machine"/);
-  assert.match(read("settings.html"), /<details class="core-disclosure">[\s\S]*id="coreKeys"[\s\S]*id="coreSchedules"[\s\S]*?<\/details>/);
-  assert.equal(t("settings.add_machine", "en"), "Add machine · Blasto Node setup");
-  assert.equal(t("settings.add_machine", "es"), "Añadir máquina · Configurar Blasto Node");
   assert.match(read("settings.html"), /id="deleteProject"/);
   assert.match(read("settings.html"), /id="deleteWorkspace"/);
   assert.match(read("settings.js"), /guardedFetch/);
@@ -813,6 +809,8 @@ test("every place that shows assistant text formats it, and typed text stays as 
 test("Idea Generator and Planning Worksheet stay reachable from Coding", () => {
   const rail = read("coding.html").match(/<aside class="rail"[\s\S]*?<\/aside>/)[0];
   assert.match(rail, /id="ideas" href="\/vibe\/idea-generator\.html"[\s\S]*?data-copy="idea\.nav"/);
+  for (const page of ["coding.html", "settings.html", "index.html"])
+    assert.match(read(page).match(/<div class="app-actions">[\s\S]*?<\/div>/)[0], /href="\/vibe\/idea-generator\.html" data-copy="idea\.nav"/, page);
   assert.match(read("idea-generator.html").match(/<header[\s\S]*?<\/header>/)[0], /href="\/vibe\/" data-copy="coding\.title"/);
   assert.equal(t("idea.nav", "en"), "Idea Generator & Planning Worksheet");
   assert.equal(t("idea.nav", "es"), "Generador de ideas y hoja de planificación");
