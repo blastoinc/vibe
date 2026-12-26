@@ -7,7 +7,6 @@ import { readFileSync, realpathSync } from "node:fs";
 import { createRecovery } from "./recovery.mjs";
 import { object } from "./migrations.mjs";
 import { createVibeServer as createWorkspaceServer } from "./bridge.mjs";
-export * from "./vcs.mjs";
 export { API_VERSION, capabilities, createVibeStore, handleVibeRequest } from "./bridge.mjs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual as same } from "node:util";

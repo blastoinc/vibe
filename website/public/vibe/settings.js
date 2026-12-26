@@ -112,13 +112,12 @@ for (const item of document.querySelectorAll("[data-opens]")) {
   item.onclick = () => {
     const entry = document.getElementById(item.dataset.opens);
     if (entry) return entry.click();
-    if (item.dataset.opens === "trust-entry") document.querySelector("#trustOff").hidden = false;
   };
 }
 
 async function coding(path, body, method = body ? "POST" : "GET") {
   const url = new URL("/api/coding/" + path, location.origin);
-  if (!/^(?:v1\/|trust\/|projects|status|preferences)/.test(path) || path === "projects" && method === "GET") {
+  if (!/^(?:v1\/|trust\/|projects|status)/.test(path) || path === "projects" && method === "GET") {
     url.searchParams.set("project", currentProject);
   }
   const response = await fetch(url, {

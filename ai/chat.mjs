@@ -1,4 +1,4 @@
-// Steering, queued messages and the send preference of coding sessions. blasto/chat.blasto owns the rules.
+// Steering and queued messages of coding sessions. blasto/chat.blasto owns the rules.
 // Blasto Core starts every turn from its prompt and clears the earlier activity, so the output of an
 // interrupted turn is saved here before Core may start again. Nothing in this module removes a turn.
 import { digest } from "./accounts.mjs";
@@ -39,13 +39,6 @@ export function forgetTurns(rows, scope, id) {
 
 export function createChat({ account, saveAccount, details, saveDetails, fits, archived, call, prepare, knownRoute, saveJob, refresh, fail, time, report }) {
   const queueOf = (email, scope, id) => account(email).queue?.[keyOf(scope, id)] ?? [];
-  const preference = email => ask("chatMode", { preference: account(email).chat_send_mode });
-
-  async function prefer(email, value) {
-    const chat_send_mode = ask("chatMode", { mode: value ?? null });
-    if (!chat_send_mode) throw fail("invalid_request");
-    await saveAccount(email, { chat_send_mode });
-  }
 
   const setQueue = (email, scope, id, change) => saveAccount(email, previous => {
     const { [keyOf(scope, id)]: items = [], ...queue } = previous.queue ?? {};
@@ -240,7 +233,7 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     const { user: { email }, scope } = context;
     const result = await inOrder(context, async () => {
       if (action === "send") {
-        const mode = ask("chatMode", { mode: body.mode, preference: account(email).chat_send_mode });
+        const mode = ask("chatMode", { mode: body.mode });
         const problem = mode ? ask("chatMessage", { text: body.text, mode, queued: queueOf(email, scope, id).map(row => row.id) }) : "invalid_request";
         if (problem) throw fail(problem);
         const item = { id: crypto.randomUUID(), text: body.text.trim(), added_at: time() };
@@ -290,5 +283,5 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     };
   }
 
-  return { preference, prefer, serve, view, beforeResume, sendReady, pending };
+  return { serve, view, beforeResume, sendReady, pending };
 }

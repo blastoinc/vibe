@@ -68,13 +68,9 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("settings.js"), /marked=true/);
   assert.match(read("settings.js"), /inviteMember"\)\.hidden = me\.sso_enabled === true/);
   assert.match(read("settings.js"), /defaultCoreHome/);
-  assert.match(read("trust.mjs"), /defaultCoreHome/);
   assert.doesNotMatch(read("settings.js"), /https:\/\/core\.blasto\.dev/);
   assert.doesNotMatch(read("trust.mjs"), /https:\/\/core\.blasto\.dev/);
   assert.match(readFileSync(new URL("./server.mjs", import.meta.url), "utf8"), /--viewer[\s\S]*createVibeServer/);
-  assert.equal(t("coding.online", "es"), "En línea");
-  assert.equal(t("coding.offline", "es"), "Sin conexión");
-  assert.equal(t("coding.stale", "es"), "Sin actualizar");
   assert.equal(t("settings.select_workspace_project", "es"), "Seleccione un proyecto del espacio de trabajo antes de eliminarlo.");
   assert.match(read("settings.html"), /data-blasto-theme-control/);
   assert.match(read("../../../ai/vibe-server.mjs"), /url.pathname = "\/vibe\/coding.html"/);
@@ -295,10 +291,12 @@ test("coding keeps one session list and leaves machines to Blasto Core", () => {
   assert.doesNotMatch(js, /nodes\/" \+ item\.node_id/);
   assert.match(read("settings.html"), /id="coreMachines"/);
   assert.equal(t("coding.pause", "en"), "Pause");
-  assert.equal(t("coding.resume", "en"), "Resume");
+  assert.equal(t("coding.pause_task", "en"), "Pause task");
+  assert.equal(t("coding.resume_task", "en"), "Resume task");
   assert.equal(t("coding.status.paused", "en"), "Paused");
   assert.equal(t("coding.pause", "es"), "Pausar");
-  assert.equal(t("coding.resume", "es"), "Reanudar");
+  assert.equal(t("coding.pause_task", "es"), "Pausar tarea");
+  assert.equal(t("coding.resume_task", "es"), "Reanudar tarea");
   assert.equal(t("coding.status.paused", "es"), "En pausa");
   assert.equal(t("coding.delete", "en"), "Delete");
   assert.equal(t("coding.delete", "es"), "Eliminar");
@@ -462,7 +460,8 @@ test("Warm Light and Focused Dark set one palette with readable contrast", () =>
 
 test("the focused UI is the only UI and removed controls stay gone", () => {
   const css = read("ui.css");
-  assert.match(css, /:is\(#help-entry, #trust-entry\) \{ display: none !important \}/);
+  assert.match(css, /#help-entry \{ display: none !important \}/);
+  assert.doesNotMatch(css, /#trust-entry/);
   assert.doesNotMatch(css, /data-extra|vibe\.full_ui/);
   assert.doesNotMatch(read("ui.mjs"), /vibe\.full_ui/);
   assert.doesNotMatch(css, /\[data-vibe-minimal\][^{]*#app-switcher/);
@@ -769,7 +768,6 @@ test("every place that shows assistant text formats it, and typed text stays as 
     assert.ok(js.includes(call), call);
   assert.match(js, /node\("p", \{ className: "you" \}, message\)/);
   assert.match(help, /message\.role === "assistant" \? markdown\(message\.content\) : element\("p", message\.content\)/);
-  assert.match(read("schedules.mjs"), /markdown\(run\.findings\)/);
   assert.match(css, /\.blasto-md \.scroll \{[^}]*overflow-x: auto/);
   for (const page of ["index.html", "settings.html", "setup.html", "coding.html"]) assert.match(read(page), /help\.css/, page);
   assert.doesNotMatch(read("markdown.mjs"), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);

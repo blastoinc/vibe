@@ -22,12 +22,6 @@ body.settings-app {
 body.settings-app > :where(main, h1, p, details, section, output, footer) {
   width: auto; max-width: none; margin-inline: 0;
 }
-.top-tabs { display: flex; gap: 4px; margin-left: 12px; }
-.top-tab {
-  padding: 7px 12px; border-radius: 8px; color: var(--studio-muted);
-  font-weight: 500; font-size: 13.5px; text-decoration: none;
-}
-.top-tab[aria-current="page"] { background: var(--blasto-accent-soft); color: var(--studio-acc); }
 .settings-shell { flex: 1; display: flex; min-height: 0; }
 .snav {
   width: 260px; flex: none; background: var(--studio-rail); border-right: 1px solid var(--studio-line);

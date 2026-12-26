@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 34,
+  "revision": 35,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -154,7 +154,7 @@
     },
     {
       "id": "chat-history",
-      "rule": "A coding session is a chain of turns and each turn is one Core job. Steering and queuing never delete, shorten or hide earlier messages, partial output or turns. Steering stops the running job, saves its messages and activity in coding-details as an interrupted turn, resumes it and appends the message. The save comes before the resume because Core clears the activity of a job that starts again. When a worker takes the job in between, Vibe tries at most three times and then puts the message first in the queue. Queued messages live in the coding document per account and session and are sent first in, first out when the turn ends: review, completed, validated, pr, merged, closed or pushed. The queue is held while the turn is paused, stopped, blocked or needs an answer, while the session is archived, and behind a message marked as not sent. A held turn can continue in another client, so Vibe keeps reading its state in the background and sends once it ends. An archived session is not read. A queued message becomes a new Core job whose ID is the message ID, so a repeated send is refused. It keeps the repository, model and task settings, carries a short summary of the session, and links to the earlier turns. A steering message to a turn that ended is saved in the queue before Core gets the job. It stays there when Core did not confirm the job, so the same message sent again, or the next background pass, finds the first job instead of starting a second one. A refusal takes it back. Vibe sends when a page reads the state and every 30 seconds without a page, only with a valid license: a timer on Node, a Durable Object alarm on Cloudflare. Only partial output above the coding-details limits loses raw tool data, never its messages and steps. The Coding composer always queues a message while a reply is running and sends it afterward. chat_send_mode remains on the API and defaults to queue. Only an explicit delete of a session removes its turns and queue. Blasto chat.blasto decides every step.",
+      "rule": "A coding session is a chain of turns and each turn is one Core job. Steering and queuing never delete, shorten or hide earlier messages, partial output or turns. Steering stops the running job, saves its messages and activity in coding-details as an interrupted turn, resumes it and appends the message. The save comes before the resume because Core clears the activity of a job that starts again. When a worker takes the job in between, Vibe tries at most three times and then puts the message first in the queue. Queued messages live in the coding document per account and session and are sent first in, first out when the turn ends: review, completed, validated, pr, merged, closed or pushed. The queue is held while the turn is paused, stopped, blocked or needs an answer, while the session is archived, and behind a message marked as not sent. A held turn can continue in another client, so Vibe keeps reading its state in the background and sends once it ends. An archived session is not read. A queued message becomes a new Core job whose ID is the message ID, so a repeated send is refused. It keeps the repository, model and task settings, carries a short summary of the session, and links to the earlier turns. A steering message to a turn that ended is saved in the queue before Core gets the job. It stays there when Core did not confirm the job, so the same message sent again, or the next background pass, finds the first job instead of starting a second one. A refusal takes it back. Vibe sends when a page reads the state and every 30 seconds without a page, only with a valid license: a timer on Node, a Durable Object alarm on Cloudflare. Only partial output above the coding-details limits loses raw tool data, never its messages and steps. The Coding composer always queues a message while a reply is running and sends it afterward. A message without a mode queues. Only an explicit delete of a session removes its turns and queue. Blasto chat.blasto decides every step.",
       "severity": "must"
     },
     {
@@ -940,110 +940,6 @@
       ]
     },
     {
-      "id": "vibe.vcs.v1",
-      "api_version": "v1",
-      "discovery_endpoint": "/api/capabilities",
-      "capabilities": [
-        "vcs_github",
-        "vcs_bitbucket",
-        "vcs_origin",
-        "pipelines",
-        "pulls",
-        "merge_guardrails"
-      ],
-      "envelope": {
-        "success_fields": [
-          "ok",
-          "api_version",
-          "data"
-        ],
-        "error_fields": [
-          "ok",
-          "error",
-          "code"
-        ],
-        "content_type": "application/json"
-      },
-      "compatibility": {
-        "additive_only": true,
-        "defaults_for_missing_fields": true,
-        "min_supported_version": "v1"
-      },
-      "endpoints": [
-        {
-          "method": "GET",
-          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pipelines",
-          "auth": "bearer_or_session",
-          "response_fields": {
-            "pipelines": {
-              "type": "array"
-            }
-          },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Items: id, name, branch, commit, status, duration (display string). Response is flat JSON; never wrap it in the envelope."
-        },
-        {
-          "method": "POST",
-          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pipelines/{runId}/rerun",
-          "auth": "bearer_or_session",
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Body is an empty JSON object."
-        },
-        {
-          "method": "GET",
-          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pulls",
-          "auth": "bearer_or_session",
-          "response_fields": {
-            "pulls": {
-              "type": "array"
-            }
-          },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Items: number (integer), title, branch, base (optional), status, checks, checksSummary, mergeable (boolean), conflicts (boolean), comments (strings). Response is flat JSON; never wrap it in the envelope."
-        },
-        {
-          "method": "POST",
-          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pulls/{number}/comments",
-          "auth": "bearer_or_session",
-          "request_fields": {
-            "action": {
-              "type": "string",
-              "required": true
-            },
-            "body": {
-              "type": "string",
-              "required": true
-            }
-          },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. action is comment, approve or requestChanges."
-        },
-        {
-          "method": "POST",
-          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pulls/{number}/merge",
-          "auth": "bearer_or_session",
-          "request_fields": {
-            "method": {
-              "type": "string",
-              "required": true
-            }
-          },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. method is merge, squash or rebase. The server rechecks permission, open state, passing checks, mergeability and conflicts, and refuses otherwise."
-        },
-        {"method": "GET", "path": "/api/vcs/providers", "auth": "bearer_or_session", "notes": "Implemented. Lists source control providers: GitHub, Bitbucket and Origin."},
-        {"method": "GET", "path": "/api/vcs/cross-links", "auth": "bearer_or_session", "notes": "Implemented. Lists cross links between providers."},
-        {"method": "POST", "path": "/api/vcs/cross-links", "auth": "bearer_or_session", "request_fields": {"repo": {"type": "string", "required": true}, "product": {"type": "string", "required": true}, "workspace": {"type": "string", "required": true}, "url": {"type": "string", "required": true}}, "response_fields": {"repo": {"type": "string"}, "provider": {"type": "string"}, "product": {"type": "string"}, "workspace": {"type": "string"}, "url": {"type": "string"}}, "notes": "Implemented. repo is a connected repository ID such as github:owner/name. Links the repository to a product workspace. product is core, vibe, bots or blasto and url is HTTPS. metadata=1 returns the link in an object with api_version and capabilities."},
-        {"method": "GET", "path": "/api/vcs/repos", "auth": "bearer_or_session", "notes": "Implemented. Returns a flat array of the connected repositories with id, provider, owner, name, fullName and url."},
-        {"method": "POST", "path": "/api/vcs/repos", "auth": "bearer_or_session", "request_fields": {"url": {"type": "string", "required": false}, "provider": {"type": "string", "required": false}, "owner": {"type": "string", "required": false}, "name": {"type": "string", "required": false}}, "response_fields": {"id": {"type": "string"}, "provider": {"type": "string"}, "owner": {"type": "string"}, "name": {"type": "string"}, "fullName": {"type": "string"}, "url": {"type": "string"}}, "notes": "Implemented. Connects a repository by url, or by provider, owner and name. provider is github, bitbucket or origin."},
-        {"method": "GET", "path": "/api/vcs/pulls", "auth": "bearer_or_session", "request_fields": {"repo": {"type": "string", "required": true}}, "notes": "Implemented. repo is a connected repository ID such as github:owner/name. Returns a flat array of pull requests."},
-        {"method": "POST", "path": "/api/vcs/pulls", "auth": "bearer_or_session", "request_fields": {"repo": {"type": "string", "required": true}, "title": {"type": "string", "required": true}, "head": {"type": "string", "required": true}, "base": {"type": "string", "required": true}, "body": {"type": "string", "required": false}, "approval_id": {"type": "string", "required": false}}, "response_fields": {"id": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string"}, "state": {"type": "string"}, "head": {"type": "string"}, "base": {"type": "string"}, "sha": {"type": "string"}, "url": {"type": "string"}}, "notes": "Implemented. repo is a connected repository ID such as github:owner/name. Guarded by Trust & Guardrails when Core offers it, with optional approval_id. Opens a pull request."},
-        {"method": "GET", "path": "/api/vcs/pulls/{id}", "auth": "bearer_or_session", "request_fields": {"repo": {"type": "string", "required": true}}, "response_fields": {"id": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string"}, "state": {"type": "string"}, "head": {"type": "string"}, "base": {"type": "string"}, "sha": {"type": "string"}, "url": {"type": "string"}}, "notes": "Implemented. repo is a connected repository ID such as github:owner/name. id is the pull request number."},
-        {"method": "GET", "path": "/api/vcs/pulls/{id}/reviews", "auth": "bearer_or_session", "request_fields": {"repo": {"type": "string", "required": true}}, "notes": "Implemented. repo is a connected repository ID such as github:owner/name. Returns a flat array of reviews and comments with id, author, body and event."},
-        {"method": "POST", "path": "/api/vcs/pulls/{id}/reviews", "auth": "bearer_or_session", "request_fields": {"repo": {"type": "string", "required": true}, "event": {"type": "string", "required": false}, "body": {"type": "string", "required": false}, "approval_id": {"type": "string", "required": false}}, "response_fields": {"event": {"type": "string"}, "body": {"type": "string"}}, "notes": "Implemented. repo is a connected repository ID such as github:owner/name. Guarded by Trust & Guardrails when Core offers it, with optional approval_id. event is comment (default), approve or request_changes. A comment needs body."},
-        {"method": "GET", "path": "/api/vcs/pulls/{id}/merge-status", "auth": "bearer_or_session", "request_fields": {"repo": {"type": "string", "required": true}}, "response_fields": {"id": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string"}, "state": {"type": "string"}, "head": {"type": "string"}, "base": {"type": "string"}, "sha": {"type": "string"}, "url": {"type": "string"}, "mergeable": {"type": "boolean"}, "detail": {"type": "string"}}, "notes": "Implemented. repo is a connected repository ID such as github:owner/name. Returns the pull request with mergeable and detail. mergeable is null while the provider has not decided."},
-        {"method": "POST", "path": "/api/vcs/pulls/{id}/merge", "auth": "bearer_or_session", "request_fields": {"repo": {"type": "string", "required": true}, "strategy": {"type": "string", "required": true}, "sha": {"type": "string", "required": false}, "base": {"type": "string", "required": false}, "approval_id": {"type": "string", "required": false}}, "response_fields": {"merged": {"type": "boolean"}}, "notes": "Implemented. repo is a connected repository ID such as github:owner/name. Guarded by Trust & Guardrails when Core offers it, with optional approval_id. strategy is merge, squash or rebase. A guarded merge is refused unless sha and base still match the pull request."},
-        {"method": "GET", "path": "/api/vcs/actions", "auth": "bearer_or_session", "request_fields": {"repo": {"type": "string", "required": true}}, "notes": "Implemented. repo is a connected repository ID such as github:owner/name. Returns a flat array of workflow or pipeline runs with id, name, status and url."},
-        {"method": "POST", "path": "/api/vcs/actions", "auth": "bearer_or_session", "request_fields": {"repo": {"type": "string", "required": true}, "ref": {"type": "string", "required": true}, "workflow": {"type": "string", "required": false}, "approval_id": {"type": "string", "required": false}}, "response_fields": {"id": {"type": "string"}, "requested": {"type": "boolean"}}, "notes": "Implemented. repo is a connected repository ID such as github:owner/name. Guarded by Trust & Guardrails when Core offers it, with optional approval_id. Starts a run on ref. GitHub and Origin need workflow."},
-        {"method": "POST", "path": "/api/vcs/actions/{id}/cancel", "auth": "bearer_or_session", "request_fields": {"repo": {"type": "string", "required": true}, "approval_id": {"type": "string", "required": false}}, "response_fields": {"requested": {"type": "boolean"}}, "notes": "Implemented. repo is a connected repository ID such as github:owner/name. Guarded by Trust & Guardrails when Core offers it, with optional approval_id. Cancels a run."}
-      ]
-    },
-    {
       "id": "vibe.ideas.v1",
       "api_version": "v1",
       "discovery_endpoint": "/api/capabilities",
@@ -1727,8 +1623,6 @@
         {"method": "GET", "path": "/api/coding/status", "auth": "bearer_or_session", "response_fields": {"connected": {"type": "boolean"}, "can_write": {"type": "boolean"}, "owner": {"type": "boolean"}, "code": {"type": "string"}, "migration": {"type": "object"}}, "notes": "Tells whether this account can reach Core and when its copy finished."},
         {"method": "POST", "path": "/api/coding/migrate", "auth": "bearer_or_session", "response_fields": {"version": {"type": "integer"}, "accounts": {"type": "integer"}, "imported": {"type": "integer"}, "updated": {"type": "integer"}, "skipped": {"type": "integer"}, "missing": {"type": "integer"}, "errors": {"type": "array"}}, "notes": "Owner only. Copies again for every verified account that has a Core token. Safe to repeat."},
         {"method": "GET", "path": "/api/coding/copy", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "job": {"type": "string"}, "include_archived": {"type": "string", "required": false}}, "response_fields": {"online": {"type": "boolean"}, "synced_at": {"type": "string"}, "projects": {"type": "array"}, "jobs": {"type": "array"}, "schedules": {"type": "array"}, "job": {"type": "object"}, "detail_saved": {"type": "boolean"}}, "notes": "Vibe's saved copy. Served only after Core confirms the account, or while Core is unreachable. The jobs list omits Blasto Bots chat jobs. A generic Chat title is omitted only with Bots attribution. Archived jobs are omitted unless include_archived is 1 or true. Jobs include archived_at, null when active, and created_at and updated_at: the dates from Core, else when Vibe first saw the job and last saw it change, else null."},
-        {"method": "GET", "path": "/api/coding/preferences", "auth": "bearer_or_session", "response_fields": {"chat_send_mode": {"type": "string"}}, "notes": "How this account sends a chat message while a turn runs: queue (default) or steer. Works without a Core token."},
-        {"method": "PUT", "path": "/api/coding/preferences", "auth": "bearer_or_session", "request_fields": {"chat_send_mode": {"type": "string"}}, "response_fields": {"chat_send_mode": {"type": "string"}}, "notes": "Saves queue or steer for the verified account. Any other value returns 400."},
         {"method": "GET", "path": "/api/coding/repository-status", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "repo": {"type": "string"}}, "response_fields": {"blasto_status": {"type": "string"}, "spec_status": {"type": "string"}, "spec": {"type": "string"}, "action": {"type": "string"}, "rules": {"type": "string"}}, "notes": "Optional file statuses are present, missing or unknown (default). spec is the selected path. action and rules are suggested prompts. No file contents are returned."},
         {"method": "GET", "path": "/api/coding/projects", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"starter_presets": {"type": "array", "required": false}, "projects": {"type": "array"}, "active_project": {"type": "string"}, "providers": {"type": "object"}}},
         {"method": "POST", "path": "/api/coding/projects", "auth": "bearer_or_session", "request_fields": {"starter_preset": {"type": "string", "required": false}, "id": {"type": "string"}, "name": {"type": "string"}, "repos": {"type": "array"}, "primary_repo": {"type": "string"}, "tasks_url": {"type": "string"}, "max_active_tasks": {"type": "integer"}, "provider": {"type": "string"}, "model": {"type": "string"}}, "response_fields": {"starter_preset": {"type": "string", "required": false}, "starter_brief": {"type": "string", "required": false}, "id": {"type": "string"}}},
@@ -1746,7 +1640,7 @@
         {"method": "DELETE", "path": "/api/coding/jobs/{id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "REST alias of POST /api/coding/jobs/{id}/delete. Same Core delete, copy cleanup and authorization."},
         {"method": "POST", "path": "/api/coding/jobs/{id}/answer", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "answer": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "POST", "path": "/api/coding/jobs/{id}/append", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "text": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
-        {"method": "POST", "path": "/api/coding/jobs/{id}/messages", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "text": {"type": "string"}, "mode": {"type": "string", "required": false}}, "response_fields": {"result": {"type": "string"}, "task_id": {"type": "string"}, "chat_queue": {"type": "array"}}, "notes": "Sends a message to a session. mode is queue or steer and defaults to the account's chat_send_mode. result is queued, steered or sent. task_id is the job that holds the message, a new job when the turn had ended. After 502 unconfirmed on a turn that ended, the message stays in chat_queue and the same steer request returns the first job. Text up to 20000 characters. A session holds at most 20 queued messages, then 409 queue_full."},
+        {"method": "POST", "path": "/api/coding/jobs/{id}/messages", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "text": {"type": "string"}, "mode": {"type": "string", "required": false}}, "response_fields": {"result": {"type": "string"}, "task_id": {"type": "string"}, "chat_queue": {"type": "array"}}, "notes": "Sends a message to a session. mode is queue or steer and defaults to queue. result is queued, steered or sent. task_id is the job that holds the message, a new job when the turn had ended. After 502 unconfirmed on a turn that ended, the message stays in chat_queue and the same steer request returns the first job. Text up to 20000 characters. A session holds at most 20 queued messages, then 409 queue_full."},
         {"method": "DELETE", "path": "/api/coding/jobs/{id}/messages/{message_id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"result": {"type": "string"}, "task_id": {"type": "string"}, "chat_queue": {"type": "array"}}, "notes": "Removes a queued message. Returns 404 after it was sent."},
         {"method": "POST", "path": "/api/coding/jobs/{id}/messages/{message_id}/steer", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"result": {"type": "string"}, "task_id": {"type": "string"}, "chat_queue": {"type": "array"}}, "notes": "Steers with a queued message now. The rest of the queue keeps its order."},
         {"method": "POST", "path": "/api/coding/review", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "action": {"type": "string"}, "items": {"type": "array"}, "value": {"type": "string"}}, "response_fields": {"items": {"type": "array"}}},

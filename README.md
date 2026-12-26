@@ -421,16 +421,14 @@ account that owns the session can archive or delete it.
 ### Steer and queue
 
 While a task runs, a chat message can **Steer** (interrupt the reply and answer
-now) or **Queue** (wait for the reply to end). The send button follows the
-account's default, and the button next to it sends one message the other way.
-Queued messages show above the composer in order. Remove one, or steer with it.
+now) or **Queue** (wait for the reply to end). The send button queues, and the
+button next to it steers one message. Queued messages show above the composer
+in order. Remove one, or steer with it.
 
-- Set the default in **Settings > Chat**, next to the composer, or with
-  `PUT /api/coding/preferences` and `{"chat_send_mode": "queue"}` or `"steer"`.
-  It is saved per account and starts as `queue`.
 - Send with `POST /api/coding/jobs/{id}/messages` and `text`, plus an optional
-  `mode`. Remove with `DELETE .../messages/{message_id}` and steer with a queued
-  message through `POST .../messages/{message_id}/steer`.
+  `mode` of `queue` or `steer`. A missing mode queues. Remove with
+  `DELETE .../messages/{message_id}` and steer with a queued message through
+  `POST .../messages/{message_id}/steer`.
 - Nothing in the session is removed. An interrupted reply stays in the chat with
   what it had shown. Output above the size limits keeps its text and drops
   raw tool data.

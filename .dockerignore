@@ -18,7 +18,6 @@
 !ai/recovery.mjs
 !ai/migrations.mjs
 !ai/storage.mjs
-!ai/vcs.mjs
 !website/public/vibe/index.html
 !website/public/vibe/coding.html
 !website/public/vibe/coding.js
@@ -44,7 +43,6 @@
 !ai/signup.mjs
 !ai/turnstile.mjs
 !ai/schedules.mjs
-!website/public/vibe/schedules.mjs
 !website/public/vibe/trust.mjs
 !website/public/vibe/trust.css
 !ai/database.mjs

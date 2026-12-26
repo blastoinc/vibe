@@ -5,12 +5,12 @@ header.app-bar .blasto-topbar-title { margin: 0 }
 .app-actions a { font-weight: 600; text-decoration: none; padding-inline: 8px }
 .app-actions { display: flex; align-items: center; gap: 8px; min-width: 0 }
 .app-actions #identity { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22vw; color: var(--blasto-muted) }
-#logout, .app-actions :is(#help-entry, #trust-entry) {
+#logout, .app-actions #help-entry {
   font: 600 .875rem/1.2 var(--blasto-font-body); padding: 5px 10px;
   background: transparent; border: 1px solid transparent; color: var(--blasto-ink);
 }
 #logout { border-color: var(--blasto-line) }
-:is(#logout, .app-actions :is(#help-entry, #trust-entry)):hover { background: var(--blasto-module-soft) }
+:is(#logout, .app-actions #help-entry):hover { background: var(--blasto-module-soft) }
 .blasto-topbar-menu { font-size: 20px }
 
 /* Mobile menu */
