@@ -144,6 +144,8 @@ function openProject(id) {
 }
 $("projects").onchange = event => openProject(event.target.value);
 
+// The first work of a new project whose arrival nobody confirmed. The same words keep its ID.
+let unsent;
 async function loadProjects(data) {
   data ??= await api("projects");
   starters = data.starter_presets ?? [];
@@ -157,7 +159,10 @@ async function loadProjects(data) {
   let starter;
   try {
     if (!spec.value) starter = sessionStorage.getItem(key);
+    const id = sessionStorage.getItem(key.replace("starter.", "starter.id."));
+    if (starter && id) unsent = { id, spec: starter };
     sessionStorage.removeItem(key);
+    sessionStorage.removeItem(key.replace("starter.", "starter.id."));
   } catch { /* Storage disabled */ }
   if (!spec.value) spec.value = starter ?? current?.tasks_url ?? "";
   updateComposer();
@@ -181,7 +186,7 @@ function showRepos(repos) {
 // unless the user said that a computer already has the project folder open.
 let accounts;
 const fresh = () => !current?.repos.length && !state.jobs.length && !$("repo").value;
-const needsStart = () => fresh() && accounts?.length === 0 && !stored("local");
+const needsStart = () => fresh() && accounts?.every(item => !item.for_jobs) && !stored("local");
 function showWelcome() {
   $("welcome").hidden = !!selected || !!sending || offline || !reached || showArchived || !fresh();
 }
@@ -300,11 +305,17 @@ submit($("submit"), async () => {
   }
   const repo = $("repo").value;
   const body = { spec, kind: "code", work_type: "auto", repo };
+  if (unsent?.spec.trim() === spec) body.id = unsent.id;
   await sendMessage(spec, async message => {
     let queued;
     try {
-      const { task_ids } = await api("tasks/submit", body);
+      // Core keeps one job for each ID, so a refused second copy means that the first one arrived.
+      const { task_ids } = await api("tasks/submit", body).catch(error => {
+        if (!body.id || error.code !== "conflict") throw error;
+        return { task_ids: [body.id] };
+      });
       message.sent = true;
+      unsent = undefined;
       queued = task_ids[0];
     } catch (error) {
       if (error.code === "conflict") throw Error(c("duplicate_task_id"));

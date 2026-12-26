@@ -20,7 +20,7 @@ import {
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
     pageRoute, forgetsScans,
 } from "./coding.blasto";
-import { startRequest, projectTitle, projectSlug, startStep, startsKept, startFailure, startServices, workAccount, connectDefaults, connectReply } from "./start.blasto";
+import { startRequest, projectTitle, projectSlug, startStep, startsKept, startFailure, startServices, jobsAccount, workAccount, connectDefaults, connectReply } from "./start.blasto";
 import { assetRoute, assetCache } from "./delivery.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
 import {
@@ -152,6 +152,7 @@ function main(op: string, input: string): void {
     if (op === "startsKept") console.log(startsKept().toString());
     if (op === "startFailure") console.log(startFailure(input));
     if (op === "startServices") console.log(startServices());
+    if (op === "jobsAccount") console.log(`${jobsAccount(input)}`);
     if (op === "workAccount") console.log(workAccount(input));
     if (op === "connectDefaults") console.log(connectDefaults());
     if (op === "connectReply") console.log(connectReply(input));
@@ -576,6 +577,9 @@ test(workAccount(sample("accounts=[2]|accounts/0/id=a|accounts/0/provider=github
 test(workAccount(sample("accounts=[2]|accounts/0/id=a|accounts/0/provider=github|accounts/0/is_default=true|accounts/0/projects=[1]|accounts/0/projects/0=shop|accounts/1/id=b|accounts/1/provider=github|accounts/1/is_default=false|accounts/1/projects=[1]|accounts/1/projects/0=*")) === "b");
 test(workAccount(sample("accounts=[1]|accounts/0/id=a|accounts/0/provider=github|accounts/0/is_default=true|accounts/0/projects=[1]|accounts/0/projects/0=*|accounts/0/source=connectors")) === "");
 test(workAccount(sample("accounts=[1]|accounts/0/id=a|accounts/0/provider=gitlab|accounts/0/is_default=true|accounts/0/projects=[1]|accounts/0/projects/0=*")) === "");
+test(jobsAccount(sample("provider=github")) === true);
+test(jobsAccount(sample("provider=github|source=connectors")) === false);
+test(jobsAccount(sample("provider=gitlab")) === false);
 test(connectDefaults() === `{"is_default":true}`);
 test(connectReply(sample("status=pending")) === `{"status":"pending"}`);
 test(connectReply(sample("status=connected|id=c1|label=casey")) === `{"status":"connected","account":{"id":"c1","account_label":"casey"}}`);

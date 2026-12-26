@@ -109,6 +109,12 @@ export function startServices(): string {
     return `[{"id":"github","name":"GitHub","signup":"https://github.com/signup"}]`;
 }
 
+/// Coding machines can use this GitHub account. They never receive one from Connectors.
+export function jobsAccount(input: string): boolean {
+    const m = parsed(input);
+    return is(m, "/provider", "github") && !is(m, "/source", "connectors");
+}
+
 /// The GitHub account that coding jobs of a new project use, or nothing. It is saved in Connections, because machines never
 /// receive one from Connectors, and it is open to every project. The default comes before the first, as in Blasto Core.
 export function workAccount(input: string): string {

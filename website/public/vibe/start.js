@@ -113,7 +113,9 @@ $("start").onsubmit = async event => {
       // Blasto Core keeps one job for each ID, so a refused second copy means that the first one arrived.
       if (error.code === "conflict") return location.assign(address(made.project));
       // The project is there. Its page keeps the words ready to send again.
+      // The answer can be lost after the work arrived, so the page also sends it under the same ID.
       session.set("starter." + made.project, idea);
+      session.set("starter.id." + made.project, id);
       $("open").href = address(made.project);
       $("open").hidden = false;
       $("go").hidden = true;

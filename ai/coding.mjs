@@ -895,7 +895,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   function githubAccounts(data, scope) {
     return (data.connections ?? [])
       .filter(row => holds("codingAccount", { provider: row.provider, limited: !!row.projects, projects: row.projects, scope }))
-      .map(row => ({ id: row.id, account_label: row.account_label, is_default: row.is_default === true }));
+      .map(row => ({ id: row.id, account_label: row.account_label, is_default: row.is_default === true,
+        for_jobs: holds("jobsAccount", { provider: row.provider, source: row.source }) }));
   }
 
   async function handle(request) {

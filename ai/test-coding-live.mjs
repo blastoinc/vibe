@@ -43,9 +43,9 @@ class Source {
 const settle = async () => { for (let turn = 0; turn < 40; turn++) await tick(); };
 const project = { projects: [{ id: "default", name: "Default", repos: [] }], providers: {} };
 
-async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash = "", stored = {}, accounts = [], nodes = [] } = {}) {
+async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash = "", stored = {}, accounts = [], nodes = [], kept = {} } = {}) {
   jobs ??= ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "running", prompt: "Prompt " + id }));
-  const items = {}, assigned = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {};
+  const items = {}, assigned = [], calls = [], polls = [], replies = {}, shared = [], listeners = {};
   Source.all = [];
   const $ = id => items[id] ??= new Item();
   const respond = (status, body) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
@@ -58,7 +58,7 @@ async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash
     document, Option: class extends Item {}, URL, URLSearchParams, Intl, CSS: { escape: String, supports: () => true },
     location: { origin: "https://vibe.example.org", search: "?project=default", pathname: "/vibe/", hash, assign: url => assigned.push(url) },
     localStorage: { getItem: key => stored[key] ?? null, setItem() {} },
-    sessionStorage: { getItem: () => null, removeItem() {}, setItem(key, value) { kept[key] = value; } },
+    sessionStorage: { getItem: key => kept[key] ?? null, removeItem(key) { delete kept[key]; }, setItem(key, value) { kept[key] = value; } },
     matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: (poll, delay) => polls.push({ poll, delay }), setTimeout() {}, clearTimeout() {},
     BlastoUI: { toast() {}, statusStrip: { update() {} } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
@@ -444,7 +444,7 @@ test("a first message without GitHub goes on to the start page with its words", 
   await settle();
   assert.deepEqual([quick.assigned, quick.count("POST tasks/submit")], [["/vibe/start.html"], 0]);
   // With GitHub connected, or with a project folder on a computer, the message is sent as before.
-  for (const options of [{ accounts: [{ id: "g1", account_label: "casey" }] }, { stored: { "vibe.coding.local": "1" } }]) {
+  for (const options of [{ accounts: [{ id: "g1", account_label: "casey", for_jobs: true }] }, { stored: { "vibe.coding.local": "1" } }]) {
     const ready = await page({ jobs: [], ...options });
     ready.replies["tasks/submit"] = () => ready.respond(200, { task_ids: ["n"] });
     await ready.press("A recipe box");
@@ -452,7 +452,27 @@ test("a first message without GitHub goes on to the start page with its words", 
     assert.deepEqual(ready.assigned, []);
     assert.equal(ready.count("POST tasks/submit"), 1);
   }
+  // Machines cannot use an account from Connectors, so it does not replace the setup.
+  const browsing = await page({ jobs: [], accounts: [{ id: "g0", account_label: "hub", for_jobs: false }] });
+  await browsing.press("A recipe box");
+  await settle();
+  assert.deepEqual([browsing.assigned, browsing.count("POST tasks/submit")], [["/vibe/start.html"], 0]);
   assert.equal((await page()).$("welcome").hidden, true);
+});
+
+test("the first work of a new project keeps its ID when its answer was lost", async () => {
+  const accounts = [{ id: "g1", account_label: "casey", for_jobs: true }];
+  const open = () => page({ jobs: [], accounts, kept: { "vibe.starter.default": "A recipe box", "vibe.starter.id.default": "id-1" } });
+  for (const words of ["A recipe box", "A quiz"]) {
+    const { $, press, replies, respond } = await open();
+    assert.equal($("spec").value, "A recipe box");
+    const sent = [];
+    replies["tasks/submit"] = body => { sent.push(body.id); return body.id ? respond(409, { code: "conflict" }) : respond(200, { task_ids: ["n"] }); };
+    await press(words);
+    await settle();
+    assert.deepEqual(sent, [words === "A quiz" ? undefined : "id-1"]);
+    assert.equal($("error").textContent, "");
+  }
 });
 
 test("waiting work says when no computer is there to do it", async () => {

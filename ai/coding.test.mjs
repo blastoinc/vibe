@@ -374,6 +374,7 @@ test("GitHub accounts and repositories reach the page, and a failure keeps its c
   assert.equal(status, 200);
   assert.deepEqual(found.map(item => [item.id, item.account_label]), [["gh-1", "team"], ["gh-2", "all"]]);
   assert.equal(found[0].is_default, true);
+  assert.equal(found[0].for_jobs, true);
 
   assert.deepEqual(await read("github/repos?project=default&account_id=gh-1"), [200, [{ full_name: "team/sample", name: "sample", private: true }]]);
   assert.deepEqual(core.calls.findLast(call => call.path === "github/repos").query, { project: "default", account_id: "gh-1" });

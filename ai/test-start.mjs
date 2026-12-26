@@ -179,6 +179,7 @@ test("an ended GitHub sign-in is renewed on the way, and a first message that fa
   assert.deepEqual(made(page.calls).map(([, path]) => path), ["projects/start", "projects/start", "tasks/submit"]);
   assert.equal(page.kept["vibe.coding.github.recipe-box"], "g2");
   assert.equal(page.saved["vibe.starter.recipe-box"], "A recipe box");
+  assert.equal(page.saved["vibe.starter.id.recipe-box"], "id-1");
   assert.deepEqual([page.$("open").hidden, page.$("open").href], [false, "/vibe/?project=recipe-box"]);
   assert.deepEqual(page.assigned, []);
 });
