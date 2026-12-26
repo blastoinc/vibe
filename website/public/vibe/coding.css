@@ -258,7 +258,7 @@ pre.minus { background: var(--blasto-danger-bg); color: var(--blasto-danger-text
 /* Dialogs */
 dialog:not(.trust, #vibe-help, #app-jump) { width: min(34rem, 94vw); max-height: 90dvh; padding: 20px; border: 1px solid var(--blasto-line); border-radius: 16px }
 dialog::backdrop { background: rgb(20 19 18 / .5) }
-dialog label { display: block; margin-top: 10px }
+dialog label:not([hidden]) { display: block; margin-top: 10px }
 dialog label :is(input, select, textarea) { display: block; width: 100% }
 dialog .row { margin-top: 12px }
 
