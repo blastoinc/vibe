@@ -17,7 +17,7 @@ import {
 import {
     scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, recordDates, jobPick, sharedPick, coreRoute, codingAccount, githubRepoCreate, JobFact,
-    jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, projectRoute, includeArchived, JobListedFacts,
+    jobListed, jobsListed, jobLifecycleOp, codingProjectLifecycleOp, jobPath, jobRoute, projectRoute, includeArchived, JobListedFacts,
 } from "./coding.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
 import {
@@ -125,6 +125,7 @@ function main(op: string, input: string): void {
     if (op === "coreRoute") console.log(coreRoute(input));
     if (op === "codingAccount") console.log(`${codingAccount(input)}`);
     if (op === "jobLifecycle") console.log(jobLifecycleOp(input));
+    if (op === "codingProjectLifecycle") console.log(codingProjectLifecycleOp(input));
     if (op === "jobListed") {
         const facts: JobListedFacts = JSON.parse(input);
         console.log(`${jobListed(facts.archived, facts.includeArchived)}`);
@@ -559,6 +560,11 @@ test(jobLifecycleOp(`{"method":"POST","section":"unarchive","archived":true,"inc
 test(jobLifecycleOp(`{"method":"POST","section":"pause","archived":true,"includeArchived":false,"canWrite":true}`).includes(`"reason":"archived"`) === true);
 test(jobLifecycleOp(`{"method":"POST","section":"delete","archived":true,"includeArchived":false,"canWrite":true}`).includes(`"allow":true`) === true);
 test(jobLifecycleOp(`{"method":"POST","section":"archive","archived":false,"includeArchived":false,"canWrite":false}`).includes(`"status":403`) === true);
+test(codingProjectLifecycleOp(`{"method":"POST","section":"archive","archived":false,"canWrite":true}`).includes(`"archive":"set"`) === true);
+test(codingProjectLifecycleOp(`{"method":"POST","section":"archive","archived":true,"canWrite":true}`).includes(`"archive":"keep"`) === true);
+test(codingProjectLifecycleOp(`{"method":"POST","section":"unarchive","archived":true,"canWrite":true}`).includes(`"checkLimit":true`) === true);
+test(codingProjectLifecycleOp(`{"method":"POST","section":"unarchive","archived":false,"canWrite":true}`).includes(`"checkLimit":false`) === true);
+test(codingProjectLifecycleOp(`{"method":"POST","section":"archive","archived":false,"canWrite":false}`).includes(`"status":403`) === true);
 test(codingRoute(sample("method=GET|path=state")).includes(`"include_archived"`) === true);
 test(codingRoute(sample("method=GET|path=projects")).includes(`"include_archived"`) === true);
 test(projectRoute(sample("method=POST|path=projects/default/archive")) === `{"found":true,"id":"default","section":"archive"}`);
@@ -689,8 +695,10 @@ test(licenseManifest(sample("tenant=t1|tenant_id=t2|products=[1]|products/0=vibe
 test(licenseManifest(sample("tenant=|products=[1]|products/0=bots|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("invalid", false, "null"));
 test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1000|state=active|access=active")) === verdictOf("expired", false, "null"));
 test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1000|state=active|access=active|trial=true")) === `{"status":"active","valid":true,"days":null,"end":3602000,"fallback":true}`);
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1000|state=expired|access=active|trial=true|blocked=true")) === `{"status":"active","valid":true,"days":null,"end":3602000,"fallback":true}`);
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=4000000|due=2000|issued=500|expires=1000|state=expired|access=active|trial=true")) === `{"status":"grace","valid":true,"days":null,"end":3602000,"fallback":true}`);
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1000|state=expired|access=active|trial=true|blocked=true")) === verdictOf("suspended", false, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1000|state=expired|access=denied|trial=true")) === verdictOf("suspended", false, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=4000000|due=2000|issued=500|expires=1000|state=expired|access=active|trial=true")) === verdictOf("expired", false, "null"));
+test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=3000|due=2000|issued=500|expires=1000|state=expired|access=active|trial=true")) === `{"status":"grace","valid":true,"days":null,"end":3602000,"fallback":true}`);
 test(licenseEntitlements(sample("plan=free")) === `{"plan":"free","max_projects":1,"max_workers":1,"max_users":1,"byok":true,"fallback":true}`);
 test(licenseEntitlements(sample("plan=team|fallback=true|max_projects=25")) === `{"plan":"free","max_projects":1,"max_workers":1,"max_users":1,"byok":true,"fallback":true}`);
 test(licenseEntitlements(sample("plan=solo|max_projects=0|max_workers=3|max_users=1")) === `{"plan":"solo","max_projects":0,"max_workers":3,"max_users":1,"byok":true,"fallback":false}`);

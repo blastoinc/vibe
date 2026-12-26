@@ -496,6 +496,40 @@ export function jobPath(input: string): string {
     return `{"found":true,"id":${JSON.stringify(id)},"section":${JSON.stringify(section)}}`;
 }
 
+export interface CodingProjectFacts {
+    method: string;
+    section: string;
+    archived: boolean;
+    canWrite: boolean;
+}
+
+export interface CodingProjectDecision {
+    allow: boolean;
+    status: u32;
+    reason: string;
+    archive: string;
+    checkLimit: boolean;
+}
+
+/// Archive and restore of a coding project owned by the caller. Restoration needs a free active slot.
+export function codingProjectLifecycle(facts: CodingProjectFacts): CodingProjectDecision {
+    if (facts.method === "POST" && (facts.section === "archive" || facts.section === "unarchive")) {
+        if (!facts.canWrite) {
+            return { allow: false, status: 403, reason: "read_only", archive: "keep", checkLimit: false };
+        }
+        if (facts.section === "archive") {
+            return { allow: true, status: 200, reason: "ok", archive: facts.archived ? "keep" : "set", checkLimit: false };
+        }
+        return { allow: true, status: 200, reason: "ok", archive: "clear", checkLimit: facts.archived };
+    }
+    return { allow: false, status: 400, reason: "invalid_request", archive: "keep", checkLimit: false };
+}
+
+export function codingProjectLifecycleOp(input: string): string {
+    const facts: CodingProjectFacts = JSON.parse(input);
+    return JSON.stringify(codingProjectLifecycle(facts));
+}
+
 /// Archive and unarchive of a coding project stay in Vibe. Core still owns the project record.
 export function projectRoute(input: string): string {
     const m = parsed(input);

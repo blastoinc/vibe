@@ -71,6 +71,15 @@ export function jobLifecycle(input) {
   })));
 }
 
+export function codingProjectLifecycle(input) {
+  return JSON.parse(invoke("codingProjectLifecycle", JSON.stringify({
+    method: typeof input?.method === "string" ? input.method : "",
+    section: typeof input?.section === "string" ? input.section : "",
+    archived: input?.archived === true,
+    canWrite: input?.canWrite === true,
+  })));
+}
+
 export function includeArchived(value) {
   return invoke("includeArchived", typeof value === "string" ? value : "") === "true";
 }

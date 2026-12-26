@@ -4,7 +4,8 @@ import { decide } from "../blasto/policy.mjs";
 import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
 import { accounts, importCaller, serviceTokenValid, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
-import { handleLicenseRequest, protect } from "./licensing.mjs";
+import { checkIn } from "./check-in.mjs";
+import { getLicenseStatus, handleLicenseRequest, protect } from "./licensing.mjs";
 
 import { discoveryWithTrust, guarded, serveTrust, TrustError, trustFailure, workspaceUser } from "./trust.mjs";
 import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from "./signup.mjs";
@@ -12,7 +13,6 @@ import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
 import { acknowledgeStartup } from "./walkthrough.mjs";
 import { createCoding, fileDocument, serveCoding } from "./coding.mjs";
 import { queueInterval } from "./chat.mjs";
-import { checkIn } from "./check-in.mjs";
 import { readOnly, ssoDiscovery, ssoEnabled, ssoError, ssoFailure } from "./core-sso.mjs";
 import { openDatabase } from "./database.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
@@ -362,7 +362,7 @@ export function createVibeHandler(file, options = {}) {
         return result;
       }
       if (projects && write) {
-        const license = await checkIn({ env: options.env ?? process.env });
+        const license = await getLicenseStatus({ env: options.env ?? process.env, dataDir: options.dataDir });
         const action = plan.action;
         const restoring = action === "archive" && decodeURIComponent(parts[4] ?? "") === "unarchive";
         if (license.valid && (action === "create" || action === "import" || restoring)) {

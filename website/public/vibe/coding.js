@@ -275,21 +275,6 @@ async function projectForm(record) {
     repoPicker.value = [record.primary_repo, ...record.repos.filter(repo => repo !== record.primary_repo)].filter(Boolean).join(", ");
   } else repoPicker.value = "";
   picker("projectPick", c("automatic"), record);
-  if (!record) {
-    licenseStatus ??= await loadLicense();
-    const listed = await api("projects?include_archived=1").catch(() => ({ projects: [] }));
-    fillProjectCap($("projectCap"), licenseStatus, lang, {
-      active: (listed.projects || []).filter(item => !item.archived_at).length,
-      currentId: project,
-      onArchive: async id => {
-        try {
-          await api("projects/" + encode(id) + "/archive", {});
-          $("projectDialog").close();
-          await loadProjects();
-        } catch (error) { form.querySelector("[role=alert]").textContent = error.message; }
-      },
-    });
-  } else $("projectCap").hidden = true;
   submit(form, async () => {
     const repos = list(fields.repos.value);
     const body = { name: fields.name.value, repos, primary_repo: repos[0] ?? null, tasks_url: fields.tasks_url.value || null,
@@ -306,6 +291,21 @@ async function projectForm(record) {
       openProject(created.id);
     }
   });
+  if (!record) {
+    licenseStatus ??= await loadLicense();
+    const listed = await api("projects?include_archived=1").catch(() => ({ projects: [] }));
+    fillProjectCap($("projectCap"), licenseStatus, lang, {
+      active: (listed.projects || []).filter(item => !item.archived_at).length,
+      currentId: project,
+      onArchive: async id => {
+        try {
+          await api("projects/" + encode(id) + "/archive", {});
+          $("projectDialog").close();
+          await loadProjects();
+        } catch (error) { form.querySelector("[role=alert]").textContent = error.message; }
+      },
+    });
+  } else $("projectCap").hidden = true;
 }
 click("newProject", async () => projectForm());
 click("editProject", async () => projectForm(current));

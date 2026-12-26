@@ -588,7 +588,7 @@ test("the detail copy tries again after a transient error", async () => {
 });
 
 test("archiving a coding project hides it and keeps the record exportable", async () => {
-  const { api, code, core } = setup();
+  const { api, code, core, documents } = setup();
   const post = (path, extra = {}) => api(path, { method: "POST", body: {}, ...extra });
   assert.equal((await post("projects/default/archive", { as: null })).status, 401);
   assert.equal(await code("projects/default/archive", { method: "POST", body: {}, as: "bot@example.org" }), "bot_account");
@@ -597,11 +597,22 @@ test("archiving a coding project hides it and keeps the record exportable", asyn
   assert.equal(archived.project.id, "default");
   assert.equal(typeof archived.project.archived_at, "string");
   assert.deepEqual((await (await api("projects")).json()).projects, []);
+  const ledger = JSON.parse(documents.document.text).accounts["owner@example.org"].ledger;
+  assert.equal(ledger["projects/default"]?.missing_since, undefined);
   const listed = await (await api("projects?include_archived=1")).json();
   assert.equal(listed.projects[0].id, "default");
   assert.equal(listed.projects[0].archived_at, archived.project.archived_at);
   assert.equal(core.calls.filter(row => row.path === "projects" && row.method === "GET").at(-1).query.include_archived, undefined);
+  core.down = true;
+  const copy = await (await api("copy?include_archived=1")).json();
+  assert.equal(copy.online, false);
+  assert.equal(copy.projects.find(project => project.id === "default")?.archived_at, archived.project.archived_at);
+  core.down = false;
   const restored = await (await post("projects/default/unarchive")).json();
   assert.equal(restored.project.archived_at, null);
   assert.equal((await (await api("projects")).json()).projects[0].id, "default");
+  const policy = readFileSync(new URL("../blasto/coding.blasto", import.meta.url), "utf8");
+  const server = readFileSync(new URL("./coding.mjs", import.meta.url), "utf8");
+  assert.match(policy, /function codingProjectLifecycle/);
+  assert.match(server, /codingProjectLifecycle/);
 });

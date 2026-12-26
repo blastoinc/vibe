@@ -46,7 +46,8 @@ test("only issuance tolerates five minutes of clock skew", t => {
     assert.equal(result.grace_until, trial.expires_at);
   }
   for (const fields of [{ issuedAt: at(300001) }, { expires_at: at(0), is_trial: false },
-    { nextCheckInAt: at(-hour), offlineGraceHours: 1 }]) {
+    { nextCheckInAt: at(-hour), offlineGraceHours: 1 },
+    { expires_at: at(0), nextCheckInAt: at(-hour), offlineGraceHours: 1 }]) {
     assert.equal(verifyOffline(sign({ ...trial, ...fields }), spki).valid, false);
   }
   const ended = verifyOffline(sign({ ...trial, expires_at: at(0) }), spki);

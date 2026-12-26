@@ -344,3 +344,24 @@ test("a free license allows one active workspace project and archive frees the s
   const listed = await api("projects?include_archived=1");
   assert.equal(listed.projects.filter(project => !project.archived_at).length, 1);
 });
+
+test("a persisted activation key still enforces the free project limit", async t => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const spki = publicKey.export({ type: "spki", format: "der" }).toString("base64url");
+  const hour = 3600000;
+  const time = hours => new Date(Date.now() + hours * hour).toISOString();
+  const manifest = { plan: "free", is_trial: false, license_id: "id", tenant_id: "tenant",
+    issuedAt: time(-1), nextCheckInAt: time(1), expires_at: null, offlineGraceHours: 72,
+    state: "active", access: "active", entitlements: { products: ["vibe"] } };
+  const payload = Buffer.from(JSON.stringify(manifest)).toString("base64url");
+  const signed = payload + "." + signBytes(null, Buffer.from(payload), privateKey).toString("base64url");
+  const dir = mkdtempSync(join(tmpdir(), "vibe-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "license.json"), JSON.stringify({ key: "activated-free" }));
+  const env = { BLASTO_ADMIN_URL: "https://admin.example", LICENSE_ED25519_PUBLIC_KEY: spki };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ ok: true, api_version: "1", ...manifest, signed }));
+  const handler = createVibeHandler(null, { env, dataDir: dir });
+  const api = client(handler, "alex", "work");
+  await api("projects", "POST", { name: "One" });
+  await api("projects", "POST", { name: "Two" }, 403);
+});

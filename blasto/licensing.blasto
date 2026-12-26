@@ -75,8 +75,8 @@ export function licenseManifest(input: string): string {
     const deadline = due + hours * 3600000.0;
     const issued = isNumber(m, "/issued") && amount(m, "/issued", 0.0) <= now + 300000.0;
     if (trial && expired) {
-        if (is(m, "/state", "suspended_unpaid") || !issued) {
-            return verdictOf(is(m, "/state", "suspended_unpaid") ? "suspended_unpaid" : "expired", false, "null");
+        if (yes(m, "/blocked") || !is(m, "/access", "active") || is(m, "/state", "suspended_unpaid") || !issued || now >= deadline) {
+            return verdictOf(is(m, "/state", "suspended_unpaid") ? "suspended_unpaid" : (now >= deadline ? "expired" : "suspended"), false, "null");
         }
         const status = now < due ? "active" : "grace";
         return `{"status":"${status}","valid":true,"days":null,"end":${deadline},"fallback":true}`;

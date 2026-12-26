@@ -48,6 +48,7 @@ const shapes = {
   botsChatJob: { title: "", prompt: "", kind: "", work_type: "", mode: "", bot_id: "", source: "", labels: [], status: "" },
   codingView: [],
   jobLifecycle: { method: "POST", section: "archive", archived: false, includeArchived: false, canWrite: false },
+  codingProjectLifecycle: { method: "POST", section: "archive", archived: false, canWrite: false },
   jobListed: { archived: true, includeArchived: false },
   jobsListed: [{ archived: true, includeArchived: false }],
   jobPath: {},
@@ -78,6 +79,7 @@ test("access rules refuse without evidence", () => {
   for (const [op, refusal] of Object.entries(refusals)) assert.equal(invoke(op, JSON.stringify(shapes[op] ?? {})), refusal, op);
   assert.equal(JSON.parse(invoke("projectLifecycle", JSON.stringify(shapes.projectLifecycle))).allow, false);
   assert.equal(JSON.parse(invoke("jobLifecycle", JSON.stringify(shapes.jobLifecycle))).allow, false);
+  assert.equal(JSON.parse(invoke("codingProjectLifecycle", JSON.stringify(shapes.codingProjectLifecycle))).allow, false);
   assert.equal(JSON.parse(invoke("jobRoute", JSON.stringify(shapes.jobRoute))).found, false);
   assert.equal(verdict("chatRoute", {}).action, "");
   for (const op of ["licenseManifest", "ssoAccess", "trustOutcome", "codingRoute", "workspaceRoute"]) {

@@ -4,12 +4,13 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { accounts, digest, sessionUser } from "./accounts.mjs";
 import { codingContext, attachContext } from "./system-context.mjs";
 import { readOnly } from "./core-sso.mjs";
-import { checkIn, denial, suspension } from "./check-in.mjs";
+import { denial, suspension } from "./check-in.mjs";
+import { getLicenseStatus } from "./licensing.mjs";
 import { activeProjectLimit } from "../blasto/projects.mjs";
 import { coreRequest, coreUrl, jobRoute, requestSurface, safetyOutage, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
-import { codingJobs, codingView, includeArchived, jobLifecycle, stampJobs } from "../blasto/coding-jobs.mjs";
+import { codingJobs, codingProjectLifecycle, codingView, includeArchived, jobLifecycle, stampJobs } from "../blasto/coding-jobs.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
 
@@ -66,7 +67,7 @@ const listings = {
   schedules: data => ({ prefix: "schedules/", items: data.schedules.map(row => [row.id, row]) }),
 };
 
-export function createCoding({ env = process.env, database, send = fetch, now = Date.now, coding: { document, details } }) {
+export function createCoding({ env = process.env, database, send = fetch, now = Date.now, dataDir, coding: { document, details } }) {
   const parse = text => ({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) });
   let state = parse(document.text);
   let saved = parse(details.text);
@@ -184,7 +185,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return showArchived || !archived_at ? [{ ...project, archived_at }] : [];
   });
   async function licenseLimit() {
-    const license = await checkIn({ env });
+    const license = await getLicenseStatus({ env, dataDir });
     return license.valid ? license : null;
   }
   async function refuseProjectLimit(user, token, restoring) {
@@ -683,12 +684,14 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         .map(key => account(user.email).records[key]); }
       if (!projects.some(row => row.id === localProject.id)) throw new CodingError("not_found");
       const archived = !!projectArchivedAt(user.email, localProject.id);
-      if (localProject.section === "unarchive" && archived) await refuseProjectLimit(user, token);
+      const decision = codingProjectLifecycle({ method, section: localProject.section, archived, canWrite: !bot && !viewer });
+      if (!decision.allow) throw new CodingError(decision.reason);
+      if (decision.checkLimit) await refuseProjectLimit(user, token);
       await saveAccount(user.email, previous => {
         const next = { ...previous.archived };
         const key = projectArchiveKey(localProject.id);
-        if (localProject.section === "archive" && !next[key]) next[key] = time();
-        if (localProject.section === "unarchive") delete next[key];
+        if (decision.archive === "set" && !next[key]) next[key] = time();
+        if (decision.archive === "clear") delete next[key];
         return { archived: next };
       });
       return ok({ project: { id: localProject.id, archived_at: projectArchivedAt(user.email, localProject.id) } });
@@ -736,15 +739,15 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (path === "projects" && method === "GET") forwarded.delete("include_archived");
     const query = forwarded.toString();
     const data = await call(token, path + (query ? "?" + query : ""), { method, body, surface: requestSurface(headers, body), route: names });
-    if (path === "projects" && method === "GET") {
-      data.starter_presets = catalog("starters");
-      data.projects = stampProjects(user.email, data.projects, includeArchived(url.searchParams.get("include_archived") ?? ""));
-    }
+    if (path === "projects" && method === "GET") data.starter_presets = catalog("starters");
     if (starter) Object.assign(data, starter);
     // View tokens open a browser session without signing in, so they stay on the server.
     if (path.endsWith("/stream")) delete data.view_token;
     if (method === "GET") {
       await keep(user, path, scope, data, order).catch(report);
+      if (path === "projects") {
+        data.projects = stampProjects(user.email, data.projects, includeArchived(url.searchParams.get("include_archived") ?? ""));
+      }
       if (path === "connections") return { accounts: githubAccounts(data, scope) };
       if (path === "state") {
         if (!bot && !viewer) void chat.sendReady({ user, token, scope });
