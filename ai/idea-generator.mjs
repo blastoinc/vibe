@@ -12,7 +12,7 @@ import { catalog, ask, plain, verdict } from "../blasto/facts.mjs";
 import { api_version, check, required, SystemContextStore, handleSystemContext } from "./system-context.mjs";
 
 const capabilities = ["idea_generator", "system_context"];
-const directory = fileURLToPath(new URL("../website/public/vibe/", import.meta.url));
+const staticDirectory = () => fileURLToPath(new URL("../website/public/vibe/", import.meta.url));
 
 export class IdeaGenerator {
   constructor(contextStore = new SystemContextStore()) {
@@ -78,7 +78,7 @@ async function readBody(req) {
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg" };
 
-export function createVibeServer({ contextStore, ideaGenerator, staticDir = directory } = {}) {
+export function createVibeServer({ contextStore, ideaGenerator, staticDir = staticDirectory() } = {}) {
   const store = contextStore ?? ideaGenerator?.contextStore ?? new SystemContextStore();
   const generator = ideaGenerator ?? new IdeaGenerator(store);
   const worksheets = new Map();
@@ -121,7 +121,7 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
   });
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (process.argv[1]?.endsWith("idea-generator.mjs") && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT || 3000);
   const contextStore = new SystemContextStore({ filePath: process.env.VIBE_CONTEXT_FILE });
   protect(createVibeServer({ contextStore })).listen(port, "127.0.0.1", () => console.log("Blasto Vibe http://127.0.0.1:" + port));

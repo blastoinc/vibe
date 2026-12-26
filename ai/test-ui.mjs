@@ -54,10 +54,6 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("settings.html"), /data-section="machines"/);
   assert.doesNotMatch(read("settings.html") + read("settings.js"), /coreUsage|coreTrust/);
   assert.doesNotMatch(read("settings.html") + read("settings.js") + read("coding.js"), /archiveProject|vibe\.coding\.archived/);
-  assert.match(read("settings.html"), /data-section="machines"[^\n]*\n[^\n]*id="nodeSetup" href="https:\/\/blasto\.dev\/node\/#add-machine" data-copy="settings\.add_machine"/);
-  assert.match(read("settings.html"), /<details class="core-disclosure">[\s\S]*id="coreKeys"[\s\S]*id="coreSchedules"[\s\S]*?<\/details>/);
-  assert.equal(t("settings.add_machine", "en"), "Add machine · Blasto Node setup");
-  assert.equal(t("settings.add_machine", "es"), "Añadir máquina · Configurar Blasto Node");
   assert.match(read("settings.html"), /id="deleteProject"/);
   assert.match(read("settings.html"), /id="deleteWorkspace"/);
   assert.match(read("settings.js"), /guardedFetch/);
@@ -482,7 +478,7 @@ test("the focused UI is the only UI and removed controls stay gone", () => {
   const tag = id => html.match(new RegExp(`<[^>]*\\sid="${id}"[^>]*>`))?.[0];
   for (const id of ["search", "filters", "counts", "tabs", "kind", "workType", "dependsOn", "serial", "sendMode", "sort", "pauseAll", "workPick"])
     assert.equal(tag(id), undefined, id);
-  for (const id of ["railToggle", "projects", "newTask", "newSession", "archivedToggle", "jobs", "account", "spec", "repo", "send", "stop", "changes", "prLink", "modelRoute"])
+  for (const id of ["railToggle", "projects", "newTask", "newSession", "archivedToggle", "ideas", "jobs", "account", "spec", "repo", "send", "stop", "changes", "prLink", "modelRoute"])
     assert.ok(tag(id), id);
   const js = read("coding.js");
   for (const [, id] of js.matchAll(/(?:\$|click|openForm)\("([\w-]+)"/g)) assert.ok(tag(id), id);
@@ -808,6 +804,28 @@ test("every place that shows assistant text formats it, and typed text stays as 
   assert.match(css, /\.blasto-md \.scroll \{[^}]*overflow-x: auto/);
   for (const page of ["index.html", "settings.html", "setup.html", "coding.html"]) assert.match(read(page), /help\.css/, page);
   assert.doesNotMatch(read("markdown.mjs"), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+});
+
+test("Idea Generator and Planning Worksheet stay reachable from Coding", () => {
+  const rail = read("coding.html").match(/<aside class="rail"[\s\S]*?<\/aside>/)[0];
+  assert.match(rail, /id="ideas" href="\/vibe\/idea-generator\.html"[\s\S]*?data-copy="idea\.nav"/);
+  for (const page of ["coding.html", "settings.html", "index.html"])
+    assert.match(read(page).match(/<div class="app-actions">[\s\S]*?<\/div>/)[0], /href="\/vibe\/idea-generator\.html" data-copy="idea\.nav"/, page);
+  assert.match(read("idea-generator.html").match(/<header[\s\S]*?<\/header>/)[0], /href="\/vibe\/" data-copy="coding\.title"/);
+  assert.equal(t("idea.nav", "en"), "Idea Generator & Planning Worksheet");
+  assert.equal(t("idea.nav", "es"), "Generador de ideas y hoja de planificación");
+  assert.match(read("../../../ai/vibe-server.mjs"), /\["\/vibe\/idea-generator\.html", "text\/html"\]/);
+  assert.match(read("../../../ai/vibe-server.mjs"), /plain\("ideaArea"/);
+  assert.match(read("../../../Dockerfile"), /ai\/idea-generator\.mjs ai\/worksheets\.mjs/);
+  for (const file of ["ai/idea-generator.mjs", "ai/worksheets.mjs", "website/public/vibe/idea-generator.html",
+    "website/public/vibe/idea-generator.js", "website/public/vibe/interview.js", "website/public/vibe/worksheet.js"])
+    assert.match(read("../../../.dockerignore"), new RegExp("!" + file.replaceAll(".", "\\.") + "$", "m"), file);
+  assert.match(read("../../../ai/idea-generator.mjs"), /staticDir = staticDirectory\(\)/);
+  assert.match(read("../../../ai/idea-generator.mjs"), /endsWith\("idea-generator\.mjs"\)/);
+  assert.match(read("idea-generator.js"), /listed\?\.idea_generator/);
+  const preview = JSON.parse(read("idea-preview.js").match(/const catalogs = (\{[\s\S]*?\n\});/)[1]);
+  assert.equal(preview.en["coding.title"], "Coding");
+  assert.equal(preview.es["coding.title"], "Programación");
 });
 
 test("Vibe pages, styles and copy contain no long dashes", () => {

@@ -352,11 +352,14 @@ test("links in the mobile menu open once and the page actions move into it", asy
   assert.equal(sheet.hidden, true);
   header.querySelector(".blasto-topbar-menu").click();
   let hiddenDuringTap;
-  const settings = actions.querySelector("a");
+  const settings = actions.querySelector('a[href="/vibe/settings.html"]');
   settings.addEventListener("click", () => { hiddenDuringTap = sheet.hidden; });
   settings.click();
   assert.equal(hiddenDuringTap, false);
   assert.deepEqual(page.assigned, ["https://core.blasto.dev/", "https://vibe.blasto.dev/vibe/settings.html"]);
+  header.querySelector(".blasto-topbar-menu").click();
+  actions.querySelector('a[href="/vibe/idea-generator.html"]').click();
+  assert.deepEqual(page.assigned, ["https://core.blasto.dev/", "https://vibe.blasto.dev/vibe/settings.html", "https://vibe.blasto.dev/vibe/idea-generator.html"]);
   page.resize(false);
   assert.equal(actions.parentNode.localName, "nav");
   assert.equal(header.children.at(-1), account);

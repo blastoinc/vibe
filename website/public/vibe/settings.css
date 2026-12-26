@@ -34,8 +34,6 @@ body.settings-app > :where(main, h1, p, details, section, output, footer) {
   padding: 0 10px; border: 0; border-radius: 9px; color: var(--studio-text);
   font-size: 14px; font-weight: 500; background: transparent; text-align: left; text-decoration: none;
 }
-.core-disclosure > summary.sitem { display: list-item; list-style-position: inside; line-height: 38px; cursor: pointer; }
-.core-disclosure > a { padding-left: 24px; }
 .sitem:hover { background: var(--blasto-surface-hover); }
 .sitem[aria-current="true"] { background: var(--studio-panel); box-shadow: 0 0 0 1px var(--studio-line); }
 .slabel {
