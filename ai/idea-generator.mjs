@@ -12,7 +12,7 @@ import { catalog, ask, plain, verdict } from "../blasto/facts.mjs";
 import { api_version, check, required, SystemContextStore, handleSystemContext } from "./system-context.mjs";
 
 const capabilities = ["idea_generator", "system_context"];
-const directory = fileURLToPath(new URL("../website/public/vibe/", import.meta.url));
+const staticDirectory = () => fileURLToPath(new URL("../website/public/vibe/", import.meta.url));
 
 export class IdeaGenerator {
   constructor(contextStore = new SystemContextStore()) {
@@ -78,7 +78,7 @@ async function readBody(req) {
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg" };
 
-export function createVibeServer({ contextStore, ideaGenerator, staticDir = directory } = {}) {
+export function createVibeServer({ contextStore, ideaGenerator, staticDir = staticDirectory() } = {}) {
   const store = contextStore ?? ideaGenerator?.contextStore ?? new SystemContextStore();
   const generator = ideaGenerator ?? new IdeaGenerator(store);
   const worksheets = new Map();
