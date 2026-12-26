@@ -1,0 +1,90 @@
+// Chat rules for a coding session: the message queue and steering a running turn.
+// A turn is one Core job. ai/chat.mjs gathers the facts and carries out the answers.
+import { parsed, given, yes, text, units, is, isText, filled, choice, part, partCount, plainId, quoted } from "./facts.blasto";
+import { requirementFields } from "./coding.blasto";
+
+export function sendModes(): string { return "queue steer"; }
+
+/// Limits, times in milliseconds and the settings a follow-up turn keeps from the turn before it.
+export function chatPolicy(): string {
+    const keep = "kind difficulty work_type repo provider model labels " + requirementFields();
+    return `{"default":"queue","attempts":3,"every":30000,"request":2000,"result":6000,"race":["conflict","invalid_request","unconfirmed"],"keep":${quoted(keep)}}`;
+}
+
+/// The chat requests that Vibe answers itself. Core never sees these paths.
+export function chatRoute(input: string): string {
+    const m = parsed(input);
+    const method = text(m, "/method");
+    const path = text(m, "/path");
+    const none = `{"action":"","id":"","item":""}`;
+    const count = partCount(path, "/");
+    const id = part(path, "/", 1);
+    const item = part(path, "/", 3);
+    if (part(path, "/", 0) !== "jobs" || !plainId(id) || part(path, "/", 2) !== "messages") { return none; }
+    if (count === 3 && method === "POST") { return chatStepTo("send", id, ""); }
+    if (!plainId(item)) { return none; }
+    if (count === 4 && method === "DELETE") { return chatStepTo("remove", id, item); }
+    if (count === 5 && method === "POST" && part(path, "/", 4) === "steer") { return chatStepTo("steer", id, item); }
+    return none;
+}
+
+export function chatStepTo(action: string, id: string, item: string): string {
+    return `{"action":"${action}","id":${quoted(id)},"item":${quoted(item)}}`;
+}
+
+/// How a message is sent: its own mode, then the default queue. An unknown mode gets no answer.
+export function chatMode(input: string): string {
+    const m = parsed(input);
+    if (given(m, "/mode")) { return choice(m, "/mode", sendModes()) ? text(m, "/mode") : ""; }
+    return "queue";
+}
+
+/// Why a message cannot be accepted, or nothing.
+export function chatMessage(input: string): string {
+    const m = parsed(input);
+    if (!isText(m, "/text") || !filled(m, "/text")) { return "invalid_request"; }
+    if (units(m, "/text") > 20000) { return "too_large"; }
+    return is(m, "/mode", "queue") && units(m, "/queued") >= 20 ? "queue_full" : "";
+}
+
+/// What a message does to a turn in this state.
+/// A queued message waits for the end of a turn. A stopped, failed or asking turn can continue in another client,
+/// so its message waits too. Only an archived session or an unknown state holds it.
+/// A steering message interrupts a turn that works, continues one that is held and follows one that ended.
+export function chatStep(input: string): string {
+    const m = parsed(input);
+    if (yes(m, "/archived")) { return "hold"; }
+    const steer = is(m, "/mode", "steer");
+    if (choice(m, "/status", "review completed validated pr merged closed pushed")) { return "follow_up"; }
+    if (is(m, "/status", "blocked")) { return steer ? "follow_up" : "wait"; }
+    if (is(m, "/status", "running")) { return steer ? "interrupt" : "wait"; }
+    if (is(m, "/status", "waiting")) { return steer ? "append" : "wait"; }
+    if (is(m, "/status", "needs_human")) { return steer ? "interrupt" : "wait"; }
+    if (choice(m, "/status", "paused stopped")) { return steer ? "resume" : "wait"; }
+    return "hold";
+}
+
+/// Another try can succeed without a change by the user. Every other refusal marks the message as not sent.
+export function chatRetry(code: string): boolean {
+    const passing: string[] = ["core_unavailable", "unconfirmed", "rate_limited", "safety_unavailable", "paused",
+        "LICENSE_SUSPENDED", "DATABASE_UNAVAILABLE", "core_token_missing", "core_token_rejected", "core_not_connected"];
+    return passing.includes(code);
+}
+
+/// Core may have accepted the next turn although the request failed, so its message stays saved under the same ID.
+/// Every other code is a refusal before the turn started.
+export function chatUncertain(code: string): boolean {
+    const open: string[] = ["unconfirmed", "core_unavailable", "DATABASE_UNAVAILABLE", "unavailable"];
+    return open.includes(code);
+}
+
+/// What the next turn needs to know about the session. Core starts it as a new job without the earlier turns.
+export function chatContext(input: string): string {
+    const m = parsed(input);
+    const lines: string[] = ["This continues an earlier session. Answer the message above. The rest is background."];
+    if (filled(m, "/request")) { lines.push("Earlier messages from the user:\n" + text(m, "/request")); }
+    if (filled(m, "/result")) { lines.push("Your last result:\n" + text(m, "/result")); }
+    if (filled(m, "/branch")) { lines.push("Branch with the earlier work: " + text(m, "/branch")); }
+    if (filled(m, "/pull")) { lines.push("Pull request with the earlier work: " + text(m, "/pull")); }
+    return `{"context":${quoted(lines.join("\n\n"))}}`;
+}

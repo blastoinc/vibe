@@ -1,5 +1,5 @@
 // Coding rules: which Core routes Vibe forwards, what a caller may send and which jobs belong to Coding.
-import { parsed, given, yes, text, units, is, isFlag, isList, isRecord, isText, listHas, choice, item, part, partCount, plainId, wordsJson } from "./facts.blasto";
+import { parsed, given, yes, text, units, is, isFlag, isList, isNull, isRecord, isText, listHas, choice, item, part, partCount, plainId, quoted, wordsJson, madeOf, alnum } from "./facts.blasto";
 
 // Compact job facts from the runtime bridge. Classification stays in Blasto.
 export interface JobFact {
@@ -123,7 +123,7 @@ export function codingRoutes(): string {
         "POST;github/repos;project;name org description private auto_init project account_id;",
         "GET;github/pulls;project repo account_id;;",
         "POST;github/pulls/link;project;task_id repo number account_id;jobs",
-        "POST;github/pulls/merge;project;repo number sha account_id;jobs",
+        "POST;github/pulls/merge;project;repo number sha account_id strategy;jobs",
         "POST;nodes/tokens;project;role;",
         "POST;nodes/model-server;project;node_id backend endpoint_url max_concurrency labels models;",
         "POST;nodes/container;project;name labels max_concurrency providers;",
@@ -196,6 +196,10 @@ export function codingBody(input: string): boolean {
         const name = text(m, item("/names", i));
         if (name !== "approval_id" && !listHas(m, "/allowed", name)) { return false; }
     }
+    if (text(m, "/path") === "github/pulls/merge") {
+        const strategy = text(m, "/strategy");
+        if (strategy !== "" && strategy !== "squash") { return false; }
+    }
     return !text(m, "/path").startsWith("trust/") || choice(m, "/scope", "tenant user");
 }
 
@@ -219,7 +223,7 @@ export function codingStatus(code: string): u32 {
     if (code === "sign_in") { return 401; }
     if (code === "LICENSE_SUSPENDED") { return 402; }
     if (code === "not_found") { return 404; }
-    if (code === "conflict" || code === "archived") { return 409; }
+    if (code === "conflict" || code === "archived" || code === "queue_full") { return 409; }
     if (code === "too_large") { return 413; }
     if (code === "rate_limited") { return 429; }
     if (code === "unconfirmed" || code === "core_unavailable") { return 502; }
@@ -230,9 +234,11 @@ export function codingStatus(code: string): u32 {
 }
 
 /// The code for a refusal from Core. A Core 401 is about the server's token, not the Vibe session.
+/// Core Safety names its block in the code. Older gateways name it in the error text only.
 export function codingFailure(input: string): string {
     const m = parsed(input);
     const status = text(m, "/status");
+    if (status === "403" && (is(m, "/code", "safety_blocked") || text(m, "/error").includes("safety_blocked"))) { return "safety_blocked"; }
     if (status === "401") { return "core_token_rejected"; }
     if (status === "400") { return "invalid_request"; }
     if (status === "403") { return "forbidden"; }
@@ -242,9 +248,147 @@ export function codingFailure(input: string): string {
     return yes(m, "/write") ? "unconfirmed" : "core_unavailable";
 }
 
+/// What the detail copy does after a failed job read. A missing or blocked job is settled until it changes in Core.
+export function detailFailure(input: string): string {
+    const m = parsed(input);
+    if (is(m, "/code", "safety_blocked")) { return "blocked"; }
+    return is(m, "/status", "404") ? "missing" : "retry";
+}
+
+/// Fields that can change without any work on the job. Only job details carry attachments, a routing change
+/// only picks another model and a heartbeat only moves the lease.
+export function quietFields(): string { return "attachments resolved lease_expires_at"; }
+
+/// Whether the changed fields of a saved record count as activity. A list too large to inspect does.
+export function recordActivity(m: Map<string,string>): boolean {
+    if (!isList(m, "/changed")) { return true; }
+    for (let i: i64 = 0; i < units(m, "/changed"); i++) {
+        if (!choice(m, item("/changed", i), quietFields())) { return true; }
+    }
+    return false;
+}
+
+/// Which time each date of a saved record takes: now, or a date its ledger entry already has.
+/// Entries from before activity was dated only have the time of their import.
+export function recordDates(input: string): string {
+    const m = parsed(input);
+    const created = yes(m, "/known") ? "created_at" : "now";
+    let updated = "now";
+    if (yes(m, "/known") && yes(m, "/saved") && !recordActivity(m)) {
+        updated = yes(m, "/dated") ? "updated_at" : "imported_at";
+    }
+    return `{"created_at":"${created}","updated_at":"${updated}"}`;
+}
+
+/// A stated provider or model. Core writes default when a provider picks its own model.
+export function named(value: string): string {
+    const name = value.trim();
+    const blank: string[] = ["auto", "default"];
+    return blank.includes(name.toLowerCase()) ? "" : name;
+}
+
+/// Claude's short model names. Core Safety only recognizes the full ones.
+export function claudeAlias(model: string): boolean {
+    const aliases: string[] = ["haiku", "sonnet", "opus"];
+    return aliases.includes(model);
+}
+
+/// The newest full name that Core lists for a short Claude name, or the name itself.
+export function fullModel(model: string, listed: string): string {
+    if (!claudeAlias(model)) { return model; }
+    let found = "";
+    for (const name of listed.split(" ")) {
+        if (name.startsWith("claude-" + model + "-") && name > found) { found = name; }
+    }
+    return found === "" ? model : found;
+}
+
+/// The provider for a task that names nothing: connected Claude, else the only one that can run it.
+/// Nothing means Core chooses, so Vibe must not claim a model.
+export function autoProvider(m: Map<string,string>): string {
+    let live: string[] = [];
+    let all: string[] = [];
+    for (let i: i64 = 0; i < units(m, "/providers"); i++) {
+        const row = item("/providers", i);
+        all.push(text(m, row + "/name"));
+        if (!yes(m, row + "/connected")) { continue; }
+        if (is(m, row + "/type", "claude")) { return text(m, row + "/name"); }
+        live.push(text(m, row + "/name"));
+    }
+    const pool = live.length === 0 ? all : live;
+    return pool.length === 1 ? pool[0] : "";
+}
+
+/// The provider and model of a new task. Levels run from the task to its project, as in Core: the first model
+/// up to the first provider. Smart routing picks the model per task, so only a stated model is sent then.
+export function jobPick(input: string): string {
+    const m = parsed(input);
+    let provider = "";
+    let model = "";
+    for (let i: i64 = 0; i < units(m, "/levels"); i++) {
+        for (const key of ["/provider", "/model"]) {
+            const field = item("/levels", i) + key;
+            if (given(m, field) && !isNull(m, field) && !isText(m, field)) { return `{"ok":false,"provider":"","model":""}`; }
+        }
+        if (provider !== "") { continue; }
+        if (model === "") { model = named(text(m, item("/levels", i) + "/model")); }
+        provider = named(text(m, item("/levels", i) + "/provider"));
+    }
+    if (provider === "" && model === "") { provider = autoProvider(m); }
+    for (let i: i64 = 0; i < units(m, "/providers"); i++) {
+        const row = item("/providers", i);
+        if (provider === "" || !is(m, row + "/name", provider)) { continue; }
+        if (model === "" && is(m, "/smart", "off")) { model = named(text(m, row + "/model")); }
+        if (is(m, row + "/type", "claude")) { model = fullModel(model, text(m, row + "/models")); }
+    }
+    return `{"ok":true,"provider":${quoted(provider)},"model":${quoted(model)}}`;
+}
+
+/// The pick every task of a request shares, or nothing. Core Safety reads only the top of a batch,
+/// so a mixed batch names no model there and is screened in full.
+export function sharedPick(input: string): string {
+    const m = parsed(input);
+    const provider = text(m, "/picks/0/provider");
+    const model = text(m, "/picks/0/model");
+    for (let i: i64 = 1; i < units(m, "/picks"); i++) {
+        const row = item("/picks", i);
+        if (!is(m, row + "/provider", provider) || !is(m, row + "/model", model)) { return `{"provider":"","model":""}`; }
+    }
+    return `{"provider":${quoted(provider)},"model":${quoted(model)}}`;
+}
+
+/// One provider and model as header values, or nothing when either cannot be one.
+export function routeNames(provider: string, model: string): string {
+    const full = (provider === "claude" || provider === "anthropic") && claudeAlias(model) ? "claude-" + model : model;
+    for (const name of [provider, full]) {
+        if (name !== "" && (name.chars() > 200 || !madeOf(name, alnum() + "_.-:/@[]"))) { return "{}"; }
+    }
+    if (provider === "") { return full === "" ? "{}" : `{"model":${quoted(full)}}`; }
+    return full === "" ? `{"provider":${quoted(provider)}}` : `{"provider":${quoted(provider)},"model":${quoted(full)}}`;
+}
+
+/// The provider and model a Core job request names: what Core resolved, then what ran, then what was asked for.
+/// Never auto. A job without any of them names nothing, so Core Safety screens it in full.
+export function coreRoute(input: string): string {
+    const m = parsed(input);
+    for (const from of ["/resolved/", "/result_", "/"]) {
+        const provider = named(text(m, from + "provider"));
+        const model = named(text(m, from + "model"));
+        if (provider !== "" || model !== "") { return routeNames(provider, model); }
+    }
+    return "{}";
+}
+
+/// A live job stream reads Core every second while the job is open. It confirms the session as often as Core sign-in does
+/// and ends before a license approval is a minute old, so the browser connects again through every check.
+export function streamPolicy(): string {
+    return `{"every":1000,"heartbeat":10000,"session":15000,"life":50000,"retry":1000,"each":6}`;
+}
+
 /// Sizes in characters or bytes, times in milliseconds. Jobs with an open status still change.
+/// scan is how long a repository scan and the model settings of a project may be reused, for at most scans entries.
 export function codingPolicy(): string {
-    return `{"body":1048576,"detail":1048576,"details":8388608,"batch":40,"retry":300000,"runs":20,"open":["waiting","running","needs_human"]}`;
+    return `{"body":1048576,"detail":1048576,"details":8388608,"batch":40,"retry":300000,"runs":20,"open":["waiting","running","needs_human"],"scan":90000,"scans":200,"stream":${streamPolicy()}}`;
 }
 
 /// New GitHub repositories stay private and initialized unless the caller sets those flags.
@@ -292,6 +436,29 @@ export function jobsListed(input: string): string {
 
 export function includeArchived(value: string): boolean {
     return value === "1" || value === "true";
+}
+
+/// One session for openingJob. active is its last activity in milliseconds.
+export interface OpeningFacts {
+    hidden: boolean;
+    active: i64;
+}
+
+/// The place of the session that the coding page opens first, or -1. Trashed and archived sessions are hidden.
+/// The latest activity wins. Core lists new sessions last, which decides between equal dates.
+export function openingJob(input: string): i64 {
+    const rows: OpeningFacts[] = JSON.parse(input);
+    let found: i64 = -1;
+    let latest: i64 = 0;
+    let index: i64 = 0;
+    for (const row of rows) {
+        if (!row.hidden && (found < 0 || row.active >= latest)) {
+            found = index;
+            latest = row.active;
+        }
+        index++;
+    }
+    return found;
 }
 
 export interface JobListedFacts {
@@ -374,6 +541,26 @@ export function jobRoute(input: string): string {
         return `{"found":false,"id":"","section":"","local":false}`;
     }
     return `{"found":true,"id":${JSON.stringify(row.id)},"section":${JSON.stringify(row.section)},"local":${archive}}`;
+}
+
+/// Reads that Vibe composes itself: everything the coding page needs to start, and one job as a live stream.
+export function pageRoute(input: string): string {
+    const m = parsed(input);
+    const none = `{"action":"","id":"","query":[]}`;
+    if (!is(m, "/method", "GET")) { return none; }
+    const path = text(m, "/path");
+    if (path === "bootstrap") { return `{"action":"bootstrap","id":"","query":["project","include_archived","job"]}`; }
+    const row: JobPath = JSON.parse(jobPath(input));
+    if (row.found && row.section === "stream") { return `{"action":"stream","id":${JSON.stringify(row.id)},"query":["project"]}`; }
+    return none;
+}
+
+/// Changes after which a stored model setting or repository scan of the account may be wrong.
+export function forgetsScans(input: string): boolean {
+    const m = parsed(input);
+    const path = text(m, "/path");
+    if (is(m, "/method", "GET")) { return false; }
+    return path === "projects" || path.startsWith("projects/") || path.startsWith("github/") || path.startsWith("nodes/");
 }
 
 /// Only inspect repositories listed by Core for this account and project.

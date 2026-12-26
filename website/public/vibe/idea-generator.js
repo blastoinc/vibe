@@ -6,7 +6,11 @@ if (location.protocol === "file:") {
   document.head.append(script);
 } else {
   import("./ui.mjs").then(() => {
-    import("./i18n.mjs").then(initializeIdeas);
+    // The worksheet recognizes its default English summary, so this page needs English beside its own language.
+    import("./i18n.mjs").then(async i18n => {
+      await i18n.loadLanguage("en").catch(() => {});
+      initializeIdeas(i18n);
+    });
     import("./app-switcher.mjs");
   });
 }

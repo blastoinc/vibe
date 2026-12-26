@@ -2,6 +2,7 @@ import { projectAccess, projectLifecycle } from "../blasto/projects.mjs";
 import { catalog, ask, holds, plain, verdict } from "../blasto/facts.mjs";
 import { decide } from "../blasto/policy.mjs";
 import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
+import { sendAsset, versionedPage } from "./assets.mjs";
 import { accounts, importCaller, serviceTokenValid, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
 import { protect } from "./licensing.mjs";
@@ -11,6 +12,8 @@ import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from 
 import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
 import { acknowledgeStartup } from "./walkthrough.mjs";
 import { createCoding, fileDocument, serveCoding } from "./coding.mjs";
+import { queueInterval } from "./chat.mjs";
+import { checkIn } from "./check-in.mjs";
 import { readOnly, ssoDiscovery, ssoEnabled, ssoError, ssoFailure } from "./core-sso.mjs";
 import { openDatabase } from "./database.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
@@ -21,12 +24,10 @@ import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 
 // The Worker uses the same bundled copy.
-export { accounts, serviceTokenValid };
+export { accounts, queueInterval, serviceTokenValid };
 const api_version = "2026-12-22";
 const files = new Map([
   ["/vibe/index.html", "text/html"],
-  ["/vibe/workspace.css", "text/css"],
-  ["/vibe/workspace.js", "text/javascript"],
   ["/vibe/coding.html", "text/html"],
   ["/vibe/coding.css", "text/css"],
   ["/vibe/coding.js", "text/javascript"],
@@ -34,7 +35,6 @@ const files = new Map([
   ["/vibe/settings.html", "text/html"],
   ["/vibe/settings.css", "text/css"],
   ["/vibe/settings.js", "text/javascript"],
-  ["/vibe/schedules.mjs", "text/javascript"],
   ["/vibe/repo-picker.mjs", "text/javascript"],
   ["/vibe/repo-picker.css", "text/css"],
   ["/vibe/idea-generator.html", "text/html"],
@@ -45,6 +45,9 @@ const files = new Map([
   ["/vibe/worksheet.js", "text/javascript"],
   ...Array.from([...helpAssets, ...switcherAssets], ([name, type]) => ["/vibe/" + name, type]),
 ]);
+
+const readPublic = path => readFileSync(new URL("../website/public" + path, import.meta.url));
+const modules = [...files.keys()].filter(path => /\.(mjs|json)$/.test(path));
 
 function check(condition, message = "Invalid request", status = 400) {
   if (!condition) throw Object.assign(new Error(message), { status });
@@ -305,7 +308,9 @@ export function createVibeHandler(file, options = {}) {
       if (request.method === "GET" && files.has(url.pathname)) {
         response.setHeader("Content-Security-Policy", options.workspaceCsp ?? "img-src 'self' data:");
         response.setHeader("Content-Type", files.get(url.pathname) + "; charset=utf-8");
-        return response.end(readFileSync(new URL("../website/public" + url.pathname, import.meta.url)));
+        const body = readPublic(url.pathname);
+        if (files.get(url.pathname) !== "text/html") return sendAsset(request, response, url, body);
+        return response.end(versionedPage(body.toString(), modules, path => files.has(path) && readPublic(path)).page);
       }
       check(url.pathname.startsWith("/api/"), "Not found", 404);
       const write = request.method !== "GET";
@@ -331,7 +336,7 @@ export function createVibeHandler(file, options = {}) {
       }
       // With Core sign-in the session decides who is asking, not the identity header.
       if (ssoEnabled(env) && url.pathname !== "/api/capabilities") {
-        account ??= await sessionUser(new Headers(request.headers), options.database, env, options.send);
+        account ??= await sessionUser(new Headers(request.headers), options.database, env, options.send, options.passes);
         if (!account) throw ssoError("SIGN_IN_REQUIRED");
         if (write && readOnly(account, env)) throw ssoError("READ_ONLY");
         request.headers["x-blasto-user-id"] = account.email;
@@ -339,7 +344,7 @@ export function createVibeHandler(file, options = {}) {
       const body = write ? await readBody(request, importing ? catalog("importPolicy").limit : undefined) : {};
       const schedules = url.pathname === "/api/schedules" || (projects && parts[4] === "schedules");
       if (!account && (projects || schedules)) {
-        account = await sessionUser(new Headers(request.headers), options.database, env, options.send);
+        account = await sessionUser(new Headers(request.headers), options.database, env, options.send, options.passes);
       }
       if (document) await document.ready();
       function apply(input, user, validate = false) {
@@ -413,13 +418,23 @@ export function createVibeHandler(file, options = {}) {
         invalid ? "Invalid request" : "Server error" }));
     }
   };
-  // For a host that changed the stored state itself.
-  return Object.assign(handler, { reload });
+  // reload is for a host that changed the stored state itself.
+  return Object.assign(handler, { reload, queued: coding?.queued, sendQueued: coding?.sendQueued });
 }
 
 export function createVibeServer(file, options) {
   const handler = createVibeHandler(file, options);
-  return Object.assign(createServer(handler), { reload: handler.reload });
+  const { reload, queued, sendQueued } = handler;
+  return Object.assign(createServer(handler), { reload, queued, sendQueued });
+}
+
+const queueLicense = env => async () => (await checkIn({ env })).valid === true;
+/** Sends queued chat messages under the same license check as every request. */
+export const sendQueued = (server, env = process.env) => server.sendQueued(queueLicense(env));
+/** Keeps sending them while nobody has the page open. */
+export function keepSending(server, env = process.env) {
+  setInterval(() => sendQueued(server, env).catch(error => console.error("Blasto Vibe queue:", error.message)), queueInterval).unref();
+  return server;
 }
 
 if (process.argv[1]?.endsWith("vibe-server.mjs") && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -433,6 +448,6 @@ if (process.argv[1]?.endsWith("vibe-server.mjs") && import.meta.url === pathToFi
     coding: { document: fileDocument(file.replace(/(\.json)?$/, "-coding.json")),
       details: fileDocument(file.replace(/(\.json)?$/, "-coding-details.json")) },
   });
-  protect(server).listen(
+  protect(keepSending(server)).listen(
     Number(process.env.PORT || 3000), process.env.BLASTO_LOCAL_MODE === "true" ? "127.0.0.1" : process.env.VIBE_HOST || "127.0.0.1");
 }

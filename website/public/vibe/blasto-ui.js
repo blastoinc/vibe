@@ -1,8 +1,13 @@
-/*! Blasto UI 2.0.0: shared browser helpers. Vendored from blastoinc/branding/ui; do not edit copies.
-    Classic script, no dependencies. Exposes window.BlastoUI. Pair with blasto-ui.css. */
+/*! Blasto UI 2.1.0: shared browser helpers. Vendored from blastoinc/branding/ui; do not edit copies.
+    Classic script, no dependencies. Exposes window.BlastoUI. Pair with blasto-ui.css.
+    Node can load it too (module.exports, or globalThis.BlastoUI from an ES module) for tests and server rendering. */
 (function (window, document) {
   "use strict";
-  if (window.BlastoUI) return;
+  var commonJs = typeof module === "object" && module && module.exports ? module : null;
+  if (window.BlastoUI) {
+    if (commonJs) commonJs.exports = window.BlastoUI;
+    return;
+  }
 
   /* ---------- Strings (formal usted in Spanish). Override with BlastoUI.setStrings({...}). ---------- */
   var STRINGS = {
@@ -11,22 +16,24 @@
       retry: "Retry", dismiss: "Dismiss", details: "Details", status: "Status", requestId: "Request ID",
       more: "+{n} more", close: "Close",
       dirty: "Unsaved changes", saving: "Saving…", savedNow: "Saved just now", savedAt: "Saved {time}", saveFailed: "Not saved",
-      theme: "Theme", system: "System", light: "Light", dark: "Dark"
+      theme: "Theme", system: "System", light: "Light", dark: "Dark",
+      switchApp: "Switch Blasto app", yourApps: "Your Blasto apps", currentApp: "Current app"
     },
     es: {
       working: "Procesando…", done: "Listo", stillWorking: "Todavía en curso…", failed: "Algo salió mal. Inténtelo de nuevo.",
       retry: "Reintentar", dismiss: "Descartar", details: "Detalles", status: "Estado", requestId: "ID de solicitud",
       more: "+{n} más", close: "Cerrar",
       dirty: "Cambios sin guardar", saving: "Guardando…", savedNow: "Guardado ahora mismo", savedAt: "Guardado a las {time}", saveFailed: "No se guardó",
-      theme: "Tema", system: "Sistema", light: "Claro", dark: "Oscuro"
+      theme: "Tema", system: "Sistema", light: "Claro", dark: "Oscuro",
+      switchApp: "Cambiar de aplicación de Blasto", yourApps: "Sus aplicaciones de Blasto", currentApp: "Aplicación actual"
     }
   };
   var overrides = {};
 
-  function lang() { return document.documentElement.lang || "en"; }
-  function t(key, value) {
-    var base = /^es\b/i.test(lang()) ? STRINGS.es : STRINGS.en;
-    var text = overrides[key] || base[key];
+  function lang() { return (document && document.documentElement.lang) || "en"; }
+  function locale(language) { return /^es\b/i.test(language || lang()) ? "es" : "en"; }
+  function t(key, value, language) {
+    var text = overrides[key] || STRINGS[locale(language)][key];
     return value === undefined ? text : text.replace(/\{\w+\}/, function () { return value; });
   }
   function setStrings(map) { Object.assign(overrides, map); }
@@ -374,7 +381,7 @@
     sheet = sheet || document.querySelector(".blasto-nav-sheet");
     if (!sheet || openSheet) return;
     // A blurred top bar is a containing block for fixed children and would trap the sheet inside it.
-    if (sheet.closest(".blasto-topbar")) document.body.appendChild(sheet);
+    if (sheet.closest(".blasto-topbar, .blasto-header")) document.body.appendChild(sheet);
     var backdrop = document.querySelector(".blasto-nav-backdrop");
     if (!backdrop) {
       backdrop = el("div", "blasto-nav-backdrop");
@@ -403,7 +410,45 @@
     if (current.returnTo && current.returnTo.isConnected) current.returnTo.focus({ preventScroll: true });
   }
 
-  /** Wires a .blasto-nav-sheet to every [aria-controls="<sheet id>"]. Links, .nav-item and [data-blasto-nav-close] close it. */
+  /** True for a normal click that should open an http(s) page in this tab. False for new tabs, downloads, "#" and other schemes. */
+  function isSameTabNavigation(event, link) {
+    if (event.defaultPrevented || event.button !== 0) return false;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
+    if (link.hasAttribute("download") || !/^(_self)?$/i.test(link.getAttribute("target") || "")) return false;
+    var href = (link.getAttribute("href") || "").trim();
+    return href !== "" && href.charAt(0) !== "#" && /^https?:/i.test(link.href);
+  }
+
+  /**
+   * Closes the menu or sheet around a clicked link without losing the navigation. iPhone Safari drops the navigation when
+   * its link is hidden during the click, so same-tab links are opened explicitly and everything else closes one task later.
+   */
+  function followLink(event, link, close) {
+    if (event.defaultPrevented) { close(); return; } // the app handled this link itself
+    var decide = null;
+    if (isSameTabNavigation(event, link)) {
+      // Decide at window, the last stop of the click, so React and document-level routers can still claim the link.
+      decide = function (last) {
+        if (last !== event) return;
+        window.removeEventListener("click", decide);
+        clearTimeout(timer);
+        var claimed = event.defaultPrevented;
+        event.preventDefault();
+        close();
+        if (!claimed) window.location.assign(link.href);
+      };
+      window.addEventListener("click", decide);
+    }
+    var timer = setTimeout(function () { // the browser's own action has started by now
+      if (decide) window.removeEventListener("click", decide);
+      close();
+    }, 0);
+  }
+
+  /**
+   * Wires a .blasto-nav-sheet to every [aria-controls="<sheet id>"]. Links, .nav-item and [data-blasto-nav-close] close it.
+   * A tapped same-tab link always navigates, unless the app calls preventDefault() on the click.
+   */
   function initNavSheet(sheet) {
     sheet = sheet || document.querySelector(".blasto-nav-sheet");
     if (!sheet || sheet.dataset.blastoReady) return;
@@ -416,8 +461,308 @@
       trigger.addEventListener("click", function () { openNavSheet(sheet, trigger); });
     });
     sheet.addEventListener("click", function (event) {
-      if (event.target.closest("a[href], .nav-item, [data-blasto-nav-close]")) closeNavSheet();
+      var link = event.target.closest("a[href]");
+      if (link) followLink(event, link, closeNavSheet);
+      else if (event.target.closest(".nav-item, .blasto-app-item, [data-blasto-nav-close]")) closeNavSheet();
     });
+  }
+
+  /* ---------- App switcher: contracts/app-switcher-v1.json ---------- */
+  var APP_SWITCHER_ORDER = ["command-center", "core", "vibe", "pulse", "bots", "admin"];
+  // Mirrors the contract's names, uri_scheme and descriptions. host is the first label of the app's public hostname.
+  var APP_CATALOG = {
+    "command-center": {
+      name: "Command Center", host: "command", uri_scheme: "blasto-command-center://",
+      en: "Manage everything in one place", es: "Administre todo en un solo lugar"
+    },
+    core: {
+      name: "Blasto Core", host: "core", uri_scheme: null,
+      en: "Choose AI models and run tasks", es: "Elija modelos de IA y ejecute tareas"
+    },
+    vibe: {
+      name: "Blasto Vibe", host: "vibe", uri_scheme: "blasto-vibe://",
+      en: "Build software with AI", es: "Cree software con IA"
+    },
+    pulse: {
+      name: "Blasto Pulse", host: "pulse", uri_scheme: "blasto-pulse://",
+      en: "Find problems worth solving", es: "Encuentre problemas por resolver"
+    },
+    bots: {
+      name: "Blasto Bots", host: "bots", uri_scheme: "blasto-bots://",
+      en: "Create bots that help your team", es: "Cree bots que ayuden a su equipo"
+    },
+    admin: {
+      name: "Blasto Admin", host: "admin", uri_scheme: null,
+      en: "Manage licenses and billing", es: "Administre licencias y facturación"
+    }
+  };
+
+  function catalogEntry(id) { return APP_SWITCHER_ORDER.indexOf(id) < 0 ? null : APP_CATALOG[id]; }
+  function hostnameOf(opts) {
+    var host = opts.hostname === undefined ? (window.location && window.location.hostname) : opts.hostname;
+    return String(host || "").toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+  }
+
+  /**
+   * The full app list for signed-out pages and failed or missing entitlement responses. Development hosts
+   * (*.dev.blasto.dev) link to development; every other host links to production.
+   * opts: hostname (this page), includeAdmin (true; only an explicit false drops Admin), lang
+   */
+  function getDefaultApps(opts) {
+    opts = opts || {};
+    var domain = /(^|\.)dev\.blasto\.dev$/.test(hostnameOf(opts)) ? "dev.blasto.dev" : "blasto.dev";
+    var ids = APP_SWITCHER_ORDER.filter(function (id) { return id !== "admin" || opts.includeAdmin !== false; });
+    return sortSwitcherApps(ids.map(function (id) {
+      var entry = APP_CATALOG[id];
+      return { id: id, name: entry.name, icon_key: id, web_url: "https://" + entry.host + "." + domain, uri_scheme: entry.uri_scheme, sso_handoff: true };
+    }), opts);
+  }
+
+  /**
+   * Returns copies in canonical order, one per id, with unknown ids last. Fills in a missing name, icon_key,
+   * descriptions ({ en, es }) and description (the text for opts.lang or the page language).
+   */
+  function sortSwitcherApps(apps, opts) {
+    var language = locale(opts && opts.lang);
+    var seen = {};
+    var rank = function (app) { var i = APP_SWITCHER_ORDER.indexOf(app.id); return i < 0 ? APP_SWITCHER_ORDER.length : i; };
+    return Array.from(apps || []).filter(function (app) {
+      if (!app || !app.id || seen["$" + app.id]) return false;
+      return (seen["$" + app.id] = true);
+    }).map(function (app) {
+      var entry = catalogEntry(app.id) || { name: app.id, en: "", es: "" };
+      var own = app.descriptions || app.description; // a plain string is already in the reader's language
+      if (typeof own === "string" && own) own = { en: own, es: own };
+      own = own || {};
+      var descriptions = { en: own.en || entry.en, es: own.es || entry.es };
+      return Object.assign({}, app, {
+        name: app.name || entry.name, icon_key: app.icon_key || app.id,
+        description: descriptions[language], descriptions: descriptions
+      });
+    }).sort(function (a, b) { return rank(a) - rank(b); });
+  }
+
+  /** The app this page belongs to: opts.currentApp, then <html data-module>, then the hostname. */
+  function currentAppId(opts) {
+    var pageModule = document && document.documentElement.getAttribute("data-module");
+    if (opts.currentApp || catalogEntry(pageModule)) return opts.currentApp || pageModule;
+    var match = hostnameOf(opts).match(/^([a-z]+)\.(dev\.)?blasto\.dev$/);
+    return (match && APP_SWITCHER_ORDER.filter(function (id) { return APP_CATALOG[id].host === match[1]; })[0]) || "";
+  }
+
+  function svgIcon(className, size, children) {
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    var add = function (node, attributes) {
+      Object.keys(attributes).forEach(function (name) { node.setAttribute(name, attributes[name]); });
+      return node;
+    };
+    add(svg, { "class": className, viewBox: "0 0 18 18", width: size, height: size, "aria-hidden": "true", focusable: "false" });
+    children.forEach(function (child) { svg.appendChild(add(document.createElementNS(ns, child[0]), child[1])); });
+    return svg;
+  }
+  function gridIcon() {
+    var dots = [];
+    [3, 9, 15].forEach(function (y) {
+      [3, 9, 15].forEach(function (x) { dots.push(["circle", { cx: x, cy: y, r: 1.6, fill: "currentColor" }]); });
+    });
+    return svgIcon("blasto-app-grid", 18, dots);
+  }
+
+  // Same origin rule as the contract: HTTPS, or HTTP on this computer only.
+  function safeAppUrl(url) { return /^(https:\/\/[^/?#@\s]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)(\/|$)/i.test(url || ""); }
+
+  /** The list to show: usable apps in canonical order, or the full default list when the host has none. */
+  function switcherApps(apps, opts) {
+    var current = currentAppId(opts);
+    var usable = sortSwitcherApps(apps, opts).filter(function (app) { return app.id === current || safeAppUrl(app.web_url); });
+    return usable.length ? usable : getDefaultApps(opts);
+  }
+
+  /**
+   * Replaces the content of container with the app list and returns its rows. The desktop menu and the navigation sheet share it.
+   * apps: entitled_apps from the server; empty or missing shows getDefaultApps(opts).
+   * opts: currentApp, lang, hostname, includeAdmin, iconBase ("/repo-icons/"), iconUrl(app), heading (true), menu (true inside role="menu")
+   */
+  function renderSwitcherItems(container, apps, opts) {
+    opts = opts || {};
+    var current = currentAppId(opts);
+    var rows = switcherApps(apps, opts).map(function (app) {
+      var isCurrent = app.id === current;
+      var row = el("a", "blasto-app-item");
+      if (safeAppUrl(app.web_url)) row.setAttribute("href", app.web_url);
+      row.setAttribute("data-blasto-app", app.id);
+      if (opts.menu) {
+        row.setAttribute("role", "menuitem");
+        row.setAttribute("tabindex", "-1");
+      }
+      var icon = el("img", "blasto-app-item-icon");
+      icon.setAttribute("src", opts.iconUrl ? opts.iconUrl(app) : (opts.iconBase || "/repo-icons/") + encodeURIComponent(app.icon_key) + ".svg");
+      icon.setAttribute("alt", "");
+      icon.setAttribute("width", "24");
+      icon.setAttribute("height", "24");
+      var copy = el("span", "blasto-app-item-copy");
+      copy.appendChild(el("span", "blasto-app-item-name", app.name));
+      copy.appendChild(el("span", "blasto-app-item-desc", app.description));
+      row.append(icon, copy);
+      if (isCurrent) {
+        row.setAttribute("aria-current", "page");
+        var check = el("span", "blasto-app-item-check");
+        check.append(
+          svgIcon("blasto-app-check", 18, [["path", { d: "M3.5 9.5l3.5 3.5 7.5-8", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }]]),
+          el("span", "blasto-sr-only", t("currentApp", undefined, opts.lang)));
+        row.appendChild(check);
+        row.addEventListener("click", function (event) { // already here: close the list without reloading
+          if (isSameTabNavigation(event, row)) event.preventDefault();
+        });
+      }
+      return row;
+    });
+    container.classList.add("blasto-app-list");
+    container.setAttribute("role", opts.menu ? "menu" : "group");
+    container.setAttribute("aria-label", t("yourApps", undefined, opts.lang));
+    var nodes = rows;
+    if (opts.heading !== false) {
+      var heading = el("div", "blasto-app-heading", t("yourApps", undefined, opts.lang));
+      heading.setAttribute("aria-hidden", "true"); // the container already carries this label
+      nodes = [heading].concat(rows);
+    }
+    container.replaceChildren.apply(container, nodes);
+    return rows;
+  }
+
+  var switchers = new WeakMap(); // trigger -> controller
+  var switcherCount = 0;
+
+  function findAll(target, fallback) {
+    if (target === null) return [];
+    if (!target || typeof target === "string") return Array.from(document.querySelectorAll(target || fallback));
+    return target.nodeType ? [target] : Array.from(target);
+  }
+
+  /**
+   * Wires the 9-dot button, its menu and the app list in the mobile navigation sheet. Call it again, or call update(), when
+   * the apps or the language change.
+   * opts: trigger ("[data-blasto-app-switcher]"), menu (created after the trigger when missing),
+   *       navList ("[data-blasto-app-list]", null for none), apps, plus every renderSwitcherItems option except menu
+   * Returns { open(), close(), toggle(), update(patch), destroy(), apps, menu }, or null without a trigger or list.
+   * One entitled app hides the button and the lists, as the contract requires. No apps at all shows the full default list.
+   */
+  function initAppSwitcher(opts) {
+    opts = Object.assign({}, opts);
+    var trigger = findAll(opts.trigger, "[data-blasto-app-switcher]")[0] || null;
+    var lists = findAll(opts.navList, "[data-blasto-app-list]");
+    if (!trigger && !lists.length) return null;
+    if (trigger && switchers.has(trigger)) switchers.get(trigger).destroy();
+
+    var menu = null, createdMenu = false, ownLabel = false, rows = [];
+    if (trigger) {
+      menu = findAll(opts.menu || null)[0] || document.getElementById(trigger.getAttribute("aria-controls") || "");
+      if (!menu) {
+        createdMenu = true;
+        menu = el("div");
+        trigger.insertAdjacentElement("afterend", menu);
+      }
+      if (!menu.id) menu.id = "blasto-app-menu-" + (++switcherCount);
+      menu.classList.add("blasto-app-menu");
+      menu.hidden = true;
+      if (!trigger.firstElementChild && !trigger.textContent.trim()) trigger.appendChild(gridIcon());
+      ownLabel = !trigger.hasAttribute("aria-label") && !trigger.hasAttribute("aria-labelledby");
+      trigger.setAttribute("aria-haspopup", "menu");
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.setAttribute("aria-controls", menu.id);
+      trigger.addEventListener("click", toggle);
+      trigger.addEventListener("keydown", onTriggerKeydown);
+      menu.addEventListener("click", onMenuClick);
+    }
+
+    function isOpen() { return !!menu && !menu.hidden; }
+    function open(index) {
+      if (!menu || trigger.hidden || isOpen()) return;
+      menu.hidden = false;
+      trigger.setAttribute("aria-expanded", "true");
+      document.addEventListener("keydown", onKeydown);
+      document.addEventListener("click", onOutside, true);
+      document.addEventListener("pointerdown", onOutside, true);
+      rows[index === -1 ? rows.length - 1 : 0].focus({ preventScroll: true });
+    }
+    function close() {
+      if (!isOpen()) return;
+      menu.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+      document.removeEventListener("keydown", onKeydown);
+      document.removeEventListener("click", onOutside, true);
+      document.removeEventListener("pointerdown", onOutside, true);
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    }
+    function toggle() { if (isOpen()) close(); else open(); }
+    function onTriggerKeydown(event) {
+      if (isOpen() || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+      event.preventDefault();
+      open(event.key === "ArrowUp" ? -1 : 0);
+    }
+    function onMenuClick(event) {
+      var link = event.target.closest("a[href]");
+      if (link) followLink(event, link, close);
+      else if (event.target.closest(".blasto-app-item")) close();
+    }
+    function onOutside(event) {
+      // iPhone Safari sends no click for a tap on plain page content, so touch closes on pointerdown.
+      if (event.type === "pointerdown" && event.pointerType !== "touch") return;
+      if (!menu.contains(event.target) && !trigger.contains(event.target)) close();
+    }
+    function onKeydown(event) {
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape") { event.preventDefault(); close(); return; }
+      if (!menu.contains(event.target) && !trigger.contains(event.target)) return;
+      if (event.key === "Tab") { close(); return; } // focus is back on the trigger, and Tab moves on from there
+      var index = rows.indexOf(document.activeElement);
+      var last = rows.length - 1;
+      var next = {
+        ArrowDown: index >= last ? 0 : index + 1, ArrowUp: index <= 0 ? last : index - 1, Home: 0, End: last
+      }[event.key];
+      if (next !== undefined) {
+        event.preventDefault();
+        rows[next].focus();
+      } else if (event.key === " " && index >= 0) { // links open on Enter only; a menu item also opens on Space
+        event.preventDefault();
+        rows[index].click();
+      }
+    }
+
+    var controller = {
+      menu: menu, apps: [], open: function () { open(); }, close: close, toggle: toggle,
+      update: function (patch) {
+        Object.assign(opts, patch);
+        close();
+        controller.apps = switcherApps(opts.apps, opts);
+        var collapsed = controller.apps.length < 2;
+        lists.forEach(function (list) {
+          list.hidden = collapsed;
+          renderSwitcherItems(list, controller.apps, Object.assign({}, opts, { menu: false }));
+        });
+        if (trigger) {
+          trigger.hidden = collapsed;
+          if (ownLabel) trigger.setAttribute("aria-label", t("switchApp", undefined, opts.lang));
+          rows = renderSwitcherItems(menu, controller.apps, Object.assign({}, opts, { menu: true }));
+        }
+        return controller;
+      },
+      destroy: function () {
+        close();
+        lists.forEach(function (list) { list.replaceChildren(); });
+        if (!trigger) return;
+        trigger.removeEventListener("click", toggle);
+        trigger.removeEventListener("keydown", onTriggerKeydown);
+        menu.removeEventListener("click", onMenuClick);
+        if (createdMenu) { menu.remove(); trigger.removeAttribute("aria-controls"); }
+        else menu.replaceChildren();
+        if (ownLabel) trigger.removeAttribute("aria-label");
+        switchers.delete(trigger);
+      }
+    };
+    if (trigger) switchers.set(trigger, controller);
+    return controller.update();
   }
 
   /* ---------- Status strip ---------- */
@@ -478,7 +823,7 @@
   /* ---------- Theme: theme_preference = system | light | dark ---------- */
   var THEME_KEY = "blasto.theme_preference";
   var THEME_COOKIE = "blasto_theme_preference";
-  var darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : { matches: false, addEventListener: function () {} };
   var onThemeChange = null;
   var themeReady = false;
 
@@ -591,7 +936,7 @@
   }
 
   window.BlastoUI = {
-    version: "2.0.0",
+    version: "2.1.0",
     runAction: runAction,
     toast: toast,
     setFormDirty: setFormDirty,
@@ -599,6 +944,12 @@
     initNavSheet: initNavSheet,
     openNavSheet: openNavSheet,
     closeNavSheet: closeNavSheet,
+    isSameTabNavigation: isSameTabNavigation,
+    APP_SWITCHER_ORDER: APP_SWITCHER_ORDER.slice(),
+    getDefaultApps: getDefaultApps,
+    sortSwitcherApps: sortSwitcherApps,
+    renderSwitcherItems: renderSwitcherItems,
+    initAppSwitcher: initAppSwitcher,
     statusStrip: statusStrip,
     getPreference: getPreference,
     setPreference: setPreference,
@@ -609,4 +960,5 @@
     setStrings: setStrings,
     checkOverflow: checkOverflow
   };
-})(window, document);
+  if (commonJs) commonJs.exports = window.BlastoUI;
+})(typeof window === "undefined" ? globalThis : window, typeof document === "undefined" ? null : document);

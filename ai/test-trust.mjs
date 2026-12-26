@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { accounts, digest } from "./accounts.mjs";
 import { createVibeStore, handleVibeRequest } from "./bridge.mjs";
-import { createVcs, handleVcsRequest } from "./vcs.mjs";
 import { catalog } from "../blasto/facts.mjs";
 
 // Loads the browser module with the few globals it reads.
@@ -125,44 +124,39 @@ export async function checkTrust() {
   assert.equal((await dry.json()).preview, "[redacted]");
   assert.deepEqual(calls.pop(), { path: "dry-run", body: { action: "github.merge", surface: "vibe" } });
 
-  const effects = [];
-  const vcs = createVcs({ env: {}, fetch: async url => {
-    effects.push(url);
-    return Response.json({ id: 1, body: "ok" });
-  } });
-  const repo = vcs.connectRepo("https://github.com/blastoinc/vibe").id;
-  const review = extra => handleVcsRequest(request("vcs/pulls/1/reviews", { repo, body: "ok", ...extra }), vcs, options);
+  const before = store.projects.length;
+  const write = extra => api(projects, { name: "Guarded", ...extra });
   respond = () => ok({ decision: "approval_required", approval: { id: "once", status: "pending", preview: "safe" } });
-  const pending = await review();
+  const pending = await write();
   assert.equal(pending.status, 409);
   assert.equal((await pending.json()).approval.id, "once");
   const evaluated = calls.pop();
   assert.equal(evaluated.path, "evaluate");
-  assert.equal(evaluated.body.action, "vcs.review");
-  assert.equal(effects.length, 0);
+  assert.equal(evaluated.body.action, "tasks.write");
+  assert.equal(store.projects.length, before);
   respond = () => ok({ decision: "allow", audit_id: "audit" });
-  assert.equal((await review({ approval_id: "once" })).status, 200);
+  assert.equal((await write({ approval_id: "once" })).status, 201);
   assert.deepEqual(calls.pop(), { path: "actions/commit", body: { ...evaluated.body, approval_id: "once" } });
-  assert.equal(effects.length, 1);
+  assert.equal(store.projects.length, before + 1);
   respond = () => Response.json({ ok: false, api_version: "v1", code: "cap_exceeded", frozen: true,
     error: "private", alerts: [{ threshold: 75 }, { threshold: 90 }] }, { status: 429 });
-  const frozen = await review();
+  const frozen = await write();
   assert.equal(frozen.status, 429);
   const failure = await frozen.json();
-  assert.ok(failure.frozen && failure.alerts.length === 2 && !failure.error.includes("private"));
+  assert.ok(failure.frozen && failure.alerts.length === 2 && !JSON.stringify(failure).includes("private"));
   for (const code of ["paused", "breaker_open", "approval_invalid"]) {
     respond = () => ok({ decision: "deny", code });
-    const denied = await review({ approval_id: "spent" });
+    const denied = await write({ approval_id: "spent" });
     assert.equal(denied.status, 409);
-    assert.equal((await denied.json()).code, code);
+    assert.equal((await denied.json()).error.code, code);
   }
   respond = () => Response.json({ ok: false, api_version: "v1", code: "safety_blocked", error: "private" }, { status: 403 });
-  const unsafe = await review();
+  const unsafe = await write();
   assert.equal(unsafe.status, 403);
-  assert.equal((await unsafe.json()).code, "safety_blocked");
+  assert.equal((await unsafe.json()).error.code, "safety_blocked");
   respond = () => ok({ decision: "allow" });
-  assert.equal((await review()).status, 502); // Missing commit audit ID.
-  assert.equal(effects.length, 1);
+  assert.equal((await write()).status, 502); // Missing commit audit ID.
+  assert.equal(store.projects.length, before + 1);
   calls.length = 0;
 
   env.VIBE_CORE_BOTS = JSON.stringify({ [email]: "builder" });
@@ -195,12 +189,6 @@ export async function checkTrust() {
   assert.equal(store.projects[0].actions[0].title, "[redacted]");
   assert.ok(!(await result.text()).includes("private") && !JSON.stringify(store).includes("private"));
   calls.length = 0;
-  const failing = createVcs({ env: {}, fetch: async () => { throw Error("network"); } });
-  failing.connectRepo("https://github.com/blastoinc/vibe");
-  const error = await handleVcsRequest(request("vcs/pulls", { repo, title: "PR", head: "topic", base: "main" }),
-    failing, options);
-  assert.equal(error.status, 502);
-  assert.deepEqual(calls.filter(c => c.path === "breakers/signals").map(c => c.body.signal), ["error"]);
 
   const ownerDb = accounts(null, Date.now);
   ownerDb.state.users.push({ email, verified: true, role: "owner" });

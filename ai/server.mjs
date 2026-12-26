@@ -1,4 +1,5 @@
 import { serveSwitcher, switcherAssets, uiAssets } from "./app-switcher.mjs";
+import { allowInline, sendAsset, versionedPage } from "./assets.mjs";
 import { protect } from "./licensing.mjs";
 
 import { coreRequest, coreUrl, discoveryWithTrust, serveTrust, TrustError, trustFailure } from "./trust.mjs";
@@ -13,11 +14,13 @@ import { pathToFileURL } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 import { accounts, digest, lifetimes, passwordHash, preferences, secret } from "./accounts.mjs";
 import { catalog, allows, ask, holds, plain, verdict } from "../blasto/facts.mjs";
-import { autoCookie, cookieNamed, handleBackchannelLogout, handleCallback, localCookie, logoutUrl, passwordLogin, readOnly,
-  returnPath, revokeAndLogout, savedReturnPath, sessionCookie, skipCookie, ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath,
+import { cookieNamed, handleBackchannelLogout, handleCallback, localCookie, logoutUrl, markerCookies, passwordLogin, readOnly,
+  returnPath, revokeAndLogout, savedReturnPath, sessionCookie, ssoDiscovery, ssoEnabled, ssoError, ssoFailure, ssoPath,
   ssoSetupError, ssoUser, startLogin, stateCookie, tokenSession } from "./core-sso.mjs";
 import { databaseSetup, openDatabase } from "./database.mjs";
 import { createMailer } from "./email.mjs";
+import { accounts as workspaceAccounts, createVibeServer, keepSending } from "./vibe-server.mjs";
+import { fileDocument } from "./coding.mjs";
 
 import { reviewSamples } from "./vibe.mjs";
 import { normalizeLanguage, resolveLanguage } from "../website/public/vibe/languages.mjs";
@@ -27,8 +30,8 @@ const root = new URL("../website/public/vibe/", import.meta.url);
 const assets = new Map([
   ...uiAssets,
   ...switcherAssets,
-  ["index.html", "text/html"], ["viewer.css", "text/css"],
-  ...["viewer", "review", "languages", "datetime", "i18n"].map(name => [name + ".mjs", "text/javascript"]),
+  ["index.html", "text/html"], ["coding.html", "text/html"],
+  ...["review", "languages", "datetime", "i18n"].map(name => [name + ".mjs", "text/javascript"]),
   ["locales/en.json", "application/json"], ["locales/es.json", "application/json"],
 ]);
 
@@ -61,9 +64,10 @@ export function handleRequest(req, res) {
       res.writeHead(404);
       return res.end();
     }
-    const body = readFileSync(new URL(file === "index.html" ? "viewer.html" : file, root), "utf8");
+    const page = file === "index.html" ? "coding.html" : file;
+    const body = readFileSync(new URL(page, root), "utf8");
     res.setHeader("Content-Type", assets.get(file) + "; charset=utf-8");
-    return res.end(file === "index.html" ? body.replace('lang="en"', `lang="${locale}"`) : body);
+    return res.end(page === "coding.html" ? body.replace('lang="en"', `lang="${locale}"`) : body);
   } catch {
     res.writeHead(500, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ locale, error: t("failure", locale) }));
@@ -82,6 +86,8 @@ const setupAssets = new Map([
   ["/settings.js", "/setup.js"],
   ["/settings.css", "/setup.css"],
 ]);
+const modules = [...setupAssets.keys()].filter(path => /^\/vibe\/.*\.(mjs|json)$/.test(path));
+const readAsset = file => readFile(new URL("../website/public/vibe" + file, import.meta.url));
 const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities,
   capabilities: [...Object.keys(helpCapabilities), "setup_walkthrough", "database_setup_choice", "email_preferences",
   "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions", ...Object.keys(signupCapabilities)] };
@@ -236,13 +242,13 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
         user.preferred_language = language;
         save();
       }
-      res.setHeader("Set-Cookie", [sessionCookie(base, token), skipCookie(base), autoCookie(base)]);
+      res.setHeader("Set-Cookie", [sessionCookie(base, token), ...markerCookies(base, { step: "signed_in" })]);
       return { ...ok, user: publicUser(user), token };
     }
     // Works without asking Core, so that people can always sign out.
     if (sso && action === "logout") {
-      // skip stops the next visit from signing the same Core session back in.
-      res.setHeader("Set-Cookie", [sessionCookie(base), skipCookie(base, "1"), autoCookie(base)]);
+      // The next visit must not sign the same Core session back in.
+      res.setHeader("Set-Cookie", [sessionCookie(base), ...markerCookies(base, { step: "signed_out" })]);
       return revokeAndLogout(database, session ?? tokenSession(bearer, env), env, base, sendCore);
     }
     if (action === "signup" || action === "login") {
@@ -402,7 +408,12 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
         }
         res.setHeader("Content-Type", file.endsWith(".svg") ? "image/svg+xml" : file.endsWith(".json") ? "application/json" : file.endsWith("js") ? "text/javascript" :
           file.endsWith("css") ? "text/css" : "text/html; charset=utf-8");
-        return res.end(await readFile(new URL("../website/public/vibe" + file, import.meta.url)));
+        const body = await readAsset(file);
+        if (!file.endsWith(".html")) return sendAsset(req, res, url, body);
+        const bodies = new Map(await Promise.all(Array.from(setupAssets, async ([path, file]) => [path, await readAsset(file)])));
+        const { page, inline } = versionedPage(body.toString(), modules, path => bodies.get(path));
+        res.setHeader("Content-Security-Policy", allowInline(accountCsp ?? turnstileCsp(env), inline));
+        return res.end(page);
       }
       res.setHeader("Content-Type", "application/json");
       if (req.headers.origin && req.method !== "GET") check(req.headers.origin === origin, 403);
@@ -456,7 +467,17 @@ async function newPassword(password) {
 
 if (/(^|\/)server\.mjs$/.test(process.argv[1] || "") && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv.includes("--viewer")) {
-    protect(createServer(handleRequest)).listen(3000, "127.0.0.1");
+    const file = process.env.VIBE_STATE || "vibe-state.json";
+    const database = await openDatabase();
+    const server = createVibeServer(file, database ? {
+      document: await database.document("workspace", existsSync(file) ? readFileSync(file, "utf8") : undefined),
+      database: async () => workspaceAccounts({ text: await database.read("accounts") }, Date.now, true),
+      coding: { document: await database.document("coding"), details: await database.document("coding-details") },
+    } : {
+      coding: { document: fileDocument(file.replace(/(\.json)?$/, "-coding.json")),
+        details: fileDocument(file.replace(/(\.json)?$/, "-coding-details.json")) },
+    });
+    protect(keepSending(server)).listen(Number(process.env.PORT || 3000), "127.0.0.1");
   } else {
     const env = { VIBE_OWNER_KEY: secret(), ...process.env };
     const file = env.VIBE_DB || ".vibe.json";

@@ -52,8 +52,10 @@ const cookie = (kind, name, value, origin) => name + "=" + value +
   ask("ssoCookie", { kind, set: !!value, secure: origin.startsWith("https:") });
 export const sessionCookie = (origin, token = "") => cookie("session", "vibe", token, origin);
 export const stateCookie = (origin, value = "") => cookie("state", "blasto_sso_state", value, origin);
-export const autoCookie = (origin, value = "") => cookie("auto", "blasto_sso_auto", value, origin);
-export const skipCookie = (origin, value = "") => cookie("skip", "blasto_sso_skip", value, origin);
+// The browser markers that this step sets or clears. blasto/sso.blasto decides when silent checks pause.
+export const markerCookies = (origin, step) => Object.entries(verdict("ssoMarkers", step))
+  .filter(([, change]) => change !== "keep")
+  .map(([kind, change]) => cookie(kind, "blasto_sso_" + kind, change === "set" ? "1" : "", origin));
 export const localCookie = (origin, token) => cookie("local", "vibe", token, origin);
 export const cookieNamed = (header, name) => header?.match(new RegExp("(?:^|; *)" + name + "=([^;]*)"))?.[1] ?? "";
 
@@ -184,10 +186,8 @@ export async function startLogin(req, env, publicOrigin, silent = false) {
     code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" });
   if (silent) query.set("prompt", "none");
   const next = Buffer.from(returnPath(req)).toString("base64url");
-  const cookies = [stateCookie(publicOrigin, [state, nonce, verifier, ...(next ? [next] : [])].join("."))];
-  // Silent checks remember the attempt. A click starts interactive sign-in and clears the skip after sign-out.
-  if (silent) cookies.push(autoCookie(publicOrigin, "1"));
-  else cookies.push(skipCookie(publicOrigin), autoCookie(publicOrigin));
+  const cookies = [stateCookie(publicOrigin, [state, nonce, verifier, ...(next ? [next] : [])].join(".")),
+    ...markerCookies(publicOrigin, { step: "start", silent })];
   return { location: coreUrl(env) + "/authorize?" + query, cookies };
 }
 
@@ -196,9 +196,9 @@ export async function handleCallback(req, store, env, publicOrigin, send) {
   const [, state, nonce, verifier] = stateParts(req);
   const refusal = ask("ssoCallback", { state: !!state && query.get("state") === state, error: query.get("error"),
     code: !!query.get("code") });
-  // A silent check with no Core session returns to sign-in. The auto cookie stops another redirect.
+  // A silent check with no Core session returns to sign-in. Only now do further silent checks pause.
   if (refusal === "SIGN_IN_REQUIRED") {
-    return { location: "/", cookies: [stateCookie(publicOrigin), autoCookie(publicOrigin, "1")] };
+    return { location: "/", cookies: [stateCookie(publicOrigin), ...markerCookies(publicOrigin, { step: "refused", code: refusal })] };
   }
   if (refusal) throw ssoError(refusal);
   const tokens = await exchange(env, send, { grant_type: "authorization_code", code: query.get("code"),
@@ -207,7 +207,7 @@ export async function handleCallback(req, store, env, publicOrigin, send) {
   if (claims.nonce !== nonce || typeof claims.sid !== "string") throw ssoError("SIGN_IN_FAILED");
   const { token } = await startSession(store, env, send, claims.sid, false);
   return { location: savedReturnPath(req) || "/", cookies: [sessionCookie(publicOrigin, token), stateCookie(publicOrigin),
-    autoCookie(publicOrigin), skipCookie(publicOrigin)] };
+    ...markerCookies(publicOrigin, { step: "signed_in" })] };
 }
 
 // Older apps send a password to Vibe. Core checks it.

@@ -1,89 +1,45 @@
-header.app-bar {
-  --paper: var(--blasto-surface-raised);
-  --divider: var(--blasto-line);
-  --soft: var(--blasto-module-soft);
-  --scrim: rgb(20 19 24 / .55);
-  --shadow: var(--blasto-shadow-overlay);
-  flex-wrap: nowrap;
-  font-size: .875rem;
-  min-height: calc(56px + env(safe-area-inset-top, 0px));
-  padding-left: max(12px, env(safe-area-inset-left), (100% - var(--content)) / 2);
-  padding-right: max(12px, env(safe-area-inset-right), (100% - var(--content)) / 2);
-}
-header.app-bar .blasto-topbar-nav {
-  display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0;
-}
-.blasto-topbar-nav a, .app-actions a { font-weight: 600; text-decoration: none; padding-inline: 8px }
+/* The top bar, the 9-dot menu and the app list come from the shared Blasto UI. These are Vibe's own parts of the bar. */
+header.app-bar { font-size: .875rem }
+header.app-bar .blasto-topbar-nav { flex: 0 1 auto; min-width: 0 }
+header.app-bar .blasto-topbar-title { margin: 0 }
+.app-actions a { font-weight: 600; text-decoration: none; padding-inline: 8px }
 .app-actions { display: flex; align-items: center; gap: 8px; min-width: 0 }
-header .app-actions { flex: 0 1 auto }
 .app-actions #identity { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22vw; color: var(--blasto-muted) }
-.app-bar #logout, header.app-bar :is(#help-entry, #trust-entry) {
+#logout, .app-actions #help-entry {
   font: 600 .875rem/1.2 var(--blasto-font-body); padding: 5px 10px;
   background: transparent; border: 1px solid transparent; color: var(--blasto-ink);
 }
-.app-bar #logout { border-color: var(--divider); margin-left: auto; order: 10; flex: none }
-.app-bar #logout:hover, header.app-bar :is(#help-entry, #trust-entry):hover { background: var(--soft) }
-.app-bar .shortcut { text-align: center; padding-inline: 12px; min-width: 0 }
-.app-bar .icon-btn { order: 9; font-size: 20px }
+#logout { border-color: var(--blasto-line) }
+:is(#logout, .app-actions #help-entry):hover { background: var(--blasto-module-soft) }
+.blasto-topbar-menu { font-size: 20px }
+
+/* Mobile menu */
 #vibe-nav > .icon-btn { float: right }
 #vibe-nav > strong { display: block; line-height: 44px }
-#vibe-nav .app-actions { display: grid; grid-template-columns: minmax(0, 1fr); padding-block: 12px; clear: both }
-#vibe-nav .app-actions > * { width: 100%; padding: 12px; text-align: start; max-width: 100%; white-space: normal }
+#vibe-nav > .blasto-app-list { clear: both }
+#vibe-nav .app-actions { display: grid; grid-template-columns: minmax(0, 1fr); padding-block: 12px }
+#vibe-nav .app-actions > *, #vibe-nav #logout { width: 100%; padding: 12px; text-align: start; max-width: 100%; white-space: normal }
 #vibe-nav h2 { font-size: 1rem; margin-top: 16px }
-#app-switcher { position: relative; flex: none; min-width: 44px; font: 14px/20px var(--blasto-font-body); color: var(--ink) }
-#app-switcher * { box-sizing: border-box }
-#app-switcher button { background: transparent; color: inherit; border: 0; margin: 0; padding: 0; cursor: pointer; font: inherit; filter: none; text-decoration: none }
-#app-switcher .app-switch {
-  display: grid; place-items: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px;
-  border: 1px solid transparent; border-radius: 12px; color: var(--blasto-ink);
+
+/* Quick jump: Cmd+K or Ctrl+K */
+#app-jump {
+  position: fixed; z-index: 1101; inset: max(56px,12vh) 0 auto; margin: 0 auto; padding: 0; overflow: auto;
+  width: 480px; max-width: calc(100vw - 32px); max-height: 80dvh; border: 1px solid var(--blasto-line); border-radius: 16px;
+  background: var(--blasto-surface-raised); color: var(--blasto-ink); box-shadow: var(--blasto-shadow-overlay);
+  font: 14px/20px var(--blasto-font-body);
 }
-.app-grid { display: grid; grid-template-columns: repeat(3, 4px); gap: 3px }
-.app-grid i { width: 4px; height: 4px; border-radius: 50%; background: currentColor }
-#app-switcher .app-item { display: flex; align-items: center; width: 100%; min-height: 52px; gap: 10px; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; font-weight: 500; max-width: 100%; outline-offset: -2px }
-#app-switcher img { width: 24px; height: 24px; flex: none; border-radius: 21.875%; box-shadow: var(--ring, none) }
-#app-switcher button:hover { background: color-mix(in srgb, var(--ink) 6%, var(--paper)) }
-#app-switcher button:active { background: color-mix(in srgb, var(--ink) 10%, var(--paper)) }
-#app-switcher :focus-visible, #app-switcher [aria-selected=true] { outline: 2px solid var(--accent); outline-offset: 2px }
-#app-menu, #app-jump {
-  background: var(--paper); color: var(--ink); border: 1px solid var(--divider);
-  box-shadow: var(--shadow); border-radius: 12px; padding: 6px; overflow: auto;
-}
-#app-menu { position: absolute; z-index: 1099; top: calc(100% + 6px); left: 0; width: 280px; min-width: 240px; max-width: min(320px, calc(100vw - 16px)); max-height: calc(100dvh - 72px) }
-.app-title { padding: 6px 10px 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted) }
-#app-switcher .app-item + .app-item { margin-top: 2px }
-#app-switcher .app-item[aria-current] { font-weight: 600 }
-#app-switcher [aria-expanded=true].app-switch, #app-menu .app-item[aria-current], #app-jump .app-item[aria-selected=true] { background: var(--soft) }
-.app-copy { display: grid; min-width: 0; gap: 1px; text-align: start }
-.app-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
-.app-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-weight: 500 }
-.app-item b { margin-left: auto; color: var(--accent); font-size: 16px }
-.app-hint { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--divider); margin-top: 6px; padding: 6px 10px 0; font-size: 12px; color: var(--muted) }
-#app-switcher kbd, #app-jump .app-search button { font: 11px ui-monospace, monospace; border: 1px solid var(--muted); border-radius: 4px; padding: 2px 5px; color: var(--muted) }
-#app-jump { position: fixed; z-index: 1101; inset: max(56px,12vh) 0 auto; margin: 0 auto; padding: 0; width: 480px; max-width: calc(100vw - 32px); max-height: 80dvh; border-radius: 16px }
-#app-jump::backdrop { background: var(--scrim) }
-.app-search { height: 48px; display: flex; align-items: center; padding: 0 16px; gap: 12px; border-bottom: 1px solid var(--divider) }
-.app-search i { width: 13px; height: 13px; border: 1.5px solid var(--muted); border-radius: 50%; position: relative }
-.app-search i::after { content: ""; position: absolute; background: var(--muted); width: 6px; height: 2px; right: -5px; bottom: -2px; transform: rotate(45deg) }
+#app-jump::backdrop { background: rgb(20 19 24 / .55) }
+#app-jump button { border: 0; background: transparent; color: inherit; filter: none }
+#app-jump .blasto-app-item[aria-selected=true] { background: var(--blasto-module-soft); outline: 2px solid var(--blasto-focus); outline-offset: -2px }
+.app-search { height: 48px; display: flex; align-items: center; padding: 0 16px; gap: 12px; border-bottom: 1px solid var(--blasto-line) }
+.app-search i { width: 13px; height: 13px; border: 1.5px solid var(--blasto-muted); border-radius: 50%; position: relative }
+.app-search i::after { content: ""; position: absolute; background: var(--blasto-muted); width: 6px; height: 2px; right: -5px; bottom: -2px; transform: rotate(45deg) }
+#app-jump .app-search button { min-height: 0; font: 11px var(--blasto-font-mono); border: 1px solid var(--blasto-muted); border-radius: 4px; padding: 2px 5px; color: var(--blasto-muted) }
 #app-jump input { flex: 1; min-width: 0; margin: 0; padding: 2px; border: none; font: inherit; font-size: 15px; color: inherit; background: transparent }
-#app-jump input::placeholder { color: var(--muted); opacity: 1 }
+#app-jump input::placeholder { color: var(--blasto-muted); opacity: 1 }
 #app-results { padding: 6px }
-#app-results .app-item { min-height: 52px; padding: 8px 12px; gap: 12px }
-#app-results [role=status] { padding: 16px; text-align: center; color: var(--muted) }
-@media (max-width: 767px) {
-  .app-hint { display: none }
-  header.app-bar { gap: 4px; padding-inline: 8px }
-  .app-bar .shortcut { flex: 0 1 auto; min-height: 44px; font-size: .8125rem; padding: 4px 8px }
-  .app-bar #logout { max-width: 6.2rem; padding-inline: 6px; font-size: .8125rem }
-}
-@media (max-width: 430px) {
-  #app-switcher { flex: none }
-  #app-menu {
-    position: fixed; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right));
-    top: calc(56px + env(safe-area-inset-top, 0px) + 6px); width: auto; min-width: 0; max-width: none;
-  }
-  #app-switcher .app-item { min-height: 56px }
-}
+#app-results [role=status] { padding: 16px; text-align: center; color: var(--blasto-muted) }
 @media (prefers-reduced-motion: no-preference) {
-  #app-menu, #app-jump[open] { animation: app-enter 120ms cubic-bezier(.2,0,0,1) }
+  #app-jump[open] { animation: app-enter 120ms cubic-bezier(.2,0,0,1) }
 }
 @keyframes app-enter { from { opacity: 0; transform: translateY(-4px) } }

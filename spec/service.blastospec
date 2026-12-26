@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 32,
+  "revision": 36,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -99,22 +99,22 @@
     },
     {
       "id": "workspace-entry",
-      "rule": "At /, a valid session never shows the sign-in card. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. If auth/me cannot confirm the session, keep the sign-in card hidden and offer Retry. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, explicit /?settings=1, Help and account recovery flows accessible. Signed-out users without Core sign-in see sign-in or signup. Signed-in setup offers Open Workspace in the header and walkthrough. Workspace links back to /?settings=1. A signed-out page visit redirects to /?next=PATH, or to / when there is nothing to return to. Blasto returnPath accepts only a plain path below /vibe/ with the optional parameters project, locale and preferred_language, up to 512 characters, and refuses other sites, schemes, encoded or parent paths and unknown parameters. The browser follows only the return_path the server answers, also when setup is incomplete. Settings at /vibe/settings.html holds projects and repos, machines, schedules, trust, AI usage, providers, members, appearance and license.",
+      "rule": "At /, a valid session never shows the sign-in card. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. If auth/me cannot confirm the session, keep the sign-in card hidden and offer Retry. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, Help and account recovery flows accessible. Signed-out users without Core sign-in see sign-in or signup. Signed-in setup offers Open Workspace in the header and walkthrough. A signed-in visit to /?settings=1 opens Settings Setup. /vibe/index.html opens Settings Projects and repos, including each project's activity, bot updates and marks. Settings Core links use the app-switcher Core address, or the Core address for this host. Settings Setup hides the local invite form when Core sign-in is on. A signed-out page visit redirects to /?next=PATH, or to / when there is nothing to return to. Blasto returnPath accepts only a plain path below /vibe/ with the optional parameters project, locale and preferred_language, up to 512 characters, and refuses other sites, schemes, encoded or parent paths and unknown parameters. The browser follows only the return_path the server answers, also when setup is incomplete. Settings at /vibe/settings.html holds projects and repos, members, setup, appearance and license, and links machines, AI keys, usage, schedules and Trust to Blasto Core. Add machine · Blasto Node setup is a separate visible link below Machines to https://blasto.dev/node/#add-machine for Blasto Node setup; it does not change Core pairing or promise an available installer.",
       "severity": "must"
     },
     {
       "id": "appearance-and-feedback",
-      "rule": "Use Blasto UI 2.0.0, module vibe. The vendored shared files stay unchanged. ui.css sets the Vibe palette on top of them: Warm Light and Focused Dark. Follow the system theme by default and offer System, Light and Dark under Settings. Apply the shared theme before styles. Core owns theme_preference. Only a verified account may sync its own profile with a personal token or delegated Core SSO subject. The blasto_theme_preference cookie (.blasto.dev on Blasto hosts) and blasto.theme_preference localStorage entry are presentation caches only. Keep local appearance available without Core. Use sticky navigation, a mobile sheet or session drawer, inline save status, live status strips, four-state actions and accessible toasts. Pages fit 320px and wider.",
+      "rule": "Use Blasto UI 2.1.0, module vibe. The vendored shared files stay unchanged. ui.css sets the Vibe palette on top of them: Warm Light and Focused Dark. Follow the system theme by default and offer System, Light and Dark under Settings. Apply the shared theme before styles. Core owns theme_preference. Only a verified account may sync its own profile with a personal token or delegated Core SSO subject. The blasto_theme_preference cookie (.blasto.dev on Blasto hosts) and blasto.theme_preference localStorage entry are presentation caches only. Keep local appearance available without Core. Use sticky navigation, a mobile sheet or session drawer, inline save status, live status strips, four-state actions and accessible toasts. Pages fit 320px and wider.",
       "severity": "must"
     },
     {
       "id": "cross-app-switcher",
-      "rule": "Use only a verified manifest and verified account, including during valid offline grace. Intersect tenant products with any account and session product_scopes. Only a Core SSO operator with an Admin URL can see Admin. Return configured HTTPS origins, allowing HTTP only for localhost or 127.0.0.1 in explicit local mode. When the request host is *.blasto.dev or *.dev.blasto.dev and an explicit URL is unset, fill the matching sibling origin on that environment domain. Preserve 402 LICENSE_SUSPENDED and renewUrl. Never expose a switcher during suspension. No model calls. Every Vibe page, including coding, settings, setup, viewer, idea generator, source control and recovery, shares a sticky localized 56px top bar. The focused UI keeps a compact 9-dot app switcher in that top bar on desktop and on mobile web widths from 320px up, with a 44px tap target. The control uses aria-label Switch Blasto app and opens a popover of the entitled apps among Command Center, Blasto Vibe, Blasto Pulse, Blasto Bots and Blasto Admin, each with a short description, and marks Blasto Vibe aria-current=page. Fallback origins fill missing URLs for those entitled apps only. On *.dev.blasto.dev the menu links to *.dev.blasto.dev. On *.blasto.dev it links to *.blasto.dev. On localhost and other hosts it uses a configured origin when present and otherwise the matching prod URL. Hosted pages load those icons from /vibe/repo-icons/<id>.svg, including when the workspace is served at /. The same SVG files are public at /repo-icons/<id>.svg. Recovery keeps icons next to the recovery assets. Product links live in .blasto-topbar-nav. Provide a keyboard menu, Escape and click-outside dismissal, and local Cmd/Ctrl+K search. Clear on sign-out and suspension. Signed-in headers show a localized Sign out control pinned to the far right that posts /api/auth/logout and opens logout_url when Core SSO returns it. In the focused UI the coding page reaches Sign out through Settings.",
+      "rule": "Use only a verified manifest and verified account, including during valid offline grace. Intersect tenant products with any account and session product_scopes. Only a Core SSO operator with an Admin URL can see Admin. Return configured HTTPS origins, allowing HTTP only for localhost or 127.0.0.1 in explicit local mode. When the request host is *.blasto.dev or *.dev.blasto.dev and an explicit URL is unset, fill the matching sibling origin on that environment domain. Preserve 402 LICENSE_SUSPENDED and renewUrl. Never expose a switcher during suspension. No model calls. Every Vibe page, including coding, settings, setup and the idea generator, shares the sticky localized 56px frosted .blasto-topbar from Blasto UI. From 768px wide its order is the 9-dot button on the far left, logo with Blasto Vibe, page title, spacer, page actions and the account slot with Sign out on the far right. Below 768px a menu button on the far left opens the navigation sheet, which holds the same app list as the 9-dot menu, so the button gives way to it. Both have a 44px tap target. The 9-dot button uses aria-label Switch Blasto app and opens a 280px menu. Both lists come from BlastoUI.initAppSwitcher, always in the order Command Center, Blasto Core, Blasto Vibe, Blasto Pulse, Blasto Bots and Blasto Admin, each with the plain description from app-switcher-v1 except Blasto Core, which reads Settings and connections, and mark Blasto Vibe with a checkmark and aria-current=page. A signed-in account sees its entitled apps, Core included, and fallback origins fill their missing URLs. When signed out, or on 401, any other failed or unreadable answer, a network error or an empty list, show all six apps from BlastoUI.getDefaultApps and never Vibe alone. *.dev.blasto.dev pages link to *.dev.blasto.dev and every other host links to *.blasto.dev, except that Vibe stays on its own origin outside Blasto hosts. App links in the sheet navigate explicitly because iPhone Safari drops a link that is hidden during its tap. Hosted pages load those icons from /vibe/repo-icons/<id>.svg, including when the workspace is served at /. The same SVG files are public at /repo-icons/<id>.svg. Product links live in .blasto-topbar-nav. Provide a keyboard menu, Escape and click-outside dismissal, and local Cmd/Ctrl+K search. Sign-out clears the account's apps and shows all six. Suspension and an account with a single app hide the switcher and its shortcut. Signed-in headers show a localized Sign out control pinned to the far right that posts /api/auth/logout and opens logout_url when Core SSO returns it. On phones the coding page keeps Sign out in the sheet.",
       "severity": "must"
     },
     {
       "id": "focused-ui",
-      "rule": "Pages with data-vibe-minimal on <html> open as a focused chat UI. Elements marked data-extra stay in the page, wired and localized, but hidden. The localStorage entry vibe.full_ui set to 1 shows them again. This is presentation only and never grants or removes access. The coding page has one layout: a session rail of about 260px from 1024px wide, a slide-over drawer below that, a transcript of at most 820px and a pinned composer. Settings opens from the account control in the rail. Idea Generator and Planning Worksheet open from the coding rail, the coding top bar and the workspace header, at /vibe/idea-generator.html. Help and Trust open from Settings, and every keyboard shortcut and route keeps working.",
+      "rule": "Pages with data-vibe-minimal on <html> open as a focused chat UI. Removed controls are deleted from the pages. The coding page has one layout: a session rail of about 260px from 1024px wide, a slide-over drawer below that, a transcript of at most 820px and a pinned composer. The session list is sorted by recently active. A finished code task shows a short summary and an Open pull request button. File changes stay collapsed under Show changes. The composer always detects the work type, always uses Automatic model choice from Blasto Core, and always queues a message until the current reply ends. Settings opens from the account control in the rail. Idea Generator and Planning Worksheet open from the coding rail. Settings Machines (/vibe/settings.html#machines) lists the coding machines and adds, pauses, resumes, revokes and deletes them. The one-time join command is cleared when its dialog closes. Help opens from Settings. Settings links to Blasto Core for AI keys and schedules, not for AI usage or Trust. Every remaining keyboard shortcut and route keeps working.",
       "severity": "must"
     },
     {
@@ -123,13 +123,63 @@
       "severity": "must"
     },
     {
+      "id": "core-job-model",
+      "rule": "Every Core job request names the resolved provider and model in X-Blasto-Provider and X-Blasto-Model: POST /api/tasks/submit, every POST /api/jobs/{id}/{action} and GET /api/jobs/{id}, including the detail copy, schedule findings and every request of a steered or queued chat message. Submit, answer and append repeat the same names as provider and model in the body. Never send auto or default. blasto/coding.blasto resolves them. A new task takes the first model up to the first provider from the task, the request and the project. Without either, auto means a connected Claude provider, else the only provider that can run the task, else no names, so Core chooses. The configured model of the provider is added only when GET /api/ai/models reports auto_model_selection false, never when that route is unavailable. Short Claude names become the full name that Core lists. A batch with mixed picks names them on each task and none at the top or in the headers. An existing job uses resolved, then result_provider and result_model, then provider and model from Core. A schedule findings read takes them in the same order from its own run record, never from the current schedule task, which may have changed since. A run without them names nothing. Never forward these headers from a caller. Without names Core Safety screens in full.",
+      "severity": "must"
+    },
+    {
+      "id": "blocked-job-reads",
+      "rule": "A job read that Core Safety blocks with 403 safety_blocked is not repeated by live updates. The browser shows one localized refusal with Retry in place of the job details and keeps updating the session list and other jobs. Opening the job again, Retry or any successful change allows one new read. The detail copy marks the job blocked at its source version and continues with the next job. It reads that job again only after it changes in Core. A later successful read replaces the mark. Transient errors are retried as before.",
+      "severity": "must"
+    },
+    {
       "id": "commercial-licensing",
       "rule": "Workers and Node including Docker and loopback POST license_key and optional tenant_id to Admin /api/v1/licenses/checkin. Verify signed with Ed25519 SPKI, configured tenant and vibe or * entitlement. Allow issuedAt up to five minutes ahead. Workers and Node coalesce concurrent check-ins and reverify positive results for 60 seconds. During network errors, redirects, HTTP 408, 429 or 5xx, reuse only a verified manifest, returning 503 without a cached manifest. Always enforce expiry and signed offlineGraceHours (default 72) after nextCheckInAt, whichever comes first. Only transient failures preserve cached access. Clear it immediately on any denial or invalid check-in response, including HTTP 401, 402 or 403. Activation and redemption require live verification. Missing, invalid, expired and suspended licenses return flat HTTP 402 with ok=false, error and code LICENSE_SUSPENDED. Include renewUrl for signed suspensions. Preserve data.",
       "severity": "must"
     },
     {
+      "id": "session-sort",
+      "rule": "The session list is sorted by recently active. Recently active puts the latest updated_at first and uses created_at when it is missing. Equal or missing dates follow the order of Core, where later jobs are newer. The list is flat, so no status group overrides the order. This is presentation only.",
+      "severity": "must"
+    },
+    {
+      "id": "repository-picker",
+      "rule": "The repository picker says that GitHub is not connected only when the API answers 403 forbidden or github_not_connected. Any other failure shows a localized load message with Retry. Both allow typing a repository. A later successful load, or repositories supplied by the page, brings the list back. The coding page loads the list again once the GitHub accounts are known, and only the latest load counts.",
+      "severity": "must"
+    },
+    {
+      "id": "assistant-markdown",
+      "rule": "Assistant text in coding sessions, Help and schedule findings is shown as GitHub-Flavored Markdown by website/public/vibe/markdown.mjs, without dependencies. It builds elements and adds all text as text, so markup in a reply is never interpreted. Links open only https, http and mailto addresses and paths on the same site. Images become links and never load on their own. Unfinished text stays readable while a reply arrives. Text typed by people is shown as typed.",
+      "severity": "must"
+    },
+    {
+      "id": "chat-history",
+      "rule": "A coding session is a chain of turns and each turn is one Core job. Steering and queuing never delete, shorten or hide earlier messages, partial output or turns. Steering stops the running job, saves its messages and activity in coding-details as an interrupted turn, resumes it and appends the message. The save comes before the resume because Core clears the activity of a job that starts again. When a worker takes the job in between, Vibe tries at most three times and then puts the message first in the queue. Queued messages live in the coding document per account and session and are sent first in, first out when the turn ends: review, completed, validated, pr, merged, closed or pushed. The queue is held while the turn is paused, stopped, blocked or needs an answer, while the session is archived, and behind a message marked as not sent. A held turn can continue in another client, so Vibe keeps reading its state in the background and sends once it ends. An archived session is not read. A queued message becomes a new Core job whose ID is the message ID, so a repeated send is refused. It keeps the repository, model and task settings, carries a short summary of the session, and links to the earlier turns. A steering message to a turn that ended is saved in the queue before Core gets the job. It stays there when Core did not confirm the job, so the same message sent again, or the next background pass, finds the first job instead of starting a second one. A refusal takes it back. Vibe sends when a page reads the state and every 30 seconds without a page, only with a valid license: a timer on Node, a Durable Object alarm on Cloudflare. Only partial output above the coding-details limits loses raw tool data, never its messages and steps. The Coding composer always queues a message while a reply is running and sends it afterward. A message without a mode queues. Only an explicit delete of a session removes its turns and queue. Blasto chat.blasto decides every step.",
+      "severity": "must"
+    },
+    {
+      "id": "static-asset-caching",
+      "rule": "blasto/delivery.blasto names the public static files and their caching. A file requested with ?v= and the hash of its current content is public and immutable for a year. Any other request for it gets public, max-age=300, stale-while-revalidate=86400 with an ETag, and 304 for a matching If-None-Match. HTML, authenticated answers and unlisted paths stay no-store. Pages name their own files with ?v= when they are served, including nested modules through an import map. The Worker answers these files after the license check and before the Durable Object, without session data.",
+      "severity": "must"
+    },
+    {
+      "id": "session-check-once",
+      "rule": "A request that the launcher has verified carries a random single-request pass to the coding handler, which then skips the second session check. The launcher removes a pass sent by a caller and ends its own when the request ends. A pass names only the verified account and never replaces the read-only, project or license checks. Event streams check the session itself again at least every 15 seconds.",
+      "severity": "must"
+    },
+    {
+      "id": "submission-scan-cache",
+      "rule": "A submission may reuse a repository scan and the model settings of the same account and project for up to 90 seconds, at most 200 entries in memory. Failures are never kept. Core still decides on every submission whether the account may use the repository. Changes to projects or GitHub drop the account's entries, and GET /api/coding/repository-status always reads again.",
+      "severity": "must"
+    },
+    {
+      "id": "live-session-updates",
+      "rule": "The browser follows the open session over GET /api/coding/jobs/{id}/stream while it can still change. Without a stream it reads every second while work runs and every five seconds otherwise. Hidden pages neither stream nor poll. A sent message shows at once with a short status. If it is not accepted, the message leaves the thread, its text returns to the composer and one localized error is shown.",
+      "severity": "must"
+    },
+    {
       "id": "coding-records",
-      "rule": "Forward only the /api/coding routes listed in vibe.coding.v1 to Core, with the verified account's own Core token kept on the server. Never use CORE_API_TOKEN or arbitrary paths. Keep the coding copy in the separate documents coding and coding-details, scoped to one account. Copy by stable Core ID with a ledger of source, source version and import time. Skip records unchanged in Core so Vibe edits stay, mark records missing from Core and never delete them, and save each run atomically. Migration version 1. Coding state, copy lists and counters omit Blasto Bots chat jobs. Blasto classifies those jobs. A generic Chat title is omitted only with Bots attribution. Machine pause, resume and delete forward to Core. Archive and unarchive stay in Vibe, scoped to the verified account. A missing archived map is treated as empty. Archived jobs stay in the copy, include archived_at, and are omitted from state and copy lists unless include_archived is 1 or true. Writes other than unarchive and delete return 409 archived. Delete forwards to Core and then removes the Vibe copy, details and archive mark.",
+      "rule": "Forward only the /api/coding routes listed in vibe.coding.v1 to Core, with the verified account's own Core token kept on the server. Never use CORE_API_TOKEN or arbitrary paths. Keep the coding copy in the separate documents coding and coding-details, scoped to one account. Copy by stable Core ID with a ledger of source, source version, import time, and when Vibe first saw the record and last saw it change. Attachments and routing alone are not a change. Skip records unchanged in Core so Vibe edits stay, mark records missing from Core and never delete them, and save each run atomically. Migration version 1. Coding state, copy lists and counters omit Blasto Bots chat jobs. Blasto classifies those jobs. A generic Chat title is omitted only with Bots attribution. Machine pause, resume and delete forward to Core. Archive and unarchive stay in Vibe, scoped to the verified account. A missing archived map is treated as empty. Archived jobs stay in the copy, include archived_at, and are omitted from state and copy lists unless include_archived is 1 or true. Writes other than unarchive and delete return 409 archived. Delete forwards to Core and then removes the Vibe copy, details, archive mark, chat turns and queue.",
       "severity": "must"
     },
     {
@@ -149,7 +199,7 @@
     },
     {
       "id": "core-sso",
-      "rule": "Core sign-in is active only when CORE_SSO_URL is set. Otherwise local accounts are unchanged. A valid Vibe session never shows or flashes Sign in with Blasto Core. Unauthenticated browser visits first try a silent Core check with prompt=none. After explicit sign-out, an sso_error, a Core outage, or a silent check that did not create a session, Vibe shows the sign-in card with Sign in with Blasto Core and Forgot password. Forgot password opens Core recovery at password_reset_url. CORE_SSO_CLIENT_ID defaults to vibe, CORE_SSO_CLIENT_SECRET is a secret and CORE is an optional service binding for server calls. Accept only RS256 tokens from this issuer for this client. Confirm the session and Vibe access by introspection at sign-in and at most every 15 seconds. Refuse with 503 and keep sessions while Core is unavailable. Never fall back to local passwords. Core owners map to owner, vibe:admin to admin, vibe:chat or vibe:code to member and anything else to viewer. Viewers cannot change workspaces, Coding or Trust settings. The session decides the workspace identity, not X-Blasto-User-Id. Link an account by Core subject, then by email, and never relink one that belongs to another subject. Failed browser callbacks return to setup with sso_error so the login banner can show, except login_required from a silent check, which returns to /. The state cookie carries the return path, which is checked at login and again at the callback, and a failed callback keeps a valid next. The Docker image serves the account server with the workspace while CORE_SSO_URL is set. Heartbeat and worker tokens never depend on Core sign-in. Never log passwords, tokens or the client secret.",
+      "rule": "Core sign-in is active only when CORE_SSO_URL is set. Otherwise local accounts are unchanged. A valid Vibe session never shows or flashes Sign in with Blasto Core. Unauthenticated browser visits first try a silent Core check with prompt=none. The blasto_sso_auto cookie pauses these checks. Never set it before a check finishes. Set it only when a silent check returns login_required, keep it for 90 seconds (60 to 120 allowed), and clear it when someone starts an interactive sign-in, signs in or signs out. The compiled Blasto program makes these decisions (ssoMarkers and ssoCookie). After explicit sign-out, an sso_error, a Core outage, or a silent check that did not create a session, Vibe shows the sign-in card with Sign in with Blasto Core and Forgot password. Forgot password opens Core recovery at password_reset_url. CORE_SSO_CLIENT_ID defaults to vibe, CORE_SSO_CLIENT_SECRET is a secret and CORE is an optional service binding for server calls. Accept only RS256 tokens from this issuer for this client. Confirm the session and Vibe access by introspection at sign-in and at most every 15 seconds. Refuse with 503 and keep sessions while Core is unavailable. Never fall back to local passwords. Core owners map to owner, vibe:admin to admin, vibe:chat or vibe:code to member and anything else to viewer. Viewers cannot change workspaces, Coding or Trust settings. The session decides the workspace identity, not X-Blasto-User-Id. Link an account by Core subject, then by email, and never relink one that belongs to another subject. Failed browser callbacks return to setup with sso_error so the login banner can show, except login_required from a silent check, which returns to /. The state cookie carries the return path, which is checked at login and again at the callback, and a failed callback keeps a valid next. The Docker image serves the account server with the workspace while CORE_SSO_URL is set. Heartbeat and worker tokens never depend on Core sign-in. Never log passwords, tokens or the client secret.",
       "severity": "must"
     },
     {
@@ -159,7 +209,7 @@
     },
     {
       "id": "local-recovery",
-      "rule": "The loopback-only Node --serve mode provides versioned_migrations and crash_recovery_rollback independently of workspace storage. GET /api/health and GET /api/migrations/status report local state. POST /api/migrations/run supports dry_run. GET and POST /api/recovery/snapshots list and create snapshots. POST /api/recovery/rollback restores a verified snapshot and POST /api/recovery/crash-report records a crash. Preserve existing fields during migration and keep state, journal and snapshots in the private local data directory.",
+      "rule": "The loopback-only Node --serve mode provides versioned_migrations and crash_recovery_rollback independently of workspace storage. Recovery stays on the operator APIs. Users do not get a System Health page. GET /api/health and GET /api/migrations/status report local state. POST /api/migrations/run supports dry_run. GET and POST /api/recovery/snapshots list and create snapshots. POST /api/recovery/rollback restores a verified snapshot and POST /api/recovery/crash-report records a crash. Preserve existing fields during migration and keep state, journal and snapshots in the private local data directory.",
       "severity": "must"
     },
     {
@@ -174,12 +224,12 @@
     },
     {
       "id": "vcs-merge-guardrails",
-      "rule": "Merge only an open, mergeable, conflict-free pull request with passing checks, rechecked by the server, after the user confirms target and method.",
+      "rule": "Merge only an open, mergeable, conflict-free pull request with passing checks, rechecked by the server, after the user confirms. Coding merge uses squash. Optional strategy, when sent, must be squash.",
       "severity": "must"
     },
     {
       "id": "idea-generator",
-      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted. Coding, the workspace header and Idea Generator share a localized Idea Generator & Planning Worksheet link to /vibe/idea-generator.html. Idea Generator links back to Coding at /vibe/.",
+      "rule": "The Vibe Idea Generator is interactive and its ideas can be promoted. The coding rail has a localized Idea Generator & Planning Worksheet link to /vibe/idea-generator.html, which links back to Coding at /vibe/.",
       "severity": "must"
     },
     {
@@ -204,12 +254,12 @@
     },
     {
       "id": "attributed-bot-activity",
-      "rule": "Bots post activity and mark or tag items and milestones only within their tenant and granted scopes; each is attributed server-side and shown in web, vibe-mobile and bots-mobile.",
+      "rule": "Bots post activity and mark or tag items and milestones only within their tenant and granted scopes; each is attributed server-side and shown in web Settings Projects, vibe-mobile and bots-mobile.",
       "severity": "must"
     },
     {
       "id": "guided-setup",
-      "rule": "Users have a guided setup wizard and an architecture walkthrough. Setup offers Hyperdrive with MySQL and D1 as the standard database choices and recommends Hyperdrive with MySQL. GET /api/setup/walkthrough returns database with provider, recommended and choices. After an authenticated Core connection, Vibe verifies GET /api/state?project=default and posts {\"client\":\"vibe\"} to Core POST /api/setup/walkthrough/progress once per Core token. Failures never block startup or login.",
+      "rule": "Users have a guided setup wizard and an architecture walkthrough. The installer chooses the database. App screens do not offer a database choice. GET /api/setup/walkthrough may still return database with provider, recommended and choices. Setup in Vibe Settings links to the Blasto Core setup checklist. After an authenticated Core connection, Vibe verifies GET /api/state?project=default and posts {\"client\":\"vibe\"} to Core POST /api/setup/walkthrough/progress once per Core token. Failures never block startup or login.",
       "severity": "must"
     },
     {
@@ -282,6 +332,9 @@
         "min_supported_version": "v1"
       },
       "endpoints": [
+        {"method": "GET", "path": "/settings.js", "auth": "none", "notes": "The script of the setup page. Static file with the caching of rule static-asset-caching."},
+        {"method": "GET", "path": "/settings.css", "auth": "none", "notes": "The styles of the setup page. Static file with the caching of rule static-asset-caching."},
+        {"method": "GET", "path": "/repo-icons/{name}", "auth": "none", "notes": "The app icons of the switcher, such as vibe.svg. Only listed icons exist. Static file with the caching of rule static-asset-caching."},
         {
           "method": "GET",
           "path": "/api/app-switcher",
@@ -384,7 +437,7 @@
             "password_reset_url": { "type": "string", "description": "Core recovery page when Core sign-in manages passwords." },
             "return_path": { "type": "string", "description": "The checked page to open after sign-in. Present only when the optional query parameter next is safe to follow." }
           },
-          "notes": "sso_login_url, sso_logout_url and password_reset_url are present only when sso_enabled is true. With Core sign-in, user also holds app_role, permissions and read_only. GET / with a valid session serves setup without the sign-in card. Unauthenticated GET / with Core sign-in starts a silent prompt=none check unless sign-out, sso_error or a prior silent attempt requires the sign-in card. When Core sign-in is on and the request host differs from VIBE_URL, GET / and GET /vibe/setup.html redirect to that canonical host before any SSO cookie is set."
+          "notes": "sso_login_url, sso_logout_url and password_reset_url are present only when sso_enabled is true. With Core sign-in, user also holds app_role, permissions and read_only. GET / with a valid session serves setup without the sign-in card. Unauthenticated GET / with Core sign-in starts a silent prompt=none check unless sign-out, sso_error or a silent check that found no Core session in the last 90 seconds requires the sign-in card. When Core sign-in is on and the request host differs from VIBE_URL, GET / and GET /vibe/setup.html redirect to that canonical host before any SSO cookie is set."
         },
         {
           "method": "GET",
@@ -404,7 +457,7 @@
           "method": "GET",
           "path": "/api/auth/sso/login",
           "auth": "none",
-          "notes": "Requires CORE_SSO_URL. Returns 302 to Core /authorize with state, nonce and S256 PKCE and sets a five-minute state cookie. prompt=none asks Core for a silent check and sets a ten-minute auto cookie. A click omits prompt and clears the skip cookie from sign-out. The optional query parameter next names the page to open after sign-in. An unsafe value is ignored."
+          "notes": "Requires CORE_SSO_URL. Returns 302 to Core /authorize with state, nonce and S256 PKCE and sets a five-minute state cookie. prompt=none asks Core for a silent check and sets no auto cookie. A click omits prompt and clears the auto cookie and the skip cookie from sign-out. The optional query parameter next names the page to open after sign-in. An unsafe value is ignored."
         },
         {
           "method": "GET",
@@ -415,7 +468,7 @@
             "state": { "type": "string", "required": true },
             "error": { "type": "string", "required": false }
           },
-          "notes": "Requires CORE_SSO_URL. Query parameters from Core. Returns 302 to the checked return path, or to /, with the vibe cookie. Browser login_required from a silent check returns 302 to / without sso_error. Other browser failures redirect to /?sso_error=CODE, with next when there is a return path. JSON clients get 400 SIGN_IN_FAILED, 403 ACCESS_DENIED, 409 ACCOUNT_CONFLICT or 503 CORE_UNAVAILABLE."
+          "notes": "Requires CORE_SSO_URL. Query parameters from Core. Returns 302 to the checked return path, or to /, with the vibe cookie. Signing in clears the auto and skip cookies. Browser login_required from a silent check sets the 90-second auto cookie and returns 302 to / without sso_error. Other browser failures redirect to /?sso_error=CODE, with next when there is a return path. JSON clients get 400 SIGN_IN_FAILED, 403 ACCESS_DENIED, 409 ACCOUNT_CONFLICT or 503 CORE_UNAVAILABLE."
         },
         {
           "method": "POST",
@@ -513,7 +566,7 @@
               "type": "object"
             }
           },
-          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Workspace discovery preserves the outer version and capabilities object, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring supported Core v1 flags. Configured workspaces mirror Core schedules and schedules_api_version v1."
+          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Workspace discovery preserves the outer version and capabilities object, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring base /api/trust and supported Core v1 flags. Configured workspaces mirror Core schedules and schedules_api_version v1."
         },
         {
           "method": "POST",
@@ -890,103 +943,23 @@
         {"method": "POST", "path": "/api/auth/reset-password", "auth": "bearer_or_session", "request_fields": {"password": {"type": "string", "required": true}, "token": {"type": "string", "required": true}, "cf-turnstile-response": {"type": "string", "required": false}}, "notes": "Implemented. Sets a new password from a reset token. When Turnstile is enabled, cf-turnstile-response is required and verified first."},
         {"method": "POST", "path": "/api/auth/verify-email/request", "auth": "bearer_or_session", "notes": "Implemented. Sends an email verification message."},
         {"method": "POST", "path": "/api/auth/verify-email/confirm", "auth": "bearer_or_session", "notes": "Implemented. Confirms an email verification token."},
-        {"method": "POST", "path": "/api/invites", "auth": "bearer_or_session", "notes": "Implemented. Creates an invite."},
+        {"method": "POST", "path": "/api/invites", "auth": "bearer_or_session", "notes": "Implemented. Creates an invite. With CORE_SSO_URL set this returns 403 MANAGED_BY_CORE, and Settings Setup hides the local invite form."},
         {"method": "GET", "path": "/api/vibe/capabilities", "auth": "bearer_or_session", "notes": "Implemented. Same discovery as GET /api/capabilities."},
         {"method": "GET", "path": "/api/vibe/projects", "auth": "bearer_or_session", "notes": "Implemented. Lists projects shared with the caller."},
+        {"method": "POST", "path": "/api/vibe/projects", "auth": "bearer_or_session", "request_fields": {"name": {"type": "string", "required": true}, "slug": {"type": "string", "required": false}, "description": {"type": "string", "required": false}, "status": {"type": "string", "required": false}, "parent_id": {"type": "string", "required": false}, "origin": {"type": "string", "required": false}, "bot_id": {"type": "string", "required": false}, "thread_id": {"type": "string", "required": false}}, "response_fields": {"project": {"type": "object"}}, "notes": "Implemented. Creates a shared project and returns 201. parent_id makes it a subproject. origin is vibe or bots."},
+        {"method": "PATCH", "path": "/api/vibe/projects/{id}", "auth": "bearer_or_session", "request_fields": {"name": {"type": "string", "required": false}, "slug": {"type": "string", "required": false}, "description": {"type": "string", "required": false}, "status": {"type": "string", "required": false}, "context": {"type": "object", "required": false}}, "response_fields": {"project": {"type": "object"}}, "notes": "Implemented. Updates the fields sent. context adds an entry to the timeline. A string is taken as its summary."},
         {"method": "GET", "path": "/api/vibe/projects/{id}/context", "auth": "bearer_or_session", "notes": "Implemented. Reads shared project context."},
         {"method": "POST", "path": "/api/vibe/projects/{id}/context", "auth": "bearer_or_session", "notes": "Implemented. Adds shared project context."},
-        {"method": "GET", "path": "/api/projects/shared", "auth": "bearer_or_session", "request_fields": {"include_archived": {"type": "string", "required": false}}, "notes": "Implemented. Lists projects shared with the caller. Archived shares are omitted unless include_archived is 1 or true."}
-      ]
-    },
-    {
-      "id": "vibe.vcs.v1",
-      "api_version": "v1",
-      "discovery_endpoint": "/api/capabilities",
-      "capabilities": [
-        "vcs_github",
-        "vcs_bitbucket",
-        "vcs_origin",
-        "pipelines",
-        "pulls",
-        "merge_guardrails"
-      ],
-      "envelope": {
-        "success_fields": [
-          "ok",
-          "api_version",
-          "data"
-        ],
-        "error_fields": [
-          "ok",
-          "error",
-          "code"
-        ],
-        "content_type": "application/json"
-      },
-      "compatibility": {
-        "additive_only": true,
-        "defaults_for_missing_fields": true,
-        "min_supported_version": "v1"
-      },
-      "endpoints": [
-        {
-          "method": "GET",
-          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pipelines",
-          "auth": "bearer_or_session",
-          "response_fields": {
-            "pipelines": {
-              "type": "array"
-            }
-          },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Items: id, name, branch, commit, status, duration (display string). Response is flat JSON; never wrap it in the envelope."
-        },
-        {
-          "method": "POST",
-          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pipelines/{runId}/rerun",
-          "auth": "bearer_or_session",
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Body is an empty JSON object."
-        },
-        {
-          "method": "GET",
-          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pulls",
-          "auth": "bearer_or_session",
-          "response_fields": {
-            "pulls": {
-              "type": "array"
-            }
-          },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Items: number (integer), title, branch, base (optional), status, checks, checksSummary, mergeable (boolean), conflicts (boolean), comments (strings). Response is flat JSON; never wrap it in the envelope."
-        },
-        {
-          "method": "POST",
-          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pulls/{number}/comments",
-          "auth": "bearer_or_session",
-          "request_fields": {
-            "action": {
-              "type": "string",
-              "required": true
-            },
-            "body": {
-              "type": "string",
-              "required": true
-            }
-          },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. action is comment, approve or requestChanges."
-        },
-        {
-          "method": "POST",
-          "path": "/api/vcs/{provider}/repos/{owner}/{repo}/pulls/{number}/merge",
-          "auth": "bearer_or_session",
-          "request_fields": {
-            "method": {
-              "type": "string",
-              "required": true
-            }
-          },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. method is merge, squash or rebase. The server rechecks permission, open state, passing checks, mergeability and conflicts, and refuses otherwise."
-        },
-        {"method": "GET", "path": "/api/vcs/providers", "auth": "bearer_or_session", "notes": "Implemented. Lists source control providers: GitHub, Bitbucket and Origin."},
-        {"method": "GET", "path": "/api/vcs/cross-links", "auth": "bearer_or_session", "notes": "Implemented. Lists cross links between providers."}
+        {"method": "GET", "path": "/api/projects/shared", "auth": "bearer_or_session", "request_fields": {"include_archived": {"type": "string", "required": false}}, "notes": "Implemented. Lists projects shared with the caller. Archived shares are omitted unless include_archived is 1 or true."},
+        {"method": "GET", "path": "/api/context", "auth": "bearer_or_session", "response_fields": {"workspace_id": {"type": "string"}, "context": {"type": "object"}}, "notes": "Implemented. Private to the caller's workspace. Sharing a project never grants access."},
+        {"method": "PUT", "path": "/api/context", "auth": "bearer_or_session", "request_fields": {"context": {"type": "object", "required": true}}, "response_fields": {"workspace_id": {"type": "string"}, "context": {"type": "object"}}, "notes": "Implemented. Replaces the object. POST does the same. Private to the caller's workspace. Sharing a project never grants access."},
+        {"method": "PATCH", "path": "/api/context", "auth": "bearer_or_session", "request_fields": {"context": {"type": "object", "required": true}}, "response_fields": {"workspace_id": {"type": "string"}, "context": {"type": "object"}}, "notes": "Implemented. Merges the fields sent into the object. Private to the caller's workspace. Sharing a project never grants access."},
+        {"method": "GET", "path": "/api/settings", "auth": "bearer_or_session", "response_fields": {"workspace_id": {"type": "string"}, "settings": {"type": "object"}}, "notes": "Implemented. Private to the caller's workspace. Sharing a project never grants access."},
+        {"method": "PUT", "path": "/api/settings", "auth": "bearer_or_session", "request_fields": {"settings": {"type": "object", "required": true}}, "response_fields": {"workspace_id": {"type": "string"}, "settings": {"type": "object"}}, "notes": "Implemented. Replaces the object. POST does the same. Private to the caller's workspace. Sharing a project never grants access."},
+        {"method": "PATCH", "path": "/api/settings", "auth": "bearer_or_session", "request_fields": {"settings": {"type": "object", "required": true}}, "response_fields": {"workspace_id": {"type": "string"}, "settings": {"type": "object"}}, "notes": "Implemented. Merges the fields sent into the object. Private to the caller's workspace. Sharing a project never grants access."},
+        {"method": "GET", "path": "/api/license/status", "auth": "bearer_or_session", "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "mode": {"type": "string"}, "valid": {"type": "boolean"}, "status": {"type": "string"}, "entitlements": {"type": "object"}, "grace_until": {"type": "string"}}, "notes": "Implemented. A custom Node host mounts it behind its own administrator authentication, before the license gate. Vibe's launchers do not mount it. Returns the flat license status with 200, also while the check is unavailable. A missing or denied license returns 402 LICENSE_SUSPENDED. The query parameter refresh skips the cached approval. Never returns the key."},
+        {"method": "POST", "path": "/api/license/activate", "auth": "bearer_or_session", "request_fields": {"license_key": {"type": "string", "required": true}}, "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "mode": {"type": "string"}, "valid": {"type": "boolean"}, "status": {"type": "string"}, "entitlements": {"type": "object"}, "grace_until": {"type": "string"}}, "notes": "Implemented. A custom Node host mounts it behind its own administrator authentication, before the license gate. Vibe's launchers do not mount it. Verifies the key with Admin and saves it. An environment key prevents replacement. Never returns the key. A denied license returns 402 LICENSE_SUSPENDED with renewUrl and an unavailable check 503."},
+        {"method": "POST", "path": "/api/license/redeem", "auth": "bearer_or_session", "request_fields": {"code": {"type": "string", "required": true}}, "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "mode": {"type": "string"}, "valid": {"type": "boolean"}, "status": {"type": "string"}, "entitlements": {"type": "object"}, "grace_until": {"type": "string"}}, "notes": "Implemented. A custom Node host mounts it behind its own administrator authentication, before the license gate. Vibe's launchers do not mount it. Exchanges a code for a key at Admin, then activates it. An environment key prevents replacement. Never returns the key. A denied license returns 402 LICENSE_SUSPENDED with renewUrl and an unavailable check 503."}
       ]
     },
     {
@@ -1415,7 +1388,9 @@
           },
           "notes": "Planned: not implemented in this repository as of commit 6175af7. Forgets the item; sync must not restore it."
         },
-        {"method": "PUT", "path": "/api/context/system/settings", "auth": "bearer_or_session", "notes": "Implemented. Saves learned context settings."}
+        {"method": "PUT", "path": "/api/context/system/settings", "auth": "bearer_or_session", "notes": "Implemented. Saves learned context settings."},
+        {"method": "POST", "path": "/api/context/system/learn", "auth": "bearer_or_session", "request_fields": {"entry": {"type": "object", "required": false}, "entries": {"type": "array", "required": false}, "explicit": {"type": "boolean", "required": false}}, "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "learned": {"type": "array"}, "entries": {"type": "array"}, "revision": {"type": "integer"}, "skipped": {"type": "boolean"}}, "notes": "Implemented. Adds or updates entries. Returns skipped true when automatic learning is off, unless explicit is true. Only an explicit request restores a forgotten entry."},
+        {"method": "PATCH", "path": "/api/context/system/{id}", "auth": "bearer_or_session", "request_fields": {"category": {"type": "string", "required": false}, "content": {"type": "string", "required": false}, "confidence": {"type": "number", "required": false}, "active": {"type": "boolean", "required": false}, "pinned": {"type": "boolean", "required": false}}, "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "entry": {"type": "object"}, "revision": {"type": "integer"}}, "notes": "Implemented. Edits one entry. Send at least one field."}
       ]
     },
     {
@@ -1548,7 +1523,7 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Lists the project's activity updates, each attributed to its author and identified as human or bot. Shown in web, vibe-mobile and bots-mobile."
+          "notes": "Planned: not implemented in this repository as of commit 6175af7. Lists the project's activity updates, each attributed to its author and identified as human or bot. Shown in web Settings Projects, vibe-mobile and bots-mobile."
         },
         {
           "method": "POST",
@@ -1644,7 +1619,7 @@
         {"method": "POST", "path": "/api/email/test", "auth": "bearer_or_session", "notes": "Implemented. Sends a test email."},
         {"method": "DELETE", "path": "/api/projects/{id}", "auth": "bearer_or_session", "response_fields": {"ok": {"type": "boolean"}, "project_id": {"type": "string"}}, "notes": "Implemented. Admin only. Permanently removes a workspace project."},
         {"method": "DELETE", "path": "/api/projects/{id}/shares/{userId}", "auth": "bearer_or_session", "notes": "Implemented. Removes a project share."},
-        {"method": "PATCH", "path": "/api/projects/{id}/activity/{activityId}/mark", "auth": "bearer_or_session", "notes": "Implemented. Marks or unmarks an activity entry."}
+        {"method": "PATCH", "path": "/api/projects/{id}/activity/{activityId}/mark", "auth": "bearer_or_session", "notes": "Implemented. Marks or unmarks an activity entry. Settings Projects shows the mark."}
       ]
     },
     {
@@ -1655,6 +1630,7 @@
         "repository_status",
         "blastospec_job_context",
         "coding_starters",
+        "chat_steer_queue",
         "coding"
       ],
       "envelope": {
@@ -1667,33 +1643,38 @@
         "defaults_for_missing_fields": true
       },
       "endpoints": [
+        {"method": "GET", "path": "/api/coding/bootstrap", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string", "required": false}, "include_archived": {"type": "string", "required": false}, "job": {"type": "string", "required": false}}, "response_fields": {"project": {"type": "string"}, "projects": {"type": "object"}, "state": {"type": "object"}, "job": {"type": "object"}}, "notes": "What the coding page needs to start, in one answer. Each part equals the answer of its own endpoint and follows the same rules. job is the named job or the one the page opens first: the latest activity outside the trash and the archive. A part that fails is null, so the client asks for it again. Only a failed project list fails the request."},
         {"method": "GET", "path": "/api/coding/status", "auth": "bearer_or_session", "response_fields": {"connected": {"type": "boolean"}, "can_write": {"type": "boolean"}, "owner": {"type": "boolean"}, "code": {"type": "string"}, "migration": {"type": "object"}}, "notes": "Tells whether this account can reach Core and when its copy finished."},
         {"method": "POST", "path": "/api/coding/migrate", "auth": "bearer_or_session", "response_fields": {"version": {"type": "integer"}, "accounts": {"type": "integer"}, "imported": {"type": "integer"}, "updated": {"type": "integer"}, "skipped": {"type": "integer"}, "missing": {"type": "integer"}, "errors": {"type": "array"}}, "notes": "Owner only. Copies again for every verified account that has a Core token. Safe to repeat."},
-        {"method": "GET", "path": "/api/coding/copy", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "job": {"type": "string"}, "include_archived": {"type": "string", "required": false}}, "response_fields": {"online": {"type": "boolean"}, "synced_at": {"type": "string"}, "projects": {"type": "array"}, "jobs": {"type": "array"}, "schedules": {"type": "array"}, "job": {"type": "object"}, "detail_saved": {"type": "boolean"}}, "notes": "Vibe's saved copy. Served only after Core confirms the account, or while Core is unreachable. The jobs list omits Blasto Bots chat jobs. A generic Chat title is omitted only with Bots attribution. Archived jobs are omitted unless include_archived is 1 or true. Jobs include archived_at, null when active."},
+        {"method": "GET", "path": "/api/coding/copy", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "job": {"type": "string"}, "include_archived": {"type": "string", "required": false}}, "response_fields": {"online": {"type": "boolean"}, "synced_at": {"type": "string"}, "projects": {"type": "array"}, "jobs": {"type": "array"}, "schedules": {"type": "array"}, "job": {"type": "object"}, "detail_saved": {"type": "boolean"}}, "notes": "Vibe's saved copy. Served only after Core confirms the account, or while Core is unreachable. The jobs list omits Blasto Bots chat jobs. A generic Chat title is omitted only with Bots attribution. Archived jobs are omitted unless include_archived is 1 or true. Jobs include archived_at, null when active, and created_at and updated_at: the dates from Core, else when Vibe first saw the job and last saw it change, else null."},
         {"method": "GET", "path": "/api/coding/repository-status", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "repo": {"type": "string"}}, "response_fields": {"blasto_status": {"type": "string"}, "spec_status": {"type": "string"}, "spec": {"type": "string"}, "action": {"type": "string"}, "rules": {"type": "string"}}, "notes": "Optional file statuses are present, missing or unknown (default). spec is the selected path. action and rules are suggested prompts. No file contents are returned."},
         {"method": "GET", "path": "/api/coding/projects", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"starter_presets": {"type": "array", "required": false}, "projects": {"type": "array"}, "active_project": {"type": "string"}, "providers": {"type": "object"}}},
         {"method": "POST", "path": "/api/coding/projects", "auth": "bearer_or_session", "request_fields": {"starter_preset": {"type": "string", "required": false}, "id": {"type": "string"}, "name": {"type": "string"}, "repos": {"type": "array"}, "primary_repo": {"type": "string"}, "tasks_url": {"type": "string"}, "max_active_tasks": {"type": "integer"}, "provider": {"type": "string"}, "model": {"type": "string"}}, "response_fields": {"starter_preset": {"type": "string", "required": false}, "starter_brief": {"type": "string", "required": false}, "id": {"type": "string"}}},
         {"method": "PUT", "path": "/api/coding/projects/{id}", "auth": "bearer_or_session", "request_fields": {"name": {"type": "string"}, "repos": {"type": "array"}, "primary_repo": {"type": "string"}, "tasks_url": {"type": "string"}, "max_active_tasks": {"type": "integer"}, "provider": {"type": "string"}, "model": {"type": "string"}}, "response_fields": {"id": {"type": "string"}}},
-        {"method": "GET", "path": "/api/coding/state", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "include_archived": {"type": "string", "required": false}}, "response_fields": {"jobs": {"type": "array"}, "counts": {"type": "object"}, "nodes": {"type": "array"}, "paused": {"type": "boolean"}, "provider_metrics": {"type": "object"}}, "notes": "Omits Blasto Bots chat jobs from jobs and recomputes counts from the remaining coding tasks. A generic Chat title is omitted only with Bots attribution. Archived jobs are omitted unless include_archived is 1 or true. Counts stay on active jobs. Jobs include archived_at, null when active."},
+        {"method": "GET", "path": "/api/coding/state", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "include_archived": {"type": "string", "required": false}}, "response_fields": {"jobs": {"type": "array"}, "counts": {"type": "object"}, "nodes": {"type": "array"}, "paused": {"type": "boolean"}, "provider_metrics": {"type": "object"}}, "notes": "Omits Blasto Bots chat jobs from jobs and recomputes counts from the remaining coding tasks. A generic Chat title is omitted only with Bots attribution. Archived jobs are omitted unless include_archived is 1 or true. Counts stay on active jobs. Jobs include archived_at, null when active, and created_at and updated_at: the dates from Core, else when Vibe first saw the job and last saw it change, else null."},
         {"method": "POST", "path": "/api/coding/control", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "action": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Action is pause or resume."},
-        {"method": "POST", "path": "/api/coding/tasks/submit", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "spec": {"type": "string"}, "spec_url": {"type": "string"}, "prompt": {"type": "string"}, "tasks": {"type": "array"}, "id": {"type": "string"}, "serial": {"type": "boolean"}, "title": {"type": "string"}, "kind": {"type": "string"}, "difficulty": {"type": "string"}, "work_type": {"type": "string"}, "repo": {"type": "string"}, "provider": {"type": "string"}, "model": {"type": "string"}, "depends_on": {"type": "array"}, "labels": {"type": "array"}}, "response_fields": {"task_ids": {"type": "array"}, "routes": {"type": "array"}}, "notes": "Text jobs can receive a repository invariant and contract summary. Also accepts the Core worker requirement, risk and usage fields."},
-        {"method": "GET", "path": "/api/coding/jobs/{id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"task_id": {"type": "string"}, "status": {"type": "string"}, "events": {"type": "array"}, "patch": {"type": "string"}, "report": {"type": "string"}, "tasks": {"type": "string"}, "archived_at": {"type": "string", "required": false}}, "notes": "Archived jobs stay readable. archived_at is null when the job is active."},
+        {"method": "POST", "path": "/api/coding/tasks/submit", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "spec": {"type": "string"}, "spec_url": {"type": "string"}, "prompt": {"type": "string"}, "tasks": {"type": "array"}, "id": {"type": "string"}, "serial": {"type": "boolean"}, "title": {"type": "string"}, "kind": {"type": "string"}, "difficulty": {"type": "string"}, "work_type": {"type": "string"}, "repo": {"type": "string"}, "provider": {"type": "string"}, "model": {"type": "string"}, "depends_on": {"type": "array"}, "labels": {"type": "array"}}, "response_fields": {"task_ids": {"type": "array"}, "routes": {"type": "array"}}, "notes": "A missing, null or auto provider and model are resolved as described in core-job-model. Text jobs can receive a repository invariant and contract summary. Also accepts the Core worker requirement, risk and usage fields."},
+        {"method": "GET", "path": "/api/coding/jobs/{id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"task_id": {"type": "string"}, "status": {"type": "string"}, "events": {"type": "array"}, "patch": {"type": "string"}, "report": {"type": "string"}, "tasks": {"type": "string"}, "archived_at": {"type": "string", "required": false}, "chat_history": {"type": "array", "required": false}, "chat_messages": {"type": "array", "required": false}, "chat_queue": {"type": "array", "required": false}, "chat_next": {"type": "string", "required": false}}, "notes": "Archived jobs stay readable. archived_at is null when the job is active. Returns 403 safety_blocked when Core Safety blocks the details. Do not poll that job again on its own. chat_history lists earlier turns with task_id, status (finished, interrupted or stopped), at, messages, events, report, patch and trimmed. chat_messages are the user's messages of the current turn. chat_queue lists unsent messages with id, text, added_at and failed, a code or null. chat_next is the job that continues the session, or null. The same fields are in job of GET /api/coding/copy."},
+        {"method": "GET", "path": "/api/coding/jobs/{id}/stream", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "notes": "Server-sent events for one job: event job carries the same JSON as GET /api/coding/jobs/{id} whenever it changes, a comment every 10 seconds while nothing does, and event end with reason settled, session or error and an optional code. Core is read once a second and the session is checked again at least every 15 seconds. A connection closes after 50 seconds and the browser opens the next one, which repeats the license and session checks. At most 6 open streams per account, then 429 rate_limited. A first read that fails returns its usual JSON error. Clients without event streams read the job itself."},
         {"method": "POST", "path": "/api/coding/jobs/{id}/pause", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "POST", "path": "/api/coding/jobs/{id}/resume", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "POST", "path": "/api/coding/jobs/{id}/stop", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "POST", "path": "/api/coding/jobs/{id}/archive", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"job": {"type": "object"}}, "notes": "Implemented. Archives a coding job for the verified account. Empty JSON body. Idempotent. Viewers and bots cannot write. Response job has task_id and archived_at."},
         {"method": "POST", "path": "/api/coding/jobs/{id}/unarchive", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"job": {"type": "object"}}, "notes": "Implemented. Restores an archived coding job for the verified account. Empty JSON body. Idempotent. Response job has task_id and archived_at null."},
-        {"method": "POST", "path": "/api/coding/jobs/{id}/delete", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Forwards delete to Core, then removes the Vibe copy, saved details and archive mark. Allowed while archived."},
+        {"method": "POST", "path": "/api/coding/jobs/{id}/delete", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Forwards delete to Core, then removes the Vibe copy, saved details, archive mark, chat turns and queue. Allowed while archived."},
         {"method": "DELETE", "path": "/api/coding/jobs/{id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "REST alias of POST /api/coding/jobs/{id}/delete. Same Core delete, copy cleanup and authorization."},
         {"method": "POST", "path": "/api/coding/jobs/{id}/answer", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "answer": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "POST", "path": "/api/coding/jobs/{id}/append", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "text": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/jobs/{id}/messages", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "text": {"type": "string"}, "mode": {"type": "string", "required": false}}, "response_fields": {"result": {"type": "string"}, "task_id": {"type": "string"}, "chat_queue": {"type": "array"}}, "notes": "Sends a message to a session. mode is queue or steer and defaults to queue. result is queued, steered or sent. task_id is the job that holds the message, a new job when the turn had ended. After 502 unconfirmed on a turn that ended, the message stays in chat_queue and the same steer request returns the first job. Text up to 20000 characters. A session holds at most 20 queued messages, then 409 queue_full."},
+        {"method": "DELETE", "path": "/api/coding/jobs/{id}/messages/{message_id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"result": {"type": "string"}, "task_id": {"type": "string"}, "chat_queue": {"type": "array"}}, "notes": "Removes a queued message. Returns 404 after it was sent."},
+        {"method": "POST", "path": "/api/coding/jobs/{id}/messages/{message_id}/steer", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"result": {"type": "string"}, "task_id": {"type": "string"}, "chat_queue": {"type": "array"}}, "notes": "Steers with a queued message now. The rest of the queue keeps its order."},
         {"method": "POST", "path": "/api/coding/review", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "action": {"type": "string"}, "items": {"type": "array"}, "value": {"type": "string"}}, "response_fields": {"items": {"type": "array"}}},
         {"method": "GET", "path": "/api/coding/connections", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"accounts": {"type": "array"}}, "notes": "GitHub account IDs, labels and default only."},
         {"method": "GET", "path": "/api/coding/github/repos", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "account_id": {"type": "string"}}, "notes": "Returns a JSON array."},
         {"method": "POST", "path": "/api/coding/github/repos", "auth": "bearer_or_session", "request_fields": {"name": {"type": "string"}, "org": {"type": "string", "required": false}, "description": {"type": "string", "required": false}, "private": {"type": "boolean", "required": false}, "auto_init": {"type": "boolean", "required": false}, "project": {"type": "string", "required": false}, "account_id": {"type": "string", "required": false}}, "response_fields": {"repo": {"type": "object"}, "full_name": {"type": "string"}, "private": {"type": "boolean"}, "html_url": {"type": "string"}}, "notes": "Creates a GitHub repository through Core. Defaults private and auto_init to true. Returns 201."},
         {"method": "GET", "path": "/api/coding/github/pulls", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "repo": {"type": "string"}, "account_id": {"type": "string"}}, "notes": "Returns a JSON array."},
         {"method": "POST", "path": "/api/coding/github/pulls/link", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "task_id": {"type": "string"}, "repo": {"type": "string"}, "number": {"type": "integer"}, "account_id": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "A null number removes the link."},
-        {"method": "POST", "path": "/api/coding/github/pulls/merge", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "repo": {"type": "string"}, "number": {"type": "integer"}, "sha": {"type": "string"}, "account_id": {"type": "string"}}, "response_fields": {"merged": {"type": "boolean"}}},
+        {"method": "POST", "path": "/api/coding/github/pulls/merge", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "repo": {"type": "string"}, "number": {"type": "integer"}, "sha": {"type": "string"}, "account_id": {"type": "string"}, "strategy": {"type": "string", "required": false}}, "response_fields": {"merged": {"type": "boolean"}}, "notes": "Optional strategy must be squash when present."},
         {"method": "POST", "path": "/api/coding/nodes/tokens", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "role": {"type": "string"}}, "response_fields": {"token": {"type": "string"}, "control_plane": {"type": "string"}, "join_command": {"type": "string"}}, "notes": "One-time machine token. Never stored in Vibe."},
         {"method": "POST", "path": "/api/coding/nodes/model-server", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "node_id": {"type": "string"}, "backend": {"type": "string"}, "endpoint_url": {"type": "string"}, "max_concurrency": {"type": "integer"}, "labels": {"type": "array"}, "models": {"type": "array"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "POST", "path": "/api/coding/nodes/container", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "name": {"type": "string"}, "labels": {"type": "array"}, "max_concurrency": {"type": "integer"}, "providers": {"type": "array"}}, "response_fields": {"node": {"type": "object"}, "status": {"type": "string"}, "hint": {"type": "string"}}},
@@ -2000,6 +1981,8 @@
             "status"
           ]
         },
+        { "method": "POST", "path": "/api/jobs/{id}/answer", "required_request_fields": ["answer"] },
+        { "method": "POST", "path": "/api/jobs/{id}/append", "required_request_fields": ["text"] },
         { "method": "GET", "path": "/api/state" },
         { "method": "POST", "path": "/api/control" },
         { "method": "POST", "path": "/api/review" },

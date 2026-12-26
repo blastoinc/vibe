@@ -12,7 +12,7 @@ export const uiAssets = new Map([
 ]);
 
 export const switcherAssets = new Map([
-  ["app-switcher.mjs", "text/javascript"], ["app-switcher.css", "text/css"],
+  ["app-switcher.mjs", "text/javascript"], ["app-switcher.css", "text/css"], ["shared-fetch.mjs", "text/javascript"],
   ...apps.map(({ id }) => ["repo-icons/" + id + ".svg", "image/svg+xml"]),
 ]);
 

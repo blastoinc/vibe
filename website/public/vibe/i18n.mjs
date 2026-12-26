@@ -1,12 +1,37 @@
-import en from './locales/en.json' with { type: 'json' };
-import es from './locales/es.json' with { type: 'json' };
-import { browserLanguage, DEFAULT_LANGUAGE, normalizeLanguage } from './languages.mjs';
+import { browserLanguage, DEFAULT_LANGUAGE, normalizeLanguage, SUPPORTED_LANGUAGES } from './languages.mjs';
 
-const catalogs = { en, es };
+const sources = {
+  en: () => import('./locales/en.json', { with: { type: 'json' } }),
+  es: () => import('./locales/es.json', { with: { type: 'json' } }),
+};
+const catalogs = {}, loading = {};
+
+/** Loads one language once. Call it before a page switches to another language. */
+export function loadLanguage(lang) {
+  const name = normalizeLanguage(lang) ?? DEFAULT_LANGUAGE;
+  return loading[name] ??= sources[name]().then(module => { catalogs[name] = module.default; },
+    error => { delete loading[name]; throw error; });
+}
+export const loadedLanguages = () => SUPPORTED_LANGUAGES.filter(name => catalogs[name]);
+
+// A page reads its own language only, and the other one if that fails. Servers answer in every language.
+if (typeof document === 'undefined') await Promise.all(SUPPORTED_LANGUAGES.map(loadLanguage));
+else {
+  const own = browserLanguage();
+  await loadLanguage(own).catch(() => loadLanguage(SUPPORTED_LANGUAGES.find(name => name !== own)));
+}
+
+// A language or text that is not here yet starts loading. Until then the loaded language answers.
+function catalogFor(name, key) {
+  if (catalogs[name] && Object.hasOwn(catalogs[name], key)) return catalogs[name];
+  const missing = catalogs[name] ? SUPPORTED_LANGUAGES.find(other => !catalogs[other]) : name;
+  if (missing) loadLanguage(missing).catch(() => {});
+  return Object.values(catalogs).find(catalog => Object.hasOwn(catalog, key));
+}
 
 export function t(key, lang, values = {}) {
-  const catalog = catalogs[normalizeLanguage(lang) ?? DEFAULT_LANGUAGE];
-  if (!Object.hasOwn(catalog, key)) throw new Error(`Missing translation: ${key}`);
+  const catalog = catalogFor(normalizeLanguage(lang) ?? DEFAULT_LANGUAGE, key);
+  if (!catalog) throw new Error(`Missing translation: ${key}`);
   return catalog[key].replace(/{{(\w+)}}|{(\w+)}/g, (match, a, b) => values[a ?? b] ?? match);
 }
 
@@ -22,7 +47,7 @@ export function showSuspension(node, data, language) {
 }
 
 export function translatedValue(key, lang, fallback) {
-  return Object.hasOwn(en, key) ? t(key, lang) : fallback;
+  return Object.values(catalogs).some(catalog => Object.hasOwn(catalog, key)) ? t(key, lang) : fallback;
 }
 
 export function localizePage() {

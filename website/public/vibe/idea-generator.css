@@ -1,12 +1,4 @@
 body { --content: 65rem }
-.top-tabs { display: flex; gap: 4px; margin-left: 12px }
-.top-tab { padding: 7px 12px; border-radius: 8px; color: var(--blasto-muted); font-weight: 500; font-size: 13.5px; text-decoration: none }
-.top-tab[aria-current="page"] { background: var(--blasto-accent-soft); color: var(--blasto-accent-text) }
-.idea-back { display: none }
-@media (max-width: 959px) {
-  .idea-generator-app .top-tabs { display: none }
-  .idea-back { display: inline-flex; align-items: center; min-height: 44px }
-}
 .row, .actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap }
 main > .row, .interview { max-width: 740px; margin: 0 auto 18px }
 b, small { font: bold 13px/1.5 monospace; text-transform: uppercase; letter-spacing: .07em; color: var(--blasto-accent-text) }

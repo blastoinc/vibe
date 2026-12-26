@@ -19,8 +19,36 @@
 #vibe-help button[aria-pressed=true], #vibe-help form button:first-of-type { background: var(--blasto-primary-fill); color: var(--blasto-on-accent) }
 #vibe-help :is(details, .help-user, .help-assistant) { background: var(--card); padding: 1rem; margin: .7rem 0; border-radius: .85rem }
 #vibe-help summary { font-size: 1.1rem }
-#vibe-help strong, #vibe-help small { display: block; color: inherit; font: inherit; text-transform: none; letter-spacing: normal; margin-top: .6rem }
-#vibe-help p { white-space: pre-wrap; margin: .5rem 0 }
+#vibe-help strong:not(.blasto-md *), #vibe-help small { display: block; color: inherit; font: inherit; text-transform: none; letter-spacing: normal; margin-top: .6rem }
+#vibe-help p:not(.blasto-md *) { white-space: pre-wrap; margin: .5rem 0 }
 #vibe-help .help-log { overflow: auto; max-height: 48dvh }
 #vibe-help .help-user { margin-left: 15%; border-right: .25rem solid var(--accent) }
 #vibe-help .help-log button { font-size: .88rem; border-radius: 1rem; margin: .25rem .25rem 0 0; text-align: left }
+
+/* Formatted assistant replies in Help, coding sessions and schedule findings */
+.blasto-md { min-width: 0; overflow-wrap: anywhere }
+.blasto-md :is(p, h3, h4, h5, h6, ul, ol, pre, blockquote, hr, .scroll) { margin: 0 0 .75em }
+.blasto-md :is(h3, h4, h5, h6) { margin-top: 1.2em; font: 600 1em/1.35 var(--blasto-font-body); letter-spacing: normal }
+.blasto-md h3 { font-size: 1.2em }
+.blasto-md h4 { font-size: 1.1em }
+.blasto-md :is(ul, ol) { padding-left: 1.5em }
+.blasto-md li { margin: .25em 0 }
+.blasto-md li > :is(ul, ol) { margin: .25em 0 }
+.blasto-md .task { list-style: none }
+.blasto-md .task > input { width: auto; margin: 0 .3em 0 -1.4em }
+.blasto-md strong { font-weight: 600 }
+.blasto-md code { padding: .1em .35em; border-radius: 5px; background: var(--blasto-bg-sunken); font-size: .88em }
+.blasto-md pre { padding: 10px 12px; overflow-x: auto; border: 1px solid var(--blasto-line); border-radius: 10px; background: var(--blasto-bg-sunken) }
+.blasto-md pre code { padding: 0; background: none; font-size: inherit; overflow-wrap: normal }
+.blasto-md blockquote { padding-left: .9em; border-left: 3px solid var(--blasto-line-strong); color: var(--blasto-muted) }
+.blasto-md hr { border: 0; border-top: 1px solid var(--blasto-line) }
+.blasto-md .scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--blasto-line); border-radius: 10px }
+.blasto-md table { width: 100%; border-collapse: collapse; font-size: .92em; overflow-wrap: normal }
+.blasto-md :is(th, td) { padding: 8px 12px; border: 0 solid var(--blasto-line); text-align: left; vertical-align: top }
+.blasto-md th { background: var(--blasto-bg-sunken); font-weight: 600; white-space: nowrap }
+.blasto-md td { min-width: 6em; border-top-width: 1px }
+.blasto-md :is(th, td) + :is(th, td) { border-left-width: 1px }
+.blasto-md .center { text-align: center }
+.blasto-md .right { text-align: right }
+.blasto-md > :first-child, .blasto-md blockquote > :first-child { margin-top: 0 }
+.blasto-md > :last-child, .blasto-md :is(li, blockquote) > :last-child { margin-bottom: 0 }

@@ -1,6 +1,7 @@
 import { guardedFetch } from "./trust.mjs";
 import { t, showSuspension } from "./i18n.mjs";
 import { browserLanguage } from "./languages.mjs";
+import { markdown } from "./markdown.mjs";
 
 const prefix = "vibe.help.";
 function purge(keep) {
@@ -174,7 +175,7 @@ function render({ rule_example, articles, categories, app_version }, scope, tab,
     log.replaceChildren(element("p", label("intro")));
     for (const message of messages) {
       const turn = element("div", "", "help-" + message.role);
-      turn.append(element("p", message.content));
+      turn.append(message.role === "assistant" ? markdown(message.content) : element("p", message.content));
       for (const id of message.sources || []) {
         const article = articles.find(a => a.id === id);
         if (article) turn.append(button(article.title, () => {

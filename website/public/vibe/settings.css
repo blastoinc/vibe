@@ -19,20 +19,9 @@ body.settings-app {
   background: var(--studio-panel);
   color: var(--studio-text);
 }
-body.settings-app > :where(main, h1, p, details, section, output, footer),
-body.settings-app header.app-bar {
+body.settings-app > :where(main, h1, p, details, section, output, footer) {
   width: auto; max-width: none; margin-inline: 0;
 }
-body.settings-app header.app-bar {
-  background: var(--studio-panel); border-bottom: 1px solid var(--studio-line); color: var(--studio-text);
-  padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right));
-}
-.top-tabs { display: flex; gap: 4px; margin-left: 12px; }
-.top-tab {
-  padding: 7px 12px; border-radius: 8px; color: var(--studio-muted);
-  font-weight: 500; font-size: 13.5px; text-decoration: none;
-}
-.top-tab[aria-current="page"] { background: var(--blasto-accent-soft); color: var(--studio-acc); }
 .settings-shell { flex: 1; display: flex; min-height: 0; }
 .snav {
   width: 260px; flex: none; background: var(--studio-rail); border-right: 1px solid var(--studio-line);
@@ -45,6 +34,8 @@ body.settings-app header.app-bar {
   padding: 0 10px; border: 0; border-radius: 9px; color: var(--studio-text);
   font-size: 14px; font-weight: 500; background: transparent; text-align: left; text-decoration: none;
 }
+.core-disclosure > summary.sitem { display: list-item; list-style-position: inside; line-height: 38px; cursor: pointer; }
+.core-disclosure > a { padding-left: 24px; }
 .sitem:hover { background: var(--blasto-surface-hover); }
 .sitem[aria-current="true"] { background: var(--studio-panel); box-shadow: 0 0 0 1px var(--studio-line); }
 .slabel {
@@ -65,14 +56,19 @@ body.settings-app header.app-bar {
 .pcard .sub, .mini span { font-size: 12.5px; color: var(--studio-muted); }
 .sect { margin-top: 18px; overflow: hidden; }
 .sect h3, .danger h3 { font-size: 14.5px; margin: 0; padding: 14px 18px; border-bottom: 1px solid var(--studio-line); }
+#projectActivity { margin-top: 14px; }
+#projectActivity .row, #projectActivity form { padding: 12px 18px; }
+#projectActivity h3 { border-bottom: 0; padding: 0; }
+#activityFeed { padding: 0 18px 14px; }
+#activityFeed .entry { padding: 10px 0; border-top: 1px solid var(--studio-line); }
+#activityFeed .entry:first-child { border-top: 0; }
+#activityFeed .bot { color: var(--studio-acc); }
 .row, .heading, .form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
 .grid > article, .mini { padding: 14px 16px; }
 .danger { margin-top: 18px; border-color: var(--blasto-danger-border); overflow: hidden; }
 .danger h3 { background: var(--blasto-danger-bg); color: var(--studio-danger); }
-.dz { display: grid; grid-template-columns: 1fr 1fr; }
 .drow { display: flex; align-items: center; gap: 14px; padding: 14px 18px; }
-.drow + .drow { border-left: 1px solid var(--studio-line); }
 .drow b { display: block; }
 .drow span { display: block; margin-top: 3px; color: var(--studio-muted); font-size: 12.5px; }
 .btn.del, button.del { color: var(--studio-danger); }
@@ -84,6 +80,7 @@ label { grid-column: 1 / -1; font-weight: 600; }
 #message:empty, #error:empty { display: none; }
 .bad { color: var(--studio-danger); }
 dialog { width: min(34rem, 94vw); border: 1px solid var(--studio-line); border-radius: 12px; padding: 16px; background: var(--studio-panel); color: inherit; }
+dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 dialog label { display: block; margin-top: 8px; }
 dialog label input { display: block; width: 100%; }
 body.settings-app :where(button, input, select, textarea) {
@@ -104,6 +101,5 @@ body.settings-app :where(.primary, form > button:not([type=button])) {
   .scontent { padding: 16px 16px max(24px, env(safe-area-inset-bottom)); }
   /* Keep the back button in view on native fragment navigation. */
   #license { scroll-margin-top: 6rem; }
-  .dz, fieldset { grid-template-columns: 1fr; }
-  .drow + .drow { border-left: 0; border-top: 1px solid var(--studio-line); }
+  fieldset { grid-template-columns: 1fr; }
 }

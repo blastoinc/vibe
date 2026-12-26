@@ -5,18 +5,19 @@ import { accounts, digest, sessionUser } from "./accounts.mjs";
 import { codingContext, attachContext } from "./system-context.mjs";
 import { readOnly } from "./core-sso.mjs";
 import { denial, suspension } from "./check-in.mjs";
-import { coreRequest, coreUrl, requestSurface, safetyOutage, TrustError, trustFailure } from "./trust.mjs";
+import { coreRequest, coreUrl, jobRoute, requestSurface, safetyOutage, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
-import { codingJobs, codingView, includeArchived, jobLifecycle, stampJobs } from "../blasto/coding-jobs.mjs";
+import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stampJobs } from "../blasto/coding-jobs.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
+import { createChat, forgetTurns } from "./chat.mjs";
 
 const api_version = "2026-12-23";
 export const migrationVersion = 1;
 const base = "/api/coding/";
 // blasto/coding.blasto owns the forwarded routes, access rules, limits and error codes.
-const { body: maxBody, detail: maxDetail, details: maxDetails, batch: detailBatch, retry: retryDelay, runs: maxRuns, open } =
-  catalog("codingPolicy");
+const { body: maxBody, detail: maxDetail, details: maxDetails, batch: detailBatch, retry: retryDelay, runs: maxRuns, open,
+  scan: scanLife, scans: maxScans, stream: live } = catalog("codingPolicy");
 const reserved = catalog("reservedFields");
 
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -43,10 +44,15 @@ export function fileDocument(file) {
 const canonical = value => JSON.stringify(value, (key, item) => key === "lease_expires_at" ? undefined :
   object(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : 1)) : item);
 
+// The names of the fields that differ. blasto/coding.blasto decides which of them count as activity.
+const changedFields = (before, after) => [...new Set([...Object.keys(before), ...Object.keys(after)])]
+  .filter(name => canonical(before[name]) !== canonical(after[name]));
+
 function split({ events, patch, report, tasks, ...summary }) {
   return { summary, detail: { events, patch, report, tasks } };
 }
 const settled = job => !open.includes(job.status);
+const pause = delay => new Promise(resolve => setTimeout(resolve, delay));
 
 const paths = {
   projects: () => "projects",
@@ -60,12 +66,52 @@ const listings = {
   schedules: data => ({ prefix: "schedules/", items: data.schedules.map(row => [row.id, row]) }),
 };
 
-export function createCoding({ env = process.env, database, send = fetch, now = Date.now, coding: { document, details } }) {
+function dropSendMode(parsed) {
+  let changed = false;
+  const accounts = {};
+  for (const [email, row] of Object.entries(parsed.accounts ?? {})) {
+    if (row && typeof row === "object" && !Array.isArray(row) && Object.hasOwn(row, "chat_send_mode")) {
+      const next = { ...row };
+      delete next.chat_send_mode;
+      accounts[email] = next;
+      changed = true;
+    } else accounts[email] = row;
+  }
+  return { state: changed ? { ...parsed, accounts } : parsed, changed };
+}
+
+function loadCoding(text) {
+  return dropSendMode({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) });
+}
+
+export function createCoding({ env = process.env, database, send = fetch, now = Date.now, wait = pause, passes,
+  coding: { document, details } }) {
   const parse = text => ({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) });
-  let state = parse(document.text);
+  const loaded = loadCoding(document.text);
+  let state = loaded.state;
   let saved = parse(details.text);
   let savedSize = details.text?.length ?? 0;
-  document.onRestore(text => { state = parse(text); });
+  let dropPending = loaded.changed;
+  async function persistDrop() {
+    await document.ready();
+    if (!dropPending) return;
+    const next = dropSendMode(state);
+    state = next.state;
+    document.write(JSON.stringify(state));
+    await document.flush();
+    dropPending = false;
+  }
+  if (dropPending) {
+    document.write(JSON.stringify(state));
+    void document.flush().then(() => { dropPending = false; }).catch(error => {
+      console.error("Blasto Vibe coding:", error.message);
+    });
+  }
+  document.onRestore(text => {
+    const next = loadCoding(text);
+    state = next.state;
+    dropPending = next.changed;
+  });
   details.onRestore(text => {
     saved = parse(text);
     savedSize = text?.length ?? 0;
@@ -113,8 +159,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
           ledger[key] = present;
         } else {
           counts[entry ? "updated" : "imported"]++;
+          const from = verdict("recordDates", { known: !!entry, saved: !!records[key], dated: !!entry?.updated_at,
+            changed: changedFields(records[key] ?? {}, data) });
+          const dates = { ...entry, now: time() };
           records[key] = data;
-          ledger[key] = { source: "core", source_version, imported_at: time(),
+          ledger[key] = { source: "core", source_version, imported_at: dates.now,
+            created_at: dates[from.created_at], updated_at: dates[from.updated_at],
             source_updated_at: data.updated_at ?? data.review?.updated_at ?? data.created_at ?? null };
         }
         changed = true;
@@ -149,6 +199,16 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     await document.flush();
   }
 
+  // Core does not date its jobs. The ledger knows when Vibe first saw a job and when it last changed.
+  function dated(email, scope, jobs) {
+    const { ledger } = account(email);
+    return jobs.map(job => {
+      const entry = ledger["jobs/" + scope + "/" + job.task_id];
+      return { ...job, created_at: job.created_at ?? entry?.created_at ?? null,
+        updated_at: job.updated_at ?? entry?.updated_at ?? entry?.imported_at ?? null };
+    });
+  }
+
   const archiveKey = (scope, id) => scope + "/" + id;
   const archivedAt = (email, scope, id) => {
     const value = account(email).archived?.[archiveKey(scope, id)];
@@ -164,42 +224,41 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       delete records[key];
       delete ledger[key];
       delete archived[archiveKey(scope, id)];
-      return { records, ledger, archived };
+      const { [archiveKey(scope, id)]: unsent, ...queue } = previous.queue ?? {};
+      return { records, ledger, archived, queue };
     });
-    if (saved.accounts[email]?.[key]) {
-      await details.ready();
-      const rows = { ...saved.accounts[email] };
+    await saveDetails(email, rows => {
+      const saved = Object.hasOwn(rows, key);
       delete rows[key];
-      const next = { ...saved, accounts: { ...saved.accounts, [email]: rows } };
-      details.write(JSON.stringify(next));
-      saved = next;
-      savedSize = JSON.stringify(next).length;
-      await details.flush();
-    }
+      return forgetTurns(rows, scope, id) || saved;
+    });
+  }
+
+  function savedJob(email, scope, id) {
+    const key = "jobs/" + scope + "/" + id;
+    const { records, ledger } = account(email);
+    return Object.hasOwn(records, key) && !ledger[key]?.missing_since ? records[key] : undefined;
+  }
+
+  // An unknown job is looked up in the listing first.
+  async function knownRoute(user, token, scope, id) {
+    if (!savedJob(user.email, scope, id)) await refresh(user, token, "jobs", scope).catch(() => {});
+    return jobRoute(savedJob(user.email, scope, id));
   }
 
   async function findJob(user, token, scope, id) {
-    const key = "jobs/" + scope + "/" + id;
-    const { records, ledger } = account(user.email);
-    if (Object.hasOwn(records, key) && !ledger[key]?.missing_since) {
-      if (codingJobs([records[key]]).length === 0) throw new CodingError("not_found");
-      return records[key];
-    }
-    const job = await call(token, "jobs/" + id + "?project=" + encodeURIComponent(scope));
+    const route = await knownRoute(user, token, scope, id);
+    const job = savedJob(user.email, scope, id) ??
+      await call(token, "jobs/" + id + "?project=" + encodeURIComponent(scope), { route });
     if (codingJobs([job]).length === 0) throw new CodingError("not_found");
     return job;
   }
 
-  async function storeDetails(email, entries) {
+  // The change edits a copy of the account's rows in one step. Answering false saves nothing.
+  async function saveDetails(email, change) {
     await details.ready();
     const rows = { ...saved.accounts[email] };
-    let size = savedSize;
-    for (const [key, version, data] of entries) {
-      const length = JSON.stringify(data).length;
-      const fits = length <= maxDetail && size + length <= maxDetails;
-      if (fits) size += length;
-      rows[key] = fits ? { version, data } : { version, omitted: true };
-    }
+    if (change(rows) === false) return;
     const next = { ...saved, accounts: { ...saved.accounts, [email]: rows } };
     const text = JSON.stringify(next);
     details.write(text);
@@ -207,6 +266,20 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     savedSize = text.length;
     await details.flush();
   }
+
+  const storeDetails = (email, entries) => saveDetails(email, rows => {
+    let size = savedSize;
+    for (const [key, version, data, blocked] of entries) {
+      if (blocked) {
+        rows[key] = { version, blocked };
+        continue;
+      }
+      const length = JSON.stringify(data).length;
+      const fits = length <= maxDetail && size + length <= maxDetails;
+      if (fits) size += length;
+      rows[key] = fits ? { version, data } : { version, omitted: true };
+    }
+  });
 
   function credentials(user) {
     let token, bot;
@@ -221,12 +294,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return { token, bot };
   }
 
-  async function call(token, path, { method = "GET", body, surface } = {}) {
+  async function call(token, path, { method = "GET", body, surface, route } = {}) {
     const write = method !== "GET";
     const lost = () => new CodingError(write ? "unconfirmed" : "core_unavailable");
     const suspended = data => Object.assign(new CodingError("LICENSE_SUSPENDED"), { license: suspension(data) });
     const response = await coreRequest({ env, send }, "/api/" + path,
-      { token, body, origin: surface, method, timeout: write ? 30000 : 15000 })
+      { token, body, origin: surface, method, route, timeout: write ? 30000 : 15000 })
       .catch(error => { throw error.status === 402 ? suspended(error) : lost(); });
     const data = await response.json().catch(() => null);
     if (data?.code === "LICENSE_SUSPENDED") throw suspended(data);
@@ -235,7 +308,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       return data;
     }
     if (safetyOutage(response, data)) throw new TrustError(503, "safety_unavailable");
-    const code = ask("codingFailure", { status: String(response.status), write });
+    const code = ask("codingFailure", { status: String(response.status), write, code: data?.code ?? data?.error?.code, error: data?.error });
+    if (code === "safety_blocked") throw new TrustError(response.status, code, data);
     if (code !== "core_token_rejected" && data?.api_version === "v1" && data.ok === false && data.code) {
       throw new TrustError(response.status, data.code, data);
     }
@@ -303,12 +377,17 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         const entries = [];
         for (const key of keys.slice(0, detailBatch)) {
           const [, scope, name] = key.split("/");
-          const version = account(user.email).ledger[key].source_version;
-          const job = await call(token, "jobs/" + name + "?project=" + scope).catch(error => {
-            if (error.status !== 404) throw error;
+          const { ledger, records } = account(user.email);
+          const version = ledger[key].source_version;
+          let blocked = false;
+          const job = await call(token, "jobs/" + name + "?project=" + scope, { route: jobRoute(records[key]) }).catch(error => {
+            const outcome = ask("detailFailure", { status: String(error.status), code: error.code });
+            if (outcome === "retry") throw error;
+            blocked = outcome === "blocked";
             return {};
           });
-          entries.push([key, version, split(job).detail]);
+          // Every state poll starts this copy, so a job that Core Safety blocks waits until it changes in Core.
+          entries.push([key, version, split(job).detail, blocked]);
         }
         await storeDetails(user.email, entries);
       }
@@ -356,7 +435,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       const key = "jobs/" + scope + "/" + data.task_id;
       await store(user.email, [{ prefix: "jobs/" + scope + "/", items: [[data.task_id, summary]], order, partial: true }]);
       const version = account(user.email).ledger[key]?.source_version;
-      if (settled(data) && saved.accounts[user.email]?.[key]?.version !== version) {
+      const row = saved.accounts[user.email]?.[key];
+      if (settled(data) && (row?.version !== version || row.blocked)) {
         await storeDetails(user.email, [[key, version, detail]]);
       }
     }
@@ -388,12 +468,13 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const showArchived = includeArchived(query.get("include_archived") ?? "");
     if (name === null) {
       const jobs = visible ? stampJobs(codingJobs(rows("jobs/" + scope + "/")), account(user.email).archived, scope, showArchived) : [];
-      return { ...result, projects, jobs, schedules: rows("schedules/") };
+      return { ...result, projects, jobs: dated(user.email, scope, jobs), schedules: rows("schedules/") };
     }
     const key = "jobs/" + scope + "/" + name;
     if (!visible || !Object.hasOwn(records, key) || ledger[key].missing_since) throw new CodingError("not_found");
     const detail = saved.accounts[user.email]?.[key];
-    return { ...result, job: { ...records[key], ...detail?.data, archived_at: archivedAt(user.email, scope, name) },
+    const job = { ...records[key], ...detail?.data, archived_at: archivedAt(user.email, scope, name) };
+    return { ...result, job: { ...job, ...chat.view(user.email, scope, job) },
       detail_saved: !!detail?.data };
   }
 
@@ -406,34 +487,88 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (headers.get("content-type")?.split(";")[0].trim() !== "application/json") throw new CodingError("invalid_request");
   }
 
-  async function inspect(token, scope, selected, context = false) {
-    let status = verdict("repoStatus", {});
+  // Successful repository scans and model settings by account. Concurrent readers share one request.
+  const recent = new Map();
+  function remembered(email, key, read) {
+    const name = email + "\n" + key;
+    const row = recent.get(name);
+    if (row && now() - row.at < scanLife) return row.value;
+    const entry = { at: now(), value: read() };
+    recent.delete(name);
+    recent.set(name, entry);
+    if (recent.size > maxScans) recent.delete(recent.keys().next().value);
+    entry.value.catch(() => { if (recent.get(name) === entry) recent.delete(name); });
+    return entry.value;
+  }
+  function forgetScans(email) {
+    for (const name of recent.keys()) if (name.startsWith(email + "\n")) recent.delete(name);
+  }
+
+  const modelSettings = (user, token, scope) =>
+    remembered(user.email, "models\n" + scope, () => call(token, "ai/models?project=" + encodeURIComponent(scope))).catch(error => {
+      if (error.license) throw error;
+      return {}; // Older Core versions do not tell whether smart routing is on.
+    });
+
+  // Names one provider and model on every new task, so the headers and the body say what Core will run.
+  function pickRoute(scope, body, { projects, providers }, settings) {
+    const project = projects?.find(row => row.id === scope);
+    const known = Object.entries(providers ?? {}).map(([name, row]) => ({ name, type: row?.type, model: row?.model,
+      connected: row?.connected, models: (row?.models ?? []).map(item => item?.model).join(" ") }));
+    const batch = Array.isArray(body.tasks);
+    const tasks = (batch ? body.tasks : [body]).filter(object);
+    const picks = tasks.map(task => {
+      const { ok, ...pick } = verdict("jobPick", { smart: { true: "on", false: "off" }[settings.auto_model_selection],
+        levels: [task, ...(batch ? [body] : []), project ?? {}].map(({ provider, model }) => ({ provider, model })), providers: known });
+      if (!ok) throw new CodingError("invalid_request");
+      return pick;
+    });
+    const shared = verdict("sharedPick", { picks });
+    for (const [task, pick] of [...tasks.map((task, index) => [task, picks[index]]), [body, shared]]) {
+      for (const [key, value] of Object.entries(pick)) {
+        if (value) task[key] = value;
+        else delete task[key];
+      }
+    }
+    return jobRoute(shared);
+  }
+
+  // Reads the default branch of one repository. status keeps what was learned before a failure.
+  async function scanTree(value, context, status) {
+    // Anonymous GitHub reads only. Never forward account credentials to a repository.
+    const signal = AbortSignal.timeout(5000);
+    async function read(path) {
+      const response = await send(new URL("https://api.github.com/repos/" + value + "/git/" + path),
+        { signal, redirect: "error", headers: { "User-Agent": "Blasto-Vibe" } });
+      if (!response.ok) throw Error("Repository unavailable");
+      return response.json();
+    }
+    const { tree, truncated } = await read("trees/HEAD?recursive=1");
+    const blobs = tree.filter(row => row.type === "blob");
+    // Keep each batch within the facts bridge's map limit.
+    for (let index = 0; index <= blobs.length; index += 256) {
+      Object.assign(status, verdict("repoStatus", { files: blobs.slice(index, index + 256).map(row => row.path),
+        previous: status.blasto_status, spec: status.spec, complete: truncated === false }));
+    }
+    if (context && status.spec) {
+      const file = blobs.find(row => row.path === status.spec);
+      const { content } = await read("blobs/" + encodeURIComponent(file.sha));
+      const bytes = Uint8Array.from(atob(content), char => char.charCodeAt(0));
+      status.context = codingContext(status.spec_status, JSON.parse(new TextDecoder().decode(bytes)));
+    }
+    return status;
+  }
+
+  // Core's listing decides on every request whether the repository may be read. Only a submission reuses a recent scan.
+  async function inspect(user, token, scope, selected, listed) {
+    const status = verdict("repoStatus", {});
     try {
-      const { projects } = await call(token, "projects?project=" + encodeURIComponent(scope));
+      const { projects } = listed ?? await call(token, "projects?project=" + encodeURIComponent(scope));
       const project = projects.find(row => row.id === scope);
       const value = ask("scanRepo", { repo: selected, primary: project?.primary_repo, repos: project?.repos });
       if (!holds("repositoryName", { value })) return status;
-      // Anonymous GitHub reads only. Never forward account credentials to a repository.
-      const signal = AbortSignal.timeout(5000);
-      async function read(path) {
-        const response = await send(new URL("https://api.github.com/repos/" + value + "/git/" + path),
-          { signal, redirect: "error", headers: { "User-Agent": "Blasto-Vibe" } });
-        if (!response.ok) throw Error("Repository unavailable");
-        return response.json();
-      }
-      const { tree, truncated } = await read("trees/HEAD?recursive=1");
-      const blobs = tree.filter(row => row.type === "blob");
-      // Keep each batch within the facts bridge's map limit.
-      for (let index = 0; index <= blobs.length; index += 256) {
-        status = verdict("repoStatus", { files: blobs.slice(index, index + 256).map(row => row.path),
-          previous: status.blasto_status, spec: status.spec, complete: truncated === false });
-      }
-      if (context && status.spec) {
-        const file = blobs.find(row => row.path === status.spec);
-        const { content } = await read("blobs/" + encodeURIComponent(file.sha));
-        const bytes = Uint8Array.from(atob(content), char => char.charCodeAt(0));
-        status.context = codingContext(status.spec_status, JSON.parse(new TextDecoder().decode(bytes)));
-      }
+      if (!listed) return await scanTree(value, false, status);
+      return await remembered(user.email, "scan\n" + scope + "\n" + value, () => scanTree(value, true, status));
     } catch (error) {
       if (error.license) throw error;
       // Missing access, malformed files and network failures must not block ordinary work.
@@ -441,15 +576,162 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return status;
   }
 
+  // Text tasks carry a short summary of the contracts in their repository. Answers the names for the headers.
+  async function prepare(user, token, scope, body) {
+    const [listed, settings] = await Promise.all([
+      call(token, "projects?project=" + encodeURIComponent(scope)).catch(error => {
+        if (error.license) throw error;
+        return {}; // The submission itself reports an unreachable Core.
+      }),
+      modelSettings(user, token, scope),
+    ]);
+    const tasks = (Array.isArray(body.tasks) ? body.tasks : [body]).filter(object);
+    const repoOf = task => task.repo ?? body.repo;
+    const scans = new Map(await Promise.all(Array.from(new Set(tasks.map(repoOf)),
+      async repo => [repo, await inspect(user, token, scope, repo, listed)])));
+    for (const task of tasks) attachContext(task, scans.get(repoOf(task)).context);
+    return pickRoute(scope, body, listed, settings);
+  }
+
+  const chat = createChat({ account, saveAccount, saveDetails, archived: archivedAt, call, time, report,
+    details: email => saved.accounts[email] ?? {},
+    fits: data => {
+      const { length } = JSON.stringify(data);
+      return length <= maxDetail && savedSize + length <= maxDetails;
+    },
+    prepare: ({ user, token, scope }, task) => prepare(user, token, scope, task),
+    knownRoute: ({ user, token, scope }, id) => knownRoute(user, token, scope, id),
+    saveJob: ({ user, scope }, job) => keep(user, "jobs/" + job.task_id, scope, job, ++clock),
+    refresh: ({ user, token, scope }) => refresh(user, token, "jobs", scope),
+    fail: code => new CodingError(code),
+  });
+
+  const queued = () => Object.keys(state.accounts).some(email => chat.pending(email).length);
+  /** Sends queued messages while nobody has the page open. Answers whether some still wait. */
+  async function sendQueued(allowed = () => true) {
+    await persistDrop();
+    if (!queued()) return false;
+    if (!await allowed()) return true;
+    for (const user of await users()) {
+      const scopes = new Set(chat.pending(user.email).map(row => row.scope));
+      if (!scopes.size || readOnly(user, env)) continue;
+      try {
+        const { token, bot } = credentials(user);
+        for (const scope of bot ? [] : scopes) {
+          await refresh(user, token, "jobs", scope);
+          await chat.sendReady({ user, token, scope });
+        }
+      } catch (error) { report(error); }
+    }
+    return queued();
+  }
+
+  const ok = data => ({ ok: true, api_version, ...data });
+  const refusalFor = (user, method) => ask("codingAccess", { signed_in: !!user, verified: !!user?.verified,
+    viewer: !!user && readOnly(user, env), method });
+
   async function dispatch(request) {
+    await persistDrop();
+    const user = await sessionUser(request.headers, database, env, send, passes);
+    const refusal = refusalFor(user, request.method);
+    if (refusal) throw new CodingError(refusal);
+    const url = new URL(request.url);
+    const page = verdict("pageRoute", { method: request.method, path: url.pathname.slice(base.length) });
+    if (!page.action) return serve(user, request);
+    const scope = url.searchParams.get("project") ?? "default";
+    if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: page.query, scope })) throw new CodingError("invalid_request");
+    // Every part goes through the same rules as its own request.
+    const read = (path, query) => serve(user, new Request(new URL(base + path + (query ? "?" + new URLSearchParams(query) : ""), url),
+      { headers: request.headers }));
+    if (page.action === "bootstrap") return bootstrap(read, scope, url.searchParams);
+    return streamJob(user, request.headers, () => read("jobs/" + page.id, { project: scope }));
+  }
+
+  // What the coding page needs to start, in one answer. Without the projects there is no page, so only that failure counts.
+  // Any other part is null after a failure, and the page asks for it again.
+  async function bootstrap(read, scope, query) {
+    const optional = part => part.catch(error => {
+      if (error.license) throw error;
+      return null;
+    });
+    const archived = query.get("include_archived");
+    const listing = read("state", { project: scope, ...(archived !== null && { include_archived: archived }) });
+    const openJob = async () => {
+      const id = query.get("job") ?? openingJob((await listing).jobs)?.task_id;
+      return id ? read("jobs/" + encodeURIComponent(id), { project: scope }) : null;
+    };
+    const [projects, state, job] = await Promise.all([read("projects", { project: scope }),
+      ...[listing, openJob()].map(optional)]);
+    return ok({ project: scope, projects, state, job });
+  }
+
+  // One open job as server-sent events. Core has no push, so one reader here replaces the polls of the browser.
+  // It sends the job when it changes, a comment while nothing does, and the reason when the page should stop following.
+  const watchers = new Map();
+  async function streamJob(user, headers, read) {
+    const count = (watchers.get(user.email) ?? 0) + 1;
+    if (count > live.each) throw new CodingError("rate_limited");
+    watchers.set(user.email, count);
+    let open = true;
+    function leave() {
+      if (!open) return;
+      open = false;
+      const left = watchers.get(user.email) - 1;
+      if (left) watchers.set(user.email, left);
+      else watchers.delete(user.email);
+    }
+    // The first read decides whether there is a stream at all, so a refusal keeps its usual status and message.
+    let job;
+    try { job = await read(); } catch (error) { leave(); throw error; }
+    const encoder = new TextEncoder();
+    async function follow(put) {
+      const event = (name, data) => put("event: " + name + "\ndata: " + JSON.stringify(data) + "\n\n");
+      const started = now();
+      let shown, spoken = started, confirmed = started;
+      put("retry: " + live.retry + "\n\n");
+      while (open) {
+        const text = JSON.stringify(job);
+        if (text !== shown) {
+          event("job", job);
+          shown = text;
+          spoken = now();
+        } else if (now() - spoken >= live.heartbeat) {
+          put(": waiting\n\n");
+          spoken = now();
+        }
+        if (settled(job)) return event("end", { reason: "settled" });
+        // The browser connects again on its own, which repeats the license and session checks.
+        if (now() - started >= live.life) return;
+        await wait(live.every);
+        if (!open) return;
+        try {
+          if (now() - confirmed >= live.session) {
+            if (refusalFor(await sessionUser(headers, database, env, send), "GET")) return event("end", { reason: "session" });
+            confirmed = now();
+          }
+          job = await read();
+        } catch (error) { return event("end", { reason: "error", code: error.code ?? "unavailable" }); }
+      }
+    }
+    const body = new ReadableStream({
+      start(controller) {
+        follow(text => { if (open) controller.enqueue(encoder.encode(text)); }).catch(report).finally(() => {
+          if (!open) return;
+          leave();
+          controller.close();
+        });
+      },
+      cancel: leave,
+    });
+    return new Response(body, { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store",
+      "X-Accel-Buffering": "no" } });
+  }
+
+  async function serve(user, request) {
     const url = new URL(request.url);
     const path = url.pathname.slice(base.length);
     const { method, headers } = request;
-    const user = await sessionUser(headers, database, env, send);
-    const viewer = !!user && readOnly(user, env);
-    const refusal = ask("codingAccess", { signed_in: !!user, verified: !!user?.verified, viewer, method });
-    if (refusal) throw new CodingError(refusal);
-    const ok = data => ({ ok: true, api_version, ...data });
+    const viewer = readOnly(user, env);
 
     if (method === "GET" && path === "status") {
       let connection = { connected: true, can_write: true };
@@ -464,10 +746,25 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       return ok(await migrate());
     }
 
+    const asked = verdict("chatRoute", { method, path });
+
     const { token, bot } = credentials(user);
     if (method === "GET" && path === "copy") return ok(await copy(user, token, url.searchParams));
     const local = verdict("jobRoute", { method, path });
     const scope = url.searchParams.get("project") ?? "default";
+    if (asked.action) {
+      if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: ["project"], scope })) throw new CodingError("invalid_request");
+      checkWrite(request);
+      if (bot) throw new CodingError("bot_account");
+      const body = await request.json().catch(() => method === "DELETE" ? {} : null);
+      if (!holds("codingBody", { path, record: object(body), names: Object.keys(body ?? {}),
+        allowed: asked.action === "send" ? ["text", "mode"] : [], reserved: false })) throw new CodingError("invalid_request");
+      const decision = jobLifecycle({ method, section: "messages", archived: !!archivedAt(user.email, scope, asked.id), canWrite: !viewer });
+      if (!decision.allow) throw new CodingError(decision.reason);
+      await findJob(user, token, scope, asked.id);
+      const context = { user, token, scope, surface: requestSurface(headers, {}), approval_id: body.approval_id };
+      return ok(await chat.serve(context, asked, body));
+    }
     if (local.found) {
       if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: ["project"], scope })) throw new CodingError("invalid_request");
       if (method !== "GET") {
@@ -495,7 +792,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         return ok({ job: { task_id: local.id, archived_at: archivedAt(user.email, scope, local.id) } });
       }
       const data = await call(token, "jobs/" + local.id + "/delete?project=" + encodeURIComponent(scope),
-        { method: "POST", body: {}, surface: requestSurface(headers, {}) });
+        { method: "POST", body: {}, surface: requestSurface(headers, {}), route: jobRoute(savedJob(user.email, scope, local.id)) });
       await forgetJob(user.email, scope, local.id).catch(report);
       refresh(user, token, "jobs", scope).catch(report);
       return data;
@@ -511,6 +808,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       body = await request.json().catch(() => null);
       const tasks = Array.isArray(body?.tasks) ? body.tasks : [];
       if (!holds("codingBody", { path, record: object(body), names: Object.keys(body ?? {}), allowed: route.fields, scope: body?.scope,
+        strategy: typeof body?.strategy === "string" ? body.strategy : "",
         reserved: [...tasks, body?.task].some(task => object(task) && reserved.some(key => Object.hasOwn(task, key))) })) {
         throw new CodingError("invalid_request");
       }
@@ -522,25 +820,24 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         canWrite: !bot && !viewer });
       if (!decision.allow) throw new CodingError(decision.reason);
     }
-    if (path === "repository-status") return ok(await inspect(token, scope, url.searchParams.get("repo")));
+    if (path === "repository-status") return ok(await inspect(user, token, scope, url.searchParams.get("repo")));
     let starter;
     if (path === "projects" && method === "POST") {
       starter = verdict("starter", { starter_preset: body.starter_preset });
       delete body.starter_preset;
     }
+    let names;
     if (path === "tasks/submit") {
-      const scans = new Map();
-      const tasks = Array.isArray(body.tasks) ? body.tasks : [body];
-      for (const task of tasks) {
-        if (!object(task)) continue;
-        const repo = task.repo ?? body.repo;
-        if (!scans.has(repo)) scans.set(repo, await inspect(token, scope, repo, true));
-        attachContext(task, scans.get(repo).context);
-      }
+      names = await prepare(user, token, scope, body);
+    } else if (job.found) {
+      names = await knownRoute(user, token, scope, job.id);
+      if (route.fields.length) Object.assign(body, names);
     }
+    if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
     if (now() >= nextRun) migrate().catch(report);
     const order = ++clock;
-    const data = await call(token, path + url.search, { method, body, surface: requestSurface(headers, body) });
+    const data = await call(token, path + url.search, { method, body, surface: requestSurface(headers, body), route: names })
+      .finally(() => { if (holds("forgetsScans", { method, path })) forgetScans(user.email); });
     if (path === "projects" && method === "GET") data.starter_presets = catalog("starters");
     if (starter) Object.assign(data, starter);
     // View tokens open a browser session without signing in, so they stay on the server.
@@ -549,9 +846,14 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       await keep(user, path, scope, data, order).catch(report);
       if (path === "connections") return { accounts: githubAccounts(data, scope) };
       if (path === "state") {
-        return codingView(data, account(user.email).archived, scope, includeArchived(url.searchParams.get("include_archived") ?? ""));
+        if (!bot && !viewer) void chat.sendReady({ user, token, scope });
+        const view = codingView(data, account(user.email).archived, scope, includeArchived(url.searchParams.get("include_archived") ?? ""));
+        return Array.isArray(view?.jobs) ? { ...view, jobs: dated(user.email, scope, view.jobs) } : view;
       }
-      if (job.found && data && typeof data === "object") data.archived_at = archivedAt(user.email, scope, job.id);
+      if (job.found && data && typeof data === "object") {
+        data.archived_at = archivedAt(user.email, scope, job.id);
+        if (data.task_id) Object.assign(data, chat.view(user.email, scope, data));
+      }
     } else if (route.sync) {
       if (job.found && job.section === "delete") await forgetJob(user.email, scope, job.id).catch(report);
       refresh(user, token, route.sync, scope).catch(report);
@@ -570,6 +872,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const accept = request.headers.get("accept-language");
     try {
       const data = await dispatch(request);
+      if (data instanceof Response) return data;
       const created = request.method === "POST" && new URL(request.url).pathname === base + "github/repos";
       return Response.json(data, { status: created ? 201 : 200, headers: { "Cache-Control": "no-store" } });
     } catch (error) {
@@ -588,7 +891,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         { status, headers: { "Cache-Control": "no-store" } });
     }
   }
-  return { handle, migrate };
+  return { handle, migrate, queued, sendQueued };
 }
 
 export async function serveCoding(req, res, url, coding) {
@@ -605,5 +908,10 @@ export async function serveCoding(req, res, url, coding) {
     : await coding.handle(new Request(url, { method: req.method, headers, body: size && req.method !== "GET" ? Buffer.concat(chunks) : undefined }));
   res.statusCode = response.status;
   response.headers.forEach((value, name) => res.setHeader(name, value));
-  res.end(await response.text());
+  if (!response.headers.get("content-type")?.startsWith("text/event-stream")) return res.end(await response.text());
+  const reader = response.body.getReader();
+  res.on("close", () => reader.cancel().catch(() => {}));
+  res.flushHeaders?.();
+  for (let part; !(part = await reader.read()).done;) res.write(part.value);
+  res.end();
 }
