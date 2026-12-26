@@ -6,9 +6,11 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join, extname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { translatedValue } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import interview from "../website/public/vibe/interview.js";
 import { catalog, ask, plain, verdict } from "../blasto/facts.mjs";
+import { selectContextPrompt } from "./context-prompt.mjs";
 import { api_version, check, required, SystemContextStore, handleSystemContext } from "./system-context.mjs";
 
 const capabilities = ["idea_generator", "system_context"];
@@ -20,8 +22,9 @@ export class IdeaGenerator {
     this.sessions = new Map();
   }
 
-  start() {
-    const session = interview.start(randomUUID(), this.contextStore.list().entries);
+  start(query) {
+    const context = selectContextPrompt(this.contextStore.list({ scope: "all" }).entries, query);
+    const session = interview.start(randomUUID(), context.entries, context.text);
     this.sessions.set(session.id, session);
     return session;
   }
@@ -58,7 +61,7 @@ export class IdeaGenerator {
 
 export function handleIdeaGenerator(generator, method, url, body) {
   const { kind, id } = verdict("ideaRoute", { method, path: url.pathname });
-  if (kind === "start") return { session: generator.start(), starter_presets: catalog("starters"), capabilities };
+  if (kind === "start") return { session: generator.start(body?.query), starter_presets: catalog("starters"), capabilities };
   if (kind) return generator.run(id, kind === "read" ? undefined : kind, body);
 }
 
@@ -97,7 +100,9 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
         const body = await readBody(req);
         const area = plain("ideaArea", path);
         if (area === "capabilities" && method === "GET") result = { service: "vibe", capabilities };
-        if (area === "context/system") result = handleSystemContext(store, method, url, body);
+        if (area === "context/system") result = await handleSystemContext(store, method, url, body, {
+          authorization: req.headers?.authorization, remote: !!req.headers?.["x-blasto-surface"],
+        });
         if (area === "idea-generator/sessions") result = handleIdeaGenerator(generator, method, url, body);
         if (area === "worksheets") result = handleWorksheets(worksheets, generator, store, method, url, body,
           resolveLanguage({ acceptLanguage: req.headers?.["accept-language"] }));
@@ -115,7 +120,10 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = dire
     } catch (error) {
       if (error.code === "ENOENT") return send(404, { error: { code: "not_found", message: "File not found." } });
       if (error instanceof URIError) return send(400, { error: { code: "invalid_request", message: "Invalid URL." } });
-      const { status, code, message } = error;
+      const { status, code } = error;
+      const message = req.url.startsWith("/api/context/system")
+        ? translatedValue("memory." + code, resolveLanguage({ acceptLanguage: req.headers?.["accept-language"] }), error.message)
+        : error.message;
       send(status || 500, { error: status ? { code, message } : { code: "internal_error", message: "Request failed." } });
     }
   });

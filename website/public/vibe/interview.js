@@ -66,9 +66,13 @@ const interview = (() => {
     return profile;
   }
 
-  function start(id, entries) {
-    const known_context = entries.filter(row => row.active).sort((a, b) => b.pinned - a.pinned);
-    return advance({ id, profile: profileFrom(known_context), known_context, ideas: [], refinements: [] });
+  function start(id, entries, context_prompt) {
+    // The server already selected and ranked each tier. Keep offline previews unchanged.
+    const known_context = context_prompt === undefined
+      ? entries.filter(row => row.active).sort((a, b) => b.pinned - a.pinned) : entries;
+    const session = { id, profile: profileFrom(known_context), known_context, ideas: [], refinements: [] };
+    if (context_prompt !== undefined) session.context_prompt = context_prompt;
+    return advance(session);
   }
 
   function answer(session, value) {

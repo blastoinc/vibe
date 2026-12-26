@@ -53,6 +53,8 @@
 !ai/coding.mjs
 !ai/chat.mjs
 !ai/system-context.mjs
+!ai/context-redaction.mjs
+!ai/context-prompt.mjs
 !ai/walkthrough.mjs
 !blasto/blasto-runtime.mjs
 !blasto/blasto-node.mjs

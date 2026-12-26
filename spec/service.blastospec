@@ -3,7 +3,7 @@
   "kind": "service",
   "service": "vibe",
   "repo": "blastoinc/vibe",
-  "revision": 32,
+  "revision": 33,
   "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
@@ -17,6 +17,7 @@
       "Never remove or rename endpoints, fields or capabilities, or change response shapes or types.",
       "New request fields are optional with sensible defaults; new response fields are additive.",
       "Learned context accepts and preserves mobile source_service IDs vibe-mobile and bots-mobile and their legacy aliases vibe-app and bots-app.",
+      "System Context keeps the v1 interface and flat JSON with api_version 2026-12-22. Missing scope means user. Legacy entries default to approved, required false and clear_epoch 0.",
       "Responses the Flutter app already reads are flat JSON and stay flat. The declared envelope applies to endpoints returning data:object; never retrofit it onto others.",
       "Endpoints noted as Planned are the target contract; remove the note in the PR that implements them."
     ]
@@ -219,7 +220,17 @@
     },
     {
       "id": "learned-context-controls",
-      "rule": "Users can view, edit, sync, pin and forget system learned context.",
+      "rule": "Users can view, edit, sync, pin, forget, clear and export their own context. The standalone owner's personal file stays at VIBE_CONTEXT_FILE. Other personal files use users/<subject hash>/system_context.json. Company context is shared separately at org_context/default.json under the installation root. Members can read and export approved global entries. Blasto globalContextAdmin permits the single local owner without Core SSO or an owner or admin verified by ssoAccess. Other members' global writes return 403 forbidden. The server sets org_id (default) and updated_by (admin audit only). Reject global writes containing secrets or personal contact details with 400 secret_detected. Never copy personal entries into global automatically.",
+      "severity": "must"
+    },
+    {
+      "id": "learned-context-merge",
+      "rule": "Match by id or by category and normalized content within one scope. Each scope tracks its own clear epoch and UTC clear time. Treat a live entry with an older epoch and updated_at at or before that clear time as forgotten. Higher version wins. At equal version a tombstone beats a live entry regardless of time. For equal versions in the same state, later updated_at wins, then pinned. Only active entries may stay pinned. Automatic learning cannot revive a tombstone. Explicit restoration advances version and uses the current epoch.",
+      "severity": "must"
+    },
+    {
+      "id": "learned-context-prompts",
+      "rule": "Idea Generator treats only active, approved entries as data, subordinate to system and safety rules. Show Company first with 40% of the memory budget and Personal with 60%. Unused budget passes to the other scope. Rank by pin, relevance and recency. For a matching preference or convention topic, required company rules win. Otherwise a personal preference or convention wins over a company convention. Include complementary entries.",
       "severity": "must"
     },
     {
@@ -1076,6 +1087,7 @@
           "path": "/api/idea-generator/sessions",
           "auth": "bearer_or_session",
           "request_fields": {
+            "query": { "type": "string", "required": false, "description": "Text for ranking relevant context." },
             "projectId": {
               "type": "string"
             },
@@ -1084,6 +1096,7 @@
             }
           },
           "response_fields": {
+            "session": { "type": "object", "description": "known_context contains selected active, approved entries. context_prompt presents the selected company and personal entries as labeled data blocks within a default budget of 6000 estimated tokens." },
             "starter_presets": {"type": "array", "required": false},
             "ok": {
               "type": "boolean"
@@ -1125,6 +1138,7 @@
           "path": "/api/idea-generator/sessions/{id}",
           "auth": "bearer_or_session",
           "response_fields": {
+            "session": { "type": "object" },
             "ok": {
               "type": "boolean"
             },
@@ -1135,7 +1149,7 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+          "notes": "Implemented. Return the interview including known_context and context_prompt selected at the start."
         },
         {
           "method": "POST",
@@ -1344,7 +1358,15 @@
         "system_learned_context",
         "bidirectional_sync",
         "context_pin",
-        "context_forget"
+        "context_forget",
+        "system_context",
+        "sync",
+        "auto_learn",
+        "context_global",
+        "memory_clear",
+        "memory_export",
+        "memory_import",
+        "clear_epoch"
       ],
       "envelope": {
         "success_fields": [
@@ -1369,18 +1391,37 @@
           "method": "GET",
           "path": "/api/context/system",
           "auth": "bearer_or_session",
-          "response_fields": {
-            "ok": {
-              "type": "boolean"
-            },
-            "api_version": {
-              "type": "string"
-            },
-            "data": {
-              "type": "object"
-            }
+          "request_fields": {
+            "scope": { "type": "string", "default": "user", "description": "user, global or all." },
+            "category": { "type": "string", "required": false },
+            "q": { "type": "string", "required": false },
+            "source_service": { "type": "string", "required": false, "description": "List, learn and sync accept only core, vibe, bots, vibe-mobile, bots-mobile, vibe-app, bots-app, pulse, command-center, pulse-mobile, pulse-app, command-center-mobile, command-center-app, core-desktop, vibe-desktop, bots-desktop, pulse-desktop and command-center-desktop." },
+            "pinned": { "type": "boolean", "required": false },
+            "include_inactive": { "type": "boolean", "default": false },
+            "include_forgotten": { "type": "boolean", "default": false, "description": "Legacy alias for include_inactive." },
+            "include_suggested": { "type": "boolean", "default": false, "description": "Global admins only." }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+          "response_fields": {
+            "ok": { "type": "boolean" },
+            "api_version": { "type": "string", "default": "2026-12-22" },
+            "data": { "type": "object", "required": false, "description": "Reserved. Context fields are flat." },
+            "service": { "type": "string" },
+            "scope": { "type": "string" },
+            "can_edit_global": { "type": "boolean" },
+            "capabilities": { "type": "array", "description": "system_context, sync, auto_learn, context_global, memory_clear, memory_export, memory_import (reserved) and clear_epoch." },
+            "entries": { "type": "array", "description": "Each entry has id, category, content, source_service, source_ref, confidence (0 to 1), pinned, active, updated_at (UTC) and version (integer from 1). Additive fields are scope (user or global), clear_epoch (nonnegative integer), status (approved or suggested), required (boolean for global rules), org_id and updated_by (server audit id visible only to admins)." },
+            "revision": { "type": "integer", "description": "Company revision for scope global, personal revision for user or all." },
+            "global_revision": { "type": "integer" },
+            "clear_epoch": { "type": "integer", "default": 0 },
+            "cleared_at": { "type": "string", "default": null },
+            "global_clear_epoch": { "type": "integer", "default": 0 },
+            "global_cleared_at": { "type": "string", "default": null },
+            "auto_learn": { "type": "boolean", "default": true },
+            "global_auto_learn": { "type": "boolean", "default": false },
+            "peers": { "type": "object" },
+            "peer_auth": { "type": "object", "description": "Boolean for each of core, vibe, bots, pulse and command_center indicating a configured token." }
+          },
+          "notes": "Implemented. By default list the caller's active personal entries. Scope all adds approved global entries. Reserve learn, settings, sync, clear, export, import and global before matching entry ids."
         },
         {
           "method": "PUT",
@@ -1403,75 +1444,222 @@
               "type": "object"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+          "notes": "Planned. Bulk replacement remains unimplemented. Use learn to add or update entries."
         },
         {
           "method": "POST",
           "path": "/api/context/system/sync",
           "auth": "bearer_or_session",
           "request_fields": {
-            "items": {
-              "type": "array"
-            },
-            "cursor": {
-              "type": "string"
-            }
+            "items": { "type": "array", "required": false, "description": "Reserved." },
+            "cursor": { "type": "string", "required": false, "description": "Reserved." },
+            "scope": { "type": "string", "default": "user", "description": "Choose user, global or all for an outbound sync. Inbound snapshots also identify affected scopes through the entries and clear metadata." },
+            "source_service": { "type": "string", "required": false },
+            "revision": { "type": "integer", "required": false },
+            "entries": { "type": "array", "required": false, "description": "Personal entries only, including tombstones." },
+            "user_ref": { "type": "string", "required": false, "description": "Stable Core subject (sub) for authenticated peer sync only. Sessions always use their own identity." },
+            "clear_epoch": { "type": "integer", "required": false },
+            "cleared_at": { "type": "string", "required": false },
+            "global_entries": { "type": "array", "required": false },
+            "global_clear_epoch": { "type": "integer", "required": false },
+            "global_cleared_at": { "type": "string", "required": false },
+            "org_id": { "type": "string", "required": false, "description": "Peer organization to check against the verified organization." }
           },
           "response_fields": {
-            "ok": {
-              "type": "boolean"
-            },
-            "api_version": {
-              "type": "string"
-            },
-            "data": {
-              "type": "object"
-            }
+            "ok": { "type": "boolean" }, "api_version": { "type": "string" },
+            "data": { "type": "object", "required": false },
+            "service": { "type": "string" }, "scope": { "type": "string" },
+            "can_edit_global": { "type": "boolean" }, "capabilities": { "type": "array" },
+            "revision": { "type": "integer" }, "global_revision": { "type": "integer" },
+            "clear_epoch": { "type": "integer" }, "cleared_at": { "type": "string" },
+            "global_clear_epoch": { "type": "integer" }, "global_cleared_at": { "type": "string" },
+            "global_auto_learn": { "type": "boolean" },
+            "merged_count": { "type": "integer" },
+            "entries": { "type": "array" }, "delta": { "type": "array" },
+            "user_ref": { "type": "string", "required": false },
+            "global_entries": { "type": "array", "required": false }, "org_id": { "type": "string", "required": false },
+            "peer_status": { "type": "object", "required": false, "description": "Push results keyed by peer." },
+            "unsupported_scopes": { "type": "array" }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7."
+          "notes": "Implemented. Merge snapshots or send an empty body to sync with configured peers. Return the full personal delta including tombstones. Outbound sync sends a Bearer credential in the Authorization header, preferring a configured service token over a manual token. Send credentials only over HTTPS or loopback. Without a token only the owner can exchange personal entries with a legacy peer. Personal peer sync without user_ref defaults to the owner's store only for an owner sender. Other senders receive 400 user_required. Only an admin session or trusted peer of the same organization may push global changes. Keep outbound entries and delta personal. Report unsupported_scopes for older peers."
         },
         {
           "method": "POST",
           "path": "/api/context/system/{id}/pin",
           "auth": "bearer_or_session",
           "request_fields": {
-            "pinned": {
-              "type": "boolean"
-            }
+            "scope": { "type": "string", "default": "user" },
+            "pinned": { "type": "boolean", "default": true }
           },
           "response_fields": {
-            "ok": {
-              "type": "boolean"
-            },
-            "api_version": {
-              "type": "string"
-            },
-            "data": {
-              "type": "object"
-            }
+            "ok": { "type": "boolean" }, "api_version": { "type": "string" },
+            "data": { "type": "object", "required": false },
+            "scope": { "type": "string" }, "can_edit_global": { "type": "boolean" },
+            "clear_epoch": { "type": "integer" }, "cleared_at": { "type": "string" },
+            "global_clear_epoch": { "type": "integer" }, "global_cleared_at": { "type": "string" },
+            "revision": { "type": "integer" }, "global_revision": { "type": "integer" },
+            "global_auto_learn": { "type": "boolean" }, "capabilities": { "type": "array" },
+            "entry": { "type": "object" }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. pinned defaults to true."
+          "notes": "Implemented. Pin the entry in the query scope (user or global). Send pinned false to unpin."
         },
         {
           "method": "DELETE",
           "path": "/api/context/system/{id}",
           "auth": "bearer_or_session",
+          "request_fields": { "scope": { "type": "string", "default": "user" } },
           "response_fields": {
-            "ok": {
-              "type": "boolean"
-            },
-            "api_version": {
-              "type": "string"
-            },
-            "data": {
-              "type": "object"
-            }
+            "ok": { "type": "boolean" }, "api_version": { "type": "string" },
+            "data": { "type": "object", "required": false },
+            "scope": { "type": "string" }, "can_edit_global": { "type": "boolean" },
+            "clear_epoch": { "type": "integer" }, "cleared_at": { "type": "string" },
+            "global_clear_epoch": { "type": "integer" }, "global_cleared_at": { "type": "string" },
+            "revision": { "type": "integer" }, "global_revision": { "type": "integer" },
+            "global_auto_learn": { "type": "boolean" }, "capabilities": { "type": "array" },
+            "entry": { "type": "object" }, "forgotten": { "type": "boolean" }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. Forgets the item; sync must not restore it."
+          "notes": "Implemented. Forget the entry in the query scope (user or global) and retain its unpinned tombstone."
         },
-        {"method": "PUT", "path": "/api/context/system/settings", "auth": "bearer_or_session", "notes": "Implemented. Saves learned context settings."},
-        {"method": "POST", "path": "/api/context/system/learn", "auth": "bearer_or_session", "request_fields": {"entry": {"type": "object", "required": false}, "entries": {"type": "array", "required": false}, "explicit": {"type": "boolean", "required": false}}, "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "learned": {"type": "array"}, "entries": {"type": "array"}, "revision": {"type": "integer"}, "skipped": {"type": "boolean"}}, "notes": "Implemented. Adds or updates entries. Returns skipped true when automatic learning is off, unless explicit is true. Only an explicit request restores a forgotten entry."},
-        {"method": "PATCH", "path": "/api/context/system/{id}", "auth": "bearer_or_session", "request_fields": {"category": {"type": "string", "required": false}, "content": {"type": "string", "required": false}, "confidence": {"type": "number", "required": false}, "active": {"type": "boolean", "required": false}, "pinned": {"type": "boolean", "required": false}}, "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "entry": {"type": "object"}, "revision": {"type": "integer"}}, "notes": "Implemented. Edits one entry. Send at least one field."}
+        {
+          "method": "PUT",
+          "path": "/api/context/system/settings",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "auto_learn": { "type": "boolean", "required": false },
+            "global_auto_learn": { "type": "boolean", "required": false },
+            "peers": { "type": "object", "required": false, "description": "Optional core_url, vibe_url, bots_url, pulse_url and command_center_url. Each starts empty. Top-level URL keys remain supported." },
+            "peer_tokens": { "type": "object", "required": false, "description": "Optional core_token, vibe_token, bots_token, pulse_token and command_center_token. An empty string clears a token." }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" }, "api_version": { "type": "string" },
+            "scope": { "type": "string" }, "can_edit_global": { "type": "boolean" },
+            "clear_epoch": { "type": "integer" }, "cleared_at": { "type": "string" },
+            "global_clear_epoch": { "type": "integer" }, "global_cleared_at": { "type": "string" },
+            "revision": { "type": "integer" }, "global_revision": { "type": "integer" },
+            "global_auto_learn": { "type": "boolean" }, "capabilities": { "type": "array" },
+            "auto_learn": { "type": "boolean" },
+            "peers": { "type": "object" }, "peer_auth": { "type": "object" }
+          },
+          "notes": "Implemented. auto_learn is personal. Only admins may change global_auto_learn, peer URLs or peer tokens. Omitted settings stay unchanged. Tokens stay on the server and never appear in responses, logs or exports."
+        },
+        {
+          "method": "POST",
+          "path": "/api/context/system/learn",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "scope": { "type": "string", "default": "user" },
+            "entry": { "type": "object", "required": false },
+            "entries": { "type": "array", "required": false },
+            "explicit": { "type": "boolean", "required": false, "description": "Defaults to false for personal entries and true for company entries. For automatic company learning, send explicit false or entry status suggested." },
+            "required": { "type": "boolean", "required": false, "description": "Only admins can mark global rules required." }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" }, "api_version": { "type": "string" },
+            "scope": { "type": "string" }, "can_edit_global": { "type": "boolean" },
+            "clear_epoch": { "type": "integer" }, "cleared_at": { "type": "string" },
+            "global_clear_epoch": { "type": "integer" }, "global_cleared_at": { "type": "string" },
+            "revision": { "type": "integer" }, "global_revision": { "type": "integer" },
+            "global_auto_learn": { "type": "boolean" }, "capabilities": { "type": "array" },
+            "learned": { "type": "array" }, "entries": { "type": "array", "required": false },
+            "skipped": { "type": "boolean", "required": false }
+          },
+          "notes": "Implemented. Add or update entries in user or global scope. Return skipped true when automatic learning is off unless explicit is true. Automatic global learning creates suggested entries pending approval. Categories are background, interest, preference, convention, project_learning and goal."
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/context/system/{id}",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "scope": { "type": "string", "default": "user" },
+            "category": { "type": "string", "required": false },
+            "content": { "type": "string", "required": false },
+            "confidence": { "type": "number", "required": false },
+            "active": { "type": "boolean", "required": false },
+            "pinned": { "type": "boolean", "required": false },
+            "required": { "type": "boolean", "required": false }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" }, "api_version": { "type": "string" },
+            "scope": { "type": "string" }, "can_edit_global": { "type": "boolean" },
+            "clear_epoch": { "type": "integer" }, "cleared_at": { "type": "string" },
+            "global_clear_epoch": { "type": "integer" }, "global_cleared_at": { "type": "string" },
+            "revision": { "type": "integer" }, "global_revision": { "type": "integer" },
+            "global_auto_learn": { "type": "boolean" }, "capabilities": { "type": "array" },
+            "entry": { "type": "object" }
+          },
+          "notes": "Implemented. Edit at least one field in the query scope (user or global). Set active true to restore a forgotten entry. Only admins may set required on global entries."
+        },
+        {
+          "method": "POST",
+          "path": "/api/context/system/clear",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "scope": { "type": "string", "default": "user" },
+            "confirm": { "type": "string", "required": true, "description": "Must equal CLEAR." },
+            "disable_auto_learn": { "type": "boolean", "default": false }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" }, "api_version": { "type": "string" },
+            "scope": { "type": "string" }, "can_edit_global": { "type": "boolean" },
+            "clear_epoch": { "type": "integer" }, "cleared_at": { "type": "string" },
+            "global_clear_epoch": { "type": "integer" }, "global_cleared_at": { "type": "string" },
+            "revision": { "type": "integer" }, "global_revision": { "type": "integer" },
+            "global_auto_learn": { "type": "boolean" }, "capabilities": { "type": "array" },
+            "auto_learn": { "type": "boolean" }, "cleared_count": { "type": "integer" },
+            "peer_status": { "type": "object", "description": "Push results keyed by peer, with ok and unsupported_scopes." },
+            "unsupported_scopes": { "type": "array" }
+          },
+          "notes": "Implemented. Return 400 confirmation_required for missing or incorrect confirmation. Increment only the chosen scope's epoch, record its clear time, tombstone and unpin each active entry at that epoch and time, and increment version and revision once per changed entry. Optionally disable automatic learning for that scope. Push the snapshot to peers."
+        },
+        {
+          "method": "GET",
+          "path": "/api/context/system/export",
+          "auth": "bearer_or_session",
+          "request_fields": {
+            "scope": { "type": "string", "default": "user", "description": "user, global or all." },
+            "format": { "type": "string", "default": "json", "description": "json or markdown." }
+          },
+          "response_fields": {
+            "ok": { "type": "boolean" }, "api_version": { "type": "string" },
+            "scope": { "type": "string" }, "can_edit_global": { "type": "boolean" },
+            "clear_epoch": { "type": "integer" }, "cleared_at": { "type": "string" },
+            "global_clear_epoch": { "type": "integer" }, "global_cleared_at": { "type": "string" },
+            "revision": { "type": "integer" }, "global_revision": { "type": "integer" },
+            "global_auto_learn": { "type": "boolean" }, "capabilities": { "type": "array" },
+            "format": { "type": "string" },
+            "entries": { "type": "array", "required": false },
+            "markdown": { "type": "string", "required": false }
+          },
+          "notes": "Implemented. Members may export their own entries and approved company entries. Scrub secrets and sensitive data in both formats. Mark JSON entries with dropped_secret true when only redaction markers remain. The JSON response contains either an entries array or a markdown string."
+        },
+        {
+          "method": "POST",
+          "path": "/api/context/system/global/approve",
+          "auth": "bearer_or_session",
+          "request_fields": { "ids": { "type": "array", "required": true } },
+          "response_fields": {
+            "ok": { "type": "boolean" }, "api_version": { "type": "string" },
+            "scope": { "type": "string" }, "can_edit_global": { "type": "boolean" },
+            "clear_epoch": { "type": "integer" }, "cleared_at": { "type": "string" },
+            "global_clear_epoch": { "type": "integer" }, "global_cleared_at": { "type": "string" },
+            "revision": { "type": "integer" }, "global_revision": { "type": "integer" },
+            "global_auto_learn": { "type": "boolean" }, "capabilities": { "type": "array" },
+            "approved": { "type": "array" }
+          },
+          "notes": "Implemented. Only admins may move the selected global entries from suggested to approved."
+        },
+        {
+          "method": "POST",
+          "path": "/api/context/system/import/preview",
+          "auth": "bearer_or_session",
+          "notes": "Planned. Reserved for memory import preview."
+        },
+        {
+          "method": "POST",
+          "path": "/api/context/system/import/commit",
+          "auth": "bearer_or_session",
+          "notes": "Planned. Reserved for memory import. Global commits require an admin."
+        }
       ]
     },
     {

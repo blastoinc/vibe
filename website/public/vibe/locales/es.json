@@ -1,4 +1,12 @@
 {
+  "memory.unauthorized": "Inicie sesión para acceder a su contexto.",
+  "memory.forbidden": "Su cuenta no tiene permiso para realizar esta acción.",
+  "memory.not_found": "No se encontró la entrada de contexto.",
+  "memory.invalid_request": "Revise los campos de contexto e inténtelo de nuevo.",
+  "memory.confirmation_required": "Escriba CLEAR para confirmar.",
+  "memory.secret_detected": "Quite los secretos y los datos de contacto personales antes de compartir.",
+  "memory.user_required": "Indique el ID de usuario de Core para la sincronización personal.",
+  "memory.sync_failed": "No se pudo sincronizar con el otro servicio.",
   "ui.working": "Procesando…",
   "ui.done": "Listo",
   "ui.stillWorking": "Todavía en curso…",
