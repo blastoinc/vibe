@@ -608,7 +608,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   // Without a store there are no files, and a message that names some is refused.
-  const files = stored && createFiles(stored, time);
+  const files = stored && createFiles(stored, time, report);
   function attach(email, body, field) {
     if (files) return files.attach(email, body, field);
     if (body.attachment_ids !== undefined) throw new CodingError("attachment_missing");
@@ -870,14 +870,13 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (body?.attachment_ids !== undefined && (body.tasks || body.spec_url)) throw new CodingError("invalid_request");
     const attached = field ? attach(user.email, body, field) : [];
     if (path === "tasks/submit") await prepare(user, token, scope, body);
-    if (attached.length) {
-      body[field] += await files.contents(attached);
-      if (job.found) await files.share(attached, scope + "/" + job.id);
-    }
+    if (attached.length) body[field] += await files.contents(attached);
     if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
     if (now() >= nextRun) migrate().catch(report);
     const order = ++clock;
-    const data = await call(token, path + url.search, { method, body, surface: requestSurface(headers, body) })
+    const forward = () => call(token, path + url.search, { method, body, surface: requestSurface(headers, body) });
+    const data = await (attached.length && job.found
+      ? files.deliver(attached, scope + "/" + job.id, forward, () => call(token, "jobs/" + job.id + "?project=" + encodeURIComponent(scope))) : forward())
       .finally(() => { if (holds("forgetsScans", { method, path })) forgetScans(user.email); });
     if (attached.length && !job.found) await files.share(attached, scope + "/" + data.task_ids?.[0]).catch(report);
     if (path === "projects" && method === "GET") data.starter_presets = catalog("starters");

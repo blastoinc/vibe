@@ -210,10 +210,12 @@ async function setup(t, { coding, limited = [] } = {}) {
     const job = core.jobs.find(row => path.startsWith("jobs/") && row.id === id);
     if (!job || core.shut.has(new Headers(headers).get("authorization").slice(7))) return Response.json({ ok: false }, { status: 404 });
     if (!action) return Response.json(job);
+    if (core.lose === "before" && method === "POST") throw new Error("lost");
     if (action === "append") job.additions = [...job.additions ?? [], { text: data.text }];
     if (action === "answer") Object.assign(job, { status: "waiting", human_answer: { answer: data.answer } });
     if (action === "stop") job.status = "stopped";
     if (action === "resume") Object.assign(job, { status: "waiting", events: [] });
+    if (core.lose === "after") throw new Error("lost");
     return Response.json({ ok: true });
   };
   const dir = mkdtempSync(join(tmpdir(), "vibe-files-"));
@@ -373,13 +375,43 @@ test("answers, instructions, queued and steering messages carry files", async t 
   // The next turn starts without the earlier one, so it gets those files again.
   const { prompt } = core.jobs[1];
   assert.match(prompt, /^Next/);
-  assert.deepEqual([...prompt.matchAll(/^Content of (\w+)$/gm)].map(match => match[1]), ["five", "four", "two", "one"]);
+  assert.deepEqual([...prompt.matchAll(/^Content of (\w+)$/gm)].map(match => match[1]), ["five", "four", "three", "two", "one"]);
   assert.equal(prompt.match(/\[Attached files/g).length, 1);
   assert.equal((await get("attachments/" + five.id, member)).status, 200);
   let next;
   for (let tries = 0; tries < 50 && !next?.chat_history?.length; tries++) next = await read("coding/jobs/" + id, owner);
   assert.deepEqual([next.chat_messages, names(next.chat_attachments)], [["Next"], [["five.txt"]]]);
   assert.deepEqual(names(next.chat_history.at(-1).attachments), [["four.txt"]]);
+});
+
+test("a file opens to the session only after Core has the message", async t => {
+  const { core, post, add, get, member } = await setup(t);
+  await post("coding/tasks/submit", { spec: "Start" });
+  const job = core.jobs[0], opened = async file => (await get("attachments/" + file.id, member)).status === 200;
+  const attempts = [["append", { text: "x" }, "waiting"], ["answer", { answer: "x" }, "needs_human"], ["messages", { text: "x", mode: "steer" }, "waiting"]];
+  for (const [action, body, status] of attempts) {
+    for (const [refuse, lose, expected] of [[409, false, false], [403, false, false], [undefined, "before", false], [undefined, "after", true]]) {
+      const file = await add("a.txt", "a");
+      Object.assign(job, { status, additions: [], human_answer: undefined });
+      Object.assign(core, { refuse, lose });
+      const sent = await post("coding/jobs/job-0/" + action, { ...body, attachment_ids: [file.id] });
+      Object.assign(core, { refuse: undefined, lose: undefined });
+      const name = [action, refuse, lose].join(" ");
+      if (action !== "messages") assert.equal(sent.ok, false, name);
+      assert.equal(await opened(file), expected, name);
+    }
+  }
+});
+
+test("the files of an answer reach later turns after Core dropped the answer", async t => {
+  const { core, post, add } = await setup(t);
+  await post("coding/tasks/submit", { spec: "Start" });
+  const job = core.jobs[0], file = await add("choice.txt", "Use the blue one");
+  job.status = "needs_human";
+  await post("coding/jobs/job-0/answer", { answer: "See the file", attachment_ids: [file.id] });
+  Object.assign(job, { status: "review", report: "Done", human_answer: undefined });
+  assert.equal((await post("coding/jobs/job-0/messages", { text: "Now the footer", mode: "steer" })).result, "sent");
+  assert.match(core.jobs[1].prompt, /^Now the footer[^]*Use the blue one/);
 });
 
 test("typed text cannot name files or hide words", async t => {

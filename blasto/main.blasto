@@ -22,7 +22,7 @@ import {
 } from "./coding.blasto";
 import { assetRoute, assetCache } from "./delivery.blasto";
 import {
-    attachmentPolicy, attachmentLimits, attachmentRoute, attachmentCheck, attachmentTotal, attachmentAccess, attachmentDisposition,
+    attachmentPolicy, attachmentLimits, attachmentRoute, attachmentCheck, attachmentTotal, attachmentAccess, attachmentUse, attachmentDisposition,
 } from "./attachments.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
 import {
@@ -153,6 +153,7 @@ function main(op: string, input: string): void {
     if (op === "attachmentCheck") console.log(attachmentCheck(input));
     if (op === "attachmentTotal") console.log(attachmentTotal(input));
     if (op === "attachmentAccess") console.log(attachmentAccess(input));
+    if (op === "attachmentUse") console.log(attachmentUse(input));
     if (op === "attachmentDisposition") console.log(attachmentDisposition(input));
     if (op === "chatPolicy") console.log(chatPolicy());
     if (op === "chatRoute") console.log(chatRoute(input));
@@ -1118,6 +1119,9 @@ test(attachmentAccess(sample("own=false|posted=false|open=true")) === "not_found
 test(attachmentAccess(sample("own=false|posted=true")) === "ask");
 test(attachmentAccess(sample("own=false|posted=true|open=true")) === "read");
 test(attachmentAccess(sample("own=false|posted=true|open=false")) === "not_found");
+test(attachmentUse(sample("own=true")) === "");
+test(attachmentUse(sample("own=false")) === "attachment_missing");
+test(attachmentUse("{}") === "attachment_missing");
 test(attachmentDisposition(sample("inline=true|content_type=image/png")) === "inline");
 test(attachmentDisposition(sample("inline=true|content_type=text/plain")) === "attachment");
 test(codingStatus("attachment_blocked") === 400);

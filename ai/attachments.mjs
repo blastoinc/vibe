@@ -1,7 +1,7 @@
 // Files attached to coding messages: saved uploads, who may read them and what the agent gets of them.
 // blasto/attachments.blasto owns the limits and access rules. ai/attachment-content.mjs checks and reads the bytes.
 import { FileError, inspectAttachment, readUpload } from "./attachment-content.mjs";
-import { ask, catalog, verdict } from "../blasto/facts.mjs";
+import { allows, ask, catalog, verdict } from "../blasto/facts.mjs";
 
 export const filesBase = "/api/attachments";
 const policy = catalog("attachmentPolicy");
@@ -22,13 +22,15 @@ export function changeTexts(job, change) {
   return { ...next, ...(next.additions && { additions: next.additions.map(item => edit(item, "text")) }),
     ...(next.human_answer && { human_answer: edit(next.human_answer, "answer") }) };
 }
+const filesOfJob = job => [job.prompt, job.human_answer?.answer, ...(job.additions ?? []).map(item => item.text)]
+  .flatMap(text => typeof text === "string" ? mentioned(text) : []);
 /** Text typed by a person. It cannot pass for one of the lines above and so hide words from the session. */
 export const typed = text => text.replaceAll(contentsLine, "\n\n").replace(named, "");
 
 const publicRecord = ({ owner, posts, ...record }) => record;
 
 /** Where the server keeps files: the list of records and a store of bytes. */
-export function createFiles({ document, blobs }, time) {
+export function createFiles({ document, blobs }, time, report) {
   const parse = text => ({ files: {}, ...(text && JSON.parse(text)) });
   let state = parse(document.text);
   document.onRestore(text => { state = parse(text); });
@@ -65,7 +67,6 @@ export function createFiles({ document, blobs }, time) {
     return records;
   }
 
-  // Only the uploader can attach a file.
   function resolve(owner, ids) {
     if (!Array.isArray(ids)) throw new FileError("attachment_missing");
     const check = (count, bytes) => {
@@ -75,7 +76,8 @@ export function createFiles({ document, blobs }, time) {
     check(ids.length, 0);
     const records = [...new Set(ids)].map(id => {
       const record = typeof id === "string" ? find(id) : undefined;
-      if (record?.owner !== owner) throw new FileError("attachment_missing");
+      const problem = ask("attachmentUse", { own: record?.owner === owner });
+      if (problem) throw new FileError(problem);
       return record;
     });
     check(records.length, records.reduce((sum, record) => sum + record.size_bytes, 0));
@@ -84,14 +86,34 @@ export function createFiles({ document, blobs }, time) {
 
   /** Files named in messages that belong to the account or were posted in one of these sessions. */
   function readable(owner, sessions, texts) {
-    return [...new Set(texts.flatMap(mentioned))].map(find)
-      .filter(record => record && (record.owner === owner || record.posts.some(post => sessions.includes(post))));
+    return [...new Set(texts.flatMap(mentioned))].map(find).filter(record => {
+      const posted = !!record?.posts.some(post => sessions.includes(post));
+      return ask("attachmentAccess", { own: record?.owner === owner, posted, open: posted }) === "read";
+    });
   }
+
+  /** Every file posted in these sessions, newest first. Core drops an answer when it asks again, but its files stay here. */
+  const posted = sessions => Object.values(state.files).filter(record => record.posts.some(post => sessions.includes(post))).toReversed();
 
   /** People who can open the session can read these files from now on. */
   async function share(records, session) {
     const ids = records.filter(record => !find(record.id).posts.includes(session)).map(record => record.id);
     if (ids.length) await save(() => Object.fromEntries(ids.map(id => [id, { ...find(id), posts: [...find(id).posts, session] }])));
+  }
+
+  /** Sends a message and opens its files to the session once Core has it. After a lost confirmation the job itself tells. */
+  async function deliver(records, session, send, readJob) {
+    let result;
+    try { result = await send(); }
+    catch (error) {
+      if (records.length && allows("chatUncertain", error.code ?? "unavailable")) {
+        const found = await readJob().then(filesOfJob, () => []);
+        if (records.every(record => found.includes(record.id))) await share(records, session).catch(report);
+      }
+      throw error;
+    }
+    await share(records, session).catch(report);
+    return result;
   }
 
   /** The contents of files for the agent, or nothing. Every file gets an equal share of the room that is left. */
@@ -141,7 +163,7 @@ export function createFiles({ document, blobs }, time) {
     } });
   }
 
-  return { policy, upload, attach, readable, share, contents, download, refs: (...args) => readable(...args).map(publicRecord) };
+  return { policy, upload, attach, readable, posted, share, deliver, contents, download, refs: (...args) => readable(...args).map(publicRecord) };
 }
 
 export const fileRoute = (method, path) => verdict("attachmentRoute", { method, path: path.slice(filesBase.length + 1) });

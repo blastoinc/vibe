@@ -175,6 +175,11 @@ export function attachmentAccess(input: string): string {
     return yes(m, "/open") ? "read" : "not_found";
 }
 
+/// Why a file cannot go out with a message, or nothing. Only its uploader can attach it.
+export function attachmentUse(input: string): string {
+    return yes(parsed(input), "/own") ? "" : "attachment_missing";
+}
+
 /// Only listed images open in the page. Everything else downloads.
 export function attachmentDisposition(input: string): string {
     const m = parsed(input);
