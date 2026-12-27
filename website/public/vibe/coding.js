@@ -75,12 +75,17 @@ async function api(path, body, method = body ? "POST" : "GET") {
   if (!/^(?:v1\/|trust\/|projects|status|migrate)/.test(path) || path === "projects" && method === "GET") {
     url.searchParams.set("project", project);
   }
-  const data = await answered(await reach(url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }));
-  if (method !== "GET") {
-    early.clear();
-    if (live) live.job = undefined;
-  } else keepSession(path, data);
-  return data;
+  try {
+    const data = await answered(await reach(url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }));
+    if (method === "GET") keepSession(path, data);
+    return data;
+  } finally {
+    // Read everything again after a change, also after a refused one.
+    if (method !== "GET") {
+      early.clear();
+      if (live) live.job = undefined;
+    }
+  }
 }
 async function reach(url, options) {
   try { return await guardedFetch(url, options); }
@@ -765,18 +770,24 @@ function selectionChanged() {
 }
 async function approveReview() {
   if (saving || !inspected?.review) return;
+  const { task_id, review: { version } } = inspected;
   saving = true;
   selectionChanged();
-  try {
-    await api("review", { action: "approve", items: [{ task_id: inspected.task_id, version: inspected.review.version }] });
-  } catch (error) {
-    show($("error"), error);
-  } finally {
-    saving = false;
-    await run(null, refresh);
+  let refused;
+  try { await api("review", { action: "approve", items: [{ task_id, version }] }); }
+  catch (error) { refused = error; }
+  saving = false;
+  if (refused) {
+    // Read the session again, so the next try uses its current version. It may also be approved by now.
+    await refresh().catch(() => {});
+    if (!state.jobs.find(job => job.task_id === task_id)?.review?.cleared) {
+      throw refused.code === "conflict" ? Error(c("approve_conflict")) : refused;
+    }
   }
+  BlastoUI.toast(c("cleared"), { kind: "success" });
+  if (!refused) await refresh();
 }
-for (const item of $("reviewActions").children) item.onclick = () => approveReview();
+for (const item of $("reviewActions").children) item.onclick = () => run(item, approveReview);
 
 // Queue controls
 const toggleLabel = node("span");
