@@ -123,9 +123,9 @@ header.app-bar .bar-actions { flex: 0 1 auto; gap: 2px; min-width: 0 }
   position: static; flex: none; width: 8px; height: 8px; border-radius: 50%; clip-path: none; text-indent: 12px;
 }
 /* Blue and spinning while working, yellow when it needs input, green when done. */
-[data-vibe-minimal] .job .badge[data-status="running"] { box-sizing: border-box; border: 2px solid #2563EB; border-top-color: transparent; background: transparent }
-[data-vibe-minimal] .job .badge[data-status="needs_human"] { background: #EAB308 }
-[data-vibe-minimal] .job .badge[data-status="completed"] { background: #16A34A }
+[data-vibe-minimal] .job .badge[data-status="running"] { box-sizing: border-box; border: 2px solid rgb(37 99 235); border-top-color: transparent; background: transparent }
+[data-vibe-minimal] .job .badge[data-status="needs_human"] { background: rgb(234 179 8) }
+[data-vibe-minimal] .job .badge[data-status="completed"] { background: rgb(22 163 74) }
 [data-vibe-minimal] .job .badge[data-status="blocked"] { background: var(--blasto-danger) }
 @media (prefers-reduced-motion: no-preference) {
   [data-vibe-minimal] .job .badge[data-status="running"] { animation: blasto-spin .8s linear infinite }
