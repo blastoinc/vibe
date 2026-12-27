@@ -140,7 +140,7 @@
     },
     {
       "id": "assistant-markdown",
-      "rule": "Assistant text in coding sessions, Help and schedule findings is shown as GitHub-Flavored Markdown by website/public/vibe/markdown.mjs, without dependencies. It builds elements and adds all text as text, so markup in a reply is never interpreted. Links open only https, http and mailto addresses and paths on the same site. Images become links and never load on their own. Unfinished text stays readable while a reply arrives. Text typed by people is shown as typed.",
+      "rule": "Assistant text in coding sessions, Help and schedule findings is shown as Markdown by BlastoUI.renderMarkdown of the shared Blasto UI. It escapes all text and writes only its own tags, so markup in a reply is never interpreted. A single line break stays a line break. Links open only https, http and mailto addresses and paths on the same site. Images become links and never load on their own. Unfinished text stays readable while a reply arrives. Text typed by people is shown as typed.",
       "severity": "must"
     },
     {

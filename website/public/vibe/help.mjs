@@ -1,7 +1,7 @@
 import { guardedFetch } from "./trust.mjs";
 import { t, showSuspension } from "./i18n.mjs";
 import { browserLanguage } from "./languages.mjs";
-import { markdown } from "./markdown.mjs";
+import { markdown } from "./ui.mjs";
 
 const prefix = "vibe.help.";
 function purge(keep) {
