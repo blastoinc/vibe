@@ -411,22 +411,30 @@ $("stop").onclick = event => {
     await refresh();
   }, c("confirm_interrupt", { id: titleOf(inspected) }));
 };
+// One id for a draft until Core accepts it. A retry after a lost answer then finds the first task and never adds a second.
+let draftId;
 submit($("submit"), async () => {
   const spec = $("spec").value.trim();
   if (!spec && !attachments.length || sending) return;
   const kind = replyTo();
   if (kind) return reply(kind);
-  const body = { spec, kind: "code", work_type: "auto", repo: chosen[0] ?? "", ...(chosen.length > 1 && { repos: chosen }) };
+  const id = draftId ??= "task-" + crypto.randomUUID();
+  const body = { id, spec, kind: "code", work_type: "auto", repo: chosen[0] ?? "", ...(chosen.length > 1 && { repos: chosen }) };
   await sendMessage(spec, async (message, files) => {
     let queued;
     try {
       const { task_ids } = await api("tasks/submit", { ...body, ...files });
       message.sent = true;
       queued = task_ids[0];
+      draftId = undefined;
     } catch (error) {
-      if (error.code === "conflict") throw Error(c("duplicate_task_id"));
-      if (error.code === "invalid_request") throw Error(c("could_not_queue_work"));
-      throw error;
+      // Our own id again means the first try reached Core, so the task is already queued.
+      if (error.code === "conflict") {
+        message.sent = true;
+        queued = id;
+        draftId = undefined;
+      } else if (error.code === "invalid_request") throw Error(c("could_not_queue_work"));
+      else throw error;
     }
     // A new session belongs in the active list, including when the composer started it from Archived.
     if (showArchived) {
