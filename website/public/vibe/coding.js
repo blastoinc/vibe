@@ -209,12 +209,19 @@ async function loadHandoff(connections) {
   const workspace = async (options = {}) => (await answered(await reach(new URL("/api/projects/" + encode(handoff), location.origin),
     { headers: { "Content-Type": "application/json" }, ...options }))).project;
   const plan = await workspace();
-  const form = openForm("handoffDialog"), input = form.elements.repo;
+  const form = openForm("handoffDialog"), input = form.elements.repo, account = $("handoffAccount");
   $("handoffName").textContent = plan.name;
-  const picker = enhanceRepoInput(input, { allowEmpty: false, project: () => project, accountId: () => $("githubAccount").value });
+  const picker = enhanceRepoInput(input, { allowEmpty: false, project: () => project, accountId: () => account.value });
   picker.value = plan.repo ?? "";
-  // The first list came from the default account. With several accounts the chosen one can differ.
-  connections.then(() => { if (!$("githubAccount").hidden) picker.reload(); });
+  account.onchange = () => picker.reload();
+  // The page's own account menu cannot be used behind the dialog, so the dialog has one too.
+  connections.then(() => {
+    const { children, value, hidden } = $("githubAccount");
+    account.replaceChildren(...Array.from(children, item => option(item.textContent, item.value)));
+    account.value = value;
+    account.hidden = hidden;
+    if (!hidden) picker.reload();
+  });
   submit(form, async () => {
     const repo = repoName(input.value);
     if (!repo) throw Error(c("error.repo_required"));
@@ -224,7 +231,7 @@ async function loadHandoff(connections) {
       ?? await api("projects", { id: crypto.randomUUID(), name: plan.name, repos: [repo], primary_repo: repo });
     sessionStorage.setItem("vibe.starter." + target.id, plan.starter_brief ?? "");
     remember("repo." + target.id, target.repos?.find(name => name.toLowerCase() === repo.toLowerCase()) ?? repo);
-    if ($("githubAccount").value) remember("github." + target.id, $("githubAccount").value);
+    if (account.value) remember("github." + target.id, account.value);
     openProject(target.id);
   });
 }
@@ -879,9 +886,9 @@ async function loadAccount() {
   const { ok, data } = await sharedRead("/api/auth/me");
   const name = data?.user?.email?.split("@")[0];
   if (!ok || !name) return;
-  $("accountName").textContent = name;
   $("avatar").textContent = name.split(/[._-]+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
   $("account").setAttribute("aria-label", name + ", " + copy("ui.settings"));
+  $("account").title = name;
 }
 
 // The open session streams its changes while it can still change. Polling covers every moment without a stream.

@@ -46,9 +46,9 @@ class Source {
 const settle = async () => { for (let turn = 0; turn < 40; turn++) await tick(); };
 const project = { projects: [{ id: "default", name: "Default", repos: [] }], providers: {} };
 
-async function page({ lang = "en", uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project } = {}) {
+async function page({ lang = "en", uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project, accounts = [] } = {}) {
   jobs ??= ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "running", prompt: "Prompt " + id }));
-  const items = {}, moves = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [];
+  const items = {}, moves = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [], reloads = [];
   Source.all = [];
   const $ = id => items[id] ??= new Item();
   const respond = (status, body) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
@@ -58,7 +58,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
   const copy = (key, values) => t(key, lang, values);
   const state = { counts: {}, nodes: [], paused: false };
   const context = {
-    document, Option: class extends Item {}, URL, URLSearchParams, Intl, CSS: { escape: String, supports: () => true },
+    document, Option: class extends Item { constructor(text, value) { super("option"); Object.assign(this, { own: text, value }); } }, URL, URLSearchParams, Intl, CSS: { escape: String, supports: () => true },
     location: { origin: "https://vibe.example.org", search: "?project=default" + (handoff ? "&handoff=" + handoff.id : ""), pathname: "/vibe/", hash,
       assign: address => moves.push(address) },
     localStorage: { getItem: () => null, setItem(key, value) { kept[key] = value; } },
@@ -67,7 +67,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
     BlastoUI: { toast() {}, statusStrip: { update() {} },
       confirmDialog: async (message, options) => { asked.push([message, options.confirmLabel]); return answers.shift(); } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
-    enhanceRepoInput: () => ({ setRepos() {}, reload() {} }), repoName, crypto: { randomUUID: () => "new-id" }, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
+    enhanceRepoInput: (input, config) => ({ setRepos() {}, reload() { reloads.push(config.accountId()); } }), repoName, crypto: { randomUUID: () => "new-id" }, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
     sharedRead: async path => { shared.push(path); return { ok: true, status: 200, data: { user: { email: "ada.lovelace@example.org" } } }; },
     FormData, fetch: async url => respond(200, uploads && url === "/api/attachments/policy" ? { ok: true, policy: catalog("attachmentPolicy") } : {}),
@@ -86,7 +86,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
       if (path === "projects" && method === "POST") return respond(201, JSON.parse(body));
       if (path === "projects") return respond(200, own);
       if (path === "state") return respond(200, { ...state, jobs: [...jobs].reverse() }); // Core lists new sessions last.
-      return respond(200, { ok: true, accounts: [] });
+      return respond(200, { ok: true, accounts });
     },
     ...(streams && { EventSource: Source }),
   };
@@ -100,7 +100,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
     $("spec").value = text;
     $("submit").onsubmit({ preventDefault() {}, submitter: $("send") });
   };
-  return { $, moves, kept, jobs, state, calls, polls, early, replies, shared, asked, answers, respond, document, listeners, poll, choose, press,
+  return { $, moves, kept, jobs, state, calls, polls, early, replies, shared, asked, answers, reloads, respond, document, listeners, poll, choose, press,
     count: call => calls.filter(item => item === call).length, sources: Source.all,
     open: async id => { choose(id); await settle(); } };
 }
@@ -272,7 +272,8 @@ test("one request starts the page, and older servers still answer part by part",
   assert.equal(first.$("prompt").textContent, "Prompt a");
   assert.deepEqual(first.early, ["GET bootstrap"]);
   assert.deepEqual(first.shared, ["/api/auth/me"]);
-  assert.equal(first.$("accountName").textContent, "ada.lovelace");
+  assert.equal(first.$("accountName").textContent, "");
+  assert.equal(first.$("account").title, "ada.lovelace");
   // The first answers are used once. Afterwards the page reads again.
   await first.poll(5);
   assert.ok(first.count("GET state") > 0);
@@ -503,4 +504,22 @@ test("a plan from Pulse asks for a repository, then waits in the composer of a p
 test("a plan survives the change to the first project", async () => {
   const { moves } = await page({ handoff: { id: "plan-1", name: "Plan" }, own: { projects: [{ id: "shop", name: "Shop", repos: [] }] } });
   assert.equal(moves[0], "/vibe/?project=shop&handoff=plan-1");
+});
+
+test("a plan can use a repository from another GitHub account", async () => {
+  const plan = { id: "plan-1", name: "Plan" };
+  const { $, kept, reloads } = await page({ handoff: plan, accounts: [{ id: "gh-1", account_label: "me", is_default: true }, { id: "gh-2", account_label: "team" }] });
+  const account = $("handoffAccount"), form = $("handoffDialog").querySelector("form");
+  assert.equal(account.hidden, false);
+  assert.deepEqual(account.children.map(item => item.value), ["gh-1", "gh-2"]);
+  assert.equal(account.value, "gh-1");
+  account.value = "gh-2";
+  account.onchange();
+  assert.deepEqual(reloads, ["gh-1", "gh-2"], "the list follows the account");
+  form.elements.repo.value = "team/fresh";
+  const button = new Item("button");
+  button.closest = () => $("handoffDialog");
+  form.onsubmit({ preventDefault() {}, submitter: button });
+  await settle();
+  assert.equal(kept["vibe.coding.github.new-id"], "gh-2");
 });
