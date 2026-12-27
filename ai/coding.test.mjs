@@ -4,6 +4,7 @@ import { setImmediate as tick } from "node:timers/promises";
 import { accounts, digest } from "./accounts.mjs";
 import { createCoding } from "./coding.mjs";
 import { botsChatJob, codingJobs, codingView, jobCounts, stampJobs } from "../blasto/coding-jobs.mjs";
+import { t } from "../website/public/vibe/i18n.mjs";
 import { notConnected } from "../website/public/vibe/repo-picker.mjs";
 import { readFileSync } from "node:fs";
 
@@ -339,6 +340,33 @@ test("project starters stay local and repository contracts follow the selected r
   assert.match(body.spec, /GET .*orders/);
   core.github = () => Response.error();
   assert.equal((await status("team/sample")).spec_status, "unknown");
+});
+
+test("a repository outside the project is refused with its own reason", async () => {
+  const { api, core } = setup();
+  core.github = () => Response.error();
+  const submit = async (body, headers) => {
+    const response = await api("tasks/submit", { method: "POST", body, headers });
+    return [response.status, await response.json()];
+  };
+  const sent = () => core.calls.filter(call => call.path === "tasks/submit").length;
+  // A project without repositories can use any.
+  assert.equal((await submit({ spec: "x", repo: "team/web" }))[0], 200);
+  core.projects[0].repos = ["team/api"];
+  core.projects[0].primary_repo = "team/api";
+  for (const body of [{ spec: "x" }, { spec: "x", repo: "" }, { spec: "x", repo: "team/api" },
+    // Core ignores the repository beside a batch for tasks that need none.
+    { repo: "team/web", tasks: [{ prompt: "x", kind: "research" }] }]) {
+    assert.equal((await submit(body))[0], 200, JSON.stringify(body));
+  }
+  const before = sent();
+  for (const body of [{ spec: "x", repo: "team/web" }, { tasks: [{ prompt: "x" }, { prompt: "y", repo: "team/web" }] }]) {
+    for (const language of ["en", "es"]) {
+      const [status, { code, error }] = await submit(body, { "accept-language": language });
+      assert.deepEqual([status, code, error], [400, "repo_not_in_project", t("coding.error.repo_not_in_project", language)]);
+    }
+  }
+  assert.equal(sent(), before, "nothing reaches Core");
 });
 
 test("coding jobs can be archived, restored and deleted for the owning account", async () => {

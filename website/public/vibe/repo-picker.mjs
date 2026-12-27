@@ -118,6 +118,8 @@ export function enhanceRepoInput(input, options = {}) {
   let connected = false;
   let open = false;
 
+  // A project that lists its own repositories runs tasks only in those.
+  const limited = () => config.projectOnly === true && given.length > 0;
   const valueOf = name => storedRepo(name, asUrl);
   const nameOf = repoName;
 
@@ -181,8 +183,8 @@ export function enhanceRepoInput(input, options = {}) {
       badge.dataset.private = item.private === true ? "true" : "false";
       items.push(row(item.full_name, () => choose(item.full_name), badge));
     }
-    if (!matches.length) items.push(node("p", { className: "repo-picker-empty" }, label("empty")));
-    items.push(row(label("create"), () => openCreate(query)));
+    if (!matches.length) items.push(node("p", { className: "repo-picker-empty" }, label(limited() ? "notInProject" : "empty")));
+    if (!limited()) items.push(row(label("create"), () => openCreate(query)));
     list.replaceChildren(...items);
     list.hidden = false;
     open = true;
@@ -289,7 +291,7 @@ export function enhanceRepoInput(input, options = {}) {
       const typed = field.value.trim();
       const match = filterRepos(repos, typed)[0];
       if (match) choose(match.full_name);
-      else if (/^https?:\/\//i.test(typed) || typed.includes("/")) choose(nameOf(typed));
+      else if (!limited() && (/^https?:\/\//i.test(typed) || typed.includes("/"))) choose(nameOf(typed));
     }
   };
   document.addEventListener("click", event => {
@@ -317,7 +319,7 @@ export function enhanceRepoInput(input, options = {}) {
 
   function addGiven() {
     const extra = given.map(full_name => ({ full_name, private: repos.find(item => item.full_name === full_name)?.private }));
-    repos = [...extra, ...repos.filter(item => !given.includes(item.full_name))];
+    repos = limited() ? extra : [...extra, ...repos.filter(item => !given.includes(item.full_name))];
   }
 
   const api = {

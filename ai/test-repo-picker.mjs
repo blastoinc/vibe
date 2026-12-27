@@ -150,6 +150,29 @@ test("repositories supplied by the page end manual entry", async t => {
   assert.deepEqual([address.field.hidden, address.manual.hidden], [false, false]);
 });
 
+test("a project with its own repositories offers only those", async t => {
+  const waiting = page(t);
+  const { input, api, field, list, names } = await picker({ projectOnly: true, allowEmpty: false });
+  api.setRepos(["team/api"]);
+  await waiting.shift().reply(200, repos);
+  assert.deepEqual(names(), ["team/apiPrivate"], "GitHub only adds the badge");
+  assert.ok(!list.textContent.includes(translate("repoPicker.create", "en")));
+  api.value = "team/api";
+  for (const typed of ["team/web", "https://github.com/other/hidden"]) {
+    field.value = typed;
+    field.onkeydown({ key: "Enter", preventDefault() {} });
+    assert.equal(input.value, "team/api", typed);
+  }
+  field.oninput();
+  assert.equal(list.textContent, translate("repoPicker.notInProject", "en"));
+
+  // Without repositories of its own, a project can use any.
+  const open = await picker({ projectOnly: true });
+  await waiting.shift().reply(200, repos);
+  assert.equal(open.names().length, 2);
+  assert.ok(open.list.textContent.includes(translate("repoPicker.create", "en")));
+});
+
 test("a slow failure cannot undo a newer load", async t => {
   const waiting = page(t);
   const { api, field, status, names } = await picker();

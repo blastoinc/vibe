@@ -15,7 +15,7 @@ import {
     importPolicy, importCaller, projectImport,
 } from "./workspaces.blasto";
 import {
-    scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
+    scanRepo, taskRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, recordDates, jobPick, codingAccount, githubRepoCreate, JobFact,
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
     pageRoute, forgetsScans,
@@ -76,6 +76,7 @@ function main(op: string, input: string): void {
     if (op === "ruleExample") console.log(ruleExample());
     if (op === "repoStatus") console.log(repoStatus(input));
     if (op === "scanRepo") console.log(scanRepo(input));
+    if (op === "taskRepo") console.log(taskRepo(input));
     if (op === "withSpec") console.log(withSpec(input));
     if (op === "specContext") console.log(specContext(input));
     // Gateway, sessions and headers
@@ -1023,6 +1024,12 @@ test(repoStatus("{}").includes("unknown") === true);
 test(repoStatus(sample("complete=true|files=[0]")).includes("missing") === true);
 test(scanRepo(sample("repo=a/b|repos=[1]|repos/0=a/b")) === "a/b");
 test(scanRepo(sample("repo=x/y")) === "");
+test(taskRepo(sample("repo=a/b|repos=[1]|repos/0=a/b")) === "");
+test(taskRepo(sample("repo=x/y|repos=[1]|repos/0=a/b")) === "repo_not_in_project");
+test(taskRepo(sample("repo=x/y|repos=[0]")) === "");
+test(taskRepo(sample("repos=[1]|repos/0=a/b")) === "");
+test(taskRepo(`{"/repo":"s3:x/y","/repos":"A"}`) === "");
+test(codingStatus("repo_not_in_project") === 400);
 test(withSpec(sample("prompt=build|context=rules")).includes("rules") === true);
 test(withSpec(sample("spec=https://example.org|context=rules")) === "{}");
 test(worksheetRoute(sample("method=GET|path=/api/worksheets/w1|format=blastospec")) === routeStep("export", "w1"));

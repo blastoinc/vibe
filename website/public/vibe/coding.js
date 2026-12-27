@@ -161,7 +161,7 @@ async function loadProjects(data) {
 function showRepos(repos) {
   const names = current?.repos.length ? repos : ["", ...repos];
   const repoPicker = enhanceRepoInput($("repo"), {
-    compact: true, allowEmpty: !current?.repos.length, ariaLabel: c("target_repository"),
+    compact: true, projectOnly: true, allowEmpty: !current?.repos.length, ariaLabel: c("target_repository"),
     project: () => project, accountId: () => $("githubAccount").value,
     onChange: () => {
       remember("repo." + project, $("repo").value);
