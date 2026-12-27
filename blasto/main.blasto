@@ -381,6 +381,9 @@ test(workspace(false, "GET", "//evil.com", "", "text/html", true, "", "", "a") =
 test(workspace(false, "GET", "/api/projects", "?project=a-1", "text/html", true, "", "", "a") === "unauthorized");
 test(returnPath("/vibe/index.html?project=a-1") === "/vibe/index.html?project=a-1");
 test(returnPath("/vibe/?project=a-1&locale=es") === "/vibe/?project=a-1&locale=es");
+test(returnPath("/vibe/?handoff=a-1") === "/vibe/?handoff=a-1");
+test(returnPath("/vibe/?project=a-1&handoff=b-2") === "/vibe/?project=a-1&handoff=b-2");
+test(returnPath("/vibe/?handoff=https://evil.com") === "");
 test(returnPath("/vibe/settings.html") === "/vibe/settings.html");
 test(returnPath("") === "");
 test(returnPath("/") === "");

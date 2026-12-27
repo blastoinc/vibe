@@ -250,7 +250,7 @@ test("a service imports a bundle for the account it names by ID, then by email",
   assert.equal(result.ok, true);
   assert.equal(result.id, project.id);
   assert.equal(result.project_id, project.id);
-  assert.equal(result.url, "https://vibe.example.org/vibe/index.html?project=" + project.id);
+  assert.equal(result.url, "https://vibe.example.org/vibe/?handoff=" + project.id);
   assert.notEqual(project.id, "opportunity");
   assert.equal(project.name, "Recovery queue");
   assert.equal(project.owner_user_id, "ann@example.org");

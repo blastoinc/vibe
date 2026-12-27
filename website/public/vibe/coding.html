@@ -121,6 +121,16 @@
   </div>
 </dialog>
 
+<dialog id="handoffDialog"><form>
+  <h2 data-copy="coding.handoff_title"></h2>
+  <p><b id="handoffName"></b></p>
+  <p data-copy="coding.handoff_help"></p>
+  <select id="handoffAccount" data-aria-label="coding.github_account" hidden></select>
+  <input name="repo" required data-aria-label="coding.handoff_title">
+  <p class="bad" role="alert"></p>
+  <div class="row"><button class="primary" data-copy="coding.handoff_continue"></button><button type="button" value="close" data-copy="coding.cancel"></button></div>
+</form></dialog>
+
 <dialog id="projectDialog"><form>
   <h2></h2>
   <label><span data-copy="coding.name"></span><input name="name" required></label>

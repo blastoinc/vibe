@@ -346,6 +346,12 @@ async function loadWorkspace(preferred) {
     open.textContent = copy("workspace.activity");
     open.onclick = () => showActivity(item).catch(error => { errorBox.textContent = error.message; });
     extra.append(open);
+    if (item.starter_brief && !item.archived_at && ["editor", "admin"].includes(item.role)) {
+      const build = document.createElement("a");
+      build.href = "/vibe/?handoff=" + encodeURIComponent(item.id);
+      build.textContent = copy("workspace.build");
+      extra.append(build);
+    }
     if (item.role === "admin") {
       const archive = document.createElement("button");
       archive.type = "button";

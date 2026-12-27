@@ -171,8 +171,9 @@ The caller must send a user ID, an email or both. Vibe looks for the ID first an
 email. The person needs a Vibe account. An unknown user gets 404 and nothing is created. The
 token can import for any account, so give it only to Pulse. It opens no other route.
 
-Vibe replies with 201, `project_id` and a `url` that opens the project. The Markdown appears as
-the project's starter brief. `GET /api/projects/:id` returns worksheets and research under
+Vibe replies with 201, `project_id` and a `url`. That page asks the person to pick a repository or
+create one, then opens the plan in the message box of a coding project with that repository. Nothing
+runs until they send it. The Markdown is the project's starter brief. `GET /api/projects/:id` returns worksheets and research under
 `handoff`. A bundle can hold up to 256 KB. Each call creates a new project, so check Vibe before
 sending a bundle again. When Core offers Trust & Guardrails, the named account must be verified
 and needs its own Core access, as for other changes.

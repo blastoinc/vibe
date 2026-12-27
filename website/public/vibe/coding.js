@@ -4,7 +4,7 @@ import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
 import { activitySteps, patchFiles, taskFailure } from "./activity.mjs";
-import { mountRepoPickers } from "./repo-picker.mjs";
+import { enhanceRepoInput, mountRepoPickers, repoName } from "./repo-picker.mjs";
 import { openSessionRepos, sessionChoice } from "./session-repos.mjs";
 import { sharedRead } from "./shared-fetch.mjs";
 
@@ -20,6 +20,8 @@ const params = new URLSearchParams(location.search);
 const stored = key => { try { return localStorage.getItem("vibe.coding." + key); } catch { return null; } };
 const remember = (key, value) => { try { localStorage.setItem("vibe.coding." + key, value); } catch { /* Storage disabled */ } };
 const project = params.get("project") || stored("project") || "default";
+// A workspace project whose plan still needs a repository, such as an import from Blasto Pulse.
+const handoff = params.get("handoff");
 
 const chatPages = ["work"];
 let page = "work", sequence = 0, inspection = 0, saving = false;
@@ -140,10 +142,10 @@ function openForm(id) {
   return form;
 }
 
-function openProject(id) {
+function openProject(id, query = "") {
   remember("project", id);
   const home = location.pathname.endsWith("/coding.html") ? "/vibe/coding.html" : "/vibe/";
-  location.assign(home + "?project=" + encode(id));
+  location.assign(home + "?project=" + encode(id) + query);
 }
 $("projects").onchange = event => openProject(event.target.value);
 
@@ -152,7 +154,7 @@ async function loadProjects(data) {
   starters = data.starter_presets ?? [];
   providers = data.providers ?? providers;
   current = data.projects.find(item => item.id === project);
-  if (!current && data.projects.length) return openProject(data.projects[0].id);
+  if (!current && data.projects.length) return openProject(data.projects[0].id, handoff ? "&handoff=" + encode(handoff) : "");
   $("projects").replaceChildren(...data.projects.map(item => option(item.name, item.id)));
   $("projects").value = project;
   const key = "vibe.starter." + project;
@@ -162,6 +164,8 @@ async function loadProjects(data) {
     if (!spec.value) starter = sessionStorage.getItem(key);
     sessionStorage.removeItem(key);
   } catch { /* Storage disabled */ }
+  // A plan starts a new session, also in a project that already has some.
+  if (starter) drafting = true;
   if (!spec.value) spec.value = starter ?? current?.tasks_url ?? "";
   chosen = sessionChoice(stored("repo." + project), current);
   updateComposer();
@@ -201,6 +205,38 @@ async function loadGitHub() {
   select.hidden = accounts.length < 2;
 }
 $("githubAccount").onchange = () => remember("github." + project, $("githubAccount").value);
+
+// Asks where to build a plan, then opens it in the composer of a project with that repository.
+async function loadHandoff(connections) {
+  const workspace = async (options = {}) => (await answered(await reach(new URL("/api/projects/" + encode(handoff), location.origin),
+    { headers: { "Content-Type": "application/json" }, ...options }))).project;
+  const plan = await workspace();
+  const form = openForm("handoffDialog"), input = form.elements.repo, account = $("handoffAccount");
+  $("handoffName").textContent = plan.name;
+  const picker = enhanceRepoInput(input, { allowEmpty: false, project: () => project, accountId: () => account.value });
+  picker.value = plan.repo ?? "";
+  account.onchange = () => picker.reload();
+  // The page's own account menu cannot be used behind the dialog, so the dialog has one too.
+  connections.then(() => {
+    const { children, value, hidden } = $("githubAccount");
+    account.replaceChildren(...Array.from(children, item => option(item.textContent, item.value)));
+    account.value = value;
+    account.hidden = hidden;
+    if (!hidden) picker.reload();
+  });
+  submit(form, async () => {
+    const repo = repoName(input.value);
+    if (!repo) throw Error(c("error.repo_required"));
+    await workspace({ method: "PATCH", body: JSON.stringify({ repo }) });
+    const { projects } = await api("projects");
+    const target = projects.find(item => item.repos?.some(name => name.toLowerCase() === repo.toLowerCase()))
+      ?? await api("projects", { id: crypto.randomUUID(), name: plan.name, repos: [repo], primary_repo: repo });
+    sessionStorage.setItem("vibe.starter." + target.id, plan.starter_brief ?? "");
+    remember("repo." + target.id, target.repos?.find(name => name.toLowerCase() === repo.toLowerCase()) ?? repo);
+    if (account.value) remember("github." + target.id, account.value);
+    openProject(target.id);
+  });
+}
 
 // Files
 const fileSize = bytes => new Intl.NumberFormat(localeFor(lang), { style: "unit", maximumFractionDigits: 1,
@@ -908,7 +944,8 @@ run(null, async () => {
   await loadFirst().catch(() => {});
   try { await loadProjects(); } catch (error) { if (!coreLost(error)) throw error; }
   open();
-  loadGitHub().catch(() => {});
+  const connections = loadGitHub().catch(() => {});
+  if (handoff) run(null, () => loadHandoff(connections));
   loadUploads().catch(() => {});
   let busy = false, failed = false, seconds = 0;
   async function update() {
