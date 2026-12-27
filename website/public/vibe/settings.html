@@ -129,6 +129,13 @@
           <button type="button" class="primary" id="addMachine" data-copy="coding.add_machine"></button>
         </div>
       </div>
+      <p data-copy="coding.machine_download"></p>
+      <div class="row">
+        <a class="btn btn-secondary" download href="https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-mac-arm64.dmg" data-copy="coding.machine_mac_arm"></a>
+        <a class="btn btn-secondary" download href="https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-mac-x64.dmg" data-copy="coding.machine_mac_intel"></a>
+        <a class="btn btn-secondary" download href="https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-linux-x64.AppImage" data-copy="coding.machine_linux_appimage"></a>
+        <a class="btn btn-secondary" download href="https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-linux-x64.deb" data-copy="coding.machine_linux_deb"></a>
+      </div>
       <div id="machineList" class="grid" aria-live="polite"></div>
     </section>
 
@@ -196,12 +203,17 @@
 </form></dialog>
 <dialog id="machineDialog">
   <h2 data-copy="coding.add_machine"></h2>
-  <p data-copy="coding.machine_steps"></p>
-  <pre>codex login
-claude auth login</pre>
-  <p data-copy="coding.machine_secret"></p>
-  <pre id="joinCommand"></pre>
-  <div class="row"><button type="button" id="copyJoin" class="primary" data-copy="coding.copy_command"></button><button type="button" id="closeMachine" data-copy="coding.done"></button></div>
+  <p data-copy="coding.machine_download"></p>
+  <div class="row">
+    <a class="btn btn-secondary" download href="https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-mac-arm64.dmg" data-copy="coding.machine_mac_arm"></a>
+    <a class="btn btn-secondary" download href="https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-mac-x64.dmg" data-copy="coding.machine_mac_intel"></a>
+    <a class="btn btn-secondary" download href="https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-linux-x64.AppImage" data-copy="coding.machine_linux_appimage"></a>
+    <a class="btn btn-secondary" download href="https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-linux-x64.deb" data-copy="coding.machine_linux_deb"></a>
+  </div>
+  <p id="machineConnect"></p>
+  <pre id="coreAddress"></pre>
+  <p data-copy="coding.machine_run"></p>
+  <div class="row"><button type="button" id="copyAddress" data-copy="coding.copy_address"></button><button type="button" id="closeMachine" class="primary" data-copy="coding.done"></button></div>
 </dialog>
 </body>
 </html>

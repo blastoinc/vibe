@@ -295,42 +295,39 @@ async function loadMachines() {
 }
 
 const machineDialog = document.querySelector("#machineDialog");
-const joinCommand = document.querySelector("#joinCommand");
+const coreAddressBox = document.querySelector("#coreAddress");
 const showMachines = () => {
   if (activeSection?.dataset.section !== "machines") return;
   loadMachines().catch(error => { errorBox.textContent = error.message; });
 };
+// Blasto Node asks for the address of Core and signs in there in the browser.
 document.querySelector("#addMachine").onclick = async event => {
   const button = event.currentTarget;
   button.disabled = true;
-  errorBox.textContent = "";
-  try {
-    const { join_command } = await coding("nodes/tokens", {});
-    // Older Core versions name other commands. `blasto` is also the compiler, which has no worker.
-    joinCommand.textContent = join_command.replace(/^\S+ /, "blasto-node ");
-    machineDialog.showModal();
-  } catch (error) { errorBox.textContent = error.message; }
-  finally { button.disabled = false; }
+  const address = await coreAddress();
+  button.disabled = false;
+  coreAddressBox.textContent = address ?? "";
+  coreAddressBox.hidden = document.querySelector("#copyAddress").hidden = !address;
+  document.querySelector("#machineConnect").textContent = copy(address ? "coding.machine_connect" : "coding.machine_connect_own");
+  machineDialog.showModal();
 };
-document.querySelector("#copyJoin").onclick = async () => {
-  await navigator.clipboard.writeText(joinCommand.textContent);
+document.querySelector("#copyAddress").onclick = async () => {
+  await navigator.clipboard.writeText(coreAddressBox.textContent);
   globalThis.BlastoUI.toast(copy("coding.copied"), { kind: "success" });
 };
 document.querySelector("#closeMachine").onclick = () => machineDialog.close();
-// The command holds a one-time secret, so it leaves the page with the dialog.
-machineDialog.onclose = () => {
-  joinCommand.textContent = "";
-  showMachines();
-};
+machineDialog.onclose = showMachines;
 
-async function coreHome() {
+// The address of Core, when this installation names one.
+async function coreAddress() {
   try {
     const data = await fetch("/api/app-switcher", { cache: "no-store" }).then(response => response.json());
     const url = data.switcher?.entitled_apps?.find(app => app.id === "core")?.web_url;
     if (typeof url === "string" && /^https?:\/\//.test(url)) return url.replace(/\/$/, "");
-  } catch { /* Keep the Core address for this host. */ }
-  return defaultCoreHome();
+  } catch { /* The caller decides what to show without it. */ }
 }
+
+async function coreHome() { return await coreAddress() ?? defaultCoreHome(); }
 
 async function linkCore() {
   const home = await coreHome();
