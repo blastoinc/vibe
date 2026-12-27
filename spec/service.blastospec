@@ -579,7 +579,7 @@
               "type": "boolean"
             }
           },
-          "notes": "Planned: not implemented in this repository as of commit 6175af7. The app checks this before saving a server. Response is flat JSON; never wrap it in the envelope."
+          "notes": "Public and exactly {\"ok\": true}, on Cloudflare and in the Docker image with Core sign-in. The apps check this before saving a server, so it must answer without a session and reveal nothing else. Response is flat JSON; never wrap it in the envelope."
         },
         {
           "method": "GET",

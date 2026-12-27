@@ -198,6 +198,7 @@ try {
   for (const link of ["//evil.com", "https://evil.com", "javascript:alert(1)", "/\\evil.com"]) {
     assert.ok(!("return_path" in await call("auth/me?next=" + encodeURIComponent(link))), link);
   }
+  assert.deepEqual(await call("health"), { ok: true });
   const info = await fetch(base + "/api/capabilities?view=workspace", {
     headers: { Accept: "text/html", "Accept-Language": "en;q=0.2,es-MX" },
   });

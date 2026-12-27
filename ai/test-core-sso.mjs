@@ -277,6 +277,9 @@ test("Docker forwards signed-in context requests and accepts peer tokens only fo
     assert.equal(response.status, status, method + " " + url);
     return response.json();
   }
+  // Vibe Desktop and Vibe Mobile check this before anyone signs in. It says nothing else.
+  assert.deepEqual(await call("/api/health"), { ok: true });
+  await call("/api/health/details", {}, undefined, 401);
   const setupFlags = (await call("/api/capabilities")).capabilities;
   const workspaceFlags = (await call("/api/capabilities?view=workspace", owner)).capabilities;
   for (const flag of ["system_context", "context_global"]) {

@@ -184,6 +184,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
     const signedIn = async () => sso ? ssoUser(database, { bearer, cookie }, env, sendCore) : session && find(session.email);
     const ok = { ok: true };
     const base = emailOrigin(req);
+    if (action === "health") return ok;
     if (action === "capabilities") return discoveryWithTrust({ ...discovery, ...ssoDiscovery(env) }, options);
     if (action === "me") {
       const user = await signedIn();
