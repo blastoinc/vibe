@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import { setImmediate as tick } from "node:timers/promises";
-import { runInNewContext } from "node:vm";
 import { t as translate } from "../website/public/vibe/i18n.mjs";
 import { createdName, enhanceRepoInput, filterRepos, listedRepos, repoName, repoUrl, storedRepo } from "../website/public/vibe/repo-picker.mjs";
+import { openSessionRepos, sessionChoice } from "../website/public/vibe/session-repos.mjs";
 
 test("lists, filters and names GitHub repositories", () => {
   assert.deepEqual(listedRepos([{ full_name: "team/api", private: true }, "skip", { name: "nope" }]),
@@ -38,6 +37,11 @@ class Item {
   contains(item) { return item === this || this.children.some(child => child instanceof Item && child.contains(item)); }
   after(item) { this.host = item; }
   dispatchEvent() {}
+  addEventListener(name, run) { this["on" + name] = run; }
+  querySelectorAll(tag) { return this.children.flatMap(child => child instanceof Item ? [...(child.tagName === tag.toUpperCase() ? [child] : []), ...child.querySelectorAll(tag)] : []); }
+  showModal() { this.open = true; }
+  close() { this.open = false; this.onclose?.(); }
+  remove() { this.removed = true; }
   focus() { document.activeElement = this; this.onfocus?.(); }
 }
 const settle = async () => { for (let turn = 0; turn < 20; turn++) await tick(); };
@@ -45,9 +49,9 @@ const settle = async () => { for (let turn = 0; turn < 20; turn++) await tick();
 function page(t, lang = "en") {
   const waiting = [];
   const globals = {
-    document: { documentElement: { lang }, activeElement: null, createElement: tag => new Item(tag), addEventListener() {} },
+    document: { documentElement: { lang }, activeElement: null, body: new Item("body"), createElement: tag => new Item(tag), addEventListener() {} },
     location: { origin: "https://vibe.example.org", search: "?preferred_language=" + lang },
-    fetch: url => new Promise(resolve => waiting.push({ url: new URL(url), async reply(status, body) { resolve(Response.json(body, { status })); await settle(); } })),
+    fetch: (url, init) => new Promise(resolve => waiting.push({ url: new URL(url), method: init.method, body: init.body && JSON.parse(init.body), async reply(status, body) { resolve(Response.json(body, { status })); await settle(); } })),
   };
   for (const [name, value] of Object.entries(globals)) {
     const original = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -124,55 +128,6 @@ test("Retry and a later load bring the repository list back", async t => {
   assert.ok(api);
 });
 
-test("repositories supplied by the page end manual entry", async t => {
-  const waiting = page(t);
-  const { api, field, manual, status, names } = await picker();
-  await waiting.shift().reply(403, {});
-  api.setRepos([]);
-  assert.equal(field.hidden, true, "an empty list changes nothing");
-  api.setRepos(["team/api", ""]);
-  assert.deepEqual([field.hidden, manual.hidden, status.textContent], [false, true, ""]);
-  assert.deepEqual(names(), ["team/apiPublic"]);
-  // They also survive a load that fails later, and join the ones from GitHub.
-  api.reload();
-  await settle();
-  await waiting.shift().reply(500, {});
-  assert.deepEqual([field.hidden, status.textContent], [false, ""]);
-  api.reload();
-  await settle();
-  await waiting.shift().reply(200, repos);
-  assert.deepEqual(names(), ["team/apiPrivate", "team/webPublic"]);
-
-  // Pickers that store an address keep the address field.
-  const address = await picker({ asUrl: true });
-  await waiting.shift().reply(403, {});
-  address.api.setRepos(["team/api"]);
-  assert.deepEqual([address.field.hidden, address.manual.hidden], [false, false]);
-});
-
-test("a project with its own repositories offers only those", async t => {
-  const waiting = page(t);
-  const { input, api, field, list, names } = await picker({ projectOnly: true, allowEmpty: false });
-  api.setRepos(["team/api"]);
-  await waiting.shift().reply(200, repos);
-  assert.deepEqual(names(), ["team/apiPrivate"], "GitHub only adds the badge");
-  assert.ok(!list.textContent.includes(translate("repoPicker.create", "en")));
-  api.value = "team/api";
-  for (const typed of ["team/web", "https://github.com/other/hidden"]) {
-    field.value = typed;
-    field.onkeydown({ key: "Enter", preventDefault() {} });
-    assert.equal(input.value, "team/api", typed);
-  }
-  field.oninput();
-  assert.equal(list.textContent, translate("repoPicker.notInProject", "en"));
-
-  // Without repositories of its own, a project can use any.
-  const open = await picker({ projectOnly: true });
-  await waiting.shift().reply(200, repos);
-  assert.equal(open.names().length, 2);
-  assert.ok(open.list.textContent.includes(translate("repoPicker.create", "en")));
-});
-
 test("a slow failure cannot undo a newer load", async t => {
   const waiting = page(t);
   const { api, field, status, names } = await picker();
@@ -185,16 +140,95 @@ test("a slow failure cannot undo a newer load", async t => {
   assert.equal((await newer).length, 2);
 });
 
-test("the coding page asks again once it knows the GitHub account", async () => {
-  const js = readFileSync(new URL("../website/public/vibe/coding.js", import.meta.url), "utf8");
-  const source = js.match(/async function loadGitHub\(\)[\s\S]*?\n\}\n/)[0] + js.match(/async function loadRepos\(\)[\s\S]*?\n\}\n/)[0];
-  for (const [saved, own, answer] of [["gh-2", [], ["team/api"]], [null, ["team/own"], ["team/api"]], [null, [], undefined]]) {
-    const select = { replaceChildren() {} }, calls = [], shown = [];
-    const repo = { repoPicker: { async reload() { calls.push(select.value); return answer; } } };
-    const context = { $: id => id === "repo" ? repo : select, api: async () => ({ accounts: [{ id: "gh-1", is_default: true }, { id: "gh-2" }] }),
-      stored: () => saved, project: "default", option() {}, current: { repos: own }, showRepos: names => shown.push(names) };
-    await runInNewContext(source + "\nloadGitHub()", context);
-    assert.deepEqual(calls, [saved ?? "gh-1"], "with the account already selected");
-    assert.deepEqual(shown, answer && !own.length ? [answer] : []);
-  }
+
+async function sessionDialog(options = {}) {
+  const seen = { added: [], done: [] };
+  openSessionRepos({ project: "shop", accountId: "gh-1", own: ["team/api", "team/web"], chosen: ["team/api"],
+    onAdded: names => seen.added.push(names), onDone: names => seen.done.push(names), ...options });
+  await settle();
+  const dialog = document.body.children.at(-1);
+  const boxes = () => dialog.querySelectorAll("input").filter(item => item.type === "checkbox");
+  return { dialog, seen, boxes, search: dialog.querySelectorAll("input")[0], sections: () => dialog.querySelectorAll("section"),
+    picked: () => boxes().filter(item => item.checked).map(item => item.dataset.repo),
+    button: text => dialog.querySelectorAll("button").find(item => [item.textContent, item.attributes["aria-label"]].includes(text)),
+    toggle: name => boxes().find(item => item.dataset.repo === name).onchange() };
+}
+
+for (const lang of ["en", "es"]) test("a session picks several repositories of its project (" + lang + ")", async t => {
+  const label = (key, values) => translate("sessionRepos." + key, lang, values);
+  const waiting = page(t, lang);
+  const { dialog, seen, boxes, button, toggle, picked, sections } = await sessionDialog();
+  assert.equal(dialog.open, true);
+  assert.equal(waiting[0].url.searchParams.get("account_id"), "gh-1");
+  assert.deepEqual(boxes().map(item => item.dataset.repo), ["team/api", "team/web"], "the project shows before GitHub answers");
+  await waiting.shift().reply(200, [...repos, { full_name: "team/docs" }]);
+  assert.match(sections()[1].textContent, /team\/docs/);
+  assert.doesNotMatch(sections()[1].textContent, /team\/web/);
+  toggle("team/web");
+  assert.deepEqual(picked(), ["team/api", "team/web"]);
+  button(label("makeMainNamed", { name: "team/web" })).onclick();
+  button(label("done")).onclick();
+  assert.deepEqual([seen.done, dialog.removed], [[["team/web", "team/api"]], true]);
+});
+
+test("a project repository is always picked before Done", async t => {
+  page(t);
+  const { button, toggle } = await sessionDialog();
+  toggle("team/api");
+  assert.equal(button("Done").disabled, true);
+});
+
+test("a repository joins the project from the dialog", async t => {
+  const waiting = page(t);
+  const { dialog, seen, button, picked } = await sessionDialog();
+  await waiting.shift().reply(200, [{ full_name: "team/docs" }]);
+  button("Add team/docs to the project").onclick();
+  await settle();
+  // Someone else added a repository meanwhile. It stays.
+  await waiting.shift().reply(200, { projects: [{ id: "shop", repos: ["team/api", "team/web", "team/new"] }] });
+  assert.deepEqual([waiting[0].method, waiting[0].url.pathname, waiting[0].body],
+    ["PUT", "/api/coding/projects/shop", { repos: ["team/api", "team/web", "team/new", "team/docs"] }]);
+  await waiting.shift().reply(200, { id: "shop" });
+  assert.deepEqual(seen.added, [["team/api", "team/web", "team/new", "team/docs"]]);
+  assert.deepEqual(picked(), ["team/api", "team/docs"]);
+
+  // A refusal shows its reason and changes nothing.
+  const { dialog: other, search, button: press, seen: kept } = await sessionDialog();
+  await waiting.shift().reply(200, []);
+  search.value = "https://github.com/team/late";
+  search.oninput();
+  press("Add team/late to the project").onclick();
+  await settle();
+  await waiting.shift().reply(200, { projects: [{ id: "shop", repos: ["team/api"] }] });
+  await waiting.shift().reply(403, { error: "Read only", code: "read_only" });
+  assert.match(other.textContent, /Read only/);
+  assert.deepEqual(kept.added, []);
+  assert.ok(dialog);
+});
+
+test("a project without repositories offers every repository, also after GitHub fails", async t => {
+  const waiting = page(t);
+  const { dialog, search, button, toggle, seen, boxes } = await sessionDialog({ own: [], chosen: [] });
+  await waiting.shift().reply(500, {});
+  assert.match(dialog.textContent, /Could not load your GitHub repositories/);
+  search.value = "team/typed";
+  search.oninput();
+  toggle("team/typed");
+  search.value = "";
+  button("Retry").onclick();
+  await settle();
+  await waiting.shift().reply(200, repos);
+  assert.deepEqual(boxes().map(item => item.dataset.repo), ["team/typed", "team/api", "team/web"]);
+  toggle("team/api");
+  button("Done").onclick();
+  assert.deepEqual(seen.done, [["team/typed", "team/api"]]);
+});
+
+test("a saved choice keeps only repositories of the project", () => {
+  const project = { repos: ["team/api", "team/web"], primary_repo: "team/api" };
+  assert.deepEqual(sessionChoice("team/web,team/gone,team/api", project), ["team/web", "team/api"]);
+  assert.deepEqual(sessionChoice("team/gone", project), ["team/api"]);
+  assert.deepEqual(sessionChoice(null, project), ["team/api"]);
+  assert.deepEqual(sessionChoice("any/repo", { repos: [], primary_repo: null }), ["any/repo"]);
+  assert.deepEqual(sessionChoice(null, undefined), []);
 });

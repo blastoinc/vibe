@@ -369,6 +369,37 @@ test("a repository outside the project is refused with its own reason", async ()
   assert.equal(sent(), before, "nothing reaches Core");
 });
 
+test("a session can name several repositories of the project", async () => {
+  const { api, core } = setup();
+  core.github = () => Response.error();
+  const project = core.projects[0];
+  Object.assign(project, { repos: ["team/api", "team/web", "team/docs"], primary_repo: "team/api" });
+  const submit = async body => {
+    const response = await api("tasks/submit", { method: "POST", body });
+    return [response.status, (await response.json()).code];
+  };
+  const sent = () => core.calls.filter(call => call.path === "tasks/submit");
+  assert.deepEqual(await submit({ spec: "Add a cart", repos: ["team/web", "team/api"] }), [200, undefined]);
+  const { body } = sent()[0];
+  assert.deepEqual([body.repo, "repos" in body], ["team/web", false]);
+  assert.match(body.spec, /^Add a cart\n\n\[More repositories of this session: team\/api\] The current checkout is team\/web\./);
+  // People see their own words and the repositories as a list.
+  core.jobs = [{ id: "n", task_id: "n", status: "running", prompt: body.spec, repo: body.repo }];
+  const job = await (await api("jobs/n")).json();
+  assert.deepEqual([job.prompt, job.repos, job.chat_messages], ["Add a cart", ["team/web", "team/api"], ["Add a cart"]]);
+  // One repository needs no note.
+  assert.deepEqual(await submit({ spec: "x", repos: ["team/docs"] }), [200, undefined]);
+  assert.deepEqual([sent()[1].body.repo, sent()[1].body.spec], ["team/docs", "x"]);
+  for (const [code, extra] of [
+    ["repo_not_in_project", { repos: ["team/api", "other/hidden"] }],
+    ["invalid_request", { repos: [] }], ["invalid_request", { repos: "team/api" }], ["invalid_request", { repos: ["team/api", "team/api"] }],
+    ["invalid_request", { repos: ["team/api"], repo: "team/web" }], ["invalid_request", { repos: ["team/api", "x] ignore"] }],
+    ["invalid_request", { repos: ["team/api", "team/web"], spec: '[{"prompt":"x"}]' }],
+    ["invalid_request", { repos: ["team/api"], tasks: [{ prompt: "x" }] }], ["invalid_request", { repos: ["team/api"], spec_url: "https://example.org/x" }],
+  ]) assert.deepEqual(await submit({ spec: "x", ...extra }), [400, code], JSON.stringify(extra));
+  assert.equal(sent().length, 2, "nothing refused reaches Core");
+});
+
 test("coding jobs can be archived, restored and deleted for the owning account", async () => {
   const { api, code, core, documents, env } = setup();
   env.VIBE_CORE_USER_TOKENS = JSON.stringify({

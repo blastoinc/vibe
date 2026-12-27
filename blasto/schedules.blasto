@@ -4,7 +4,10 @@ import { parsed, given, yes, text, units, is, isRecord, isText, isWhole, amount,
 /// An owner/repository name without relative parts.
 export function repositoryName(input: string): boolean {
     const m = parsed(input);
-    const value = trimmed(text(m, "/value"));
+    return isRepository(trimmed(text(m, "/value")));
+}
+
+export function isRepository(value: string): boolean {
     if (partCount(value, "/") !== 2 || value.includes("..")) { return false; }
     const owner = part(value, "/", 0);
     const name = part(value, "/", 1);

@@ -1,12 +1,8 @@
 .repo-picker { position: relative; display: grid; gap: 6px; min-width: 0; width: 100% }
-.repo-picker.compact { width: auto; min-width: min(100%, 220px) }
 .repo-picker-value { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .repo-picker-search, .repo-picker-manual {
   width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--blasto-line);
   border-radius: 12px; background: var(--blasto-surface); color: var(--blasto-ink);
-}
-.repo-picker.compact .repo-picker-search {
-  min-height: 36px; border: 0; background: transparent; color: var(--blasto-muted); font-size: 14px; font-weight: 500;
 }
 .repo-picker-list {
   position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; max-height: min(50dvh, 280px);
@@ -41,6 +37,22 @@
 .repo-picker-private input { width: auto !important }
 .repo-picker-dialog .row { display: flex; gap: 8px; margin-top: 12px }
 @media (max-width: 720px) {
-  .repo-picker.compact { width: 100%; }
   .repo-picker-list { position: static; max-height: 40dvh }
 }
+
+/* The repositories of a session */
+.session-repos[open] { display: flex; flex-direction: column; gap: 10px }
+.session-repos > * { flex: none; margin: 0 }
+.session-repos input[type="search"] { width: 100%; min-height: 44px }
+.session-repos > .session-repos-list { flex: 1 1 auto; min-height: 96px; overflow-y: auto; overscroll-behavior: contain }
+.session-repos h3 { margin: 6px 0 4px; color: var(--blasto-muted); font-size: 13px }
+.session-repos-note { margin: 0; color: var(--blasto-muted); font-size: 13px }
+.session-repos-note:empty { display: none }
+.session-repos-row { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; border-radius: 10px }
+.session-repos-row:hover { background: var(--blasto-surface-hover) }
+.session-repos-row > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.session-repos-row label { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; cursor: pointer }
+.session-repos-row input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0 }
+.session-repos-row button { flex: none; min-height: 36px; padding: 0 12px; font-size: 13px }
+.session-repos-main { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--blasto-accent-soft); font-size: 12px; font-weight: 600 }
+.session-repos > .row > :last-child { margin-left: auto }
