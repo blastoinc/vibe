@@ -34,6 +34,7 @@ jobs:
       - run: node --test ai/chat.test.mjs
       - run: node --test ai/attachments.test.mjs
       - run: node --test ai/test-repo-picker.mjs
+      - run: node --test ai/test-pulls.mjs
       - run: node --test ai/test-markdown.mjs
       - run: docker build -t blasto-vibe:ci .
       - name: The image ships only compiled output

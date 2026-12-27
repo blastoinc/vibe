@@ -8,7 +8,9 @@
 //
 // `pr` is a number or a pull request URL; without it the PR of the current branch is used.
 // `watch` prints one JSON line per thread that needs attention (stdout is the event stream for
-// the Monitor tool) and prints a `closed` event when the PR is no longer open. Each thread is
+// the Monitor tool). A merged PR keeps being watched: a `merged` event is printed once and later
+// threads carry `prState: "MERGED"`, so the session can fix them in a new PR. A `closed` event
+// (closed without merging) ends the watch. Each thread is
 // claimed in the local temp directory before it is printed, so several sessions can watch the
 // same PR without handling a thread twice. A thread needs attention when its last comment was
 // not written by the account gh is signed in as, so the session's own replies never re-trigger it.
@@ -50,6 +52,7 @@ export function describeThread(pr, thread) {
     event: "thread",
     threadId: thread.id,
     pr: pr.url,
+    prState: pr.state,
     path: thread.path,
     line: thread.line ?? thread.originalLine,
     outdated: thread.isOutdated,
@@ -132,6 +135,7 @@ function claimDir(pr) {
 
 async function watch(pr, { interval, once }) {
   const dir = claimDir(pr);
+  let announcedMerge = false;
   for (;;) {
     let snapshot;
     try {
@@ -142,9 +146,13 @@ async function watch(pr, { interval, once }) {
       await sleep(interval * 1000);
       continue;
     }
-    if (snapshot.state !== "OPEN") {
+    if (snapshot.state === "CLOSED") {
       emit({ event: "closed", pr: snapshot.url, state: snapshot.state });
       return;
+    }
+    if (snapshot.state === "MERGED" && !announcedMerge) {
+      announcedMerge = true;
+      emit({ event: "merged", pr: snapshot.url, state: snapshot.state });
     }
     for (const thread of snapshot.threads.filter(t => needsAttention(t, snapshot.viewer))) {
       const last = thread.comments.nodes.at(-1);
