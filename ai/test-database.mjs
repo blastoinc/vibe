@@ -101,6 +101,12 @@ try {
   assert.equal(merged.worker_health, false);
 
   const database = await openDatabase(env);
+  const file = new Uint8Array(5000001).map((_, index) => index * 7);
+  await Promise.all([["large", file], ["small", file.subarray(3, 9)], ["empty", new Uint8Array()]].map(([id, bytes]) => database.blobs.put(id, bytes)));
+  const { blobs } = await openDatabase(env);
+  assert.ok((await blobs.get("large")).equals(file));
+  assert.deepEqual([...await blobs.get("small")], [...file.subarray(3, 9)]);
+  assert.equal((await blobs.get("empty")).length, 0);
   const open = async () => serve(createVibeServer(undefined, { document: await database.document("workspace"),
     contextDocument: database.document,
     database: async () => accounts({ text: await database.read("accounts") }, Date.now, true) }));

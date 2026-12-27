@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { protect } from "./licensing.mjs";
 import { createVibe } from "./server.mjs";
 import { accounts, createVibeServer, keepSending, publicOrigin, serviceTokenValid } from "./vibe-server.mjs";
-import { fileDocument } from "./coding.mjs";
+import { databaseCoding, localCoding } from "./coding.mjs";
 import { openDatabase } from "./database.mjs";
 import { ssoEnabled } from "./core-sso.mjs";
 import { switcherAssets } from "./app-switcher.mjs";
@@ -59,10 +59,9 @@ async function workspaceOnly() {
     contextDocument: database.document,
     document: await database.document("workspace", existsSync(file) ? readFileSync(file, "utf8") : undefined),
     database: async () => accounts({ text: await database.read("accounts") }, Date.now, true),
-    coding: { document: await database.document("coding"), details: await database.document("coding-details") },
+    coding: await databaseCoding(database),
   } : {
-    coding: { document: fileDocument(file.replace(/(\.json)?$/, "-coding.json")),
-      details: fileDocument(file.replace(/(\.json)?$/, "-coding-details.json")) },
+    coding: localCoding(file),
   });
   protect(keepSending(server)).listen(Number(process.env.PORT || 3000), hostName());
 }
@@ -90,12 +89,7 @@ async function withCoreSignIn() {
     publicOrigin: req => req.headers["x-blasto-public-origin"],
     document: database ? await database.document("workspace", stored(file)) : undefined,
     database: () => accounts({ text: accountsDoc ? accountsDoc.text : stored(accountsFile) }, Date.now, true),
-    coding: database ? {
-      document: await database.document("coding"), details: await database.document("coding-details"),
-    } : {
-      document: fileDocument(file.replace(/(\.json)?$/, "-coding.json")),
-      details: fileDocument(file.replace(/(\.json)?$/, "-coding-details.json")),
-    },
+    coding: database ? await databaseCoding(database) : localCoding(file),
   });
   const accountPort = await listen(accountServer);
   const workspacePort = await listen(keepSending(workspaceServer, env));

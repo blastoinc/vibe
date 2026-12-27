@@ -30,6 +30,8 @@ const early = new Map();
 // The live stream of the open session and the message on its way to the server.
 let live, sending;
 let starters = [];
+// The accepted files, once the server offers uploads, and the files that wait in the composer.
+let uploads, attachments = [];
 let current, providers = {}, paused, selected = "", shownJob = "", offline = false, drafting = false, showArchived = false;
 let pendingDelete = "";
 
@@ -69,23 +71,28 @@ async function api(path, body, method = body ? "POST" : "GET") {
   if (!/^(?:v1\/|trust\/|projects|status|migrate)/.test(path) || path === "projects" && method === "GET") {
     url.searchParams.set("project", project);
   }
-  let response;
-  try {
-    response = await guardedFetch(url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
-  } catch (error) {
-    if (error.trust) throw error;
-    throw Object.assign(Error(c(body ? "error.unconfirmed" : "error.core_unavailable")), { code: body ? "unconfirmed" : "core_unavailable" });
-  }
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const text = translatedValue("trust." + data.code, lang, data.error || c("error.unavailable"));
-    throw Object.assign(Error(translatedValue("coding.error." + data.code, lang, text)),
-      { status: response.status, code: data.code, data });
-  }
+  const data = await answered(await reach(url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }));
   if (method !== "GET") {
     early.clear();
     if (live) live.job = undefined;
   } else keepSession(path, data);
+  return data;
+}
+async function reach(url, options) {
+  try { return await guardedFetch(url, options); }
+  catch (error) {
+    if (error.trust) throw error;
+    const code = options.body ? "unconfirmed" : "core_unavailable";
+    throw Object.assign(Error(c("error." + code)), { code });
+  }
+}
+async function answered(response) {
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const text = translatedValue("trust." + data.code, lang, data.error || c("error.unavailable"));
+    throw Object.assign(Error(data.values ? c("error." + data.code, data.values) : translatedValue("coding.error." + data.code, lang, text)),
+      { status: response.status, code: data.code, data });
+  }
   return data;
 }
 
@@ -193,6 +200,91 @@ $("githubAccount").onchange = event => run(event.target, async () => {
   await loadRepos();
 });
 
+// Files
+const fileSize = bytes => new Intl.NumberFormat(localeFor(lang), { style: "unit", maximumFractionDigits: 1,
+  unit: bytes < 1048576 ? "kilobyte" : "megabyte" }).format(bytes < 1048576 ? Math.max(.1, bytes / 1024) : bytes / 1048576);
+function fileLinks(files) {
+  return files?.length ? node("div", { className: "files" }, ...files.map(file => node("a", { className: "file", href: file.download_url,
+    download: file.name, title: c("download_file", { name: file.name }) },
+    uploads?.inline_content_types.includes(file.content_type) && node("img", { src: file.download_url + "?inline=1", alt: "", loading: "lazy" }),
+    node("span", {}, file.name), node("small", {}, fileSize(file.size_bytes))))) : null;
+}
+const messageParts = (text, files) => [node("p", { className: "you" }, text), fileLinks(files)].filter(Boolean);
+// Quick checks before the upload. The server repeats them and also reads the content.
+function checkFiles(files) {
+  const { max_attachments_per_message: count, max_total_bytes: total } = uploads;
+  const refuse = (code, values) => c("error.attachment_" + code, values);
+  if (files.length > count) throw Error(refuse("count", { limit: count }));
+  for (const { name, size } of files) {
+    const extension = name.toLowerCase().match(/\.tar\.(?:gz|bz2|xz)$|\.[^.]*$/)?.[0] ?? "";
+    const limit = Math.max(0, ...Object.values(uploads.categories)
+      .filter(group => group.types.some(type => type.extensions.includes(extension))).map(group => group.max_bytes));
+    const problem = uploads.blocked_extensions.includes(extension) ? refuse("blocked") : !limit ? refuse("type")
+      : !size ? refuse("empty") : size > limit ? refuse("too_large", { limit: limit / 1048576 }) : "";
+    if (problem) throw Error(join(name, problem));
+  }
+  if (files.reduce((sum, file) => sum + file.size, 0) > total) throw Error(refuse("total", { limit: total / 1048576 }));
+}
+function setFiles(items) {
+  attachments = items;
+  $("files").hidden = !items.length;
+  $("files").replaceChildren(...items.map(item => {
+    const remove = node("button", { type: "button", ariaLabel: c("remove_file", { name: item.file.name }) }, "×");
+    remove.onclick = () => setFiles(attachments.filter(other => other !== item));
+    return node("span", { className: "file" }, node("span", {}, item.file.name), node("small", {}, fileSize(item.file.size)), remove);
+  }));
+  updateComposer();
+}
+const addFiles = files => run(null, async () => {
+  const next = [...attachments, ...[...files].map(file => ({ file }))];
+  checkFiles(next.map(item => item.file));
+  setFiles(next);
+});
+// Finished uploads are kept, so sending again uploads only what is missing.
+async function uploadFiles(items) {
+  for (const item of items) {
+    if (item.id) continue;
+    const body = new FormData();
+    body.append("file", item.file);
+    item.id = (await answered(await reach("/api/attachments", { method: "POST", body }))).attachment.id;
+  }
+  return items.length ? { attachment_ids: items.map(item => item.id) } : {};
+}
+async function loadUploads() {
+  const response = await fetch("/api/attachments/policy");
+  if (!response.ok) return;
+  uploads = (await response.json()).policy;
+  $("attach").hidden = !uploads;
+  $("attach").title = c("attach_files");
+}
+$("attach").onclick = () => $("fileInput").click();
+$("fileInput").onchange = event => {
+  const files = [...event.target.files];
+  event.target.value = "";
+  addFiles(files);
+};
+$("spec").addEventListener("paste", event => {
+  // Office apps add a picture of copied text, and people mean the text.
+  const { files, types } = event.clipboardData;
+  if (!uploads || !files.length || types.includes("text/plain")) return;
+  event.preventDefault();
+  addFiles(files);
+});
+const chatArea = document.querySelector("main");
+const dropping = shown => { $("dropHint").hidden = !shown; };
+chatArea.addEventListener("dragover", event => {
+  if (!uploads || !event.dataTransfer?.types.includes("Files")) return;
+  event.preventDefault();
+  dropping(true);
+});
+chatArea.addEventListener("dragleave", event => { if (!chatArea.contains(event.relatedTarget)) dropping(false); });
+chatArea.addEventListener("drop", event => {
+  dropping(false);
+  if (!uploads || !event.dataTransfer?.files.length) return;
+  event.preventDefault();
+  addFiles(event.dataTransfer.files);
+});
+
 // New work
 // The composer also answers a question, adds to a waiting task and sends a message while one runs.
 // The server queues that message or steers with it, as the user chose in Blasto Core.
@@ -209,7 +301,7 @@ function updateComposer() {
     box.style.height = "auto";
     box.style.height = box.scrollHeight + "px";
   }
-  const running = inspected?.task_id === selected && inspected?.status === "running", typed = !!box.value.trim();
+  const running = inspected?.task_id === selected && inspected?.status === "running", typed = !!box.value.trim() || attachments.length > 0;
   $("stop").hidden = !running || typed;
   $("send").hidden = running && !typed;
   $("send").ariaLabel = $("send").title = c("send");
@@ -228,15 +320,22 @@ async function steering(task) {
 // Shows a message and a short status before the server answers. The task sets sent once the message is accepted.
 // A message that was not accepted goes back into the composer, above anything typed since.
 async function sendMessage(text, task) {
-  const box = $("spec"), message = sending = { id: selected, sent: false };
-  $("sending").replaceChildren(node("p", { className: "you" }, text), node("p", { className: "good", role: "status" }, c("activity.working")));
+  const box = $("spec"), message = sending = { id: selected, sent: false }, files = attachments;
+  const progress = node("p", { className: "good", role: "status" }, c(files.length ? "uploading_files" : "activity.working"));
+  $("sending").replaceChildren(node("p", { className: "you" }, text || files.map(item => item.file.name).join(", ")), progress);
   box.value = "";
-  updateComposer();
+  setFiles([]);
   showSending();
   $("sending").scrollIntoView({ block: "end" });
-  try { await task(message); }
-  catch (error) {
-    if (!message.sent) box.value = [text, box.value].filter(part => part.trim()).join("\n\n");
+  try {
+    const uploaded = await uploadFiles(files);
+    progress.textContent = c("activity.working");
+    await task(message, uploaded);
+  } catch (error) {
+    if (!message.sent) {
+      box.value = [text, box.value].filter(part => part.trim()).join("\n\n");
+      setFiles([...files, ...attachments]);
+    }
     throw error;
   } finally {
     sending = undefined;
@@ -251,10 +350,10 @@ function showSending() {
 }
 async function reply(kind) {
   const id = selected, text = $("spec").value.trim();
-  if (!text || sending) return;
-  await sendMessage(text, async message => {
-    await (kind === "message" ? api("jobs/" + id + "/messages", { text })
-      : api("jobs/" + id + "/" + kind, kind === "answer" ? { answer: text } : { text }));
+  if (!text && !attachments.length || sending) return;
+  await sendMessage(text, async (message, files) => {
+    await (kind === "message" ? api("jobs/" + id + "/messages", { text, ...files })
+      : api("jobs/" + id + "/" + kind, { [kind === "answer" ? "answer" : "text"]: text, ...files }));
     message.sent = true;
     await refresh();
   });
@@ -264,7 +363,7 @@ $("spec").addEventListener("keydown", event => {
   // On touch keyboards Enter adds a line, as people expect there.
   if (event.key !== "Enter" || event.shiftKey || event.isComposing || matchMedia("(pointer: coarse)").matches) return;
   event.preventDefault();
-  if ($("spec").value.trim() && !$("send").disabled) $("submit").requestSubmit($("send"));
+  if (($("spec").value.trim() || attachments.length) && !$("send").disabled) $("submit").requestSubmit($("send"));
 });
 $("stop").onclick = event => {
   const id = selected;
@@ -275,15 +374,15 @@ $("stop").onclick = event => {
 };
 submit($("submit"), async () => {
   const spec = $("spec").value.trim();
-  if (!spec || sending) return;
+  if (!spec && !attachments.length || sending) return;
   const kind = replyTo();
   if (kind) return reply(kind);
   const repo = $("repo").value;
   const body = { spec, kind: "code", work_type: "auto", repo };
-  await sendMessage(spec, async message => {
+  await sendMessage(spec, async (message, files) => {
     let queued;
     try {
-      const { task_ids } = await api("tasks/submit", body);
+      const { task_ids } = await api("tasks/submit", { ...body, ...files });
       message.sent = true;
       queued = task_ids[0];
     } catch (error) {
@@ -437,7 +536,7 @@ async function inspect() {
   $("nextTurn").hidden = !job.chat_next;
   $("nextTurn").onclick = () => select(job.chat_next);
   $("prompt").replaceChildren(...(job.chat_messages ?? [job.prompt, ...(job.additions ?? []).map(item => item.text)]).filter(Boolean)
-    .map(text => node("p", { className: "you" }, text)));
+    .flatMap((text, index) => messageParts(text, job.chat_attachments?.[index])));
   $("state").hidden = !["waiting", "paused", "stopped", "blocked"].includes(job.status);
   const last = job.chat_history?.at(-1);
   $("state").textContent = job.status === "waiting" && last?.task_id === job.task_id && last.status === "interrupted" ? c("steering") : statusText(job);
@@ -464,7 +563,7 @@ function showHistory(job) {
   if (shownJob.history === text) return;
   shownJob.history = text;
   $("history").replaceChildren(...turns.map(turn => node("section", { className: "turn" },
-    ...turn.messages.map(message => node("p", { className: "you" }, message)),
+    ...turn.messages.flatMap((message, index) => messageParts(message, turn.attachments?.[index])),
     node("div", { className: "activity" }, ...activityParts(turn, false, Infinity), turn.question && node("div", { className: "message" }, markdown(turn.question))),
     node("div", { className: "output" }, ...resultParts(turn)),
     turn.status === "finished" ? null : node("p", { className: "ended" }, c(turn.status === "interrupted" ? "interrupted" : "status.stopped")),
@@ -477,6 +576,7 @@ function showQueue(job) {
   $("queued").replaceChildren(...items.map((item, index) => node("li", {},
     badge(c(item.failed ? "not_sent" : index ? "queued" : "next_up"), item.failed && "blocked"),
     node("span", { className: "text", title: item.text }, item.text),
+    fileLinks(item.attachments),
     ...(job.archived_at ? [] : [
       control(item, job.status === "running" ? "steer" : "send_now", async () => {
         await steering(() => api(path + item.id + "/steer", {}));
@@ -807,6 +907,7 @@ run(null, async () => {
   try { await loadProjects(); } catch (error) { if (!coreLost(error)) throw error; }
   open();
   loadGitHub().catch(() => {});
+  loadUploads().catch(() => {});
   let busy = false, failed = false, seconds = 0;
   async function update() {
     seconds++;

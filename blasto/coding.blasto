@@ -112,11 +112,11 @@ export function codingRoutes(): string {
         `PUT;projects/*;;${project};projects`,
         "GET;state;project include_archived;;",
         "POST;control;project;action;jobs",
-        `POST;tasks/submit;project;spec spec_url prompt tasks id serial ${taskFields()};jobs`,
+        `POST;tasks/submit;project;spec spec_url prompt tasks id serial attachment_ids ${taskFields()};jobs`,
         "GET;jobs/*;project;;",
         "POST;jobs/*/pause,resume,stop,delete;project;;jobs",
-        "POST;jobs/*/answer;project;answer;jobs",
-        "POST;jobs/*/append;project;text;jobs",
+        "POST;jobs/*/answer;project;answer attachment_ids;jobs",
+        "POST;jobs/*/append;project;text attachment_ids;jobs",
         "POST;review;project;action items value;jobs",
         "GET;connections;project;;",
         "GET;github/repos;project account_id;;",
@@ -224,7 +224,8 @@ export function codingStatus(code: string): u32 {
     if (code === "LICENSE_SUSPENDED") { return 402; }
     if (code === "not_found") { return 404; }
     if (code === "conflict" || code === "archived" || code === "queue_full") { return 409; }
-    if (code === "too_large") { return 413; }
+    if (["too_large", "attachment_too_large", "attachment_total"].includes(code)) { return 413; }
+    if (code.startsWith("attachment_")) { return 400; }
     if (code === "rate_limited") { return 429; }
     if (code === "unconfirmed" || code === "core_unavailable") { return 502; }
     if (code === "core_not_connected") { return 503; }
@@ -242,6 +243,7 @@ export function codingFailure(input: string): string {
     if (status === "403") { return "forbidden"; }
     if (status === "404") { return "not_found"; }
     if (status === "409") { return "conflict"; }
+    if (status === "413") { return "too_large"; }
     if (status === "429") { return "rate_limited"; }
     return yes(m, "/write") ? "unconfirmed" : "core_unavailable";
 }

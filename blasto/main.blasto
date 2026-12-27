@@ -21,6 +21,9 @@ import {
     pageRoute, forgetsScans,
 } from "./coding.blasto";
 import { assetRoute, assetCache } from "./delivery.blasto";
+import {
+    attachmentPolicy, attachmentLimits, attachmentRoute, attachmentCheck, attachmentTotal, attachmentAccess, attachmentDisposition,
+} from "./attachments.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
 import {
     accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
@@ -143,6 +146,14 @@ function main(op: string, input: string): void {
     if (op === "forgetsScans") console.log(`${forgetsScans(input)}`);
     if (op === "includeArchived") console.log(`${includeArchived(input)}`);
     if (op === "githubRepoCreate") console.log(githubRepoCreate(input));
+    // Attachments
+    if (op === "attachmentPolicy") console.log(attachmentPolicy());
+    if (op === "attachmentLimits") console.log(attachmentLimits());
+    if (op === "attachmentRoute") console.log(attachmentRoute(input));
+    if (op === "attachmentCheck") console.log(attachmentCheck(input));
+    if (op === "attachmentTotal") console.log(attachmentTotal(input));
+    if (op === "attachmentAccess") console.log(attachmentAccess(input));
+    if (op === "attachmentDisposition") console.log(attachmentDisposition(input));
     if (op === "chatPolicy") console.log(chatPolicy());
     if (op === "chatRoute") console.log(chatRoute(input));
     if (op === "chatMode") console.log(chatMode(input));
@@ -1075,3 +1086,40 @@ test(openingJob("[]") === -1);
 test(openingJob(`[{"hidden":true,"active":9}]`) === -1);
 test(openingJob(`[{"hidden":false,"active":0},{"hidden":false,"active":0}]`) === 1);
 test(openingJob(`[{"hidden":false,"active":1},{"hidden":false,"active":5},{"hidden":true,"active":9},{"hidden":false,"active":3}]`) === 1);
+
+// Attachments
+test(attachmentPolicy().includes(`"archive":{"max_bytes":26214400,"types":[{"content_type":"application/zip","extensions":[".zip"]`) === true);
+test(attachmentLimits().startsWith(`{"upload":37748736,"file":25,"prompt":60000,"files":30,"blocked_entries":[".exe"`) === true);
+test(attachmentRoute(sample("method=POST|path=")) === `{"action":"upload","id":""}`);
+test(attachmentRoute(sample("method=GET|path=policy")) === `{"action":"policy","id":""}`);
+test(attachmentRoute(sample("method=GET|path=a-1")) === `{"action":"download","id":"a-1"}`);
+test(attachmentRoute(sample("method=GET|path=a-1/other")) === `{"action":"","id":""}`);
+test(attachmentRoute(sample("method=DELETE|path=a-1")) === `{"action":"","id":""}`);
+test(attachmentRoute(sample("method=GET|path=../a")) === `{"action":"","id":""}`);
+test(attachmentCheck(sample("extension=.png|sent=image/png|size=9")) === `{"error":"","category":"image","content_type":"image/png","limit":10}`);
+test(attachmentCheck(sample("extension=.webm|sent=|size=9")).includes(`"content_type":"video/webm"`) === true);
+test(attachmentCheck(sample("extension=.webm|sent=audio/webm|size=9")).includes(`"content_type":"audio/webm"`) === true);
+test(attachmentCheck(sample("extension=.tar.gz|sent=|size=9")).includes(`"content_type":"application/gzip"`) === true);
+test(attachmentCheck(sample("extension=.exe|sent=|size=9")).includes("attachment_blocked") === true);
+test(attachmentCheck(sample("extension=.txt|sent=text/html|size=9")).includes("attachment_blocked") === true);
+test(attachmentCheck(sample("extension=|sent=|size=9")).includes("attachment_type") === true);
+test(attachmentCheck(sample("extension=.txt|sent=|size=0")).includes("attachment_empty") === true);
+test(attachmentCheck(sample("extension=.txt|sent=|size=0|nested=true")).includes(`"error":"","category":"text"`) === true);
+test(attachmentCheck(sample("extension=.txt|sent=|size=5242881")).includes(`"error":"attachment_too_large","category":"text","content_type":"text/plain","limit":5`) === true);
+test(attachmentCheck(sample("extension=.png|sent=audio/wav|size=9")).includes("attachment_mismatch") === true);
+test(attachmentCheck(sample("extension=.go|sent=text/x-go|size=9")).includes(`"error":""`) === true);
+test(attachmentCheck(sample("extension=.go|sent=image/png|size=9")).includes("attachment_mismatch") === true);
+test(attachmentTotal(sample("count=10|bytes=52428800")) === "");
+test(attachmentTotal(sample("count=11|bytes=0")) === "attachment_count");
+test(attachmentTotal(sample("count=1|bytes=52428801")) === "attachment_total");
+test(attachmentTotal("{}") === "attachment_missing");
+test(attachmentAccess(sample("own=true")) === "read");
+test(attachmentAccess(sample("own=false|posted=false|open=true")) === "not_found");
+test(attachmentAccess(sample("own=false|posted=true")) === "ask");
+test(attachmentAccess(sample("own=false|posted=true|open=true")) === "read");
+test(attachmentAccess(sample("own=false|posted=true|open=false")) === "not_found");
+test(attachmentDisposition(sample("inline=true|content_type=image/png")) === "inline");
+test(attachmentDisposition(sample("inline=true|content_type=text/plain")) === "attachment");
+test(codingStatus("attachment_blocked") === 400);
+test(codingStatus("attachment_total") === 413);
+test(codingFailure(`{"/status":"s3:413","/write":"t"}`) === "too_large");

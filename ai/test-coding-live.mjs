@@ -6,6 +6,7 @@ import { setImmediate as tick } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { activitySteps, patchFiles, taskFailure } from "../website/public/vibe/activity.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
+import { catalog } from "../blasto/facts.mjs";
 
 const source = readFileSync(new URL("../website/public/vibe/coding.js", import.meta.url), "utf8");
 
@@ -43,7 +44,7 @@ class Source {
 const settle = async () => { for (let turn = 0; turn < 40; turn++) await tick(); };
 const project = { projects: [{ id: "default", name: "Default", repos: [] }], providers: {} };
 
-async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash = "" } = {}) {
+async function page({ lang = "en", uploads = false, bootstrap = false, streams = true, jobs, hash = "" } = {}) {
   jobs ??= ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "running", prompt: "Prompt " + id }));
   const items = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [];
   Source.all = [];
@@ -65,8 +66,9 @@ async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash
     enhanceRepoInput: () => ({ setRepos() {} }), activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
     sharedRead: async path => { shared.push(path); return { ok: true, status: 200, data: { user: { email: "ada.lovelace@example.org" } } }; },
-    fetch: async () => respond(200, {}),
+    FormData, fetch: async url => respond(200, uploads && url === "/api/attachments/policy" ? { ok: true, policy: catalog("attachmentPolicy") } : {}),
     guardedFetch: async (url, { method, body }) => {
+      if (url === "/api/attachments") return replies.upload(body.get("file"));
       const path = url.pathname.slice("/api/coding/".length);
       calls.push(method + " " + path);
       if (replies[path]) return replies[path](body && JSON.parse(body));
@@ -415,5 +417,46 @@ for (const lang of ["en", "es"]) {
     assert.equal(count("POST jobs/a/stop"), 1);
     const question = [t("coding.confirm_interrupt", lang, { id: "Job a" }), t("coding.stop_task", lang)];
     assert.deepEqual(asked, [question, question]);
+  });
+}
+
+for (const lang of ["en", "es"]) {
+  test("files wait in the composer, upload once and go out with the message (" + lang + ")", async () => {
+    const { $, replies, respond, press, count } = await page({ lang, uploads: true });
+    const pick = async (...files) => { $("fileInput").onchange({ target: { files, value: "x" } }); await settle(); };
+    const chips = () => $("files").children.map(item => item.children[0].textContent);
+    assert.equal($("attach").hidden, false);
+    await pick(new File(["a"], "a.txt"), new File(["b"], "b.txt"));
+    await pick(new File(["x"], "run.exe"));
+    assert.equal($("error").textContent, "run.exe · " + t("coding.error.attachment_blocked", lang));
+    await pick(...Array.from({ length: 9 }, () => new File(["x"], "x.txt")));
+    assert.equal($("error").textContent, t("coding.error.attachment_count", lang, { limit: 10 }));
+    assert.deepEqual(chips(), ["a.txt", "b.txt"]);
+    assert.equal($("send").hidden, false);
+
+    // The second file is refused, so everything returns to the composer.
+    const uploaded = [], bodies = [];
+    replies.upload = file => {
+      uploaded.push(file.name);
+      return uploaded.length === 2 ? respond(413, { ok: false, code: "attachment_too_large", values: { limit: 5 }, error: "other language" })
+        : respond(201, { ok: true, attachment: { id: "id-" + file.name } });
+    };
+    replies["jobs/a/messages"] = body => { bodies.push(body); return respond(200, { ok: true, result: "queued" }); };
+    await press("");
+    assert.deepEqual($("sending").children.map(item => item.textContent), ["a.txt, b.txt", t("coding.uploading_files", lang)]);
+    assert.deepEqual(chips(), []);
+    await settle();
+    assert.equal($("error").textContent, t("coding.error.attachment_too_large", lang, { limit: 5 }));
+    assert.deepEqual(chips(), ["a.txt", "b.txt"]);
+    assert.equal(count("POST jobs/a/messages"), 0);
+
+    await press("Read these");
+    await settle();
+    assert.deepEqual(uploaded, ["a.txt", "b.txt", "b.txt"]);
+    assert.deepEqual(bodies, [{ text: "Read these", attachment_ids: ["id-a.txt", "id-b.txt"] }]);
+    assert.deepEqual([chips(), $("spec").value], [[], ""]);
+    await pick(new File(["c"], "c.txt"));
+    $("files").children[0].children[2].onclick();
+    assert.deepEqual(chips(), []);
   });
 }

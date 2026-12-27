@@ -21,6 +21,9 @@ const insertPart = "INSERT INTO vibe_document_parts (name, version, part, data) 
 const deleteOldParts = "DELETE FROM vibe_document_parts WHERE name = ? AND version <> " +
   "(SELECT version FROM vibe_documents WHERE name = ?)";
 
+const insertFilePart = "INSERT INTO vibe_document_parts (name, version, part, data) VALUES (?, ?, ?, ?)";
+const selectFileParts = "SELECT data FROM vibe_document_parts WHERE name = ? AND version = ? AND part >= ? AND part < ? ORDER BY part";
+
 // Drivers run a list of [sql, ...params] in one transaction.
 function d1(db) {
   return { insertIgnore: "INSERT OR IGNORE", async run(statements) {
@@ -163,6 +166,32 @@ async function openDocument(driver, provider, name, initial) {
   return document;
 }
 
+// Files are saved once and never change, so each is a row set of its own. A small batch keeps every request to
+// the database far below its size limits.
+const fileVersion = "file";
+function blobStore(driver) {
+  return {
+    async put(id, bytes) {
+      const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const size = partSize / 4 * 3, statements = [];
+      for (let part = 0; part * size < data.length; part++) {
+        statements.push([insertFilePart, "file/" + id, fileVersion, part, () => data.toString("base64", part * size, (part + 1) * size)]);
+      }
+      for (let at = 0; at < statements.length; at += 4) {
+        await driver.run(statements.slice(at, at + 4).map(statement => statement.map(value => typeof value === "function" ? value() : value)));
+      }
+    },
+    async get(id) {
+      const parts = [];
+      for (let part = 0; ; part += 4) {
+        const [{ rows }] = await driver.run([[selectFileParts, "file/" + id, fileVersion, part, part + 4]]);
+        parts.push(...rows.map(row => Buffer.from(row.data, "base64")));
+        if (rows.length < 4) return Buffer.concat(parts);
+      }
+    },
+  };
+}
+
 // Resolves to null for built-in storage. Tables are created on first use.
 export async function openDatabase(env = process.env) {
   const provider = selectProvider(env);
@@ -173,6 +202,7 @@ export async function openDatabase(env = process.env) {
     provider,
     // initial imports existing local state, only while the document has never been saved.
     document: (name, initial) => openDocument(driver, provider, name, initial),
+    blobs: blobStore(driver),
     read: async name => (await readDocument(driver, name)).text,
   };
 }
