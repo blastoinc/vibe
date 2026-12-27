@@ -510,7 +510,7 @@
   "help.apps.title": "Blasto Vibe Mobile y Desktop",
   "help.apps.category": "Aplicaciones",
   "help.apps.summary": "Acceda al mismo servicio desde el teléfono o el ordenador.",
-  "help.apps.body": "En Blasto Vibe Mobile, use la dirección del servidor que le facilite el administrador e inicie sesión con su cuenta del espacio de trabajo. Compruebe el paso de vinculación móvil en la configuración. El teléfono necesita una dirección accesible porque localhost apunta al propio teléfono.\n\nEn Blasto Vibe Desktop, revise el servidor y la cuenta antes de abrir un proyecto. En Ayuda y Docs puede leer las guías de esta versión. El historial de ayuda se guarda en la sesión actual de este dispositivo.",
+  "help.apps.body": "En Blasto Vibe Mobile, use la dirección del servidor que le facilite el administrador e inicie sesión con su cuenta del espacio de trabajo. Compruebe el paso de vinculación móvil en la configuración. El teléfono necesita una dirección accesible porque localhost apunta al propio teléfono.\n\nDescargue Blasto Vibe Desktop desde https://blasto.dev/download/. En la aplicación, revise el servidor y la cuenta antes de abrir un proyecto. En Ayuda y Docs puede leer las guías de esta versión. El historial de ayuda se guarda en la sesión actual de este dispositivo.",
   "help.apps.keywords": "móvil, escritorio, teléfono, vinculación, aplicaciones, electron",
   "help.support.title": "Solución de problemas y soporte",
   "help.support.category": "Soporte",
