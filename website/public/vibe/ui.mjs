@@ -118,6 +118,14 @@ export function action(button, task, options = {}) {
   return running.finally(() => clearTimeout(early));
 }
 
+// Assistant text. The shared renderer escapes everything it does not write itself, so its result is safe as HTML.
+export function markdown(text) {
+  const box = document.createElement("div");
+  // ui.css shows the line breaks of a reply, so a written break must not count twice.
+  box.innerHTML = ui.renderMarkdown(text).replaceAll("<br>\n", "<br>");
+  return box.firstElementChild;
+}
+
 // A new edit made during an in-flight save is still dirty after the response.
 export function trackForm(form) {
   form.addEventListener("input", () => ui.setFormDirty(form, "dirty"));

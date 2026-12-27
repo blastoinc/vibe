@@ -1,10 +1,9 @@
-import { action, starterChoices } from "./ui.mjs";
+import { action, markdown, starterChoices } from "./ui.mjs";
 import { localizePage, showSuspension, translatedValue } from "./i18n.mjs";
 import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
 import { activitySteps, patchFiles, taskFailure } from "./activity.mjs";
-import { markdown } from "./markdown.mjs";
 import { enhanceRepoInput, mountRepoPickers } from "./repo-picker.mjs";
 import { sharedRead } from "./shared-fetch.mjs";
 

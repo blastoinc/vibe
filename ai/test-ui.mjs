@@ -208,7 +208,7 @@ test("Blasto UI caches a choice on Blasto hosts, with a host-only cookie elsewhe
     const cache = new Map();
     runInNewContext(read("blasto-ui.js"), { window, document, CustomEvent,
       localStorage: { setItem: (key, value) => cache.set(key, value) }, location: { hostname, protocol: "https:" } });
-    assert.equal(window.BlastoUI.version, "2.2.0");
+    assert.equal(window.BlastoUI.version, "2.4.0");
     assert.equal(window.BlastoUI.setPreference("system"), "dark");
     assert.equal(window.BlastoUI.setPreference("light"), "light");
     assert.equal(root["data-theme"], "light");
@@ -838,14 +838,18 @@ test("sessions sort by recently active", () => {
 
 test("every place that shows assistant text formats it, and typed text stays as typed", () => {
   const js = read("coding.js"), help = read("help.mjs"), css = read("help.css");
-  assert.match(js, /import \{ markdown \} from "\.\/markdown\.mjs";/);
+  for (const source of [js, help]) assert.match(source, /import \{ [^}]*\bmarkdown\b[^}]*\} from "\.\/ui\.mjs";/);
   for (const call of ["markdown(text)", "markdown(turn.question)", "markdown(job.report)", "markdown([question.question, question.context]"])
     assert.ok(js.includes(call), call);
   assert.match(js, /node\("p", \{ className: "you" \}, message\)/);
   assert.match(help, /message\.role === "assistant" \? markdown\(message\.content\) : element\("p", message\.content\)/);
-  assert.match(css, /\.blasto-md \.scroll \{[^}]*overflow-x: auto/);
+  assert.match(read("ui.css"), /\.blasto-md :is\(p, li\) \{ white-space: pre-line \}/);
+  assert.doesNotMatch(css, /\n\.blasto-md/);
   for (const page of ["index.html", "settings.html", "setup.html", "coding.html"]) assert.match(read(page), /help\.css/, page);
-  assert.doesNotMatch(read("markdown.mjs"), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+  // On these pages only the shared renderer's result is ever read as HTML.
+  const writes = /.*(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write).*/g;
+  for (const file of ["coding.js", "help.mjs", "ui.mjs"])
+    for (const [line] of read(file).matchAll(writes)) assert.match(line, /^  box\.innerHTML = ui\.renderMarkdown\(text\)/, file);
 });
 
 test("Idea Generator and Planning Worksheet stay reachable from Coding", () => {

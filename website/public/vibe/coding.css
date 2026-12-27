@@ -179,7 +179,7 @@ pre {
   background: var(--blasto-bg-sunken); font: 12.5px/1.55 var(--blasto-font-mono); white-space: pre-wrap;
 }
 pre:empty { display: none }
-.blasto-md pre { max-height: none; white-space: pre }
+.blasto-md pre { max-height: none }
 pre.minus { background: var(--blasto-danger-bg); color: var(--blasto-danger-text) }
 
 /* Changes */
