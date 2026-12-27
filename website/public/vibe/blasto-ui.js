@@ -1,4 +1,4 @@
-/*! Blasto UI 2.3.0: shared browser helpers. Vendored from blastoinc/branding/ui; do not edit copies.
+/*! Blasto UI 2.4.0: shared browser helpers. Vendored from blastoinc/branding/ui; do not edit copies.
     Classic script, no dependencies. Exposes window.BlastoUI. Pair with blasto-ui.css.
     Node can load it too (module.exports, or globalThis.BlastoUI from an ES module) for tests and server rendering. */
 (function (window, document) {
@@ -952,6 +952,16 @@
     return src[i] === ")" ? { url: url, title: title, end: i + 1 } : null;
   }
 
+  /** Punctuation after a typed address belongs to the sentence, except a ")" that the address itself opened. */
+  function trimAddress(url) {
+    var end = url.length, extra = url.split(")").length - url.split("(").length;
+    for (; end; end--) {
+      var ch = url[end - 1];
+      if (ch === ")" ? extra-- <= 0 : "?!.,:;*_~'\"".indexOf(ch) < 0) break;
+    }
+    return url.slice(0, end);
+  }
+
   function linkHtml(target, label) {
     if (!safeLinkUrl(target.url)) return label;
     return '<a href="' + escapeHtml(target.url) + '"' + (target.title ? ' title="' + escapeHtml(target.title) + '"' : "") +
@@ -1065,6 +1075,19 @@
           i = target.end;
         } else {
           text += "]";
+          i++;
+        }
+      } else if (/[<h]/i.test(ch) && !brackets.length && !/(?:[\p{L}\p{N}_]|\]\(<?)$/u.test(src.slice(Math.max(0, i - 3), i))) {
+        // A typed web address, bare or in <>. Inside [ ] it may be the label of a link, and links do not nest.
+        // After "](" it is the target of a link that is still arriving.
+        var typed = ch === "<" ? /<(https?:\/\/[^\s<>]+)>/iy : /https?:\/\/[^\s<>[\]`|\\"]+/iy;
+        typed.lastIndex = i;
+        var found = typed.exec(src), address = found ? found[1] || trimAddress(found[0]) : "";
+        if (safeLinkUrl(address)) {
+          push(linkHtml({ url: address }, ""));
+          i += found[1] ? found[0].length : address.length;
+        } else {
+          text += ch;
           i++;
         }
       } else {
@@ -1391,7 +1414,7 @@
   }
 
   window.BlastoUI = {
-    version: "2.3.0",
+    version: "2.4.0",
     runAction: runAction,
     toast: toast,
     setFormDirty: setFormDirty,
