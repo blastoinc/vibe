@@ -856,3 +856,15 @@ test("Vibe pages, styles and copy contain no long dashes", () => {
   for (const file of [...readdirSync(web).filter(file => /\.(html|css|m?js)$/.test(file) && !/^(blasto-ui|theme-head)\./.test(file)), "locales/en.json", "locales/es.json"])
     assert.doesNotMatch(read(file), /\u2014|&mdash;|\\u2014/i, file);
 });
+
+
+test("safety refusals name Blasto Core's checks, not a standalone product", () => {
+  for (const lang of ["en", "es"]) {
+    for (const key of ["trust.safety_blocked", "trust.safety_unavailable", "coding.details_blocked"]) {
+      const value = t(key, lang);
+      assert.match(value, /Blasto Core/);
+      assert.match(value, /safety checks|comprobaciones de seguridad/);
+      assert.doesNotMatch(value, /Blasto Core Safety/);
+    }
+  }
+});
