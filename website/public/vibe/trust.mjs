@@ -96,7 +96,7 @@ export async function guardedFetch(url, options, retried = false) {
   if (response.ok) return response;
   const data = await response.clone().json().catch(() => ({}));
   const code = data.code || data.error?.code;
-  // Other refusals, such as those of Core Safety, are not trust decisions. The caller shows their text.
+  // Other refusals are not trust decisions. The caller shows their text.
   if (!trustCodes.includes(code) || !(data.api_version === "v1" || data.trust)) return response;
   refresh?.();
   if (!retried && code === "approval_required" && data.approval?.status === "pending" &&

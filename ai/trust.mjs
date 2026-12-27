@@ -42,26 +42,16 @@ export function checkWrite(headers, env) {
   }
 }
 
-export const safetyOutage = ({ status }, data) =>
-  holds("safetyOutage", { status, code: data?.code, error: data?.error });
-
-// The provider and model Core recorded for one job or schedule run.
-export const jobRoute = ({ resolved, result_provider, result_model, provider, model } = {}) =>
-  verdict("coreRoute", { resolved: { provider: resolved?.provider, model: resolved?.model }, result_provider, result_model, provider, model });
-
 export const coreUrl = env => env.CORE_URL || env.VIBE_CORE_URL;
 
 export async function coreRequest({ env = process.env, send = fetch }, path,
-  { token, body, origin = surface, method = body ? "POST" : "GET", userId, route, timeout = 10000 } = {}) {
+  { token, body, origin = surface, method = body ? "POST" : "GET", userId, timeout = 10000 } = {}) {
   try {
     const url = new URL(coreUrl(env).replace(/\/+$/, "") + path);
     if (!holds("serviceUrl", { protocol: url.protocol, hostname: url.hostname, local: true,
       credentials: !!(url.username || url.password) })) throw new TrustError();
     const headers = { "X-Blasto-Surface": origin };
     if (userId) headers["X-Blasto-User-Id"] = userId;
-    // Core Safety reads the model of a job from these. coreRoute in blasto/coding.blasto decides what they say.
-    if (route?.provider) headers["X-Blasto-Provider"] = route.provider;
-    if (route?.model) headers["X-Blasto-Model"] = route.model;
     if (token) headers.Authorization = "Bearer " + token;
     if (body) headers["Content-Type"] = "application/json";
     const response = await send(url, { method, headers, body: JSON.stringify(body),

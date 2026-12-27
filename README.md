@@ -472,8 +472,6 @@ The queue and the default are in the `coding` document and the earlier turns in
 
 ## Trust & Guardrails
 
-Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.
-
 Use the same private `VIBE_DB`, `CORE_URL` and `VIBE_CORE_USER_TOKENS`
 configuration described above on the account, workspace, bridge and source
 control servers. Use a verified account. Prefer a personal Blasto Core bearer

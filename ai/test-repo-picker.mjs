@@ -72,8 +72,8 @@ test("only a missing connection says that GitHub is not connected", async t => {
     for (const [status, body, key] of [
       [403, {}, "unavailable"], [403, { error: "Forbidden", code: "forbidden" }, "unavailable"], [404, { code: "github_not_connected" }, "unavailable"],
       [403, { ok: false, api_version: "v1", code: "forbidden" }, "unavailable"],
-      [500, {}, "loadFailed"], [503, { code: "safety_unavailable" }, "loadFailed"], [502, { code: "core_unavailable" }, "loadFailed"],
-      [403, { code: "safety_blocked" }, "loadFailed"], [403, { code: "core_token_missing" }, "loadFailed"], [400, { code: "invalid_request" }, "loadFailed"],
+      [500, {}, "loadFailed"], [502, { code: "core_unavailable" }, "loadFailed"],
+      [403, { code: "core_token_missing" }, "loadFailed"], [400, { code: "invalid_request" }, "loadFailed"],
     ]) {
       const { field, manual, status: note } = await picker();
       await waiting.shift().reply(status, body);

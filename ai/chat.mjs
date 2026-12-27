@@ -2,7 +2,6 @@
 // Blasto Core starts every turn from its prompt and clears the earlier activity, so the output of an
 // interrupted turn is saved here before Core may start again. Nothing in this module removes a turn.
 import { digest } from "./accounts.mjs";
-import { jobRoute } from "./trust.mjs";
 import { allows, ask, catalog, verdict } from "../blasto/facts.mjs";
 
 const { attempts, every, request: maxRequest, result: maxResult, race, keep } = catalog("chatPolicy");
@@ -37,7 +36,7 @@ export function forgetTurns(rows, scope, id) {
   return true;
 }
 
-export function createChat({ account, saveAccount, details, saveDetails, fits, archived, call, prepare, knownRoute, saveJob, refresh, fail, time, report }) {
+export function createChat({ account, saveAccount, details, saveDetails, fits, archived, call, prepare, saveJob, refresh, fail, time, report }) {
   const queueOf = (email, scope, id) => account(email).queue?.[keyOf(scope, id)] ?? [];
 
   const setQueue = (email, scope, id, change) => saveAccount(email, previous => {
@@ -61,10 +60,9 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
   }
 
   const query = scope => "?project=" + encodeURIComponent(scope);
-  // Every job request names the provider and model of its job, so Core Safety knows what runs it.
-  const read = async (context, id) => call(context.token, "jobs/" + id + query(context.scope), { route: await knownRoute(context, id) });
-  const post = ({ token, scope, surface, approval_id }, path, route, body = {}) => call(token, path + query(scope),
-    { method: "POST", body: { ...body, ...(approval_id && { approval_id }) }, surface, route });
+  const read = ({ token, scope }, id) => call(token, "jobs/" + id + query(scope));
+  const post = ({ token, scope, surface, approval_id }, path, body = {}) => call(token, path + query(scope),
+    { method: "POST", body: { ...body, ...(approval_id && { approval_id }) }, surface });
 
   // Saves what a job showed so far. The same output is saved once, also when a steer is tried again.
   function saveTurn(email, scope, job, status, next) {
@@ -98,8 +96,8 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
       result: String(job.report ?? "").slice(0, maxResult), branch: job.branch, pull: job.pr || job.pr_url });
     const task = { ...Object.fromEntries(kept.filter(name => job[name] !== undefined && job[name] !== null).map(name => [name, job[name]])),
       id: item.id, prompt: item.text + "\n\n" + background };
-    const route = await prepare(context, task);
-    try { await post(context, "tasks/submit", route, task); }
+    await prepare(context, task);
+    try { await post(context, "tasks/submit", task); }
     catch (error) {
       if (error.code !== "conflict") throw error;
       await read(context, item.id);
@@ -141,16 +139,15 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
       try {
         if (action === "interrupt") {
           ended = "interrupted";
-          await post(context, "jobs/" + id + "/stop", jobRoute(job));
+          await post(context, "jobs/" + id + "/stop");
           // Read after the stop, so output that arrived in between is saved too.
           job = await read(context, id);
         }
         if (action !== "append") {
           await saveTurn(email, scope, job, ended);
-          await post(context, "jobs/" + id + "/resume", jobRoute(job));
+          await post(context, "jobs/" + id + "/resume");
         }
-        const route = jobRoute(job);
-        await post(context, "jobs/" + id + "/append", route, { text: item.text, ...route });
+        await post(context, "jobs/" + id + "/append", { text: item.text });
         return { result: "steered", task_id: id };
       } catch (error) {
         // The turn ended, or a worker took the job again before the message was added.

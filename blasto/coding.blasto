@@ -234,11 +234,9 @@ export function codingStatus(code: string): u32 {
 }
 
 /// The code for a refusal from Core. A Core 401 is about the server's token, not the Vibe session.
-/// Core Safety names its block in the code. Older gateways name it in the error text only.
 export function codingFailure(input: string): string {
     const m = parsed(input);
     const status = text(m, "/status");
-    if (status === "403" && (is(m, "/code", "safety_blocked") || text(m, "/error").includes("safety_blocked"))) { return "safety_blocked"; }
     if (status === "401") { return "core_token_rejected"; }
     if (status === "400") { return "invalid_request"; }
     if (status === "403") { return "forbidden"; }
@@ -248,12 +246,8 @@ export function codingFailure(input: string): string {
     return yes(m, "/write") ? "unconfirmed" : "core_unavailable";
 }
 
-/// What the detail copy does after a failed job read. A missing or blocked job is settled until it changes in Core.
-export function detailFailure(input: string): string {
-    const m = parsed(input);
-    if (is(m, "/code", "safety_blocked")) { return "blocked"; }
-    return is(m, "/status", "404") ? "missing" : "retry";
-}
+/// What the detail copy does after a failed job read. A missing job is settled until it changes in Core.
+export function detailFailure(status: string): string { return status === "404" ? "missing" : "retry"; }
 
 /// Fields that can change without any work on the job. Only job details carry attachments, a routing change
 /// only picks another model and a heartbeat only moves the lease.
@@ -287,7 +281,7 @@ export function named(value: string): string {
     return blank.includes(name.toLowerCase()) ? "" : name;
 }
 
-/// Claude's short model names. Core Safety only recognizes the full ones.
+/// Claude's short model names.
 export function claudeAlias(model: string): boolean {
     const aliases: string[] = ["haiku", "sonnet", "opus"];
     return aliases.includes(model);
@@ -342,41 +336,6 @@ export function jobPick(input: string): string {
         if (is(m, row + "/type", "claude")) { model = fullModel(model, text(m, row + "/models")); }
     }
     return `{"ok":true,"provider":${quoted(provider)},"model":${quoted(model)}}`;
-}
-
-/// The pick every task of a request shares, or nothing. Core Safety reads only the top of a batch,
-/// so a mixed batch names no model there and is screened in full.
-export function sharedPick(input: string): string {
-    const m = parsed(input);
-    const provider = text(m, "/picks/0/provider");
-    const model = text(m, "/picks/0/model");
-    for (let i: i64 = 1; i < units(m, "/picks"); i++) {
-        const row = item("/picks", i);
-        if (!is(m, row + "/provider", provider) || !is(m, row + "/model", model)) { return `{"provider":"","model":""}`; }
-    }
-    return `{"provider":${quoted(provider)},"model":${quoted(model)}}`;
-}
-
-/// One provider and model as header values, or nothing when either cannot be one.
-export function routeNames(provider: string, model: string): string {
-    const full = (provider === "claude" || provider === "anthropic") && claudeAlias(model) ? "claude-" + model : model;
-    for (const name of [provider, full]) {
-        if (name !== "" && (name.chars() > 200 || !madeOf(name, alnum() + "_.-:/@[]"))) { return "{}"; }
-    }
-    if (provider === "") { return full === "" ? "{}" : `{"model":${quoted(full)}}`; }
-    return full === "" ? `{"provider":${quoted(provider)}}` : `{"provider":${quoted(provider)},"model":${quoted(full)}}`;
-}
-
-/// The provider and model a Core job request names: what Core resolved, then what ran, then what was asked for.
-/// Never auto. A job without any of them names nothing, so Core Safety screens it in full.
-export function coreRoute(input: string): string {
-    const m = parsed(input);
-    for (const from of ["/resolved/", "/result_", "/"]) {
-        const provider = named(text(m, from + "provider"));
-        const model = named(text(m, from + "model"));
-        if (provider !== "" || model !== "") { return routeNames(provider, model); }
-    }
-    return "{}";
 }
 
 /// A live job stream reads Core every second while the job is open. It confirms the session as often as Core sign-in does
