@@ -34,8 +34,10 @@
 <main>
   <form id="start">
     <h1><label for="idea" data-copy="start.question"></label></h1>
+    <p id="pointsTitle" class="hint" data-copy="start.points"></p>
+    <div id="points" role="group" aria-labelledby="pointsTitle"></div>
     <textarea id="idea" rows="4" required maxlength="20000" data-placeholder="start.example" aria-describedby="hint"></textarea>
-    <p id="hint" class="hint" data-copy="start.hint"></p>
+    <p id="hint" class="hint"><span data-copy="start.hint"></span> <a href="/vibe/idea-generator.html" data-copy="start.unsure"></a></p>
     <h2 data-copy="start.where"></h2>
     <div id="services" aria-live="polite"></div>
     <p id="oneAccount" class="hint" hidden data-copy="start.one_account"></p>

@@ -100,7 +100,6 @@ window.ideaPreview = (() => {
     "idea.noCandidates": "No memories found. Try another file or paste text.",
     "idea.title": "Idea Generator · Blasto Vibe",
     "idea.nav": "Idea Generator & Planning Worksheet",
-    "coding.title": "Coding",
     "idea.context": "Memory",
     "idea.offline": "Offline preview · Changes last until you reload.",
     "idea.workspace": "Workspace",
@@ -131,6 +130,7 @@ window.ideaPreview = (() => {
     "idea.refine": "Refine idea",
     "idea.planIdea": "Plan this idea",
     "idea.create": "Create Blasto Vibe Project",
+    "idea.make": "Make this with Vibe",
     "idea.progress": "{count} of {total} topics covered",
     "idea.ready": "Ready to explore your ideas?",
     "idea.using": "Using saved context",
@@ -239,7 +239,8 @@ window.ideaPreview = (() => {
     "idea.choice.later": "Decide later or keep the current stack",
     "idea.question.purpose": "What should the project do?",
     "idea.question.rules": "Which rules must always hold? Enter one per line.",
-    "idea.question.routes": "Routes (GET /orders), screens or capabilities, one per line"
+    "idea.question.routes": "Routes (GET /orders), screens or capabilities, one per line",
+    "coding.title": "Coding"
   },
   "es": {
     "idea.private": "Lo que Blasto recuerda sobre usted.",
@@ -340,7 +341,6 @@ window.ideaPreview = (() => {
     "idea.noCandidates": "No se encontraron recuerdos. Pruebe con otro archivo o pegue texto.",
     "idea.title": "Generador de ideas · Blasto Vibe",
     "idea.nav": "Generador de ideas y hoja de planificación",
-    "coding.title": "Programación",
     "idea.context": "Memoria",
     "idea.offline": "Vista previa sin conexión · Los cambios se perderán al recargar la página.",
     "idea.workspace": "Espacio de trabajo",
@@ -371,6 +371,7 @@ window.ideaPreview = (() => {
     "idea.refine": "Perfeccionar la idea",
     "idea.planIdea": "Planificar esta idea",
     "idea.create": "Crear proyecto de Blasto Vibe",
+    "idea.make": "Crear esto con Vibe",
     "idea.progress": "{count} de {total} temas tratados",
     "idea.ready": "¿Desea explorar sus ideas?",
     "idea.using": "Con el contexto guardado",
@@ -479,7 +480,8 @@ window.ideaPreview = (() => {
     "idea.choice.later": "Decidir después o conservar las tecnologías actuales",
     "idea.question.purpose": "¿Qué debe hacer el proyecto?",
     "idea.question.rules": "¿Qué reglas se deben cumplir siempre? Escriba una por línea.",
-    "idea.question.routes": "Rutas (GET /pedidos), pantallas o funciones, una por línea"
+    "idea.question.routes": "Rutas (GET /pedidos), pantallas o funciones, una por línea",
+    "coding.title": "Programación"
   }
 };
   const params = new URLSearchParams(location.search);

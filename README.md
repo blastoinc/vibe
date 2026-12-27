@@ -256,6 +256,10 @@ The code needs Blasto Core with `POST /api/connections/device/github` and a
 GitHub app registered there. Without them the page says who can set it up, and
 a repository connected in Core works as before.
 
+Ready-made starting points fill in the description. Parts in brackets are for the
+person to complete. **Make this with Vibe** in the Idea Generator opens the same
+page with the chosen idea.
+
 Under **Appearance** in Settings, choose **System**, **Light** or **Dark**. System follows
 the device. The site reads the shared `blasto_theme_preference` cookie and
 `blasto.theme_preference` in local storage before drawing the page. Verified

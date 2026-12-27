@@ -24,6 +24,7 @@ class Item {
   close() { this.open = false; this.heard.close?.(); }
   remove() { this.removed = true; }
   focus() {}
+  setSelectionRange(start, end) { this.selected = this.value.slice(start, end); }
 }
 const settle = async () => { for (let turn = 0; turn < 40; turn++) await tick(); };
 
@@ -104,7 +105,7 @@ test("the code only ever goes to GitHub's own page", () => {
 });
 
 // The start page itself. answers gives the reply of each request by its path.
-async function startPage({ answers = {}, account = null, stored = {}, connects = [] } = {}) {
+async function startPage({ answers = {}, account = null, stored = {}, connects = [], agrees = false } = {}) {
   const items = {}, calls = [], assigned = [], saved = { ...stored }, kept = {};
   const $ = id => items[id] ??= new Item();
   $("private").checked = true;
@@ -116,7 +117,7 @@ async function startPage({ answers = {}, account = null, stored = {}, connects =
     sessionStorage: storage(saved), localStorage: storage(kept), fetch: async () => Response.json({}),
     localizePage: () => ({ copy, lang: "en" }), showSuspension: () => false, translatedValue: (key, lang, fallback) => { try { return t(key, lang); } catch { return fallback; } },
     mountTrust() {}, node: (tag, props, ...children) => { const item = Object.assign(new Item(tag), props); item.append(...children); return item; },
-    connectGithub: async () => connects.shift(),
+    connectGithub: async () => connects.shift(), confirm: () => agrees,
     guardedFetch: async (url, { method, body }) => {
       const path = url.pathname.slice("/api/coding/".length), sent = body && JSON.parse(body);
       calls.push([method, path, url.searchParams.get("project"), sent]);
@@ -204,4 +205,34 @@ test("the start page asks for no technical word outside its options", () => {
     assert.doesNotMatch(words, /repositor|branch|\brama\b|token|clon|commit|pull request|secret/i, lang);
   }
   assert.match(read("coding.html"), /id="newProject" href="\/vibe\/start\.html"/);
+});
+
+test("a starting point fills in the description, and its open parts are asked for", async () => {
+  const page = await startPage({ account: { id: "g1", account_label: "casey" } });
+  const { $, calls, saved } = page;
+  const press = id => $("points").children.find(item => item.textContent === t("start.point." + id, "en")).onclick();
+  assert.equal($("points").children.length, 8);
+  press("booking");
+  assert.equal($("idea").value, t("start.point.booking.text", "en"));
+  assert.equal($("idea").selected, "[kind of business]", "typing replaces the first open part");
+  assert.equal(saved["vibe.start.idea"], $("idea").value);
+  await page.send($("idea").value);
+  assert.equal(made(calls).length, 0);
+  assert.equal($("error").textContent, t("start.points_blank", "en", { part: "[kind of business]" }));
+  press("quiz");
+  assert.equal($("idea").value, t("start.point.quiz.text", "en"), "an unchanged starting point gives way without a question");
+  $("idea").value = "My own words";
+  press("shop");
+  assert.equal($("idea").value, "My own words", "own words stay after a no");
+  await page.send("A list with [x] marks");
+  assert.equal(made(calls)[0][3].idea, "A list with [x] marks", "brackets that people type themselves are fine");
+});
+
+test("every starting point has a short name and text with something to fill in, in both languages", () => {
+  const ids = [...read("start.js").match(/const points = \[([^\]]+)\]/)[1].matchAll(/"(\w+)"/g)].map(match => match[1]);
+  for (const lang of ["en", "es"]) for (const id of ids) {
+    assert.ok(t("start.point." + id, lang).length <= 26, id);
+    assert.match(t("start.point." + id + ".text", lang), /\[[^\]]+\]/, id);
+    assert.doesNotMatch(t("start.point." + id + ".text", lang), /repositor|database|base de datos|server|servidor|API/i, id);
+  }
 });

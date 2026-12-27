@@ -145,6 +145,9 @@ async function step(action, body = {}) {
   } else render();
 }
 
+const ideaWords = idea => [idea.title + ". " + idea.pitch, idea.core_features.map(line => "- " + line).join("\n"), idea.mvp_scope]
+  .filter(Boolean).join("\n\n");
+
 function render() {
   const { ideas, next_question, progress, known_context, profile } = session;
   if (ideas.length) {
@@ -156,14 +159,20 @@ function render() {
         <b>${copy("idea.first")}</b><p>${escapeText(idea.mvp_scope)}</p><p>${escapeText(idea.recommended_stack.join(" · "))}</p>
         <b>${copy("idea.fit")}</b><p>${escapeText(idea.why_it_fits)}</p>
         <form><textarea required aria-label="${copy("idea.feedback")}" placeholder="${copy("idea.change")}"></textarea>
-        <button>${copy("idea.refine")}</button></form><button class="plan">${copy("idea.planIdea")}</button><button class="primary">${copy("idea.create")}</button>`;
+        <button>${copy("idea.refine")}</button></form>${offline ? "" : `<button class="primary make">${copy("idea.make")}</button>`}<button class="plan">${copy("idea.planIdea")}</button><button class="create${offline ? " primary" : ""}">${copy("idea.create")}</button>`;
       card.querySelector("form").onsubmit = event => {
         event.preventDefault();
         const feedback = card.querySelector("textarea").value.trim();
         if (feedback) run(() => step("refine", { idea_id: idea.id, feedback }), event.submitter);
       };
       card.querySelector(".plan").onclick = event => run(() => newSheet({ session_id: session.id, idea_id: idea.id }), event.currentTarget);
-      card.querySelector(".primary").onclick = event => run(() => step("create-project", { idea_id: idea.id }), event.currentTarget);
+      // The start page picks the words up, connects GitHub and has the first version made.
+      const make = card.querySelector(".make");
+      if (make) make.onclick = () => {
+        try { sessionStorage.setItem("vibe.start.idea", ideaWords(idea)); } catch { /* Storage disabled */ }
+        location.assign("/vibe/start.html");
+      };
+      card.querySelector(".create").onclick = event => run(() => step("create-project", { idea_id: idea.id }), event.currentTarget);
       for (const starter_preset of starters) {
         const button = document.createElement("button");
         button.textContent = copy("idea.starter." + starter_preset);

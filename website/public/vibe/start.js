@@ -33,6 +33,29 @@ function show(error) {
   if (!showSuspension($("error"), error.data, lang)) $("error").textContent = error.message;
 }
 
+// Ready-made descriptions. The parts in brackets are for the person to fill in.
+const points = ["booking", "business", "shop", "form", "event", "tracker", "about", "quiz"];
+const blank = text => /\[[^\]]+\]/.exec(text);
+function selectBlank() {
+  const box = $("idea"), next = blank(box.value);
+  box.focus();
+  if (next) box.setSelectionRange(next.index, next.index + next[0].length);
+}
+function choosePoint(id) {
+  const box = $("idea"), ready = points.map(point => s("point." + point + ".text"));
+  // Own words are only replaced after a yes.
+  if (box.value.trim() && !ready.includes(box.value) && !confirm(s("points_replace"))) return;
+  box.value = s("point." + id + ".text");
+  box.oninput();
+  $("error").textContent = "";
+  selectBlank();
+}
+$("points").replaceChildren(...points.map(id => {
+  const button = node("button", { type: "button" }, s("point." + id));
+  button.onclick = () => choosePoint(id);
+  return button;
+}));
+
 function renderServices() {
   $("services").replaceChildren(...services.map(service => {
     const button = node("button", { type: "button" }, s(account ? "another_account" : "connect", { service: service.name }));
@@ -94,6 +117,12 @@ $("start").onsubmit = async event => {
   event.preventDefault();
   const idea = $("idea").value.trim();
   if (!idea || busy) return;
+  // Only the brackets of a starting point count. Brackets that people type themselves stay as they are.
+  const open = blank(idea)?.[0];
+  if (open && points.some(id => s("point." + id + ".text").includes(open))) {
+    $("error").textContent = s("points_blank", { part: open });
+    return selectBlank();
+  }
   working(true);
   $("error").textContent = "";
   $("open").hidden = true;
