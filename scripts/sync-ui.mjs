@@ -15,7 +15,7 @@ function sync(name, contents) {
   writeFileSync(path, contents);
 }
 
-assert.equal(JSON.parse(read("ui/version.json")).version, "2.2.0");
+assert.equal(JSON.parse(read("ui/version.json")).version, "2.3.0");
 assert.ok(read("ui/blasto-ui.css").includes(read("tokens/brand-tokens.css").trim()));
 for (const file of ["ui/version.json", "ui/theme-head-snippet.html", "tokens/brand-tokens.css", "tokens/brand-tokens.json"]) {
   sync("vendor/branding/" + file, read(file));

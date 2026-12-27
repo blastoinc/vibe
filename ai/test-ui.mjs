@@ -208,7 +208,7 @@ test("Blasto UI caches a choice on Blasto hosts, with a host-only cookie elsewhe
     const cache = new Map();
     runInNewContext(read("blasto-ui.js"), { window, document, CustomEvent,
       localStorage: { setItem: (key, value) => cache.set(key, value) }, location: { hostname, protocol: "https:" } });
-    assert.equal(window.BlastoUI.version, "2.2.0");
+    assert.equal(window.BlastoUI.version, "2.3.0");
     assert.equal(window.BlastoUI.setPreference("system"), "dark");
     assert.equal(window.BlastoUI.setPreference("light"), "light");
     assert.equal(root["data-theme"], "light");
@@ -228,7 +228,7 @@ test("workspace projects can be archived, restored and deleted with confirmation
   assert.match(js, /\/archive/);
   assert.match(js, /\/unarchive/);
   assert.match(js, /"DELETE"/);
-  assert.match(js, /confirm\(copy\("settings.confirm_delete"/);
+  assert.match(js, /await BlastoUI\.confirmDialog\(copy\("settings.confirm_delete"[^;]*danger: true, confirmLabel: copy\("settings\.delete_action"\)/);
   assert.equal(t("workspace.archive", "en"), "Archive");
   assert.equal(t("workspace.unarchive", "en"), "Unarchive");
   assert.equal(t("workspace.delete", "en"), "Delete");
@@ -635,11 +635,20 @@ test("the page follows a queued message into the next turn", () => {
   assert.doesNotMatch(js, /pr_link|technical_details/);
 });
 
+test("questions open the shared dialog, not the browser's own", () => {
+  for (const file of readdirSync(new URL("../website/public/vibe/", import.meta.url)).filter(name => /\.m?js$/.test(name) && name !== "blasto-ui.js"))
+    assert.doesNotMatch(read(file), /(?<![\w.])(?:window\.)?(?:confirm|prompt|alert)\(/, file);
+  // The pages' own dialog size and button colors must not apply to the shared dialog, or its red button turns gray.
+  assert.match(read("settings.css"), /body\.settings-app :where\(button:not\(\.blasto-dialog \*\)/);
+  assert.match(read("coding.css"), /dialog:not\([^)]*\.blasto-dialog/);
+});
+
 test("Settings lists machines with the actions their state allows", async () => {
   const source = read("settings.js").match(/function machineCard[\s\S]*?(?=\nconst machineDialog)/)[0];
   const element = tag => ({ tag, children: [], append(...items) { this.children.push(...items); },
     replaceChildren(...items) { this.children = items; }, get childElementCount() { return this.children.length; } });
-  const list = element("div"), errorBox = {}, calls = [];
+  const list = element("div"), errorBox = {}, calls = [], asked = [];
+  let agree = false;
   let nodes = [
     { node_id: "mac", status: "online", hostname: "studio", max_concurrency: 2, active_leases: [{}],
       telemetry: { disk_free_pct: 5, disk_free_bytes: 2 ** 30, disk_total_bytes: 2 ** 34 } },
@@ -647,7 +656,8 @@ test("Settings lists machines with the actions their state allows", async () => 
     { node_id: "gpu", role: "model_server", status: "online", paused: true, max_concurrency: 4, active_requests: 1 },
   ];
   const context = { locale: "en", localeFor: () => "en-US", copy: (key, values) => t(key, "en", values), errorBox, Intl,
-    document: { createElement: element, querySelector: () => list }, confirm: () => true, encodeURIComponent,
+    document: { createElement: element, querySelector: () => list }, encodeURIComponent,
+    BlastoUI: { confirmDialog: async (...question) => { asked.push(question); return agree; } },
     coding: async (path, body) => { calls.push([path, body]); return { nodes }; } };
   runInNewContext(source, context);
   await context.loadMachines();
@@ -659,6 +669,18 @@ test("Settings lists machines with the actions their state allows", async () => 
     [["Pause", "Revoke"], ["Delete"], ["Resume", "Revoke"]]);
   await buttons(list.children[0])[0].onclick();
   assert.deepEqual(calls.slice(1).map(([path, body]) => [path, JSON.stringify(body)]), [["nodes/mac/pause", "{}"], ["state", undefined]]);
+  // Pausing asks nothing. Revoking and deleting ask first, and saying no changes nothing.
+  assert.deepEqual(asked, []);
+  calls.length = 0;
+  await buttons(list.children[0])[1].onclick();
+  assert.deepEqual(calls, []);
+  agree = true;
+  await buttons(list.children[0])[1].onclick();
+  await buttons(list.children[1])[0].onclick();
+  assert.deepEqual(calls.map(([path]) => path), ["nodes/mac/revoke", "state", "nodes/old/delete", "state"]);
+  const revoke = [t("coding.confirm_revoke", "en", { id: "mac" }), { danger: true, confirmLabel: "Revoke" }];
+  assert.equal(JSON.stringify(asked), JSON.stringify([revoke, revoke,
+    [t("coding.confirm_delete_machine", "en", { id: "old" }), { danger: true, confirmLabel: "Delete" }]]));
   nodes = [];
   list.children = [];
   await context.loadMachines();

@@ -95,7 +95,7 @@ function show(box, error) {
 }
 // Runs one action, shows its error next to the open dialog or at the top, and re-enables the control.
 async function run(control, task, question) {
-  if (question && !confirm(question)) return;
+  if (question && !await BlastoUI.confirmDialog(question, { confirmLabel: control.textContent })) return;
   const box = control?.closest("dialog")?.querySelector("[role=alert]") ?? $("error");
   box.textContent = "";
   if (control?.matches("button")) return action(control, task, {
