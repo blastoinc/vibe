@@ -452,7 +452,12 @@ find("#clear").onclick = () => {
   });
 };
 
-find("#reset").onclick = event => run(start, event.currentTarget);
+find("#reset").onclick = event => run(async () => {
+  previewIdea = undefined;
+  sheet = undefined;
+  await start();
+  workspace.hidden = false;
+}, event.currentTarget);
 find("#context").onclick = () => run(context);
 find("#close").onclick = () => drawer.close();
 find("#personal").onclick = () => selectScope("user");
