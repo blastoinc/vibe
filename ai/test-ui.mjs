@@ -71,8 +71,8 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("settings.html"), /data-section="setup"/);
   assert.match(read("settings.html"), /data-section="appearance"/);
   assert.match(read("settings.html"), /data-section="license"/);
-  assert.doesNotMatch(read("settings.html"), /id="coreMachines"|data-section="schedules"|data-section="trust"|data-section="usage"|data-section="keys"|data-section="chat"/);
-  assert.match(read("settings.html"), /data-section="machines"/);
+  assert.doesNotMatch(read("settings.html"), /data-section="machines"|data-section="schedules"|data-section="trust"|data-section="usage"|data-section="keys"|data-section="chat"/);
+  assert.match(read("settings.html"), /id="coreMachines"/);
   assert.doesNotMatch(read("settings.html") + read("settings.js"), /coreUsage|coreTrust/);
   assert.doesNotMatch(read("settings.html") + read("settings.js") + read("coding.js"), /archiveProject|vibe\.coding\.archived/);
   assert.match(read("settings.html"), /id="deleteProject"/);
@@ -303,14 +303,13 @@ test("coding sessions can be archived, restored and deleted with confirmation", 
   assert.match(server, /includeArchived/);
 });
 
-test("coding keeps one session list and leaves machines to Settings", () => {
+test("coding keeps one session list and leaves machines to Blasto Core", () => {
   const js = read("coding.js"), html = read("coding.html");
   assert.doesNotMatch(js, /coding-jobs\.mjs|botsChatJob|codingView\(/);
   assert.match(js, /state\?include_archived=1" : "state"/);
   assert.match(js, /copy\?include_archived=1" : "copy"/);
   assert.doesNotMatch(html, /id="tabs"|id="filters"|id="search"|id="sort"|id="pauseAll"|class="project-tools"/);
   assert.doesNotMatch(js, /nodes\/" \+ item\.node_id/);
-  assert.match(read("settings.html"), /data-panel="machines"/);
   assert.equal(t("coding.pause", "en"), "Pause");
   assert.equal(t("coding.pause_task", "en"), "Pause task");
   assert.equal(t("coding.resume_task", "en"), "Resume task");
@@ -666,72 +665,25 @@ test("questions open the shared dialog, not the browser's own", () => {
   assert.match(read("coding.css"), /dialog:not\([^)]*\.blasto-dialog/);
 });
 
-test("Settings lists machines with the actions their state allows", async () => {
-  const source = read("settings.js").match(/function machineCard[\s\S]*?(?=\nconst machineDialog)/)[0];
-  const element = tag => ({ tag, children: [], append(...items) { this.children.push(...items); },
-    replaceChildren(...items) { this.children = items; }, get childElementCount() { return this.children.length; } });
-  const list = element("div"), errorBox = {}, calls = [], asked = [];
-  let agree = false;
-  let nodes = [
-    { node_id: "mac", status: "online", hostname: "studio", max_concurrency: 2, active_leases: [{}],
-      telemetry: { disk_free_pct: 5, disk_free_bytes: 2 ** 30, disk_total_bytes: 2 ** 34 } },
-    { node_id: "old", status: "offline", revoked: true },
-    { node_id: "gpu", role: "model_server", status: "online", paused: true, max_concurrency: 4, active_requests: 1 },
-  ];
-  const context = { locale: "en", localeFor: () => "en-US", copy: (key, values) => t(key, "en", values), errorBox, Intl,
-    document: { createElement: element, querySelector: () => list }, encodeURIComponent,
-    BlastoUI: { confirmDialog: async (...question) => { asked.push(question); return agree; } },
-    coding: async (path, body) => { calls.push([path, body]); return { nodes }; } };
-  runInNewContext(source, context);
-  await context.loadMachines();
-  const text = card => card.children.filter(item => item.tag !== "div").map(item => item.textContent);
-  const buttons = card => card.children.at(-1).children;
-  assert.deepEqual(list.children.map(text), [["mac · Online", "studio", "Active: 1 of 2", "Low disk space: 1 GiB free of 16 GiB"],
-    ["old · Offline · Revoked"], ["gpu · Online · Paused", "Model server", "Active: 1 of 4"]]);
-  assert.deepEqual(list.children.map(card => buttons(card).map(item => item.textContent)),
-    [["Pause", "Revoke"], ["Delete"], ["Resume", "Revoke"]]);
-  await buttons(list.children[0])[0].onclick();
-  assert.deepEqual(calls.slice(1).map(([path, body]) => [path, JSON.stringify(body)]), [["nodes/mac/pause", "{}"], ["state", undefined]]);
-  // Pausing asks nothing. Revoking and deleting ask first, and saying no changes nothing.
-  assert.deepEqual(asked, []);
-  calls.length = 0;
-  await buttons(list.children[0])[1].onclick();
-  assert.deepEqual(calls, []);
-  agree = true;
-  await buttons(list.children[0])[1].onclick();
-  await buttons(list.children[1])[0].onclick();
-  assert.deepEqual(calls.map(([path]) => path), ["nodes/mac/revoke", "state", "nodes/old/delete", "state"]);
-  const revoke = [t("coding.confirm_revoke", "en", { id: "mac" }), { danger: true, confirmLabel: "Revoke" }];
-  assert.equal(JSON.stringify(asked), JSON.stringify([revoke, revoke,
-    [t("coding.confirm_delete_machine", "en", { id: "old" }), { danger: true, confirmLabel: "Delete" }]]));
-  nodes = [];
-  list.children = [];
-  await context.loadMachines();
-  assert.equal(list.textContent, t("coding.no_machines", "en"));
-  // Add machine offers the app. Its links stay the same for every Blasto Node version, so an update needs no Vibe release.
-  const settings = read("settings.js"), html = read("settings.html"), dialog = html.match(/<dialog id="machineDialog">[\s\S]*?<\/dialog>/)[0];
-  // The Machines page has the same downloads, so nobody has to open Add machine to find them.
-  for (const part of [dialog, html.match(/<section data-panel="machines"[\s\S]*?<\/section>/)[0]])
-    assert.deepEqual([...part.matchAll(/ download href="([^"]+)"/g)].map(([, href]) => href),
-      ["mac-arm64.dmg", "mac-x64.dmg", "windows-x64.exe", "linux-x64.AppImage", "linux-x64.deb"]
-        .map(name => "https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-" + name));
-  assert.doesNotMatch(settings + dialog, /join_command|nodes\/tokens|blasto-node/);
-  const start = settings.match(/document\.querySelector\("#addMachine"\)\.onclick = [\s\S]*?\n\};/)[0]
-    + settings.match(/async function coreAddress[\s\S]*?\n\}/)[0];
+test("Settings sends machines to Blasto Core, also from older links", async () => {
+  const settings = read("settings.js"), html = read("settings.html");
+  assert.match(html, /<a class="sitem" id="coreMachines" href="https:\/\/core\.blasto\.dev\/#machines"/);
+  assert.doesNotMatch(settings + html, /nodes\/|machineDialog|machineList|Blasto-Node-/);
+  const code = settings.match(/async function coreAddress[\s\S]*?(?=\nasync function workspaceApi)/)[0];
   const core = web_url => ({ switcher: { entitled_apps: [{ id: "vibe", web_url: "https://vibe.example.org" }, { id: "core", web_url }] } });
-  for (const [answer, address] of [[core("https://core.example.org/"), "https://core.example.org"],
-    [core("javascript:alert(1)"), ""], [{ error: "UNAUTHORIZED" }, ""], [null, ""]]) {
-    const parts = {}, part = id => parts[id] ??= {};
-    let shown = 0;
-    runInNewContext(start, { document: { querySelector: part }, coreAddressBox: part("#coreAddress"), copy: context.copy,
-      machineDialog: { showModal: () => shown++ }, fetch: async () => ({ json: async () => answer }) });
-    await parts["#addMachine"].onclick({ currentTarget: parts["#addMachine"] });
-    assert.equal(parts["#coreAddress"].textContent, address);
-    assert.equal(parts["#coreAddress"].hidden, !address);
-    assert.equal(parts["#copyAddress"].hidden, !address);
-    assert.equal(parts["#machineConnect"].textContent, t(address ? "coding.machine_connect" : "coding.machine_connect_own", "en"));
-    assert.equal(parts["#addMachine"].disabled, false);
-    assert.equal(shown, 1);
+  for (const [answer, home] of [[core("https://core.example.org/"), "https://core.example.org"],
+    [core("javascript:alert(1)"), "https://core.blasto.dev"], [{ error: "UNAUTHORIZED" }, "https://core.blasto.dev"], [null, "https://core.blasto.dev"]]) {
+    for (const hash of ["#machines", "#members", ""]) {
+      const link = {}, visited = [];
+      const context = { document: { querySelector: id => id === "#coreMachines" ? link : null },
+        location: { hash, replace: url => visited.push(url) }, defaultCoreHome: () => "https://core.blasto.dev",
+        fetch: async () => ({ json: async () => answer }) };
+      runInNewContext(code, context);
+      await context.linkCore();
+      await context.openMachines();
+      assert.equal(link.href, home + "/#machines");
+      assert.deepEqual(visited, hash === "#machines" ? [home + "/#machines"] : []);
+    }
   }
 });
 
