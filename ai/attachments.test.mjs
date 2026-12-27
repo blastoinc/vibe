@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { deflateRawSync, deflateSync, gzipSync } from "node:zlib";
 import { catalog } from "../blasto/facts.mjs";
 import { accounts, digest } from "./accounts.mjs";
 import { inspectAttachment } from "./attachment-content.mjs";
-import { createCoding, localCoding } from "./coding.mjs";
+import { databaseCoding, localCoding } from "./coding.mjs";
+import { openDatabase } from "./database.mjs";
 import { createVibeServer } from "./vibe-server.mjs";
 
 const policy = catalog("attachmentPolicy");
@@ -404,26 +406,30 @@ test("a file opens to the session only after Core has the message", async t => {
 });
 
 test("a refused save after Core has the message is tried again", async t => {
-  // Like a database: a refused save restores the stored text.
-  const memory = () => ({ onRestore() {}, async ready() {}, async flush() {}, write() {} });
-  const blobs = new Map();
-  let stored, written, restore, refuse = 0;
-  const document = { onRestore(task) { restore = task; }, async ready() {}, write(text) { written = text; }, async flush() {
-    if (refuse && refuse--) {
-      restore(stored);
-      throw Object.assign(new Error("changed"), { code: "DATABASE_UNAVAILABLE" });
-    }
-    stored = written;
+  // The real database adapter over SQLite, which refuses the next saves of the file records.
+  const sqlite = new DatabaseSync(":memory:");
+  let refuse = 0;
+  const DB = { prepare: sql => ({ bind: (...params) => ({ sql, params }) }), async batch(statements) {
+    if (statements[0].sql.startsWith("UPDATE") && statements[0].params[1] === "attachments" && refuse && refuse--) throw new Error("refused");
+    return statements.map(({ sql, params }) => {
+      const statement = sqlite.prepare(sql);
+      return sql.startsWith("SELECT") ? { results: statement.all(...params), meta: {} } : { results: [], meta: { changes: Number(statement.run(...params).changes) } };
+    });
   } };
-  const files = { document, blobs: { put: async (id, bytes) => { blobs.set(id, bytes); }, get: async id => blobs.get(id) } };
-  const { core, post, add, get, member } = await setup(t, { coding: { document: memory(), details: memory(), files } });
+  const database = await openDatabase({ VIBE_DATABASE: "d1", DB });
+  const { core, post, add, get, member } = await setup(t, { coding: await databaseCoding(database) });
   const [first, second] = [await add("a.txt", "a"), await add("b.txt", "b")];
   refuse = 1;
   assert.deepEqual((await post("coding/tasks/submit", { spec: "Start", attachment_ids: [first.id] })).task_ids, ["job-0"]);
   core.jobs[0].status = "needs_human";
-  refuse = 1;
+  refuse = 2;
   assert.equal((await post("coding/jobs/job-0/answer", { answer: "This", attachment_ids: [second.id] })).ok, true);
-  for (const { id } of [first, second]) assert.equal((await get("attachments/" + id, member)).status, 200);
+  assert.equal(refuse, 0);
+  const { files } = JSON.parse(await database.read("attachments"));
+  for (const { id } of [first, second]) {
+    assert.deepEqual(files[id].posts, ["default/job-0"]);
+    assert.equal((await get("attachments/" + id, member)).status, 200);
+  }
 });
 
 test("a file attached again counts as recent when a session has many files", async t => {

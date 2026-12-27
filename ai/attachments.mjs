@@ -5,7 +5,7 @@ import { allows, ask, catalog, verdict } from "../blasto/facts.mjs";
 
 export const filesBase = "/api/attachments";
 const policy = catalog("attachmentPolicy");
-const { prompt: maxPrompt, files: maxFiles } = catalog("attachmentLimits");
+const { prompt: maxPrompt, files: maxFiles, save_waits: saveWaits } = catalog("attachmentLimits");
 
 // Core stores one text per message. A line in that text names the files of the message, and their contents follow a
 // second line. People see neither: Vibe turns the first into file links and leaves the rest to the agent.
@@ -97,19 +97,18 @@ export function createFiles({ document, blobs }, time, report, wait) {
 
   /** People who can open the session can read these files from now on. */
   async function share(records, session) {
+    // After a refused save this brings back the stored records, so the next line sees what is really saved.
+    await document.ready();
     const ids = records.filter(record => !find(record.id).posts.includes(session)).map(record => record.id);
     if (ids.length) await save(() => Object.fromEntries(ids.map(id => [id, { ...find(id), posts: [...find(id).posts, session] }])));
   }
 
   // Core already has the message, so a refused save is tried again: another server may have saved the records first.
   async function shareSent(records, session) {
-    for (const delay of [100, 1000, 0]) {
-      try { return await share(records, session); }
-      catch (error) {
-        if (!delay) return report(error);
-        await wait(delay);
-      }
+    for (const delay of saveWaits) {
+      try { return await share(records, session); } catch { await wait(delay); }
     }
+    await share(records, session).catch(report);
   }
 
   /** Sends a message and opens its files to the session once Core has it. After a lost confirmation the job itself tells. */
