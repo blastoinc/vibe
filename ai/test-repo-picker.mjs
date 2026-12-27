@@ -184,6 +184,7 @@ test("a repository joins the project from the dialog", async t => {
   await waiting.shift().reply(200, [{ full_name: "team/docs" }]);
   button("Add team/docs to the project").onclick();
   await settle();
+  assert.equal(button("Done").disabled, true, "Done waits, so the new repository is not left out");
   // Someone else added a repository meanwhile. It stays.
   await waiting.shift().reply(200, { projects: [{ id: "shop", repos: ["team/api", "team/web", "team/new"] }] });
   assert.deepEqual([waiting[0].method, waiting[0].url.pathname, waiting[0].body],
@@ -191,6 +192,7 @@ test("a repository joins the project from the dialog", async t => {
   await waiting.shift().reply(200, { id: "shop" });
   assert.deepEqual(seen.added, [["team/api", "team/web", "team/new", "team/docs"]]);
   assert.deepEqual(picked(), ["team/api", "team/docs"]);
+  assert.equal(button("Done").disabled, false);
 
   // A refusal shows its reason and changes nothing.
   const { dialog: other, search, button: press, seen: kept } = await sessionDialog();
