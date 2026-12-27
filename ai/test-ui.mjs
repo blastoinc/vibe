@@ -562,7 +562,7 @@ test("the focused UI always shows the resolved model of the selected task", asyn
   assert.equal(nodes.modelRoute.textContent, "");
 });
 
-test("the composer always queues while a task runs", () => {
+test("the composer sends a message while a task runs and Core's setting decides how", () => {
   const html = read("coding.html"), js = read("coding.js");
   assert.match(html, /<ol id="queued" data-aria-label="coding.message_queue" hidden>/);
   assert.doesNotMatch(html, /id="sendMode"/);
@@ -578,8 +578,8 @@ test("the composer always queues while a task runs", () => {
   };
   assert.equal(shown("running"), "stop");
   assert.equal(shown("running", "Hi"), "send");
-  assert.deepEqual([nodes.send.ariaLabel, context.replyTo()], ["send", "queue"]);
-  for (const [status, kind] of [["needs_human", "answer"], ["waiting", "append"], ["stopped", "queue"], ["paused", "queue"], ["review", undefined]]) {
+  assert.deepEqual([nodes.send.ariaLabel, context.replyTo()], ["send", "message"]);
+  for (const [status, kind] of [["needs_human", "answer"], ["waiting", "append"], ["stopped", "message"], ["paused", "message"], ["review", undefined]]) {
     assert.equal(shown(status, "Hi"), "send", status);
     assert.equal(nodes.send.ariaLabel, "send");
     assert.equal(context.replyTo(), kind, status);

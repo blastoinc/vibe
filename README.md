@@ -447,12 +447,14 @@ account that owns the session can archive or delete it.
 ### Steer and queue
 
 While a task runs, a chat message can **Steer** (interrupt the reply and answer
-now) or **Queue** (wait for the reply to end). The send button queues, and the
-button next to it steers one message. Queued messages show above the composer
-in order. Remove one, or steer with it.
+now) or **Queue** (wait for the reply to end). Queue is the default. Each user can
+change it in Blasto Core under **Settings > Messages in Blasto Vibe**. Queued
+messages show above the composer in order. Remove one, or steer with it.
 
 - Send with `POST /api/coding/jobs/{id}/messages` and `text`, plus an optional
-  `mode` of `queue` or `steer`. A missing mode queues. Remove with
+  `mode` of `queue` or `steer`. Without a mode, Vibe uses `chat_send_mode`
+  from Blasto Core's `GET /api/profile/chat`, and queues when Core has no answer.
+  Remove with
   `DELETE .../messages/{message_id}` and steer with a queued message through
   `POST .../messages/{message_id}/steer`.
 - Nothing in the session is removed. An interrupted reply stays in the chat with
@@ -467,7 +469,7 @@ in order. Remove one, or steer with it.
 - If Blasto Core does not confirm a steering message for a reply that ended, the
   message stays in the queue. Sending it again does not start a second job.
 
-The queue and the default are in the `coding` document and the earlier turns in
+The queue is in the `coding` document and the earlier turns in
 `coding-details`.
 
 ## Trust & Guardrails
