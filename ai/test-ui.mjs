@@ -644,20 +644,29 @@ test("Settings lists machines with the actions their state allows", async () => 
   list.children = [];
   await context.loadMachines();
   assert.equal(list.textContent, t("coding.no_machines", "en"));
-  // The join command runs blasto-node whatever the Core version calls it. The compiler owns `blasto`.
-  const addMachine = read("settings.js").match(/document\.querySelector\("#addMachine"\)\.onclick = [\s\S]*?\n\};/)[0];
-  for (const command of ["blasto-node", "blasto", "agent-foreman"]) {
-    const rest = " worker --control-plane 'https://core.example?project=default' --token t --execute";
-    const button = {}, joinCommand = {};
+  // Add machine offers the app. Its links stay the same for every Blasto Node version, so an update needs no Vibe release.
+  const settings = read("settings.js"), dialog = read("settings.html").match(/<dialog id="machineDialog">[\s\S]*?<\/dialog>/)[0];
+  assert.deepEqual([...dialog.matchAll(/ download href="([^"]+)"/g)].map(([, href]) => href),
+    ["mac-arm64.dmg", "mac-x64.dmg", "linux-x64.AppImage", "linux-x64.deb"]
+      .map(name => "https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-" + name));
+  assert.doesNotMatch(settings + dialog, /join_command|nodes\/tokens|blasto-node/);
+  const start = settings.match(/document\.querySelector\("#addMachine"\)\.onclick = [\s\S]*?\n\};/)[0]
+    + settings.match(/async function coreAddress[\s\S]*?\n\}/)[0];
+  const core = web_url => ({ switcher: { entitled_apps: [{ id: "vibe", web_url: "https://vibe.example.org" }, { id: "core", web_url }] } });
+  for (const [answer, address] of [[core("https://core.example.org/"), "https://core.example.org"],
+    [core("javascript:alert(1)"), ""], [{ error: "UNAUTHORIZED" }, ""], [null, ""]]) {
+    const parts = {}, part = id => parts[id] ??= {};
     let shown = 0;
-    runInNewContext(addMachine, { document: { querySelector: () => button }, errorBox, joinCommand,
-      machineDialog: { showModal: () => shown++ }, coding: async () => ({ join_command: command + rest }) });
-    await button.onclick({ currentTarget: button });
-    assert.equal(joinCommand.textContent, "blasto-node" + rest);
+    runInNewContext(start, { document: { querySelector: part }, coreAddressBox: part("#coreAddress"), copy: context.copy,
+      machineDialog: { showModal: () => shown++ }, fetch: async () => ({ json: async () => answer }) });
+    await parts["#addMachine"].onclick({ currentTarget: parts["#addMachine"] });
+    assert.equal(parts["#coreAddress"].textContent, address);
+    assert.equal(parts["#coreAddress"].hidden, !address);
+    assert.equal(parts["#copyAddress"].hidden, !address);
+    assert.equal(parts["#machineConnect"].textContent, t(address ? "coding.machine_connect" : "coding.machine_connect_own", "en"));
+    assert.equal(parts["#addMachine"].disabled, false);
     assert.equal(shown, 1);
   }
-  // The one-time join secret is cleared with the dialog.
-  assert.match(read("settings.js"), /machineDialog\.onclose = \(\) => \{\s*joinCommand\.textContent = "";/);
 });
 
 test("one responsive layout: a rail on wide screens, a drawer on phones and tablets", () => {
