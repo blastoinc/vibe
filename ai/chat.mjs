@@ -2,7 +2,7 @@
 // Blasto Core starts every turn from its prompt and clears the earlier activity, so the output of an
 // interrupted turn is saved here before Core may start again. Nothing in this module removes a turn.
 import { digest } from "./accounts.mjs";
-import { mentioned, words } from "./attachments.mjs";
+import { mentioned, moreRepos, words } from "./attachments.mjs";
 import { allows, ask, catalog, verdict } from "../blasto/facts.mjs";
 
 const { attempts, every, request: maxRequest, result: maxResult, race, keep } = catalog("chatPolicy");
@@ -106,6 +106,8 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
       result: String(job.report ?? "").slice(0, maxResult), branch: job.branch, pull: job.pr || job.pr_url });
     const task = { ...Object.fromEntries(kept.filter(name => job[name] !== undefined && job[name] !== null).map(name => [name, job[name]])),
       id: item.id, prompt: item.text + "\n\n" + background };
+    const more = moreRepos(job.prompt);
+    if (more.length) task.repos = [job.repo, ...more];
     await prepare(context, task);
     const own = filesOf(email, scope, row, [item.text]), older = filesOf(email, scope, row, earlier.toReversed());
     // Only the first files fit. Those of recent messages come before the rest, such as files of answers.

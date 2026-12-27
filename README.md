@@ -482,7 +482,7 @@ messages show above the composer in order. Remove one, or steer with it.
   what it had shown. Output above the size limits keeps its text and drops
   raw tool data.
 - When a turn ends, the first queued message starts the next turn as a new Core
-  job with the same repository and model and a short summary of the session. The
+  job with the same repositories and model and a short summary of the session. The
   page moves to it and shows the earlier turns above it.
 - The queue waits while a turn is stopped, paused, blocked or asks a question.
   Vibe keeps checking, so it goes on when the turn ends in another client.

@@ -40,7 +40,7 @@ export function createdName(data) {
   return data?.full_name || data?.repo?.full_name || "";
 }
 
-function node(tag, props = {}, ...children) {
+export function node(tag, props = {}, ...children) {
   const item = document.createElement(tag);
   Object.assign(item, props);
   item.append(...children.filter(child => child !== null && child !== undefined && child !== false));
@@ -56,17 +56,70 @@ function splitNames(value) {
   return String(value || "").split(",").map(item => item.trim()).filter(Boolean);
 }
 
-async function coding(path, body) {
+export async function coding(path, body, method = body ? "POST" : "GET") {
   const url = new URL("/api/coding/" + path, location.origin);
   const { guardedFetch } = await import("./trust.mjs");
   const response = await guardedFetch(url, {
-    method: body ? "POST" : "GET",
+    method,
     headers: { "Content-Type": "application/json" },
     body: body && JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(Error(data.error || label("createFailed")), { data, status: response.status, code: data.code });
   return data;
+}
+
+export const badgeOf = item => {
+  const badge = node("span", { className: "repo-picker-badge" }, label(item.private === true ? "privateBadge" : "publicBadge"));
+  badge.dataset.private = item.private === true ? "true" : "false";
+  return badge;
+};
+
+/** Asks for a name and creates the repository on GitHub. */
+export function openCreate({ query = "", project, accountId, status = () => {}, onCreated }) {
+  const dialog = node("dialog", { className: "repo-picker-dialog" });
+  const form = node("form");
+  const name = node("input", { name: "name", required: true, value: query.includes("/") ? query.split("/").pop() : query });
+  const org = node("input", { name: "org", value: query.includes("/") ? query.split("/")[0] : "" });
+  const description = node("input", { name: "description" });
+  const priv = node("input", { name: "private", type: "checkbox", checked: true });
+  const error = node("p", { className: "bad", role: "alert" });
+  const cancel = node("button", { type: "button" }, label("cancel"));
+  cancel.onclick = () => dialog.close();
+  form.append(
+    node("h2", {}, label("createTitle")),
+    node("label", {}, label("name"), name),
+    node("label", {}, label("org"), org),
+    node("label", {}, label("description"), description),
+    node("label", { className: "repo-picker-private" }, priv, label("private")),
+    error,
+    node("div", { className: "row" }, node("button", { className: "primary" }, label("createAction")), cancel),
+  );
+  form.onsubmit = async event => {
+    event.preventDefault();
+    error.textContent = "";
+    status(label("creating"));
+    try {
+      const body = { name: name.value.trim(), private: priv.checked, auto_init: true, project };
+      if (org.value.trim()) body.org = org.value.trim();
+      if (description.value.trim()) body.description = description.value.trim();
+      if (accountId) body.account_id = accountId;
+      const created = await coding("github/repos?project=" + encodeURIComponent(project), body);
+      const full_name = createdName(created);
+      if (!full_name) throw Error(label("createFailed"));
+      dialog.close();
+      status(label("created"));
+      onCreated({ full_name, private: created.private !== false && created.repo?.private !== false });
+    } catch (failure) {
+      error.textContent = failure.message || label("createFailed");
+      status("");
+    }
+  };
+  dialog.append(form);
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  name.focus();
 }
 
 export function enhanceRepoInput(input, options = {}) {
@@ -86,7 +139,7 @@ export function enhanceRepoInput(input, options = {}) {
   const allowEmpty = () => config.allowEmpty ?? (input.dataset.allowEmpty === "true" || !input.required);
   const project = () => configText(config.project, new URLSearchParams(location.search).get("project") ?? "default");
   const accountId = () => configText(config.accountId);
-  const host = node("div", { className: "repo-picker" + (config.compact || input.dataset.compact === "true" ? " compact" : "") });
+  const host = node("div", { className: "repo-picker" });
   const hidden = input;
   hidden.dataset.repoPicker = "ready";
   hidden.classList.add("repo-picker-value");
@@ -112,14 +165,11 @@ export function enhanceRepoInput(input, options = {}) {
   hidden.after(host);
 
   let repos = [];
-  let given = [];
   let loads = 0;
   let selected = [];
   let connected = false;
   let open = false;
 
-  // A project that lists its own repositories runs tasks only in those.
-  const limited = () => config.projectOnly === true && given.length > 0;
   const valueOf = name => storedRepo(name, asUrl);
   const nameOf = repoName;
 
@@ -178,73 +228,22 @@ export function enhanceRepoInput(input, options = {}) {
     const items = [];
     if (!multiple && allowEmpty()) items.push(row(label("none"), () => choose("")));
     for (const item of matches) {
-      const badge = node("span", { className: "repo-picker-badge" },
-        label(item.private === true ? "privateBadge" : "publicBadge"));
-      badge.dataset.private = item.private === true ? "true" : "false";
-      items.push(row(item.full_name, () => choose(item.full_name), badge));
+      items.push(row(item.full_name, () => choose(item.full_name), badgeOf(item)));
     }
-    if (!matches.length) items.push(node("p", { className: "repo-picker-empty" }, label(limited() ? "notInProject" : "empty")));
-    if (!limited()) items.push(row(label("create"), () => openCreate(query)));
+    if (!matches.length) items.push(node("p", { className: "repo-picker-empty" }, label("empty")));
+    items.push(row(label("create"), () => create(query)));
     list.replaceChildren(...items);
     list.hidden = false;
     open = true;
     field.setAttribute("aria-expanded", "true");
   }
 
-  function openCreate(query) {
+  function create(query) {
     close();
-    const dialog = node("dialog", { className: "repo-picker-dialog" });
-    const form = node("form");
-    const name = node("input", { name: "name", required: true, value: query.includes("/") ? query.split("/").pop() : query });
-    const org = node("input", { name: "org", value: query.includes("/") ? query.split("/")[0] : "" });
-    const description = node("input", { name: "description" });
-    const priv = node("input", { name: "private", type: "checkbox", checked: true });
-    const error = node("p", { className: "bad", role: "alert" });
-    form.append(
-      node("h2", {}, label("createTitle")),
-      node("label", {}, label("name"), name),
-      node("label", {}, label("org"), org),
-      node("label", {}, label("description"), description),
-      node("label", { className: "repo-picker-private" }, priv, label("private")),
-      error,
-      node("div", { className: "row" },
-        node("button", { className: "primary" }, label("createAction")),
-        node("button", { type: "button" }, label("cancel"))),
-    );
-    form.querySelector("button[type=button]").onclick = () => dialog.close();
-    form.onsubmit = async event => {
-      event.preventDefault();
-      error.textContent = "";
-      status.textContent = label("creating");
-      try {
-        const body = {
-          name: name.value.trim(),
-          private: priv.checked,
-          auto_init: true,
-          project: project(),
-        };
-        if (org.value.trim()) body.org = org.value.trim();
-        if (description.value.trim()) body.description = description.value.trim();
-        if (accountId()) body.account_id = accountId();
-        const created = await coding("github/repos?project=" + encodeURIComponent(project()), body);
-        const fullName = createdName(created);
-        if (!fullName) throw Error(label("createFailed"));
-        if (!repos.some(item => item.full_name === fullName)) {
-          repos = [{ full_name: fullName, private: created.private !== false && created.repo?.private !== false }, ...repos];
-        }
-        dialog.close();
-        choose(fullName);
-        status.textContent = label("created");
-      } catch (failure) {
-        error.textContent = failure.message || label("createFailed");
-        status.textContent = "";
-      }
-    };
-    dialog.append(form);
-    dialog.addEventListener("close", () => dialog.remove());
-    document.body.append(dialog);
-    dialog.showModal();
-    name.focus();
+    openCreate({ query, project: project(), accountId: accountId(), status: text => { status.textContent = text; }, onCreated: created => {
+      if (!repos.some(item => item.full_name === created.full_name)) repos = [created, ...repos];
+      choose(created.full_name);
+    } });
   }
 
   // Also brings the list back after a failed load.
@@ -291,7 +290,7 @@ export function enhanceRepoInput(input, options = {}) {
       const typed = field.value.trim();
       const match = filterRepos(repos, typed)[0];
       if (match) choose(match.full_name);
-      else if (!limited() && (/^https?:\/\//i.test(typed) || typed.includes("/"))) choose(nameOf(typed));
+      else if (/^https?:\/\//i.test(typed) || typed.includes("/")) choose(nameOf(typed));
     }
   };
   document.addEventListener("click", event => {
@@ -307,19 +306,12 @@ export function enhanceRepoInput(input, options = {}) {
       const found = listedRepos(await coding("github/repos?" + query));
       if (request !== loads) return;
       repos = found;
-      addGiven();
       useList();
       return found.map(item => item.full_name);
     } catch (error) {
       if (request !== loads) return;
-      if (given.length) useList();
-      else useManual(error);
+      useManual(error);
     }
-  }
-
-  function addGiven() {
-    const extra = given.map(full_name => ({ full_name, private: repos.find(item => item.full_name === full_name)?.private }));
-    repos = limited() ? extra : [...extra, ...repos.filter(item => !given.includes(item.full_name))];
   }
 
   const api = {
@@ -329,11 +321,6 @@ export function enhanceRepoInput(input, options = {}) {
       renderChips();
       hidden.value = multiple ? selected.map(valueOf).join(", ") : (selected[0] ? valueOf(selected[0]) : "");
       if (!connected) manual.value = hidden.value;
-    },
-    setRepos(names) {
-      given = names.filter(Boolean);
-      addGiven();
-      if (given.length) useList();
     },
     reload: load,
     configure(next = {}) { Object.assign(config, next); },
@@ -353,7 +340,6 @@ export function mountRepoPickers(root = document) {
     enhanceRepoInput(input, {
       multiple: input.dataset.multiple === "true",
       asUrl: input.dataset.asUrl === "true",
-      compact: input.dataset.compact === "true",
       ...(input.dataset.allowEmpty === "true" ? { allowEmpty: true } : {}),
     });
   }

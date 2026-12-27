@@ -5,7 +5,7 @@ import { parsed, yes, is, text } from "./facts.blasto";
 export function assetNames(): string {
     return "activity.mjs app-switcher.css app-switcher.mjs auth-alert.mjs blasto-ui.css blasto-ui.js coding.css coding.js core-home.mjs datetime.mjs " +
         "fonts/geist-mono.woff2 fonts/geist.woff2 fonts/outfit.woff2 help.css help.mjs i18n.mjs languages.mjs locales/en.json locales/es.json onboarding.mjs repo-picker.css repo-picker.mjs " +
-        "schedules.mjs settings.css settings.js setup.css setup.js shared-fetch.mjs theme-head.js trust.css trust.mjs ui.css ui.mjs";
+        "schedules.mjs session-repos.mjs settings.css settings.js setup.css setup.js shared-fetch.mjs theme-head.js trust.css trust.mjs ui.css ui.mjs";
 }
 
 /// The bundled file for a public asset address, or nothing. icon says that the host lists the address as an app icon.

@@ -25,6 +25,7 @@
 <link rel="modulepreload" href="/vibe/activity.mjs">
 <link rel="modulepreload" href="/vibe/core-home.mjs">
 <link rel="modulepreload" href="/vibe/repo-picker.mjs">
+<link rel="modulepreload" href="/vibe/session-repos.mjs">
 <link rel="modulepreload" href="/vibe/help.mjs">
 </head>
 <body class="coding-app">
@@ -100,7 +101,7 @@
           <div class="crow">
             <input type="file" id="fileInput" multiple hidden>
             <button type="button" id="attach" data-aria-label="coding.attach_files" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-            <input type="hidden" id="repo" data-repo-picker data-compact="true" data-allow-empty="true" data-aria-label="coding.target_repository">
+            <button type="button" id="repo" class="repo-button" aria-haspopup="dialog" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 4H18a1 1 0 0 1 1 1v15H6.500A1.500 1.500 0 0 1 5 18.500v-13A1.500 1.500 0 0 1 6.500 4zM5 18.500A1.500 1.500 0 0 1 6.500 17H19M9 8h6"/></svg><span id="repoName" data-copy="coding.current_checkout"></span><small id="repoCount"></small></button>
             <select id="githubAccount" data-aria-label="coding.github_account" hidden></select>
             <button class="primary send" id="send" data-copy="coding.send"></button>
             <button type="button" class="primary send stop" id="stop" data-copy="coding.stop_task" hidden></button>
@@ -125,7 +126,7 @@
   <p><b id="handoffName"></b></p>
   <p data-copy="coding.handoff_help"></p>
   <select id="handoffAccount" data-aria-label="coding.github_account" hidden></select>
-  <input name="repo" required data-aria-label="coding.target_repository">
+  <input name="repo" required data-aria-label="coding.handoff_title">
   <p class="bad" role="alert"></p>
   <div class="row"><button class="primary" data-copy="coding.handoff_continue"></button><button type="button" value="close" data-copy="coding.cancel"></button></div>
 </form></dialog>

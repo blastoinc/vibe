@@ -15,7 +15,7 @@ import {
     importPolicy, importCaller, projectImport,
 } from "./workspaces.blasto";
 import {
-    scanRepo, taskRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
+    scanRepo, taskRepo, sessionRepos, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, recordDates, jobPick, codingAccount, githubRepoCreate, JobFact,
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
     pageRoute, forgetsScans,
@@ -80,6 +80,7 @@ function main(op: string, input: string): void {
     if (op === "repoStatus") console.log(repoStatus(input));
     if (op === "scanRepo") console.log(scanRepo(input));
     if (op === "taskRepo") console.log(taskRepo(input));
+    if (op === "sessionRepos") console.log(sessionRepos(input));
     if (op === "withSpec") console.log(withSpec(input));
     if (op === "specContext") console.log(specContext(input));
     // Gateway, sessions and headers
@@ -1049,6 +1050,16 @@ test(taskRepo(sample("repo=x/y|repos=[0]")) === "");
 test(taskRepo(sample("repos=[1]|repos/0=a/b")) === "");
 test(taskRepo(`{"/repo":"s3:x/y","/repos":"A"}`) === "");
 test(codingStatus("repo_not_in_project") === 400);
+test(sessionRepos(sample("repos=[1]|repos/0=a/b")) === `{"code":"","repo":"a\\/b","note":""}`);
+test(sessionRepos(sample("repo=a/b|repos=[2]|repos/0=a/b|repos/1=c/d|project_repos=[2]|project_repos/0=c/d|project_repos/1=a/b")).includes("[More repositories of this session: c\\/d] The current checkout is a\\/b.") === true);
+test(sessionRepos(sample("repos=[2]|repos/0=a/b|repos/1=c/d|project_repos=[1]|project_repos/0=a/b")).includes("repo_not_in_project") === true);
+test(sessionRepos(sample("repos=[2]|repos/0=a/b|repos/1=A/b")).includes("invalid_request") === true);
+test(sessionRepos(sample("repos=[2]|repos/0=a/b|repos/1=c")).includes("invalid_request") === true);
+test(sessionRepos(sample("repos=[0]")).includes("invalid_request") === true);
+test(sessionRepos(sample("repos=[11]|repos/0=a/b")).includes("invalid_request") === true);
+test(sessionRepos(sample("repo=c/d|repos=[1]|repos/0=a/b")).includes("invalid_request") === true);
+test(sessionRepos(sample("batch=true|repos=[1]|repos/0=a/b")).includes("invalid_request") === true);
+test(sessionRepos(sample("address=true|repos=[2]|repos/0=a/b|repos/1=c/d")).includes("read it first") === true);
 test(withSpec(sample("prompt=build|context=rules")).includes("rules") === true);
 test(withSpec(sample("spec=https://example.org|context=rules")) === "{}");
 test(worksheetRoute(sample("method=GET|path=/api/worksheets/w1|format=blastospec")) === routeStep("export", "w1"));

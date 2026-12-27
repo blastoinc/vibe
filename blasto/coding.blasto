@@ -1,5 +1,6 @@
 // Coding rules: which Core routes Vibe forwards, what a caller may send and which jobs belong to Coding.
 import { parsed, given, yes, text, units, is, isFlag, isList, isNull, isRecord, isText, filled, listHas, choice, item, part, partCount, plainId, quoted, wordsJson, madeOf, alnum } from "./facts.blasto";
+import { isRepository } from "./schedules.blasto";
 
 // Compact job facts from the runtime bridge. Classification stays in Blasto.
 export interface JobFact {
@@ -112,7 +113,7 @@ export function codingRoutes(): string {
         `PUT;projects/*;;${project};projects`,
         "GET;state;project include_archived;;",
         "POST;control;project;action;jobs",
-        `POST;tasks/submit;project;spec spec_url prompt tasks id serial attachment_ids ${taskFields()};jobs`,
+        `POST;tasks/submit;project;spec spec_url prompt tasks id serial attachment_ids repos ${taskFields()};jobs`,
         "GET;jobs/*;project;;",
         "POST;jobs/*/pause,resume,stop,delete;project;;jobs",
         "POST;jobs/*/answer;project;answer attachment_ids;jobs",
@@ -538,4 +539,39 @@ export function taskRepo(input: string): string {
     const m = parsed(input);
     if (!filled(m, "/repo") || units(m, "/repos") === 0) { return ""; }
     return listHas(m, "/repos", text(m, "/repo")) ? "" : "repo_not_in_project";
+}
+
+/// One session works in at most this many repositories.
+export function maxSessionRepos(): i64 { return 10; }
+
+/// The repositories of a new session, main one first. Core checks out the main repository, tracks its changes and opens
+/// its pull request. The agent gets the others in a note, because a Core job has one repository.
+export function sessionRepos(input: string): string {
+    const m = parsed(input);
+    const count = units(m, "/repos");
+    const refused = `{"code":"invalid_request","repo":"","note":""}`;
+    if (!isList(m, "/repos") || count < 1 || count > maxSessionRepos()) { return refused; }
+    // A batch names a repository on each task, and a spec_url leaves no text for the note.
+    if (yes(m, "/batch")) { return refused; }
+    const first = text(m, "/repos/0");
+    if (filled(m, "/repo") && !is(m, "/repo", first)) { return refused; }
+    let seen: string[] = [];
+    let others: string[] = [];
+    for (let i: i64 = 0; i < count; i++) {
+        const repo = text(m, item("/repos", i));
+        if (!isRepository(repo) || seen.includes(repo.toLowerCase())) { return refused; }
+        if (units(m, "/project_repos") > 0 && !listHas(m, "/project_repos", repo)) {
+            return `{"code":"repo_not_in_project","repo":"","note":""}`;
+        }
+        seen.push(repo.toLowerCase());
+        if (i > 0) { others.push(repo); }
+    }
+    if (others.length === 0) { return `{"code":"","repo":${quoted(first)},"note":""}`; }
+    const note = "[More repositories of this session: " + others.join(" ") + "] The current checkout is " + first
+        + ". When the task needs another repository of this session, clone it from https://github.com/OWNER/NAME into a new temporary directory"
+        + " outside this checkout, with the GitHub credentials in GH_TOKEN. Never write the credentials to a file or an address."
+        + " To change it, commit to a new branch there, push that branch and open a pull request. Never push to its default branch."
+        + " Link every pull request in your final answer, and say so if you could not read or change a repository."
+        + (yes(m, "/address") ? " The task is the page at the address above, so read it first." : "");
+    return `{"code":"","repo":${quoted(first)},"note":${quoted(note)}}`;
 }

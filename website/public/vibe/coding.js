@@ -5,6 +5,7 @@ import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
 import { activitySteps, patchFiles, taskFailure } from "./activity.mjs";
 import { enhanceRepoInput, mountRepoPickers, repoName } from "./repo-picker.mjs";
+import { openSessionRepos, sessionChoice } from "./session-repos.mjs";
 import { sharedRead } from "./shared-fetch.mjs";
 
 const { copy, lang } = localizePage();
@@ -34,7 +35,7 @@ let live, sending;
 let starters = [];
 // The accepted files, once the server offers uploads, and the files that wait in the composer.
 let uploads, attachments = [];
-let current, providers = {}, paused, selected = "", shownJob = "", offline = false, drafting = false, showArchived = false;
+let current, chosen = [], providers = {}, paused, selected = "", shownJob = "", offline = false, drafting = false, showArchived = false;
 let pendingDelete = "";
 
 function node(tag, props = {}, ...children) {
@@ -166,22 +167,33 @@ async function loadProjects(data) {
   // A plan starts a new session, also in a project that already has some.
   if (starter) drafting = true;
   if (!spec.value) spec.value = starter ?? current?.tasks_url ?? "";
+  chosen = sessionChoice(stored("repo." + project), current);
   updateComposer();
-  showRepos(current?.repos ?? []);
 }
-function showRepos(repos) {
-  const names = current?.repos.length ? repos : ["", ...repos];
-  const repoPicker = enhanceRepoInput($("repo"), {
-    compact: true, projectOnly: true, allowEmpty: !current?.repos.length, ariaLabel: c("target_repository"),
-    project: () => project, accountId: () => $("githubAccount").value,
-    onChange: () => {
-      remember("repo." + project, $("repo").value);
-    },
-  });
-  repoPicker.setRepos(current?.repos ?? []);
-  const saved = stored("repo." + project);
-  repoPicker.value = names.includes(saved) ? saved : current?.primary_repo ?? "";
+// The repositories of the next session, main one first. An open session that takes messages shows its own.
+function showRepos() {
+  const job = replyTo() ? inspected : null;
+  const names = job ? job.repos ?? [job.repo].filter(Boolean) : chosen;
+  $("repoName").textContent = names[0] ?? c("current_checkout");
+  $("repoCount").textContent = names.length > 1 ? "+" + number(names.length - 1) : "";
+  $("repo").disabled = !!job || !current;
+  $("repo").title = names.join(", ");
+  $("repo").ariaLabel = join(c(job ? "session_repositories" : "choose_repositories"), names.join(", ") || c("current_checkout"));
 }
+function chooseRepos(names) {
+  chosen = names;
+  remember("repo." + project, names.join(","));
+  showRepos();
+}
+$("repo").onclick = () => openSessionRepos({
+  project, accountId: $("githubAccount").value, own: current.repos, chosen, onDone: chooseRepos,
+  onAdded: (repos, id) => {
+    // The page may show another project by the time Core answers.
+    if (id !== project) return;
+    current = { ...current, repos, primary_repo: current.primary_repo ?? repos[0] };
+    chooseRepos(sessionChoice(chosen.join(","), current));
+  },
+});
 
 const github = () => $("githubAccount").value ? { account_id: $("githubAccount").value } : {};
 const githubQuery = () => $("githubAccount").value ? "account_id=" + encode($("githubAccount").value) : "";
@@ -191,18 +203,8 @@ async function loadGitHub() {
   select.replaceChildren(...accounts.map(item => option(item.account_label || "GitHub", item.id)));
   select.value = (accounts.find(item => item.id === saved) ?? accounts.find(item => item.is_default) ?? accounts[0])?.id ?? "";
   select.hidden = accounts.length < 2;
-  if (accounts.length) await loadRepos();
 }
-// The picker may have asked before the account was known, so it asks again.
-async function loadRepos() {
-  if (!$("repo").repoPicker) showRepos(current?.repos ?? []);
-  const names = await $("repo").repoPicker.reload();
-  if (names && !current?.repos.length) showRepos(names);
-}
-$("githubAccount").onchange = event => run(event.target, async () => {
-  remember("github." + project, $("githubAccount").value);
-  await loadRepos();
-});
+$("githubAccount").onchange = () => remember("github." + project, $("githubAccount").value);
 
 // Asks where to build a plan, then opens it in the composer of a project with that repository.
 async function loadHandoff(connections) {
@@ -341,6 +343,7 @@ function updateComposer() {
   $("stop").hidden = !running || typed;
   $("send").hidden = running && !typed;
   $("send").ariaLabel = $("send").title = c("send");
+  showRepos();
 }
 // Shows the short state while a steering request runs. Refreshing then replaces it with the task's own state.
 async function steering(task) {
@@ -413,8 +416,7 @@ submit($("submit"), async () => {
   if (!spec && !attachments.length || sending) return;
   const kind = replyTo();
   if (kind) return reply(kind);
-  const repo = $("repo").value;
-  const body = { spec, kind: "code", work_type: "auto", repo };
+  const body = { spec, kind: "code", work_type: "auto", repo: chosen[0] ?? "", ...(chosen.length > 1 && { repos: chosen }) };
   await sendMessage(spec, async (message, files) => {
     let queued;
     try {
