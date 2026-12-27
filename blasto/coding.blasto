@@ -246,6 +246,9 @@ export function codingFailure(input: string): string {
     return yes(m, "/write") ? "unconfirmed" : "core_unavailable";
 }
 
+/// What the detail copy does after a failed job read. A missing job is settled until it changes in Core.
+export function detailFailure(status: string): string { return status === "404" ? "missing" : "retry"; }
+
 /// Fields that can change without any work on the job. Only job details carry attachments, a routing change
 /// only picks another model and a heartbeat only moves the lease.
 export function quietFields(): string { return "attachments resolved lease_expires_at"; }

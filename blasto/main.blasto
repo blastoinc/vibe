@@ -16,7 +16,7 @@ import {
 } from "./workspaces.blasto";
 import {
     scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
-    codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, recordDates, jobPick, codingAccount, githubRepoCreate, JobFact,
+    codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, recordDates, jobPick, codingAccount, githubRepoCreate, JobFact,
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
     pageRoute, forgetsScans,
 } from "./coding.blasto";
@@ -125,6 +125,7 @@ function main(op: string, input: string): void {
     if (op === "codingStatus") console.log(`${codingStatus(input)}`);
     if (op === "codingFailure") console.log(codingFailure(input));
     if (op === "codingPolicy") console.log(codingPolicy());
+    if (op === "detailFailure") console.log(detailFailure(input));
     if (op === "recordDates") console.log(recordDates(input));
     if (op === "jobPick") console.log(jobPick(input));
     if (op === "codingAccount") console.log(`${codingAccount(input)}`);
@@ -516,6 +517,8 @@ test(codingStatus("anything else") === 500);
 test(codingFailure(sample("status=500|write=true")) === "unconfirmed");
 test(codingFailure(`{"/status":"s3:401","/write":"t"}`) === "core_token_rejected");
 test(codingFailure(`{"/status":"s3:403","/error":"s9:Forbidden"}`) === "forbidden");
+test(detailFailure("404") === "missing");
+test(detailFailure("502") === "retry");
 test(recordDates("{}") === `{"created_at":"now","updated_at":"now"}`);
 test(recordDates(sample("known=false|saved=false|dated=false|changed=[0]")) === `{"created_at":"now","updated_at":"now"}`);
 test(recordDates(sample("known=true|saved=true|dated=true|changed=[1]|changed/0=status")) === `{"created_at":"created_at","updated_at":"now"}`);

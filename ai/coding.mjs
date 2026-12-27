@@ -368,7 +368,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
           const [, scope, name] = key.split("/");
           const version = account(user.email).ledger[key].source_version;
           const job = await call(token, "jobs/" + name + "?project=" + scope).catch(error => {
-            if (error.status !== 404) throw error;
+            if (plain("detailFailure", String(error.status)) === "retry") throw error;
             return {};
           });
           entries.push([key, version, split(job).detail]);
