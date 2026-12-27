@@ -682,7 +682,7 @@
   "coding.loading": "Cargando…",
   "coding.activity.working": "Trabajando…",
   "coding.task_failed": "Algo salió mal con esta tarea.",
-  "coding.task_failed_github": "El equipo que ejecuta esta tarea no pudo obtener {{repo}} de GitHub. En Blasto Core, abra Conexiones y secretos y añada en Claves guardadas una clave de GitHub que pueda leer este repositorio. Las cuentas de GitHub conectadas al iniciar sesión no se comparten con las tareas. Después envíe la tarea de nuevo.",
+  "coding.task_failed_github": "El equipo que ejecuta esta tarea no pudo obtener {{repo}} de GitHub. En Blasto Core, abra Conexiones y secretos y conecte una cuenta de GitHub que pueda leer este repositorio, mediante inicio de sesión o con una clave. Después envíe la tarea de nuevo.",
   "coding.task_failed_sign_in": "El proveedor de IA no tiene la sesión iniciada en el equipo que ejecuta esta tarea. Inicie sesión allí y envíe la tarea de nuevo.",
   "coding.merge": "Fusionar",
   "coding.pr_unconfirmed": "GitHub no confirmó la fusión. Actualice la solicitud de cambios.",
