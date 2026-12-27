@@ -106,8 +106,9 @@ export function attachmentPolicy(): string {
 /// prompt is how many characters of file text one message gives the agent, and files how many files.
 /// They fit the smallest context window that Core knows.
 /// Markup counts as blocked inside an e-book only when it runs, so packages use their own list.
+/// save_waits has the pauses in milliseconds before each new try to save file access after Core has the message.
 export function attachmentLimits(): string {
-    return `{"upload":${megabytes(36)},"file":25,"prompt":60000,"files":30,"blocked_entries":${dotted(blockedPrograms() + " " + blockedRisky())}}`;
+    return `{"upload":${megabytes(36)},"file":25,"prompt":60000,"files":30,"save_waits":[100,1000],"blocked_entries":${dotted(blockedPrograms() + " " + blockedRisky())}}`;
 }
 
 /// The attachment requests. Anything else is not found.

@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { deflateRawSync, deflateSync, gzipSync } from "node:zlib";
 import { catalog } from "../blasto/facts.mjs";
 import { accounts, digest } from "./accounts.mjs";
 import { inspectAttachment } from "./attachment-content.mjs";
-import { createCoding, localCoding } from "./coding.mjs";
+import { databaseCoding, localCoding } from "./coding.mjs";
+import { openDatabase } from "./database.mjs";
 import { createVibeServer } from "./vibe-server.mjs";
 
 const policy = catalog("attachmentPolicy");
@@ -375,7 +377,7 @@ test("answers, instructions, queued and steering messages carry files", async t 
   // The next turn starts without the earlier one, so it gets those files again.
   const { prompt } = core.jobs[1];
   assert.match(prompt, /^Next/);
-  assert.deepEqual([...prompt.matchAll(/^Content of (\w+)$/gm)].map(match => match[1]), ["five", "four", "three", "two", "one"]);
+  assert.deepEqual([...prompt.matchAll(/^Content of (\w+)$/gm)].map(match => match[1]), ["five", "four", "two", "one", "three"]);
   assert.equal(prompt.match(/\[Attached files/g).length, 1);
   assert.equal((await get("attachments/" + five.id, member)).status, 200);
   let next;
@@ -401,6 +403,46 @@ test("a file opens to the session only after Core has the message", async t => {
       assert.equal(await opened(file), expected, name);
     }
   }
+});
+
+test("a refused save after Core has the message is tried again", async t => {
+  // The real database adapter over SQLite, which refuses the next saves of the file records.
+  const sqlite = new DatabaseSync(":memory:");
+  let refuse = 0;
+  const DB = { prepare: sql => ({ bind: (...params) => ({ sql, params }) }), async batch(statements) {
+    if (statements[0].sql.startsWith("UPDATE") && statements[0].params[1] === "attachments" && refuse && refuse--) throw new Error("refused");
+    return statements.map(({ sql, params }) => {
+      const statement = sqlite.prepare(sql);
+      return sql.startsWith("SELECT") ? { results: statement.all(...params), meta: {} } : { results: [], meta: { changes: Number(statement.run(...params).changes) } };
+    });
+  } };
+  const database = await openDatabase({ VIBE_DATABASE: "d1", DB });
+  const { core, post, add, get, member } = await setup(t, { coding: await databaseCoding(database) });
+  const [first, second] = [await add("a.txt", "a"), await add("b.txt", "b")];
+  refuse = 1;
+  assert.deepEqual((await post("coding/tasks/submit", { spec: "Start", attachment_ids: [first.id] })).task_ids, ["job-0"]);
+  core.jobs[0].status = "needs_human";
+  refuse = 2;
+  assert.equal((await post("coding/jobs/job-0/answer", { answer: "This", attachment_ids: [second.id] })).ok, true);
+  assert.equal(refuse, 0);
+  const { files } = JSON.parse(await database.read("attachments"));
+  for (const { id } of [first, second]) {
+    assert.deepEqual(files[id].posts, ["default/job-0"]);
+    assert.equal((await get("attachments/" + id, member)).status, 200);
+  }
+});
+
+test("a file attached again counts as recent when a session has many files", async t => {
+  const { core, post, add } = await setup(t);
+  const old = await add("old.txt", "Content of old"), ids = [];
+  for (let index = 0; index < 32; index++) ids.push((await add("n" + index + ".txt", "Content of n" + index)).id);
+  await post("coding/tasks/submit", { spec: "Start", attachment_ids: ids.slice(0, 10) });
+  for (const [from, to] of [[10, 20], [20, 30], [30, 32]]) await post("coding/jobs/job-0/append", { text: "More", attachment_ids: ids.slice(from, to) });
+  await post("coding/jobs/job-0/append", { text: "Again", attachment_ids: [old.id] });
+  Object.assign(core.jobs[0], { status: "review", report: "Done" });
+  await post("coding/jobs/job-0/messages", { text: "Next", mode: "steer" });
+  assert.match(core.jobs[1].prompt, /\nContent of old\n/);
+  assert.match(core.jobs[1].prompt, /3 older files are left out/);
 });
 
 test("the files of an answer reach later turns after Core dropped the answer", async t => {
