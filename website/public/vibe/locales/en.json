@@ -681,7 +681,7 @@
   "coding.loading": "Loading…",
   "coding.activity.working": "Working…",
   "coding.task_failed": "Something went wrong with this task.",
-  "coding.task_failed_github": "The computer running this task could not get {{repo}} from GitHub. In Blasto Core, open Connections & Secrets and add a GitHub key that can read this repository under Saved Keys. GitHub accounts connected with sign-in are not shared with tasks. Then send the task again.",
+  "coding.task_failed_github": "The computer running this task could not get {{repo}} from GitHub. In Blasto Core, open Connections & Secrets and connect a GitHub account that can read this repository, by sign-in or with a key. Then send the task again.",
   "coding.task_failed_sign_in": "The AI provider is not signed in on the computer running this task. Sign in there, then send the task again.",
   "coding.merge": "Merge",
   "coding.pr_unconfirmed": "GitHub did not confirm the merge. Refresh the pull request.",
