@@ -65,9 +65,9 @@ export function handleRequest(req, res) {
       return res.end();
     }
     const page = file === "index.html" ? "coding.html" : file;
-    const body = readFileSync(new URL(page, root), "utf8");
+    const body = readFileSync(new URL(page, root));
     res.setHeader("Content-Type", assets.get(file) + "; charset=utf-8");
-    return res.end(page === "coding.html" ? body.replace('lang="en"', `lang="${locale}"`) : body);
+    return res.end(page === "coding.html" ? body.toString().replace('lang="en"', `lang="${locale}"`) : body);
   } catch {
     res.writeHead(500, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ locale, error: t("failure", locale) }));
@@ -408,7 +408,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
           }
         }
         res.setHeader("Content-Type", file.endsWith(".svg") ? "image/svg+xml" : file.endsWith(".json") ? "application/json" : file.endsWith("js") ? "text/javascript" :
-          file.endsWith("css") ? "text/css" : "text/html; charset=utf-8");
+          file.endsWith("css") ? "text/css" : file.endsWith(".woff2") ? "font/woff2" : "text/html; charset=utf-8");
         const body = await readAsset(file);
         if (!file.endsWith(".html")) return sendAsset(req, res, url, body);
         const bodies = new Map(await Promise.all(Array.from(setupAssets, async ([path, file]) => [path, await readAsset(file)])));

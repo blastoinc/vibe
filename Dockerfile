@@ -9,7 +9,7 @@ COPY website/ website/
 RUN npx --yes esbuild@0.25.12 ai/vibe-server.mjs --bundle --platform=node --target=node22 --format=esm --minify --legal-comments=none --banner:js="import { createRequire as vibeRequire } from 'node:module'; const require = vibeRequire(import.meta.url);" --outfile=/out/ai/vibe-server.mjs
 RUN npx --yes esbuild@0.25.12 ai/docker-entry.mjs --bundle --platform=node --target=node22 --format=esm --minify --legal-comments=none --banner:js="import { createRequire as vibeRequire } from 'node:module'; const require = vibeRequire(import.meta.url);" --outfile=/out/ai/docker-entry.mjs
 # Copy static files, then write minified scripts and styles. esbuild names every script .js unless told otherwise.
-RUN cp -r website /out/website && find /out/website -type f ! -name '*.html' ! -name '*.json' ! -path '*/vibe/repo-icons/*.svg' -delete
+RUN cp -r website /out/website && find /out/website -type f ! -name '*.html' ! -name '*.json' ! -path '*/vibe/repo-icons/*.svg' ! -path '*/vibe/fonts/*' -delete
 RUN npx --yes esbuild@0.25.12 $(find website -name '*.js' -o -name '*.css') --minify --legal-comments=none --outbase=website --outdir=/out/website
 RUN npx --yes esbuild@0.25.12 $(find website -name '*.mjs') --minify --legal-comments=none --outbase=website --outdir=/out/website --out-extension:.js=.mjs
 RUN mkdir -p /out/generated/blasto && cp generated/blasto/program.wasm /out/generated/blasto/program.wasm

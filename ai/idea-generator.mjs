@@ -133,7 +133,7 @@ export function createVibeServer({ contextStore, ideaGenerator, staticDir = stat
         if (result) return send(200, result);
       } else if (method === "GET" || method === "HEAD") {
         const file = path === "/" ? "idea-generator.html" : path.replace(/^\/(website\/public\/vibe\/|vibe\/)?/, "");
-        const type = switcherAssets.get(file) || types[extname(file)] || ({ ".mjs": "text/javascript", ".json": "application/json" })[extname(file)];
+        const type = switcherAssets.get(file) || uiAssets.get(file) || types[extname(file)] || ({ ".mjs": "text/javascript", ".json": "application/json" })[extname(file)];
         if (uiAssets.has(file) || switcherAssets.has(file) || (/^[\w.-]+$/.test(file) && types[extname(file)]) || ["languages.mjs", "i18n.mjs", "datetime.mjs", "locales/en.json", "locales/es.json"].includes(file)) {
           const data = await readFile(join(staticDir, file));
           res.writeHead(200, { "Content-Type": type, "Content-Security-Policy": "img-src 'self' data:" });

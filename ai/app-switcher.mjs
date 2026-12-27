@@ -9,6 +9,7 @@ const apps = catalog("switcherCatalog");
 export const uiAssets = new Map([
   ["theme-head.js", "text/javascript"], ["blasto-ui.js", "text/javascript"], ["blasto-ui.css", "text/css"],
   ["ui.mjs", "text/javascript"], ["ui.css", "text/css"],
+  ...["outfit", "geist", "geist-mono"].map(name => ["fonts/" + name + ".woff2", "font/woff2"]),
 ]);
 
 export const switcherAssets = new Map([

@@ -1,4 +1,4 @@
-/* Blasto UI 2.1.0: shared primitives for every Blasto module.
+/* Blasto UI 2.2.0: shared primitives for every Blasto module.
    Vendored from blastoinc/branding/ui. Do not edit copies; change them here and bump ui/version.json.
    Load ui/theme-head-snippet.html first in <head>, then this file, then module styles. */
 
@@ -878,6 +878,50 @@ html.blasto-scroll-locked { overflow: hidden; } /* on <html>, so sticky bars ins
 .status-strip[data-kind="danger"] { background: var(--blasto-danger-bg); border-color: var(--blasto-danger-border); color: var(--blasto-danger-text); }
 .status-strip progress { flex: 1 1 120px; min-width: 80px; max-width: 240px; height: 6px; accent-color: var(--blasto-accent); }
 .status-strip-summary { flex: 1 1 12em; min-width: 0; }
+
+/* ---------- Markdown from BlastoUI.renderMarkdown(). Every color is a theme token, so light and dark both follow ---------- */
+.blasto-md { min-width: 0; color: var(--blasto-ink); line-height: 1.6; white-space: normal; overflow-wrap: anywhere; }
+.blasto-md > :first-child, .blasto-md :is(li, blockquote) > :first-child { margin-top: 0; }
+.blasto-md > :last-child, .blasto-md :is(li, blockquote) > :last-child { margin-bottom: 0; }
+.blasto-md :is(p, ul, ol, blockquote, pre, div) { margin: 0 0 12px; }
+.blasto-md :is(h1, h2, h3, h4, h5, h6) { margin: 20px 0 8px; font: 600 var(--blasto-text-md)/var(--blasto-leading-tight) var(--blasto-font-heading); }
+.blasto-md h1 { font-size: 22px; }
+.blasto-md h2 { font-size: var(--blasto-text-section-title); }
+.blasto-md h3 { font-size: var(--blasto-text-card-title); }
+.blasto-md :is(h5, h6) { font-size: var(--blasto-text-sm); }
+.blasto-md h6 { color: var(--blasto-muted); }
+.blasto-md :is(strong, th) { font-weight: 600; }
+.blasto-md del { color: var(--blasto-muted); }
+.blasto-md a { color: var(--blasto-accent-text); text-decoration: underline; text-underline-offset: 2px; }
+.blasto-md a:hover { color: var(--blasto-accent-hover); }
+.blasto-md :is(ul, ol) { padding-left: 24px; }
+.blasto-md li > :is(ul, ol) { margin: 4px 0; }
+.blasto-md li > :is(pre, blockquote, div) { margin: 8px 0; }
+.blasto-md li + li { margin-top: 4px; }
+.blasto-md li::marker { color: var(--blasto-muted); }
+.blasto-md blockquote { padding: 2px 0 2px 12px; border-left: 3px solid var(--blasto-line-strong); color: var(--blasto-muted); }
+.blasto-md hr { height: 0; margin: 20px 0; border: 0; border-top: 1px solid var(--blasto-line); }
+.blasto-md code {
+  padding: 1px 5px; background: var(--blasto-bg-sunken); color: var(--blasto-ink);
+  border: 1px solid var(--blasto-line); border-radius: var(--blasto-radius-xs); font: 0.92em var(--blasto-font-mono);
+}
+.blasto-md pre {
+  padding: 12px 14px; overflow-x: auto; background: var(--blasto-bg-sunken);
+  border: 1px solid var(--blasto-line); border-radius: var(--blasto-radius-md);
+}
+.blasto-md pre code {
+  display: block; width: max-content; min-width: 100%; max-width: none; padding: 0; background: none; border: 0; border-radius: 0;
+  font: var(--blasto-text-sm)/1.55 var(--blasto-font-mono); white-space: pre; overflow-wrap: normal;
+}
+/* The wrapper scrolls, not the page. break-word keeps whole words, where the page's "anywhere" would squeeze columns to letters. */
+.blasto-md-table { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--blasto-line); border-radius: var(--blasto-radius-sm); }
+.blasto-md-table table { width: 100%; border-collapse: collapse; font-size: var(--blasto-text-sm); }
+.blasto-md-table :is(th, td) { padding: 8px 12px; border: 0 solid var(--blasto-line); text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.blasto-md-table :is(th, td) + :is(th, td) { border-left-width: 1px; }
+.blasto-md-table th { background: var(--blasto-bg-sunken); }
+.blasto-md-table td { border-top-width: 1px; }
+.blasto-md-table .blasto-md-center { text-align: center; }
+.blasto-md-table .blasto-md-right { text-align: right; }
 
 /* ---------- Toasts: top-center under the bar on phones, top-right from 768px ---------- */
 .toast-region {

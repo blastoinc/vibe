@@ -30,7 +30,7 @@ function seedAssets() {
   for (const path of Object.keys(assets)) seed("/blasto-assets" + path, assetBody(path));
 }
 
-const types = { js: "text/javascript", mjs: "text/javascript", css: "text/css", svg: "image/svg+xml", json: "application/json" };
+const types = { js: "text/javascript", mjs: "text/javascript", css: "text/css", svg: "image/svg+xml", json: "application/json", woff2: "font/woff2" };
 // Browser code, styles, copy and icons need no account, so they skip the Durable Object. Blasto lists them.
 function publicAsset(request) {
   const { pathname, searchParams } = new URL(request.url);

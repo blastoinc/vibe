@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -162,6 +163,12 @@ try {
     const asset = await fetch(base + "/vibe/" + file);
     assert.equal(asset.status, 200, file);
     assert.match(asset.headers.get("content-type"), file.endsWith(".css") ? /text\/css/ : /javascript/);
+  }
+  for (const [link, file] of (await (await fetch(base + "/vibe/ui.css")).text()).matchAll(/fonts\/([\w-]+\.woff2)\?v=\w+/g)) {
+    const font = await fetch(base + "/vibe/" + link);
+    assert.deepEqual([font.status, font.headers.get("cache-control")], [200, "public, max-age=31536000, immutable"], link);
+    assert.match(font.headers.get("content-type"), /^font\/woff2/);
+    assert.deepEqual(Buffer.from(await font.arrayBuffer()), await readFile(new URL("../website/public/vibe/fonts/" + file, import.meta.url)));
   }
   // Public files come straight from the Worker with an ETag. Only the address of the current content is kept for good.
   const plain = await fetch(base + "/vibe/coding.js"), etag = plain.headers.get("etag"), version = etag?.slice(1, -1);

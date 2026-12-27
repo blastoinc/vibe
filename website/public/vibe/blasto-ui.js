@@ -1,4 +1,4 @@
-/*! Blasto UI 2.1.0: shared browser helpers. Vendored from blastoinc/branding/ui; do not edit copies.
+/*! Blasto UI 2.2.0: shared browser helpers. Vendored from blastoinc/branding/ui; do not edit copies.
     Classic script, no dependencies. Exposes window.BlastoUI. Pair with blasto-ui.css.
     Node can load it too (module.exports, or globalThis.BlastoUI from an ES module) for tests and server rendering. */
 (function (window, document) {
@@ -477,7 +477,7 @@
     },
     core: {
       name: "Blasto Core", host: "core", uri_scheme: null,
-      en: "Choose AI models and run tasks", es: "Elija modelos de IA y ejecute tareas"
+      en: "Settings and connections", es: "Configuración y conexiones"
     },
     vibe: {
       name: "Blasto Vibe", host: "vibe", uri_scheme: "blasto-vibe://",
@@ -820,6 +820,383 @@
     }
   };
 
+  /* ---------- Markdown: a safe GFM subset, rendered to an HTML string ---------- */
+  // Every character of the input is escaped before it reaches the output, and tags and attributes are only ever written
+  // here, so the result is safe for innerHTML. Each pass is linear, because a streaming reply is rendered again on every chunk.
+  var MD_MAX_DEPTH = 16; // nested quotes and lists; anything deeper is shown as text
+  var MD_MAX_PADDING = 64; // columns filled in on a short table row
+  var MD_FENCE = /^(?:(`{3,})([^`]*)|(~{3,})(.*))$/;
+  var MD_HEADING = /^(#{1,6})(?:[ \t]|$)/;
+  var MD_PUNCTUATION = /[\p{P}\p{S}]/u;
+  var MD_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+
+  function escapeHtml(text) { return text.replace(/[&<>"']/g, function (ch) { return MD_ESCAPES[ch]; }); }
+  function isBlank(line) { return !line.trim(); }
+
+  /** https:, http:, mailto: and same-site /paths only. Browsers drop tabs and read \ as /, so both are refused. */
+  function safeLinkUrl(url) {
+    return !/[\u0000-\u0020\u007f-\u009f\\\s]/.test(url) && /^(?:https?:\/\/[^/?#]|mailto:[^?]|\/(?!\/))/i.test(url);
+  }
+
+  /** Reads "(url "title")" from the opening parenthesis. Returns { url, title, end }, or null while it is incomplete. */
+  function linkTarget(src, i) {
+    var url = "", title = "", depth = 0, ch;
+    function skipSpace() { while (/[ \t\n]/.test(src.charAt(i))) i++; }
+    i++;
+    skipSpace();
+    if (src[i] === "<") {
+      for (i++; src[i] !== ">"; i++) {
+        if (i >= src.length || src[i] === "<" || src[i] === "\n") return null;
+        url += src[i];
+      }
+      i++;
+    } else {
+      for (; i < src.length && !/\s/.test(src[i]); i++) {
+        ch = src[i];
+        if (ch === "\\" && /[!-/:-@[-`{-~]/.test(src.charAt(i + 1))) ch = src[++i];
+        else if (ch === "(" && ++depth > 32) return null;
+        else if (ch === ")" && --depth < 0) break;
+        url += ch;
+      }
+    }
+    var afterUrl = i;
+    skipSpace();
+    var quote = { '"': '"', "'": "'", "(": ")" }[src[i]];
+    if (quote && i > afterUrl) {
+      for (i++; src[i] !== quote; i++) {
+        if (i >= src.length) return null;
+        if (src[i] === "\\" && src[i + 1] === quote) i++;
+        title += src[i];
+      }
+      i++;
+      skipSpace();
+    }
+    return src[i] === ")" ? { url: url, title: title, end: i + 1 } : null;
+  }
+
+  function linkHtml(target, label) {
+    if (!safeLinkUrl(target.url)) return label;
+    return '<a href="' + escapeHtml(target.url) + '"' + (target.title ? ' title="' + escapeHtml(target.title) + '"' : "") +
+      (/^http/i.test(target.url) ? ' target="_blank" rel="noopener noreferrer"' : "") + ">" + (label || escapeHtml(target.url)) + "</a>";
+  }
+
+  /** Pairs *, _ and ~~ runs and joins the nodes. A run without a partner stays visible as typed, so tags always balance. */
+  function joinEmphasis(nodes) {
+    var openers = [], bottom = {};
+    nodes.forEach(function (run, index) {
+      if (typeof run === "string") return;
+      run.index = index;
+      var key = run.ch + run.open + (run.size % 3);
+      while (run.close && run.left) {
+        var at = openers.length - 1;
+        for (; at >= 0 && openers[at].index >= (bottom[key] || 0); at--) {
+          var other = openers[at];
+          var mismatch = run.ch !== "~" && (other.close || run.open) && (other.size + run.size) % 3 === 0 && run.size % 3 !== 0;
+          if (other.ch === run.ch && !mismatch) break;
+        }
+        if (at < 0 || openers[at].index < (bottom[key] || 0)) { bottom[key] = index; break; }
+        var opener = openers[at];
+        var count = opener.left > 1 && run.left > 1 ? 2 : 1;
+        var tag = run.ch === "~" ? "del" : count === 2 ? "strong" : "em";
+        opener.after = "<" + tag + ">" + opener.after;
+        run.before += "</" + tag + ">";
+        opener.left -= count;
+        run.left -= count;
+        openers.length = opener.left ? at + 1 : at;
+      }
+      if (run.open && run.left) openers.push(run);
+    });
+    return nodes.map(function (node) {
+      return typeof node === "string" ? node : node.before + node.ch.repeat(node.left) + node.after;
+    }).join("");
+  }
+
+  function renderInline(src) {
+    var nodes = [], brackets = [], text = "", i = 0, lastTicks = null;
+    function flush() { if (text) nodes.push(escapeHtml(text)); text = ""; }
+    function push(node) { flush(); nodes.push(node); }
+    function runEnd(ch) { var end = i; while (src[end] === ch) end++; return end; }
+
+    while (i < src.length) {
+      var ch = src[i], end;
+      if (ch === "\\") {
+        var next = src.charAt(i + 1);
+        if (next === "\n") push("<br>");
+        else text += /[!-/:-@[-`{-~]/.test(next) ? next : ch + next;
+        i += 2;
+      } else if (ch === "\n") {
+        if (/ {2}$/.test(src.slice(Math.max(0, i - 2), i))) push("<br>");
+        text += "\n";
+        i++;
+      } else if (ch === "`") {
+        end = runEnd(ch);
+        if (!lastTicks) { // the last run of each length, so an unclosed run never scans the rest of the text
+          lastTicks = {};
+          src.replace(/`+/g, function (ticks, at) { lastTicks[ticks.length] = at; });
+        }
+        var size = end - i, close = end;
+        if (lastTicks[size] > i) {
+          for (;;) {
+            close = src.indexOf("`", close);
+            var closeEnd = close;
+            while (src[closeEnd] === "`") closeEnd++;
+            if (closeEnd - close === size) break;
+            close = closeEnd;
+          }
+          var code = src.slice(end, close).replace(/\n/g, " ");
+          if (code[0] === " " && code[code.length - 1] === " " && !isBlank(code)) code = code.slice(1, -1);
+          push("<code>" + escapeHtml(code) + "</code>");
+          i = close + size;
+        } else {
+          text += src.slice(i, end);
+          i = end;
+        }
+      } else if (ch === "*" || ch === "_" || ch === "~") {
+        end = runEnd(ch);
+        var before = src.charAt(i - 1), after = src.charAt(end);
+        var spaceBefore = !before.trim(), spaceAfter = !after.trim();
+        var punctBefore = MD_PUNCTUATION.test(before), punctAfter = MD_PUNCTUATION.test(after);
+        var left = !spaceAfter && (!punctAfter || spaceBefore || punctBefore);
+        var right = !spaceBefore && (!punctBefore || spaceAfter || punctAfter);
+        if ((ch === "~" && end - i !== 2) || (!left && !right)) text += src.slice(i, end);
+        else {
+          push({
+            ch: ch, size: end - i, left: end - i, before: "", after: "",
+            open: left && (ch !== "_" || !right || punctBefore), // snake_case_names stay as they are
+            close: right && (ch !== "_" || !left || punctAfter)
+          });
+        }
+        i = end;
+      } else if (ch === "[" || (ch === "!" && src[i + 1] === "[")) {
+        flush();
+        brackets.push({ at: nodes.length, image: ch === "!" });
+        nodes.push(ch === "!" ? "![" : "[");
+        i += ch === "!" ? 2 : 1;
+      } else if (ch === "]" && brackets.length) {
+        flush();
+        var bracket = brackets.pop();
+        var target = src[i + 1] === "(" ? linkTarget(src, i + 1) : null;
+        if (target) {
+          var label = joinEmphasis(nodes.splice(bracket.at).slice(1));
+          // Images are never loaded: a remote image would report the reader to its host. They become plain links.
+          if (bracket.image && brackets.length) nodes.push(label);
+          else {
+            nodes.push(linkHtml(target, label));
+            brackets = []; // links do not nest
+          }
+          i = target.end;
+        } else {
+          text += "]";
+          i++;
+        }
+      } else {
+        text += ch;
+        i++;
+      }
+    }
+    flush();
+    return joinEmphasis(nodes);
+  }
+
+  /** Width of the leading whitespace, with tab stops every 4 columns. */
+  function indentOf(line) {
+    var width = 0;
+    for (var i = 0; line[i] === " " || line[i] === "\t"; i++) width += line[i] === "\t" ? 4 - width % 4 : 1;
+    return width;
+  }
+  function dedent(line, columns) {
+    var width = indentOf(line);
+    return " ".repeat(Math.max(0, Math.min(width, width - columns))) + line.replace(/^[ \t]+/, "");
+  }
+  function isRule(line) {
+    var marks = line.replace(/[ \t]/g, "");
+    return marks.length > 2 && /^(?:-+|\*+|_+)$/.test(marks);
+  }
+  function listMarker(line) {
+    var match = /^[ \t]*([-*+]|\d{1,9}[.)])(?=[ \t]|$)/.exec(line);
+    if (!match || isRule(line)) return null;
+    var rest = line.slice(match[0].length), gap = indentOf(rest), indent = indentOf(line), mark = match[1];
+    return {
+      type: mark[mark.length - 1], ordered: mark.length > 1, start: parseInt(mark, 10), indent: indent,
+      offset: indent + mark.length + (isBlank(rest) || gap > 4 ? 1 : gap), text: rest.trim() ? rest.replace(/^[ \t]+/, "") : ""
+    };
+  }
+  function fenceMatch(line) { // four or more columns of indentation make a fence plain text
+    return indentOf(line) < 4 ? MD_FENCE.exec(line.trim()) : null;
+  }
+  function fenceAfter(line, fence) { // the code fence still open after this line, or null
+    var match = fenceMatch(line);
+    if (!match) return fence;
+    var marks = match[1] || match[3];
+    if (!fence) return marks;
+    return marks[0] === fence[0] && marks.length >= fence.length && !(match[2] || match[4]) ? null : fence;
+  }
+  /** Follows the open code fence through the lines of a list item or quote, measuring indentation from the nested list item it is in. */
+  function fenceTracker() {
+    var fence = null, offset = 0;
+    return function (line) {
+      var marker = fence ? null : listMarker(line);
+      if (marker) offset = marker.offset;
+      else if (!fence && !isBlank(line)) offset = Math.min(offset, indentOf(line));
+      return (fence = fenceAfter(marker ? marker.text : dedent(line, offset), fence));
+    };
+  }
+  function startsBlock(line) { // can interrupt a paragraph
+    if (fenceMatch(line)) return true;
+    line = line.trim();
+    if (line[0] === ">" || MD_HEADING.test(line) || isRule(line)) return true;
+    var marker = listMarker(line);
+    return !!marker && !!marker.text && (!marker.ordered || marker.start === 1);
+  }
+  /** A line without its > or indentation still belongs to the paragraph above it. */
+  function continuesParagraph(previous, line) {
+    if (fenceMatch(previous)) return false;
+    previous = previous.trim();
+    return !!previous && previous[0] !== "|" && !MD_HEADING.test(previous) && !isRule(previous) &&
+      !startsBlock(line) && !listMarker(line);
+  }
+
+  function splitRow(line) {
+    var cells = [], cell = "", i = 0;
+    line = line.trim();
+    if (line[0] === "|") i = 1;
+    for (; i < line.length; i++) {
+      if (line[i] === "\\" && line[i + 1] === "|") { cell += "|"; i++; }
+      else if (line[i] === "|") { cells.push(cell.trim()); cell = ""; }
+      else cell += line[i];
+    }
+    if (cell.trim() || !cells.length) cells.push(cell.trim());
+    return cells;
+  }
+  /** { head, align } when a table starts at line i. A separator row that is still arriving on the last line counts. */
+  function tableAt(lines, i) {
+    var rule = (lines[i + 1] || "").trim();
+    if (lines[i].indexOf("|") < 0 || rule.indexOf("|") < 0 || !/^[|:\- \t]+$/.test(rule)) return null;
+    var head = splitRow(lines[i]), cells = splitRow(rule);
+    var complete = cells.length === head.length && cells.every(function (cell) { return /^:?-+:?$/.test(cell); });
+    var arriving = i + 2 === lines.length && rule[0] === "|" && cells.length <= head.length &&
+      cells.every(function (cell) { return /^:?-*:?$/.test(cell); });
+    if (!complete && !arriving) return null;
+    return {
+      head: head,
+      align: cells.map(function (cell) {
+        var end = cell.length > 1 && cell[cell.length - 1] === ":";
+        return cell[0] === ":" ? (end ? "center" : "left") : end ? "right" : "";
+      })
+    };
+  }
+  function rowHtml(cells, table, tag) {
+    var html = "<tr>", width = Math.min(cells.length, table.head.length);
+    for (var i = 0; i < width || (i < table.head.length && i < MD_MAX_PADDING); i++) {
+      html += "<" + tag + (table.align[i] ? ' class="blasto-md-' + table.align[i] + '"' : "") + ">" + renderInline(cells[i] || "") + "</" + tag + ">";
+    }
+    return html + "</tr>";
+  }
+
+  function headingHtml(line) {
+    var level = MD_HEADING.exec(line)[1].length;
+    var text = line.slice(level).trim(), end = text.length;
+    while (text[end - 1] === "#") end--; // optional closing marks: ## Title ##
+    if (!end || /[ \t]/.test(text[end - 1])) text = text.slice(0, end).trim();
+    return "<h" + level + ">" + renderInline(text) + "</h" + level + ">";
+  }
+
+  /** tight: paragraphs inside a compact list item get no <p>. */
+  function renderBlocks(lines, depth, tight) {
+    var html = "", i = 0;
+
+    function quote() {
+      var body = [], fence = null, track = fenceTracker();
+      for (; i < lines.length; i++) {
+        var line = lines[i];
+        if (line.trim()[0] === ">") line = line.replace(/^[ \t]*>[ \t]?/, "");
+        else if (fence || !continuesParagraph(body[body.length - 1], line)) break;
+        fence = track(line);
+        body.push(line);
+      }
+      return "<blockquote>" + renderBlocks(body, depth + 1) + "</blockquote>";
+    }
+
+    function list(first) {
+      var items = [], loose = false, gap = false, marker = first;
+      while (marker && marker.type === first.type) {
+        if (gap) loose = true;
+        var item = [marker.text], offset = marker.offset, track = fenceTracker(), fence = track(marker.text);
+        for (i++; i < lines.length; i++) {
+          var line = lines[i], indent = indentOf(line), previous = item[item.length - 1], body;
+          if (isBlank(line)) body = "";
+          else if (indent >= offset) {
+            body = dedent(line, offset);
+            if (!fence && item.length > 1 && !previous && !indentOf(body) && !listMarker(body)) loose = true;
+          } else if (!fence && indent >= marker.indent + 2 && listMarker(line)) { // "1. a" with a sublist indented by only 2
+            offset = indent;
+            body = dedent(line, indent);
+          } else if (!fence && continuesParagraph(previous, line)) body = line;
+          else break;
+          fence = track(body);
+          item.push(body);
+        }
+        for (gap = false; item.length > 1 && !item[item.length - 1]; gap = true) item.pop();
+        items.push(item);
+        marker = i < lines.length ? listMarker(lines[i]) : null;
+      }
+      var tag = first.ordered ? "ol" : "ul";
+      return "<" + tag + (first.ordered && first.start !== 1 ? ' start="' + first.start + '"' : "") + ">" + items.map(function (item) {
+        return "<li>" + renderBlocks(item, depth + 1, !loose) + "</li>";
+      }).join("") + "</" + tag + ">";
+    }
+
+    function fencedCode(match) { // an unclosed fence runs to the end, so code shows up while it streams in
+      var fence = match[1] || match[3], indent = indentOf(lines[i]), code = "";
+      var language = /^[\w+#.-]*/.exec((match[2] || match[4] || "").trim())[0];
+      for (i++; i < lines.length; i++) {
+        if (!fenceAfter(lines[i], fence)) { i++; break; }
+        code += (indent ? dedentCode(lines[i], indent) : lines[i]) + "\n";
+      }
+      return '<pre tabindex="0"><code' + (language ? ' class="language-' + escapeHtml(language) + '"' : "") + ">" + escapeHtml(code) + "</code></pre>";
+    }
+    function dedentCode(line, indent) { return indentOf(line) ? dedent(line, indent) : line; }
+
+    function tableHtml(table) {
+      var rows = "";
+      for (i += 2; i < lines.length && !isBlank(lines[i]) && !startsBlock(lines[i]); i++) rows += rowHtml(splitRow(lines[i]), table, "td");
+      return '<div class="blasto-md-table" tabindex="0"><table><thead>' + rowHtml(table.head, table, "th") + "</thead>" +
+        (rows ? "<tbody>" + rows + "</tbody>" : "") + "</table></div>";
+    }
+
+    function paragraph() {
+      var text = [];
+      do text.push(lines[i++].replace(/^[ \t]+/, ""));
+      while (i < lines.length && !isBlank(lines[i]) && !startsBlock(lines[i]) && !tableAt(lines, i));
+      var content = renderInline(text.join("\n").trim());
+      return tight ? content : "<p>" + content + "</p>";
+    }
+
+    while (i < lines.length) {
+      var line = lines[i].trim(), match, nested = depth < MD_MAX_DEPTH;
+      if (!line) i++;
+      else if ((match = fenceMatch(lines[i]))) html += fencedCode(match);
+      else if (MD_HEADING.test(line)) { html += headingHtml(line); i++; }
+      else if (isRule(line)) { html += "<hr>"; i++; }
+      else if (nested && line[0] === ">") html += quote();
+      else if (nested && (match = listMarker(lines[i]))) html += list(match);
+      else if ((match = tableAt(lines, i))) html += tableHtml(match);
+      else html += paragraph();
+    }
+    return html;
+  }
+
+  /**
+   * Renders Markdown to an HTML string for innerHTML, wrapped in <div class="blasto-md">. Safe for untrusted and partial text.
+   * Supports headings, bold, italic, strikethrough, code, fenced code, tables, lists, quotes, rules and links.
+   * Raw HTML is shown as text. Links may use https:, http:, mailto: or a /path; any other link keeps only its label.
+   * While a reply streams in, call it again with all the text so far.
+   */
+  function renderMarkdown(text) {
+    var source = String(text === undefined || text === null ? "" : text).replace(/\r\n?/g, "\n").replace(/\u0000/g, "\uFFFD");
+    return '<div class="blasto-md">' + renderBlocks(source.split("\n"), 0) + "</div>";
+  }
+
   /* ---------- Theme: theme_preference = system | light | dark ---------- */
   var THEME_KEY = "blasto.theme_preference";
   var THEME_COOKIE = "blasto_theme_preference";
@@ -936,7 +1313,7 @@
   }
 
   window.BlastoUI = {
-    version: "2.1.0",
+    version: "2.2.0",
     runAction: runAction,
     toast: toast,
     setFormDirty: setFormDirty,
@@ -951,6 +1328,7 @@
     renderSwitcherItems: renderSwitcherItems,
     initAppSwitcher: initAppSwitcher,
     statusStrip: statusStrip,
+    renderMarkdown: renderMarkdown,
     getPreference: getPreference,
     setPreference: setPreference,
     resolveTheme: resolveTheme,
