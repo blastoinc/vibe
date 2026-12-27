@@ -164,13 +164,14 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
           // Read after the stop, so output that arrived in between is saved too.
           job = await read(context, id);
         }
-        if (action !== "append") {
-          await saveTurn(email, scope, job, ended);
-          await post(context, "jobs/" + id + "/resume");
-        }
+        if (action !== "append") await saveTurn(email, scope, job, ended);
         const text = own.length ? item.text + await files.contents(own) : item.text;
-        const append = () => post(context, "jobs/" + id + "/append", { text });
-        await (own.length ? files.deliver(own, keyOf(scope, id), append, () => read(context, id)) : append());
+        const add = async () => {
+          // Core adds the message as it resumes, so no worker takes the job without it. An older Core ignores the text.
+          if (action !== "append" && (await post(context, "jobs/" + id + "/resume", { text })).appended) return;
+          await post(context, "jobs/" + id + "/append", { text });
+        };
+        await (own.length ? files.deliver(own, keyOf(scope, id), add, () => read(context, id)) : add());
         return { result: "steered", task_id: id };
       } catch (error) {
         // The turn ended, or a worker took the job again before the message was added.

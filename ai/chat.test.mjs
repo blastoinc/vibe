@@ -22,7 +22,7 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
   const env = { CORE_URL: "https://core.example.org",
     VIBE_CORE_USER_TOKENS: JSON.stringify({ [owner]: "personal", "member@example.org": "second", "bot@example.org": "robot" }),
     VIBE_CORE_BOTS: JSON.stringify({ "bot@example.org": "bot-1" }) };
-  const core = { calls: [], down: false, modes: {}, refuse: {}, before: {}, lose: {}, jobs: jobs ?? [
+  const core = { calls: [], down: false, modes: {}, refuse: {}, before: {}, after: {}, lose: {}, resumes: true, jobs: jobs ?? [
     { id: "a", task_id: "a", status: "waiting", prompt: "Build a shop", kind: "code", repo: "team/shop", provider: "claude", model: null, events: [] }] };
   core.job = id => core.jobs.find(job => job.task_id === id);
   core.claim = (id, events = []) => Object.assign(core.job(id), { status: "running", events });
@@ -61,6 +61,12 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
       const [from, to] = transitions[action];
       if (!from.includes(job.status)) return no(400);
       job.status = to;
+      if (action === "resume" && core.resumes && data.text) {
+        job.additions = [...job.additions ?? [], { text: data.text }];
+        core.after.resume?.();
+        return done({ ok: true, appended: true });
+      }
+      core.after[action]?.();
     }
     return done({ ok: true });
   }
@@ -174,7 +180,7 @@ test("steering interrupts the turn, keeps its partial output and the session con
   core.before.stop = () => core.job("a").events.push(note("The cart page is ready."));
   const sent = await post("jobs/a/messages", { text: "  Use blue buttons ", mode: "steer" });
   assert.deepEqual([sent.status, sent.result, sent.task_id, sent.chat_queue], [200, "steered", "a", []]);
-  assert.deepEqual(writes(), ["stop", "resume", "append"]);
+  assert.deepEqual(writes(), ["stop", "resume"]);
   assert.equal(core.job("a").status, "waiting");
   assert.deepEqual(texts(core.job("a").additions), ["Use a grid", "Use blue buttons"]);
 
@@ -220,8 +226,26 @@ test("steering also continues stopped turns, joins waiting ones and interrupts q
   assert.deepEqual([...chat_history.flatMap(turn => turn.messages), ...chat_messages], ["Build a shop", "First", "Second", "Blue"]);
 });
 
-test("a worker that takes the job during a steer is interrupted again", async () => {
+test("a worker that takes the job right after a steer already has the message", async () => {
   const { call, post, core, writes } = setup();
+  core.claim("a", [note("One.")]);
+  core.after.resume = () => core.claim("a", [note("Two.")]);
+  assert.equal((await post("jobs/a/messages", { text: "Now", mode: "steer" })).result, "steered");
+  assert.deepEqual(writes(), ["stop", "resume"]);
+  assert.deepEqual([core.job("a").status, texts(core.job("a").additions)], ["running", ["Now"]]);
+  const job = await call("jobs/a");
+  assert.deepEqual([job.chat_history.length, job.chat_messages], [1, ["Now"]]);
+
+  // The answer of the resume gets lost. The message is there once and the turn is not interrupted again.
+  core.lose.resume = 1;
+  assert.equal((await post("jobs/a/messages", { text: "Next", mode: "steer" })).result, "steered");
+  assert.deepEqual(writes(), ["stop", "resume", "stop", "resume"]);
+  assert.deepEqual(texts(core.job("a").additions), ["Now", "Next"]);
+});
+
+test("with an older Core a worker that takes the job during a steer is interrupted again", async () => {
+  const { call, post, core, writes } = setup();
+  core.resumes = false;
   core.claim("a", [note("One.")]);
   let races = 1;
   core.before.append = () => { if (races-- > 0) core.claim("a", [note("Two.")]); };
@@ -240,6 +264,7 @@ test("a worker that takes the job during a steer is interrupted again", async ()
 
 test("a lost confirmation never adds a steering message twice", async () => {
   const { call, post, core } = setup();
+  core.resumes = false;
   core.claim("a", [note("One.")]);
   core.lose.append = 1;
   assert.equal((await post("jobs/a/messages", { text: "Now", mode: "steer" })).result, "steered");
@@ -571,7 +596,7 @@ test("a steered message sends only its text, and the next turn keeps the setting
   const { post, core } = setup();
   core.claim("a", [note("One.")]);
   assert.equal((await post("jobs/a/messages", { text: "Now", mode: "steer" })).result, "steered");
-  assert.deepEqual(core.calls.find(row => row.path === "jobs/a/append").body, { text: "Now" });
+  assert.deepEqual(core.calls.find(row => row.path === "jobs/a/resume").body, { text: "Now" });
 
   for (const [asked, expected] of [[{ provider: "ollama", model: "qwen3" }, ["ollama", "qwen3"]], [{ provider: "auto", model: "auto" }, [undefined, undefined]]]) {
     const next = setup();
