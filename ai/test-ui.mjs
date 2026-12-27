@@ -29,6 +29,11 @@ test("workspace entry requires a session and positive walkthrough evidence", () 
   }
 });
 
+test("every page shows the Vibe icon in the browser tab", () => {
+  for (const name of ["coding.html", "idea-generator.html", "index.html", "settings.html", "setup.html"])
+    assert.match(read(name), /<link rel="icon" type="image\/svg\+xml" href="\/vibe\/repo-icons\/vibe\.svg">/, name);
+});
+
 test("the header and walkthrough both open the workspace and Settings returns explicitly", () => {
   const setup = read("setup.html");
   const header = html => html.match(/<header[\s\S]*?<\/header>/)[0];
