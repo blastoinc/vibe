@@ -215,7 +215,8 @@ document.querySelector("#deleteProject").onclick = async () => {
     errorBox.textContent = copy(workspaceProjects.length ? "settings.select_workspace_project" : "settings.no_workspace_project");
     return;
   }
-  if (!confirm(copy("settings.confirm_delete", { id: workspace.name }))) return;
+  if (!await BlastoUI.confirmDialog(copy("settings.confirm_delete", { id: workspace.name }),
+    { danger: true, confirmLabel: copy("settings.delete_action") })) return;
   try {
     await workspaceApi("/" + encodeURIComponent(workspace.id), "DELETE");
     await loadWorkspace();
@@ -260,7 +261,7 @@ function machineCard(item) {
     button.textContent = text;
     if (question) button.className = "del";
     button.onclick = async () => {
-      if (question && !confirm(question)) return;
+      if (question && !await BlastoUI.confirmDialog(question, { danger: true, confirmLabel: text })) return;
       button.disabled = true;
       errorBox.textContent = "";
       try {

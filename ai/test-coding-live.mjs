@@ -45,7 +45,7 @@ const project = { projects: [{ id: "default", name: "Default", repos: [] }], pro
 
 async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash = "" } = {}) {
   jobs ??= ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "running", prompt: "Prompt " + id }));
-  const items = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {};
+  const items = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [];
   Source.all = [];
   const $ = id => items[id] ??= new Item();
   const respond = (status, body) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
@@ -59,7 +59,8 @@ async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash
     location: { origin: "https://vibe.example.org", search: "?project=default", pathname: "/vibe/", hash },
     localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, removeItem() {} },
     matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: (poll, delay) => polls.push({ poll, delay }), setTimeout() {}, clearTimeout() {},
-    BlastoUI: { toast() {}, statusStrip: { update() {} } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
+    BlastoUI: { toast() {}, statusStrip: { update() {} },
+      confirmDialog: async (message, options) => { asked.push([message, options.confirmLabel]); return answers.shift(); } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
     enhanceRepoInput: () => ({ setRepos() {} }), activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
@@ -87,7 +88,7 @@ async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash
     $("spec").value = text;
     $("submit").onsubmit({ preventDefault() {}, submitter: $("send") });
   };
-  return { $, jobs, state, calls, polls, early, replies, shared, respond, document, listeners, poll, choose, press,
+  return { $, jobs, state, calls, polls, early, replies, shared, asked, answers, respond, document, listeners, poll, choose, press,
     count: call => calls.filter(item => item === call).length, sources: Source.all,
     open: async id => { choose(id); await settle(); } };
 }
@@ -394,3 +395,21 @@ test("a hidden page neither streams nor polls and catches up when it returns", a
   assert.equal(sources.length, 2);
   assert.equal(count("GET state") - before, 1);
 });
+
+for (const lang of ["en", "es"]) {
+  test("stopping a task asks first and does nothing without a yes (" + lang + ")", async () => {
+    const { $, asked, answers, open, count } = await page({ lang });
+    await open("a");
+    const stop = $("stop");
+    stop.textContent = t("coding.stop_task", lang);
+    answers.push(false, true);
+    stop.onclick({ currentTarget: stop });
+    await settle();
+    assert.equal(count("POST jobs/a/stop"), 0);
+    stop.onclick({ currentTarget: stop });
+    await settle();
+    assert.equal(count("POST jobs/a/stop"), 1);
+    const question = [t("coding.confirm_interrupt", lang, { id: "Job a" }), t("coding.stop_task", lang)];
+    assert.deepEqual(asked, [question, question]);
+  });
+}
