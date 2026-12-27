@@ -33,8 +33,6 @@ let live, sending;
 let starters = [];
 let current, providers = {}, paused, selected = "", shownJob = "", offline = false, drafting = false, showArchived = false;
 let pendingDelete = "";
-// Jobs whose details Core Safety blocked. Live updates skip them until someone opens one again or changes something.
-const blocked = new Set();
 
 function node(tag, props = {}, ...children) {
   const item = document.createElement(tag);
@@ -85,9 +83,7 @@ async function api(path, body, method = body ? "POST" : "GET") {
     throw Object.assign(Error(translatedValue("coding.error." + data.code, lang, text)),
       { status: response.status, code: data.code, data });
   }
-  // A new turn or any other change can make blocked details readable again.
   if (method !== "GET") {
-    blocked.clear();
     early.clear();
     if (live) live.job = undefined;
   } else keepSession(path, data);
@@ -382,20 +378,9 @@ function select(id) {
   if (!chatPages.includes(page)) open("work");
   drafting = !id;
   selected = id;
-  blocked.delete(id);
   selectionChanged();
   $("jobs").querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
   return run(null, inspect);
-}
-function showBlocked(id) {
-  if (shownJob.text === "blocked") return;
-  sessions.delete(id);
-  shownJob = { id, text: "blocked" };
-  inspected = undefined;
-  clearJob();
-  $("activity").replaceChildren(node("p", { className: "bad" }, c("details_blocked")), button(copy("ui.retry"), async () => select(id)));
-  $("activity").firstChild.setAttribute("role", "alert");
-  selectionChanged();
 }
 function clearJob() {
   for (const key of ["modelRoute", "pull", "actions", "history", "queued", "prompt", "activity", "output", "branch", "changes"]) $(key).replaceChildren();
@@ -412,23 +397,18 @@ async function inspect() {
     $("title").textContent = id ? titleOf(state.jobs.find(job => job.task_id === id) ?? { task_id: id })
       : c("new_session");
     clearJob();
-    if (id && !blocked.has(id)) {
+    if (id) {
       job = state.sessions?.get(id);
       if (!job) $("activity").replaceChildren(node("div", { className: "skeleton", role: "status", ariaLabel: c("loading") },
         node("i"), node("i"), node("i")));
     }
   }
   if (!id) return;
-  if (!offline && blocked.has(id)) return showBlocked(id);
   const kept = !!job;
   if (!kept) try { job = offline ? (await api("copy?job=" + encode(id))).job : await api("jobs/" + id); }
   catch (error) {
     if (request === inspection && !shownJob.text) $("activity").replaceChildren();
-    if (error.code !== "safety_blocked") throw error;
-    // A refusal that arrives after a retry or a new turn must not stop the newer read.
-    if (request !== inspection || id !== selected) return;
-    blocked.add(id);
-    return showBlocked(id);
+    throw error;
   }
   if (request !== inspection || id !== selected) return;
   // A queued message became the next turn of the session on screen, so follow it. An older turn opened by hand stays.
@@ -653,8 +633,7 @@ async function savedState() {
   $("notice").textContent = saved.synced_at ? c("offline_since", { time: formatDateTime(saved.synced_at, lang) }) : c("offline_copy");
   return { ...saved, nodes: [], provider_metrics: {} };
 }
-// The saved copy also helps while Core Safety cannot pass requests on.
-const coreLost = error => ["core_unavailable", "safety_unavailable"].includes(error.code);
+const coreLost = error => error.code === "core_unavailable";
 let reached = false;
 async function refresh() {
   const request = ++sequence;
@@ -801,15 +780,7 @@ function follow() {
     const changed = inspected?.status !== mine.job.status;
     inspect().then(() => changed && !sending && refresh()).catch(() => {});
   });
-  source.addEventListener("end", event => {
-    const current = live === mine;
-    stop(5);
-    // Core Safety refused the details, so no later update may read them again. Any answer still on its way is dropped.
-    if (!current || JSON.parse(event.data).code !== "safety_blocked") return;
-    inspection++;
-    blocked.add(id);
-    showBlocked(id);
-  });
+  source.addEventListener("end", () => stop(5));
   source.onerror = () => {
     // The browser connects again on its own, unless the server refused the stream.
     if (source.readyState === EventSource.CLOSED) stop(30);

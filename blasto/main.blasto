@@ -16,7 +16,7 @@ import {
 } from "./workspaces.blasto";
 import {
     scanRepo, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
-    codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, recordDates, jobPick, sharedPick, coreRoute, codingAccount, githubRepoCreate, JobFact,
+    codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, recordDates, jobPick, codingAccount, githubRepoCreate, JobFact,
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
     pageRoute, forgetsScans,
 } from "./coding.blasto";
@@ -38,7 +38,7 @@ import {
     ssoClaims, ssoAccessToken, ssoAccess, readOnly, ssoIdentity, ssoPassword, ssoSession, ssoLogoutToken,
 } from "./sso.blasto";
 import {
-    trustCatalog, trustCode, safetyOutage, sameOrigin, trustDiscovery, trustCredential, trustStep, trustRoute, trustReason,
+    trustCatalog, trustCode, sameOrigin, trustDiscovery, trustCredential, trustStep, trustRoute, trustReason,
     stopScope, trustOutcome, trustAttribution, trustSignal, trustUsage, trustRisk,
 } from "./trust.blasto";
 import {
@@ -125,11 +125,8 @@ function main(op: string, input: string): void {
     if (op === "codingStatus") console.log(`${codingStatus(input)}`);
     if (op === "codingFailure") console.log(codingFailure(input));
     if (op === "codingPolicy") console.log(codingPolicy());
-    if (op === "detailFailure") console.log(detailFailure(input));
     if (op === "recordDates") console.log(recordDates(input));
     if (op === "jobPick") console.log(jobPick(input));
-    if (op === "sharedPick") console.log(sharedPick(input));
-    if (op === "coreRoute") console.log(coreRoute(input));
     if (op === "codingAccount") console.log(`${codingAccount(input)}`);
     if (op === "jobLifecycle") console.log(jobLifecycleOp(input));
     if (op === "jobListed") {
@@ -208,7 +205,6 @@ function main(op: string, input: string): void {
     // Trust & Guardrails
     if (op === "trustCatalog") console.log(trustCatalog());
     if (op === "trustCode") console.log(trustCode(input));
-    if (op === "safetyOutage") console.log(`${safetyOutage(input)}`);
     if (op === "sameOrigin") console.log(`${sameOrigin(input)}`);
     if (op === "trustDiscovery") console.log(trustDiscovery(input));
     if (op === "trustCredential") console.log(trustCredential(input));
@@ -519,13 +515,7 @@ test(codingStatus("core_token_rejected") === 403);
 test(codingStatus("anything else") === 500);
 test(codingFailure(sample("status=500|write=true")) === "unconfirmed");
 test(codingFailure(`{"/status":"s3:401","/write":"t"}`) === "core_token_rejected");
-test(codingFailure(`{"/status":"s3:500","/write":"t","/code":"s14:safety_blocked"}`) === "unconfirmed");
-test(codingFailure(`{"/status":"s3:403","/code":"s14:safety_blocked"}`) === "safety_blocked");
-test(codingFailure(`{"/status":"s3:403","/error":"s21:denied safety_blocked"}`) === "safety_blocked");
 test(codingFailure(`{"/status":"s3:403","/error":"s9:Forbidden"}`) === "forbidden");
-test(detailFailure(sample("code=safety_blocked")) === "blocked");
-test(detailFailure(`{"/status":"s3:404","/code":"s9:not_found"}`) === "missing");
-test(detailFailure(sample("code=core_unavailable")) === "retry");
 test(recordDates("{}") === `{"created_at":"now","updated_at":"now"}`);
 test(recordDates(sample("known=false|saved=false|dated=false|changed=[0]")) === `{"created_at":"now","updated_at":"now"}`);
 test(recordDates(sample("known=true|saved=true|dated=true|changed=[1]|changed/0=status")) === `{"created_at":"created_at","updated_at":"now"}`);
@@ -544,14 +534,6 @@ test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|levels/0/provider=claude
 test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|levels/0/model=gpt-6.2-sol|levels/1/provider=codex|providers=[2]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=true|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol")) === `{"ok":true,"provider":"codex","model":"gpt-6.2-sol"}`);
 test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|levels/0/provider=ollama|levels/1/model=sonnet|providers=[2]|providers/0={}|providers/0/name=claude|providers/0/type=claude|providers/0/connected=true|providers/0/models=sonnet claude-sonnet-5-6 claude-opus-5-6 claude-opus-5-5|providers/1={}|providers/1/name=codex|providers/1/type=codex|providers/1/connected=true|providers/1/model=gpt-6.2-sol")) === `{"ok":true,"provider":"ollama","model":""}`);
 test(jobPick(sample("levels=[2]|levels/0={}|levels/1={}|levels/0/model=true")) === `{"ok":false,"provider":"","model":""}`);
-test(sharedPick(`{"/picks":"a2","/picks/0/provider":"s6:claude","/picks/0/model":"s0:","/picks/1/provider":"s6:claude","/picks/1/model":"s0:"}`) === `{"provider":"claude","model":""}`);
-test(sharedPick(`{"/picks":"a2","/picks/0/provider":"s6:claude","/picks/0/model":"s0:","/picks/1/provider":"s6:ollama","/picks/1/model":"s0:"}`) === `{"provider":"","model":""}`);
-test(coreRoute(sample("resolved={}|resolved/provider=claude|resolved/model=default|provider=null|model=null")) === `{"provider":"claude"}`);
-test(coreRoute(sample("resolved={}|resolved/provider=claude|resolved/model=sonnet")) === `{"provider":"claude","model":"claude-sonnet"}`);
-test(coreRoute(sample("result_provider=codex|result_model=gpt-6.2-sol|provider=claude")) === `{"provider":"codex","model":"gpt-6.2-sol"}`);
-test(coreRoute(sample("provider=ollama|model=opus")) === `{"provider":"ollama","model":"opus"}`);
-test(coreRoute(sample("provider=auto|model=auto")) === "{}");
-test(coreRoute(sample("provider=claude|model=a, b")) === "{}");
 test(codingAccount(sample("provider=github|limited=true|projects=[1]|projects/0=other|scope=default")) === false);
 test(codingAccount(sample("provider=github|limited=true|projects=[1]|projects/0=*|scope=default")) === true);
 test(jobListed(true, false) === false);
@@ -624,11 +606,9 @@ test(chatStep(sample("mode=steer|status=merged")) === "follow_up");
 test(chatStep(sample("mode=steer|status=running|archived=true")) === "hold");
 test(chatStep("{}") === "hold");
 test(chatRetry("core_unavailable") === true);
-test(chatRetry("safety_blocked") === false);
 test(chatRetry("") === false);
 test(chatUncertain("unconfirmed") === true);
 test(chatUncertain("core_unavailable") === true);
-test(chatUncertain("safety_blocked") === false);
 test(chatUncertain("rate_limited") === false);
 test(chatUncertain("") === false);
 test(chatContext(sample("request=Add a cart|result=Done|branch=fix/cart")).includes("Add a cart") === true);
@@ -780,15 +760,7 @@ test(sameOrigin(sample("origin=https://evil.test|expected=[1]|expected/0=https:/
 test(sameOrigin(sample("site=same-origin|origin=https://vibe.test|expected=[1]|expected/0=https://vibe.test")) === true);
 test(trustCode("carplay_forbidden") === "carplay_forbidden");
 test(trustCode("<script>") === "unavailable");
-test(trustCode("safety_blocked") === "safety_blocked");
-test(trustCode("safety_unavailable") === "safety_unavailable");
 test(trustCatalog().includes(`"cap_exceeded","unavailable"]`) === true);
-test(trustCatalog().includes("safety_") === false);
-test(safetyOutage(sample("status=503|error=Safety check or upstream unavailable, please try again")) === true);
-test(safetyOutage(sample("status=502|error=Safety check or upstream unavailable, please try again")) === false);
-test(safetyOutage(sample("status=503|code=paused|error=Safety check or upstream unavailable, please try again")) === false);
-test(safetyOutage(sample("status=503|error=Service unavailable")) === false);
-test(safetyOutage(sample("status=503")) === false);
 test(trustDiscovery(sample("block={}|block/api_version=v1|block/base=/api/trust|block/audit=true|block/undo=1")) === `{"schedules":false,"valid":true,"flags":["audit"]}`);
 test(trustDiscovery(sample("block={}|block/api_version=v2|block/base=/api/trust|block/audit=true")) === `{"schedules":false,"valid":false,"flags":[]}`);
 test(trustCredential(sample("token=true|role=member")) === "personal");
@@ -806,8 +778,6 @@ test(stopScope(sample("scope=user")) === true);
 test(trustOutcome(sample("decision=allow|commit=true")) === `{"status":502,"code":"unavailable"}`);
 test(trustOutcome(sample("decision=allow|commit=true|audit_id=a1")) === `{"status":0,"code":""}`);
 test(trustOutcome(sample("decision=deny|code=cap_exceeded")) === `{"status":429,"code":"cap_exceeded"}`);
-test(trustOutcome(sample("decision=deny|code=safety_blocked")) === `{"status":403,"code":"safety_blocked"}`);
-test(trustOutcome(sample("decision=deny|code=safety_unavailable")) === `{"status":503,"code":"safety_unavailable"}`);
 test(trustOutcome(sample("decision=approval_required")) === `{"status":409,"code":"approval_required"}`);
 test(trustAttribution(sample("bot=scout|bot_id=other")) === false);
 test(trustAttribution(sample("bot=scout|author_bot=scout")) === true);

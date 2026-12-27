@@ -590,7 +590,7 @@ test("a session shows earlier turns, what an interrupted turn had shown and its 
     context.showHistory({});
     assert.notEqual(nodes.history.items, items);
 
-    const queue = [{ id: "1", text: "One", failed: null }, { id: "2", text: "Two", failed: null }, { id: "3", text: "Three", failed: "safety_blocked" }];
+    const queue = [{ id: "1", text: "One", failed: null }, { id: "2", text: "Two", failed: null }, { id: "3", text: "Three", failed: "forbidden" }];
     context.showQueue({ task_id: "b", status: "running", chat_queue: queue });
     assert.equal(nodes.queued.hidden, false);
     assert.deepEqual(nodes.queued.items.map(item => text(item)), [["next_up", "One"], ["queued", "Two"], ["not_sent", "Three"]]

@@ -31,7 +31,7 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
     if (url.hostname !== "core.example.org") return Response.error();
     if (core.down) throw new Error("offline");
     const path = url.pathname.slice("/api/".length), data = body && JSON.parse(body);
-    core.calls.push({ path, method, body: data, route: [headers["X-Blasto-Provider"], headers["X-Blasto-Model"]] });
+    core.calls.push({ path, method, body: data });
     const [, id, action] = path.split("/"), name = action ?? path;
     core.before[name]?.();
     if (core.refuse[name] && method === "POST") return Response.json(core.refuse[name].body, { status: core.refuse[name].status });
@@ -50,7 +50,7 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
     }
     const job = path.startsWith("jobs/") && core.job(id);
     if (!job) return no(404);
-    if (!action && core.blocked?.has(id)) return Response.json({ ok: false, api_version: "v1", code: "safety_blocked" }, { status: 403 });
+    if (!action && core.blocked?.has(id)) return Response.json({ ok: false, api_version: "v1", code: "forbidden" }, { status: 403 });
     if (!action) return done(structuredClone(job));
     if (action === "delete") core.jobs = core.jobs.filter(row => row !== job);
     else if (action === "append") {
@@ -334,13 +334,13 @@ test("an outage keeps the message, a refusal marks it, and neither sends it twic
   assert.equal((await call("jobs/a")).chat_next, item.id);
 
   core.finish(item.id, "Done too.");
-  core.refuse["tasks/submit"] = { status: 422, body: { ok: false, api_version: "v1", code: "safety_blocked" } };
+  core.refuse["tasks/submit"] = { status: 422, body: { ok: false, api_version: "v1", code: "forbidden" } };
   await poll();
   await poll();
   assert.equal(writes().length, 3);
   const [refused] = (await call("jobs/" + item.id)).chat_queue;
-  assert.deepEqual([refused.text, refused.failed], ["After", "safety_blocked"]);
-  assert.equal((await post("jobs/" + item.id + "/messages/" + refused.id + "/steer")).code, "safety_blocked");
+  assert.deepEqual([refused.text, refused.failed], ["After", "forbidden"]);
+  assert.equal((await post("jobs/" + item.id + "/messages/" + refused.id + "/steer")).code, "forbidden");
   assert.equal((await call("jobs/" + item.id)).chat_queue.length, 1);
   assert.deepEqual((await remove("jobs/" + item.id + "/messages/" + refused.id)).chat_queue, []);
 });
@@ -462,10 +462,10 @@ test("a refused steering message is not kept, and a queued one keeps its place",
   for (const text of ["One", "Two"]) await post("jobs/a/messages", { text, mode: "queue" });
   const { chat_queue } = await call("jobs/a");
   core.finish("a", "Done.");
-  core.refuse["tasks/submit"] = { status: 422, body: { ok: false, api_version: "v1", code: "safety_blocked" } };
-  assert.equal((await post("jobs/a/messages", { text: "Now", mode: "steer" })).code, "safety_blocked");
+  core.refuse["tasks/submit"] = { status: 422, body: { ok: false, api_version: "v1", code: "forbidden" } };
+  assert.equal((await post("jobs/a/messages", { text: "Now", mode: "steer" })).code, "forbidden");
   assert.deepEqual((await call("jobs/a")).chat_queue, chat_queue);
-  assert.equal((await post("jobs/a/messages/" + chat_queue[1].id + "/steer")).code, "safety_blocked");
+  assert.equal((await post("jobs/a/messages/" + chat_queue[1].id + "/steer")).code, "forbidden");
   assert.deepEqual((await call("jobs/a")).chat_queue, chat_queue);
 });
 
@@ -507,31 +507,24 @@ test("deleting a session removes its queue and turns, other sessions stay", asyn
   assert.deepEqual(Object.keys(read("details")).filter(key => key.startsWith("chat/")), ["chat/default/b"]);
 });
 
-test("steered and queued messages name the model of the job to Core", async () => {
+test("a steered message sends only its text, and the next turn keeps the settings of the session", async () => {
   const { post, core } = setup();
-  const resolved = ["claude", "claude-opus-5-6"];
-  Object.assign(core.claim("a", [note("One.")]), { resolved: { provider: resolved[0], model: resolved[1] } });
+  core.claim("a", [note("One.")]);
   assert.equal((await post("jobs/a/messages", { text: "Now", mode: "steer" })).result, "steered");
-  await post("jobs/a/stop");
-  await post("jobs/a/resume");
-  const requests = core.calls.filter(row => row.path.startsWith("jobs/a"));
-  assert.deepEqual([...new Set(requests.map(row => row.path))].sort(), ["jobs/a", "jobs/a/append", "jobs/a/resume", "jobs/a/stop"]);
-  for (const { path, route } of requests) assert.deepEqual(route, resolved, path);
-  assert.deepEqual(core.calls.find(row => row.path === "jobs/a/append").body, { text: "Now", provider: resolved[0], model: resolved[1] });
+  assert.deepEqual(core.calls.find(row => row.path === "jobs/a/append").body, { text: "Now" });
 
-  // The next turn keeps the settings of the session and never sends auto.
   for (const [asked, expected] of [[{ provider: "ollama", model: "qwen3" }, ["ollama", "qwen3"]], [{ provider: "auto", model: "auto" }, [undefined, undefined]]]) {
     const next = setup();
     Object.assign(next.core.claim("a"), asked);
     await next.post("jobs/a/messages", { text: "Next", mode: "queue" });
     next.core.finish("a", "Done.");
     await next.poll();
-    const { route, body } = next.core.calls.find(row => row.path === "tasks/submit");
-    assert.deepEqual([route, [body.provider, body.model]], [expected, expected]);
+    const { body } = next.core.calls.find(row => row.path === "tasks/submit");
+    assert.deepEqual([body.provider, body.model], expected);
   }
 });
 
-test("a queued message reads a job that Core Safety blocks once and is marked as not sent", async () => {
+test("a queued message is marked as not sent when Core refuses to show its job", async () => {
   const { post, poll, core, sendQueued, documents, writes } = setup();
   core.claim("a");
   await post("jobs/a/messages", { text: "Next", mode: "queue" });
@@ -539,12 +532,9 @@ test("a queued message reads a job that Core Safety blocks once and is marked as
   core.blocked = new Set(["a"]);
   core.finish("a", "Done.");
   await poll();
-  const reads = () => core.calls.filter(row => row.path === "jobs/a").length;
-  const before = reads();
   for (let turn = 0; turn < 3; turn++) await poll();
   assert.equal(await sendQueued(), false);
-  assert.equal(reads(), before);
   assert.deepEqual(writes(), []);
   const [item] = JSON.parse(documents.document.text).accounts[owner].queue["default/a"];
-  assert.deepEqual([item.text, item.failed], ["Next", "safety_blocked"]);
+  assert.deepEqual([item.text, item.failed], ["Next", "forbidden"]);
 });

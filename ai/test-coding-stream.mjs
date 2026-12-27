@@ -140,7 +140,7 @@ test("the start reads its parts side by side", async () => {
 
 test("a failed part is null, and a missing project list, sign-in or license refuses the start", async () => {
   const { api, core } = await setup();
-  core.failing.set("jobs/a", [403, { ok: false, code: "safety_blocked", error: "private reason" }]);
+  core.failing.set("jobs/a", [403, { ok: false, code: "forbidden", error: "private reason" }]);
   let answer = await (await api("bootstrap")).json();
   assert.deepEqual([answer.job, answer.state.jobs.length], [null, 2]);
   core.failing.set("state", [500, {}]);
@@ -207,11 +207,11 @@ test("a stream ends when the session does, within 15 seconds", async () => {
 test("a failed read ends the stream with a code only, and a refused first read is a normal error", async () => {
   const context = await setup(), { core } = context, { next } = await opened(context);
   await next();
-  core.failing.set("jobs/a", [403, { ok: false, code: "safety_blocked", error: "private reason" }]);
+  core.failing.set("jobs/a", [403, { ok: false, code: "forbidden", error: "private reason" }]);
   await context.time.pass();
-  assert.deepEqual(await next(), { event: "end", data: { reason: "error", code: "safety_blocked" } });
+  assert.deepEqual(await next(), { event: "end", data: { reason: "error", code: "forbidden" } });
   const refused = await context.api("jobs/a/stream?project=default");
-  assert.deepEqual([refused.status, (await refused.json()).code], [403, "safety_blocked"]);
+  assert.deepEqual([refused.status, (await refused.json()).code], [403, "forbidden"]);
   assert.equal((await context.api("jobs/a/stream", { as: null })).status, 401);
   assert.equal((await context.api("jobs/none/stream")).status, 404);
   assert.equal((await context.api("jobs/a/stream?token=1")).status, 400);
