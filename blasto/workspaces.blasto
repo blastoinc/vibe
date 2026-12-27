@@ -177,7 +177,7 @@ export function workspaceRoute(input: string): string {
 
 /// The most bytes an import may hold, and the page that opens the project. The host appends the ID.
 export function importPolicy(): string {
-    return `{"limit":262144,"page":"/vibe/index.html?project="}`;
+    return `{"limit":262144,"page":"/vibe/?handoff="}`;
 }
 
 /// Whose workspace receives an import: the session, the account a trusted service names, or a denial reason.

@@ -195,7 +195,7 @@ try {
   assert.equal(page.headers.get("cache-control"), "no-store");
   // A project link survives sign-in. Nothing else may follow the visitor there.
   const visit = async path => (await fetch(base + path, { headers: { Accept: "text/html" }, redirect: "manual" })).headers.get("location");
-  for (const link of ["/vibe/index.html?project=a-1", "/vibe/workspace/?project=a-1"]) {
+  for (const link of ["/vibe/index.html?project=a-1", "/vibe/workspace/?project=a-1", "/vibe/?handoff=a-1"]) {
     assert.equal(await visit(link), "/?next=" + encodeURIComponent(link));
     assert.equal((await call("auth/me?next=" + encodeURIComponent(link))).return_path, link);
   }
@@ -234,7 +234,7 @@ try {
     headers: { ...named, "X-Blasto-Public-Origin": "https://evil.example.org" } });
   assert.equal(sent.project.owner_user_id, account.email);
   assert.equal(sent.project.workspace_id, "default");
-  assert.equal(sent.url, base + "/vibe/index.html?project=" + sent.id);
+  assert.equal(sent.url, base + "/vibe/?handoff=" + sent.id);
   const link = sent.url.slice(base.length);
   assert.equal(await visit(link), "/?next=" + encodeURIComponent(link));
   assert.equal((await call("auth/me?next=" + encodeURIComponent(link), { token })).return_path, link);

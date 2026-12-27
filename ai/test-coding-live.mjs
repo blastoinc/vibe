@@ -6,6 +6,7 @@ import { setImmediate as tick } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { activitySteps, patchFiles, taskFailure } from "../website/public/vibe/activity.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
+import { repoName } from "../website/public/vibe/repo-picker.mjs";
 import { catalog } from "../blasto/facts.mjs";
 
 const source = readFileSync(new URL("../website/public/vibe/coding.js", import.meta.url), "utf8");
@@ -31,6 +32,7 @@ class Item {
   scrollIntoView() {}
   focus() {}
   reset() {}
+  showModal() { this.open = true; }
 }
 class Source {
   static CLOSED = 2;
@@ -44,9 +46,9 @@ class Source {
 const settle = async () => { for (let turn = 0; turn < 40; turn++) await tick(); };
 const project = { projects: [{ id: "default", name: "Default", repos: [] }], providers: {} };
 
-async function page({ lang = "en", uploads = false, bootstrap = false, streams = true, jobs, hash = "" } = {}) {
+async function page({ lang = "en", uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project } = {}) {
   jobs ??= ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "running", prompt: "Prompt " + id }));
-  const items = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [];
+  const items = {}, moves = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [];
   Source.all = [];
   const $ = id => items[id] ??= new Item();
   const respond = (status, body) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
@@ -57,24 +59,32 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
   const state = { counts: {}, nodes: [], paused: false };
   const context = {
     document, Option: class extends Item {}, URL, URLSearchParams, Intl, CSS: { escape: String, supports: () => true },
-    location: { origin: "https://vibe.example.org", search: "?project=default", pathname: "/vibe/", hash },
-    localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, removeItem() {} },
+    location: { origin: "https://vibe.example.org", search: "?project=default" + (handoff ? "&handoff=" + handoff.id : ""), pathname: "/vibe/", hash,
+      assign: address => moves.push(address) },
+    localStorage: { getItem: () => null, setItem(key, value) { kept[key] = value; } },
+    sessionStorage: { getItem: key => kept[key] ?? null, setItem(key, value) { kept[key] = value; }, removeItem(key) { delete kept[key]; } },
     matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: (poll, delay) => polls.push({ poll, delay }), setTimeout() {}, clearTimeout() {},
     BlastoUI: { toast() {}, statusStrip: { update() {} },
       confirmDialog: async (message, options) => { asked.push([message, options.confirmLabel]); return answers.shift(); } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
-    enhanceRepoInput: () => ({ setRepos() {} }), activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
+    enhanceRepoInput: () => ({ setRepos() {}, reload() {} }), repoName, crypto: { randomUUID: () => "new-id" }, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
     sharedRead: async path => { shared.push(path); return { ok: true, status: 200, data: { user: { email: "ada.lovelace@example.org" } } }; },
     FormData, fetch: async url => respond(200, uploads && url === "/api/attachments/policy" ? { ok: true, policy: catalog("attachmentPolicy") } : {}),
     guardedFetch: async (url, { method, body }) => {
       if (url === "/api/attachments") return replies.upload(body.get("file"));
+      if (url.pathname.startsWith("/api/projects/")) {
+        calls.push(method ?? "GET");
+        if (body) Object.assign(handoff, JSON.parse(body));
+        return respond(200, { project: handoff });
+      }
       const path = url.pathname.slice("/api/coding/".length);
       calls.push(method + " " + path);
       if (replies[path]) return replies[path](body && JSON.parse(body));
       if (path === "bootstrap") return bootstrap ? respond(200, { ok: true, projects: project, state: { ...state, jobs: [...jobs].reverse() }, job: jobs[0] ?? null }) : respond(404, { error: "no" });
       if (path.startsWith("jobs/") && method === "GET") return respond(200, jobs.find(job => "jobs/" + job.task_id === path));
-      if (path === "projects") return respond(200, project);
+      if (path === "projects" && method === "POST") return respond(201, JSON.parse(body));
+      if (path === "projects") return respond(200, own);
       if (path === "state") return respond(200, { ...state, jobs: [...jobs].reverse() }); // Core lists new sessions last.
       return respond(200, { ok: true, accounts: [] });
     },
@@ -90,7 +100,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
     $("spec").value = text;
     $("submit").onsubmit({ preventDefault() {}, submitter: $("send") });
   };
-  return { $, jobs, state, calls, polls, early, replies, shared, asked, answers, respond, document, listeners, poll, choose, press,
+  return { $, moves, kept, jobs, state, calls, polls, early, replies, shared, asked, answers, respond, document, listeners, poll, choose, press,
     count: call => calls.filter(item => item === call).length, sources: Source.all,
     open: async id => { choose(id); await settle(); } };
 }
@@ -460,3 +470,37 @@ for (const lang of ["en", "es"]) {
     assert.deepEqual(chips(), []);
   });
 }
+
+test("a plan from Pulse asks for a repository, then waits in the composer of a project that has it", async () => {
+  const other = { projects: [...project.projects, { id: "shop", name: "Shop", repos: ["Team/Shop"] }], providers: {} };
+  for (const [chosen, target, made] of [["https://github.com/team/shop", "shop", 0], ["team/fresh", "new-id", 1]]) {
+    const plan = { id: "plan-1", name: "Deal Folder", starter_brief: "# Deal Folder" };
+    const { $, moves, kept, count } = await page({ handoff: plan, own: other });
+    const dialog = $("handoffDialog"), form = dialog.querySelector("form"), alert = dialog.querySelector("[role=alert]");
+    assert.equal(dialog.open, true);
+    assert.equal($("handoffName").textContent, "Deal Folder");
+    const send = async () => {
+      const button = new Item("button");
+      button.closest = () => dialog;
+      form.onsubmit({ preventDefault() {}, submitter: button });
+      await settle();
+    };
+    await send();
+    assert.equal(alert.textContent, t("coding.error.repo_required", "en"));
+    assert.equal(count("PATCH"), 0);
+    form.elements.repo.value = chosen;
+    await send();
+    assert.equal(alert.textContent, "");
+    assert.equal(plan.repo, repoName(chosen));
+    assert.equal(count("POST projects"), made);
+    assert.equal(count("POST tasks/submit"), 0, "nothing runs before the person sends the plan");
+    assert.equal(kept["vibe.starter." + target], "# Deal Folder");
+    assert.equal(kept["vibe.coding.repo." + target], made ? "team/fresh" : "Team/Shop");
+    assert.deepEqual(moves, ["/vibe/?project=" + target]);
+  }
+});
+
+test("a plan survives the change to the first project", async () => {
+  const { moves } = await page({ handoff: { id: "plan-1", name: "Plan" }, own: { projects: [{ id: "shop", name: "Shop", repos: [] }] } });
+  assert.equal(moves[0], "/vibe/?project=shop&handoff=plan-1");
+});

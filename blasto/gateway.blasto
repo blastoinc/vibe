@@ -62,7 +62,7 @@ export function returnPath(address: string): string {
     if (path.includes("//") || path.includes("..")) { return ""; }
     if (!address.includes("?")) { return address; }
     const fields: string[] = part(address, "?", 1).split("&");
-    const known = ["project", "locale", "preferred_language"];
+    const known = ["project", "handoff", "locale", "preferred_language"];
     const safe = fields.every(field => partCount(field, "=") === 2 && known.includes(part(field, "=", 0)) &&
         plainId(part(field, "=", 1)));
     return safe ? address : "";
