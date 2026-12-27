@@ -198,6 +198,7 @@ async function setup(t, { coding, limited = [] } = {}) {
     const path = url.pathname.slice("/api/".length), data = body && JSON.parse(body), [, id, action] = path.split("/");
     if (method === "POST") core.calls.push({ path, body: data });
     if (method === "POST" && core.refuse) return Response.json({ ok: false }, { status: core.refuse });
+    if (path === "profile/chat") return Response.json({ chat_send_mode: core.mode });
     if (path === "projects") return Response.json({ projects: [{ id: "default", name: "Default", repos: [] }] });
     if (path === "state") return Response.json({ jobs: core.jobs, counts: {}, nodes: [], paused: false });
     if (path === "v1/schedules") return Response.json({ schedules: [] });
@@ -352,7 +353,8 @@ test("answers, instructions, queued and steering messages carry files", async t 
   assert.equal(seen.human_answer.answer, "This");
 
   Object.assign(job, { status: "running", events: [{ type: "message", summary: "Working" }] });
-  const steer = { text: "Now this", mode: "steer", attachment_ids: [four.id] };
+  core.mode = "steer";
+  const steer = { text: "Now this", attachment_ids: [four.id] };
   assert.equal((await post("coding/jobs/job-0/messages", steer)).result, "steered");
   assert.match(job.additions[1].text, /^Now this[^]*Content of four/);
   const steered = await read("coding/jobs/job-0");
@@ -360,6 +362,7 @@ test("answers, instructions, queued and steering messages carry files", async t 
   assert.deepEqual([steered.chat_messages, names(steered.chat_attachments)], [["Now this"], [["four.txt"]]]);
 
   job.status = "running";
+  core.mode = "queue";
   const five = await add("five.txt", "Content of five");
   const queued = await post("coding/jobs/job-0/messages", { text: "Next", attachment_ids: [five.id] });
   assert.deepEqual([queued.result, queued.chat_queue[0].text, queued.chat_queue[0].attachments.map(file => file.name)], ["queued", "Next", ["five.txt"]]);

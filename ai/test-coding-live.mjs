@@ -453,7 +453,7 @@ for (const lang of ["en", "es"]) {
     await press("Read these");
     await settle();
     assert.deepEqual(uploaded, ["a.txt", "b.txt", "b.txt"]);
-    assert.deepEqual(bodies, [{ text: "Read these", mode: "queue", attachment_ids: ["id-a.txt", "id-b.txt"] }]);
+    assert.deepEqual(bodies, [{ text: "Read these", attachment_ids: ["id-a.txt", "id-b.txt"] }]);
     assert.deepEqual([chips(), $("spec").value], [[], ""]);
     await pick(new File(["c"], "c.txt"));
     $("files").children[0].children[2].onclick();

@@ -286,12 +286,13 @@ chatArea.addEventListener("drop", event => {
 });
 
 // New work
-// The composer also answers a question, adds to a waiting task and queues while one runs.
+// The composer also answers a question, adds to a waiting task and sends a message while one runs.
+// The server queues that message or steers with it, as the user chose in Blasto Core.
 // A finished or empty session starts a new one.
 function replyTo() {
   const job = selected && inspected?.task_id === selected ? inspected : null;
   if (job?.archived_at) return;
-  return { needs_human: "answer", waiting: "append", running: "queue", paused: "queue", stopped: "queue" }[job?.status];
+  return { needs_human: "answer", waiting: "append", running: "message", paused: "message", stopped: "message" }[job?.status];
 }
 function updateComposer() {
   const box = $("spec"), reply = replyTo();
@@ -318,9 +319,9 @@ async function steering(task) {
 }
 // Shows a message and a short status before the server answers. The task sets sent once the message is accepted.
 // A message that was not accepted goes back into the composer, above anything typed since.
-async function sendMessage(text, task, status = "activity.working") {
+async function sendMessage(text, task) {
   const box = $("spec"), message = sending = { id: selected, sent: false }, files = attachments;
-  const progress = node("p", { className: "good", role: "status" }, c(files.length ? "uploading_files" : status));
+  const progress = node("p", { className: "good", role: "status" }, c(files.length ? "uploading_files" : "activity.working"));
   $("sending").replaceChildren(node("p", { className: "you" }, text || files.map(item => item.file.name).join(", ")), progress);
   box.value = "";
   setFiles([]);
@@ -328,7 +329,7 @@ async function sendMessage(text, task, status = "activity.working") {
   $("sending").scrollIntoView({ block: "end" });
   try {
     const uploaded = await uploadFiles(files);
-    progress.textContent = c(status);
+    progress.textContent = c("activity.working");
     await task(message, uploaded);
   } catch (error) {
     if (!message.sent) {
@@ -351,11 +352,11 @@ async function reply(kind) {
   const id = selected, text = $("spec").value.trim();
   if (!text && !attachments.length || sending) return;
   await sendMessage(text, async (message, files) => {
-    await (["queue", "steer"].includes(kind) ? api("jobs/" + id + "/messages", { text, mode: kind, ...files })
+    await (kind === "message" ? api("jobs/" + id + "/messages", { text, ...files })
       : api("jobs/" + id + "/" + kind, { [kind === "answer" ? "answer" : "text"]: text, ...files }));
     message.sent = true;
     await refresh();
-  }, kind === "steer" ? "steering" : undefined);
+  });
 }
 $("spec").addEventListener("input", updateComposer);
 $("spec").addEventListener("keydown", event => {

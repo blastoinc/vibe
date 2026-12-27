@@ -590,8 +590,12 @@ test(chatRoute(sample("method=POST|path=jobs/t1/messages/m1")).includes(`"action
 test(chatRoute(sample("method=POST|path=jobs/../messages")).includes(`"action":""`) === true);
 test(chatRoute(sample("method=POST|path=jobs/t1/append")).includes(`"action":""`) === true);
 test(chatMode("{}") === "queue");
-test(chatMode(sample("mode=queue")) === "queue");
-test(chatMode(sample("mode=steer")) === "steer");
+test(chatMode(sample("preference=steer")) === "steer");
+test(chatMode(sample("preference=queue")) === "queue");
+test(chatMode(sample("preference=other")) === "queue");
+test(chatMode(sample("mode=queue|preference=steer")) === "queue");
+test(chatMode(sample("mode=steer|preference=queue")) === "steer");
+test(chatMode(sample("mode=later|preference=steer")) === "");
 test(chatMode(sample("mode=Steer")) === "");
 test(chatMode(sample("mode=null")) === "");
 test(chatMode(sample("mode=true")) === "");
