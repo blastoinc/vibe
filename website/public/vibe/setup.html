@@ -9,7 +9,7 @@
 <script type="module" src="/vibe/ui.mjs"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/vibe/trust.css">
-<title data-copy="setup.title"></title>
+<title>Blasto Vibe</title>
 <link rel="icon" type="image/svg+xml" href="/vibe/repo-icons/vibe.svg">
 <link rel="stylesheet" href="/vibe/help.css">
 <link rel="stylesheet" href="/settings.css">
@@ -35,12 +35,13 @@
 <p id="notice" role="status"></p>
 <p id="loading" role="status" data-copy="ui.loading"></p>
 <button id="retry" type="button" hidden data-copy="ui.retry"></button>
-<section id="auth" class="card" hidden>
+<div class="blasto-signin">
+<section id="auth" class="blasto-signin-card" hidden>
+<h1 id="heading"></h1>
 <div id="authAlert" class="auth-alert" role="alert" aria-live="assertive" hidden tabindex="-1">
 <span class="auth-alert-icon" aria-hidden="true">!</span>
 <p data-auth-alert-text></p>
 </div>
-<h1 id="heading"></h1>
 <p id="sso" hidden><a id="ssoLogin" class="btn btn-primary" href="/api/auth/sso/login" data-copy="sso.button"></a></p>
 <p id="ssoOther" hidden><a id="ssoOtherLink" data-copy="sso.other_account"></a></p>
 <form id="access">
@@ -50,8 +51,10 @@
 <label><span data-copy="signup.code"></span><input required name="invite_code" autocomplete="off"></label>
 <button class="primary" id="submit"></button>
 </form>
-<p id="forgotRow"><button type="button" id="forgot" class="forgot-link" data-copy="signup.forgot"></button></p>
+<div class="blasto-signin-links">
+<span id="forgotRow"><button type="button" id="forgot" data-copy="signup.forgot"></button></span>
 <nav id="choices"><button id="login" data-copy="signup.login"></button><button id="signup" data-copy="signup.signup"></button></nav>
+</div>
 <details id="requestInvite" hidden>
 <summary data-copy="signup.need"></summary>
 <form id="waitlist">
@@ -62,6 +65,7 @@
 <a href="https://blasto.dev/#waitlist" data-copy="signup.site"></a>
 </details>
 </section>
+</div>
 <div id="workspace" hidden>
 <h1 data-copy="setup.title"></h1>
 <p id="identity"></p>
