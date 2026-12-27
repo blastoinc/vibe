@@ -34,6 +34,15 @@ test("every page shows the Vibe icon in the browser tab", () => {
     assert.match(read(name), /<link rel="icon" type="image\/svg\+xml" href="\/vibe\/repo-icons\/vibe\.svg">/, name);
 });
 
+test("the sign-in page uses the shared card and keeps every form and link", () => {
+  const html = read("setup.html"), card = html.match(/<div class="blasto-signin">\n<section id="auth" class="blasto-signin-card" hidden>[\s\S]*?<\/section>\n<\/div>/)[0];
+  const order = ["heading", "authAlert", "sso", "ssoLogin", "ssoOther", "access", "submit", "forgotRow", "forgot", "choices", "login", "signup", "requestInvite", "waitlist"];
+  assert.deepEqual([...card.matchAll(/ id="(\w+)"/g)].map(([, id]) => id).filter(id => order.includes(id)), order);
+  assert.doesNotMatch(card, /<img|Blasto Vibe/);
+  // A signed-in page must not keep the empty space of the hidden card.
+  assert.match(read("setup.css"), /\.blasto-signin:has\(> #auth\[hidden\]\) \{ display: none \}/);
+});
+
 test("the header and walkthrough both open the workspace and Settings returns explicitly", () => {
   const setup = read("setup.html");
   const header = html => html.match(/<header[\s\S]*?<\/header>/)[0];
@@ -208,7 +217,7 @@ test("Blasto UI caches a choice on Blasto hosts, with a host-only cookie elsewhe
     const cache = new Map();
     runInNewContext(read("blasto-ui.js"), { window, document, CustomEvent,
       localStorage: { setItem: (key, value) => cache.set(key, value) }, location: { hostname, protocol: "https:" } });
-    assert.equal(window.BlastoUI.version, "2.2.0");
+    assert.equal(window.BlastoUI.version, "2.3.0");
     assert.equal(window.BlastoUI.setPreference("system"), "dark");
     assert.equal(window.BlastoUI.setPreference("light"), "light");
     assert.equal(root["data-theme"], "light");

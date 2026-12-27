@@ -1,4 +1,4 @@
-/*! Blasto UI 2.2.0: shared browser helpers. Vendored from blastoinc/branding/ui; do not edit copies.
+/*! Blasto UI 2.3.0: shared browser helpers. Vendored from blastoinc/branding/ui; do not edit copies.
     Classic script, no dependencies. Exposes window.BlastoUI. Pair with blasto-ui.css.
     Node can load it too (module.exports, or globalThis.BlastoUI from an ES module) for tests and server rendering. */
 (function (window, document) {
@@ -14,7 +14,7 @@
     en: {
       working: "Working…", done: "Done", stillWorking: "Still working…", failed: "Something went wrong. Try again.",
       retry: "Retry", dismiss: "Dismiss", details: "Details", status: "Status", requestId: "Request ID",
-      more: "+{n} more", close: "Close",
+      more: "+{n} more", close: "Close", cancel: "Cancel", proceed: "Continue", save: "Save",
       dirty: "Unsaved changes", saving: "Saving…", savedNow: "Saved just now", savedAt: "Saved {time}", saveFailed: "Not saved",
       theme: "Theme", system: "System", light: "Light", dark: "Dark",
       switchApp: "Switch Blasto app", yourApps: "Your Blasto apps", currentApp: "Current app"
@@ -22,7 +22,7 @@
     es: {
       working: "Procesando…", done: "Listo", stillWorking: "Todavía en curso…", failed: "Algo salió mal. Inténtelo de nuevo.",
       retry: "Reintentar", dismiss: "Descartar", details: "Detalles", status: "Estado", requestId: "ID de solicitud",
-      more: "+{n} más", close: "Cerrar",
+      more: "+{n} más", close: "Cerrar", cancel: "Cancelar", proceed: "Continuar", save: "Guardar",
       dirty: "Cambios sin guardar", saving: "Guardando…", savedNow: "Guardado ahora mismo", savedAt: "Guardado a las {time}", saveFailed: "No se guardó",
       theme: "Tema", system: "Sistema", light: "Claro", dark: "Oscuro",
       switchApp: "Cambiar de aplicación de Blasto", yourApps: "Sus aplicaciones de Blasto", currentApp: "Aplicación actual"
@@ -353,6 +353,84 @@
     // Registered only while needed: a permanent beforeunload listener disables the back/forward cache.
     window[unsaved.size ? "addEventListener" : "removeEventListener"]("beforeunload", warnBeforeUnload);
     return status;
+  }
+
+  /* ---------- Dialogs that replace window.confirm() and window.prompt() ---------- */
+  var dialogCount = 0;
+
+  /**
+   * Opens a modal dialog and resolves once it closes. Escape, Cancel and closing it any other way all count as "no".
+   * An app's own shortcuts and form listeners never see what happens inside, so Escape cannot close the screen behind it.
+   */
+  function openDialog(message, opts, input) {
+    var id = "blasto-dialog-" + (++dialogCount);
+    var returnTo = document.activeElement;
+    var dialog = el("dialog", "blasto-dialog");
+    var form = el("form", "blasto-dialog-form");
+    var text = el("p", "blasto-dialog-message", String(message));
+    text.id = id + "-message";
+    if (opts.title) {
+      var title = el("h2", "blasto-dialog-title", opts.title);
+      title.id = id + "-title";
+      form.appendChild(title);
+    }
+    dialog.setAttribute("role", input ? "dialog" : "alertdialog");
+    dialog.setAttribute("aria-labelledby", id + (opts.title ? "-title" : "-message"));
+    if (opts.title) dialog.setAttribute("aria-describedby", text.id);
+    form.appendChild(text);
+    if (input) {
+      input.setAttribute("aria-labelledby", text.id);
+      form.appendChild(input);
+    }
+    var cancel = el("button", "btn btn-secondary", opts.cancelLabel || t("cancel"));
+    var accept = el("button", "btn " + (opts.danger ? "btn-danger-confirm" : "btn-primary"), opts.confirmLabel || t(input ? "save" : "proceed"));
+    accept.type = "submit";
+    var buttons = el("div", "blasto-dialog-actions");
+    buttons.append(cancel, accept);
+    form.appendChild(buttons);
+    dialog.appendChild(form);
+
+    return new Promise(function (resolve) {
+      var settled = false;
+      function finish(accepted) {
+        if (settled) return;
+        settled = true;
+        if (dialog.open) dialog.close();
+        dialog.remove();
+        if (returnTo && returnTo.isConnected && returnTo.focus) returnTo.focus({ preventScroll: true });
+        resolve(accepted);
+      }
+      ["click", "keydown", "keyup", "input", "change", "submit"].forEach(function (type) {
+        dialog.addEventListener(type, function (event) { event.stopPropagation(); });
+      });
+      cancel.addEventListener("click", function () { finish(false); });
+      form.addEventListener("submit", function (event) { event.preventDefault(); finish(true); });
+      dialog.addEventListener("close", function () { finish(false); });
+      document.body.appendChild(dialog);
+      dialog.showModal();
+      (input || (opts.danger ? cancel : accept)).focus(); // a stray Enter must not delete anything
+      if (input) input.select();
+    });
+  }
+
+  /**
+   * Replaces window.confirm(). Resolves to true only when the person agrees.
+   * opts: title, confirmLabel, cancelLabel, danger (red button, and Cancel gets the focus)
+   */
+  function confirmDialog(message, opts) { return openDialog(message, opts || {}); }
+
+  /**
+   * Replaces window.prompt(). Resolves to the text, or null when the person cancels.
+   * opts: value, title, confirmLabel, cancelLabel, required, maxLength
+   */
+  function promptDialog(message, opts) {
+    opts = opts || {};
+    var input = el("input", "blasto-dialog-input");
+    input.type = "text";
+    input.value = opts.value === undefined || opts.value === null ? "" : String(opts.value);
+    input.required = !!opts.required;
+    if (opts.maxLength) input.maxLength = opts.maxLength;
+    return openDialog(message, opts, input).then(function (accepted) { return accepted ? input.value : null; });
   }
 
   /* ---------- Navigation sheet ---------- */
@@ -1313,11 +1391,13 @@
   }
 
   window.BlastoUI = {
-    version: "2.2.0",
+    version: "2.3.0",
     runAction: runAction,
     toast: toast,
     setFormDirty: setFormDirty,
     hasUnsavedChanges: hasUnsavedChanges,
+    confirmDialog: confirmDialog,
+    promptDialog: promptDialog,
     initNavSheet: initNavSheet,
     openNavSheet: openNavSheet,
     closeNavSheet: closeNavSheet,

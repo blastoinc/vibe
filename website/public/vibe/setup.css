@@ -1,6 +1,12 @@
 body { --content: 44rem }
 #loading { text-align: center; color: var(--blasto-muted) }
-#auth { max-width: 28rem; margin: clamp(12px, 6vh, 64px) auto }
+/* The shared sign-in card. main already keeps it off the screen edges, and without the card its space goes too. */
+.blasto-signin { max-width: 440px; padding-inline: 0 }
+.blasto-signin:has(> #auth[hidden]) { display: none }
+#auth form { display: grid; gap: 16px }
+#auth label { margin: 0 }
+#choices { display: flex; flex-wrap: wrap; gap: 0 20px }
+#auth .blasto-signin-links button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--blasto-accent-text); text-decoration: underline; text-underline-offset: .2em }
 #auth :is(#submit, #sso a) { width: 100% }
 #workspace > .card { margin-block: 18px }
 #workspace h1 { margin-bottom: 4px }
@@ -12,14 +18,11 @@ body { --content: 44rem }
 #databaseChoices b { color: var(--blasto-success-text) }
 label { display: block; margin: 1rem 0 }
 input:not([type=checkbox]) { display: block; width: 100%; margin-top: .3rem }
-#forgotRow { margin: .75rem 0 0 }
-#forgot.forgot-link { background: transparent; border: 0; color: var(--blasto-accent-text); text-decoration: underline; padding-inline: 0 }
-#choices { margin-block: 10px }
 ol, ul { padding-left: 1.4rem }
 li { padding: .8rem 0; border-top: 1px solid var(--blasto-line) }
 small { display: block }
 #notice:not(:empty) { padding: 1rem; background: var(--blasto-info-bg); color: var(--blasto-info-text); border-radius: 12px }
-.auth-alert { display:flex; align-items:flex-start; gap:.85rem; margin:0 0 1.1rem; padding:1.05rem 1.15rem; background:#b42318; color:#fff; border:3px solid #7a160f; border-radius:12px; box-shadow:0 0 0 3px #f8d0cb; font-size:1.2rem; font-weight:700; line-height:1.4 }
+.auth-alert { display:flex; align-items:flex-start; gap:.85rem; margin:0; padding:1.05rem 1.15rem; background:#b42318; color:#fff; border:3px solid #7a160f; border-radius:12px; box-shadow:0 0 0 3px #f8d0cb; font-size:1.2rem; font-weight:700; line-height:1.4 }
 .auth-alert[hidden] { display:none !important }
 .auth-alert-icon { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; width:2rem; height:2rem; border-radius:999px; background:#fff; color:#b42318; font-size:1.35rem; font-weight:900; line-height:1 }
 .auth-alert p { margin:0; color:#fff; font-size:1.2rem; font-weight:700 }
