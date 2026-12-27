@@ -5,7 +5,7 @@ import { accounts, digest, sessionUser } from "./accounts.mjs";
 import { codingContext, attachContext } from "./system-context.mjs";
 import { readOnly } from "./core-sso.mjs";
 import { denial, suspension } from "./check-in.mjs";
-import { coreRequest, coreUrl, jobRoute, requestSurface, safetyOutage, TrustError, trustFailure } from "./trust.mjs";
+import { coreRequest, coreUrl, requestSurface, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stampJobs } from "../blasto/coding-jobs.mjs";
@@ -240,16 +240,9 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return Object.hasOwn(records, key) && !ledger[key]?.missing_since ? records[key] : undefined;
   }
 
-  // An unknown job is looked up in the listing first.
-  async function knownRoute(user, token, scope, id) {
-    if (!savedJob(user.email, scope, id)) await refresh(user, token, "jobs", scope).catch(() => {});
-    return jobRoute(savedJob(user.email, scope, id));
-  }
-
   async function findJob(user, token, scope, id) {
-    const route = await knownRoute(user, token, scope, id);
     const job = savedJob(user.email, scope, id) ??
-      await call(token, "jobs/" + id + "?project=" + encodeURIComponent(scope), { route });
+      await call(token, "jobs/" + id + "?project=" + encodeURIComponent(scope));
     if (codingJobs([job]).length === 0) throw new CodingError("not_found");
     return job;
   }
@@ -269,11 +262,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
 
   const storeDetails = (email, entries) => saveDetails(email, rows => {
     let size = savedSize;
-    for (const [key, version, data, blocked] of entries) {
-      if (blocked) {
-        rows[key] = { version, blocked };
-        continue;
-      }
+    for (const [key, version, data] of entries) {
       const length = JSON.stringify(data).length;
       const fits = length <= maxDetail && size + length <= maxDetails;
       if (fits) size += length;
@@ -294,12 +283,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return { token, bot };
   }
 
-  async function call(token, path, { method = "GET", body, surface, route } = {}) {
+  async function call(token, path, { method = "GET", body, surface } = {}) {
     const write = method !== "GET";
     const lost = () => new CodingError(write ? "unconfirmed" : "core_unavailable");
     const suspended = data => Object.assign(new CodingError("LICENSE_SUSPENDED"), { license: suspension(data) });
     const response = await coreRequest({ env, send }, "/api/" + path,
-      { token, body, origin: surface, method, route, timeout: write ? 30000 : 15000 })
+      { token, body, origin: surface, method, timeout: write ? 30000 : 15000 })
       .catch(error => { throw error.status === 402 ? suspended(error) : lost(); });
     const data = await response.json().catch(() => null);
     if (data?.code === "LICENSE_SUSPENDED") throw suspended(data);
@@ -307,9 +296,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (data === null) throw lost();
       return data;
     }
-    if (safetyOutage(response, data)) throw new TrustError(503, "safety_unavailable");
-    const code = ask("codingFailure", { status: String(response.status), write, code: data?.code ?? data?.error?.code, error: data?.error });
-    if (code === "safety_blocked") throw new TrustError(response.status, code, data);
+    const code = ask("codingFailure", { status: String(response.status), write });
     if (code !== "core_token_rejected" && data?.api_version === "v1" && data.ok === false && data.code) {
       throw new TrustError(response.status, data.code, data);
     }
@@ -362,11 +349,13 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
 
   // Finished work keeps its activity, patch, report and plan in Vibe too.
   const filling = new Set();
+  // A saved row without its details or a note that they were too large still has to be read.
+  const copied = (row, version) => row?.version === version && !!(row.data || row.omitted);
   function pendingDetails(email) {
     const { records, ledger } = account(email);
     const rows = saved.accounts[email] ?? {};
     return Object.keys(ledger).filter(key => key.startsWith("jobs/") && !ledger[key].missing_since &&
-      settled(records[key]) && rows[key]?.version !== ledger[key].source_version);
+      settled(records[key]) && !copied(rows[key], ledger[key].source_version));
   }
   async function backfill(user) {
     if (filling.has(user.email)) return;
@@ -377,17 +366,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         const entries = [];
         for (const key of keys.slice(0, detailBatch)) {
           const [, scope, name] = key.split("/");
-          const { ledger, records } = account(user.email);
-          const version = ledger[key].source_version;
-          let blocked = false;
-          const job = await call(token, "jobs/" + name + "?project=" + scope, { route: jobRoute(records[key]) }).catch(error => {
-            const outcome = ask("detailFailure", { status: String(error.status), code: error.code });
-            if (outcome === "retry") throw error;
-            blocked = outcome === "blocked";
+          const version = account(user.email).ledger[key].source_version;
+          const job = await call(token, "jobs/" + name + "?project=" + scope).catch(error => {
+            if (plain("detailFailure", String(error.status)) === "retry") throw error;
             return {};
           });
-          // Every state poll starts this copy, so a job that Core Safety blocks waits until it changes in Core.
-          entries.push([key, version, split(job).detail, blocked]);
+          entries.push([key, version, split(job).detail]);
         }
         await storeDetails(user.email, entries);
       }
@@ -435,8 +419,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       const key = "jobs/" + scope + "/" + data.task_id;
       await store(user.email, [{ prefix: "jobs/" + scope + "/", items: [[data.task_id, summary]], order, partial: true }]);
       const version = account(user.email).ledger[key]?.source_version;
-      const row = saved.accounts[user.email]?.[key];
-      if (settled(data) && (row?.version !== version || row.blocked)) {
+      if (settled(data) && !copied(saved.accounts[user.email]?.[key], version)) {
         await storeDetails(user.email, [[key, version, detail]]);
       }
     }
@@ -453,7 +436,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     let online = true;
     try { await refresh(user, token, "projects"); }
     catch (error) {
-      if (!["core_unavailable", "safety_unavailable", "DATABASE_UNAVAILABLE"].includes(error.code)) throw error;
+      if (!["core_unavailable", "DATABASE_UNAVAILABLE"].includes(error.code)) throw error;
       online = false;
     }
     const { records, ledger, runs } = account(user.email);
@@ -510,27 +493,24 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       return {}; // Older Core versions do not tell whether smart routing is on.
     });
 
-  // Names one provider and model on every new task, so the headers and the body say what Core will run.
+  // Names one provider and model on every new task, so the session shows what Core will run.
   function pickRoute(scope, body, { projects, providers }, settings) {
     const project = projects?.find(row => row.id === scope);
     const known = Object.entries(providers ?? {}).map(([name, row]) => ({ name, type: row?.type, model: row?.model,
       connected: row?.connected, models: (row?.models ?? []).map(item => item?.model).join(" ") }));
     const batch = Array.isArray(body.tasks);
     const tasks = (batch ? body.tasks : [body]).filter(object);
-    const picks = tasks.map(task => {
+    for (const task of tasks) {
       const { ok, ...pick } = verdict("jobPick", { smart: { true: "on", false: "off" }[settings.auto_model_selection],
         levels: [task, ...(batch ? [body] : []), project ?? {}].map(({ provider, model }) => ({ provider, model })), providers: known });
       if (!ok) throw new CodingError("invalid_request");
-      return pick;
-    });
-    const shared = verdict("sharedPick", { picks });
-    for (const [task, pick] of [...tasks.map((task, index) => [task, picks[index]]), [body, shared]]) {
       for (const [key, value] of Object.entries(pick)) {
         if (value) task[key] = value;
         else delete task[key];
       }
     }
-    return jobRoute(shared);
+    // Every task of a batch now has its own names, so the batch needs none.
+    if (batch) for (const key of ["provider", "model"]) delete body[key];
   }
 
   // Reads the default branch of one repository. status keeps what was learned before a failure.
@@ -576,7 +556,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return status;
   }
 
-  // Text tasks carry a short summary of the contracts in their repository. Answers the names for the headers.
+  // Text tasks carry a short summary of the contracts in their repository.
   async function prepare(user, token, scope, body) {
     const [listed, settings] = await Promise.all([
       call(token, "projects?project=" + encodeURIComponent(scope)).catch(error => {
@@ -590,7 +570,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const scans = new Map(await Promise.all(Array.from(new Set(tasks.map(repoOf)),
       async repo => [repo, await inspect(user, token, scope, repo, listed)])));
     for (const task of tasks) attachContext(task, scans.get(repoOf(task)).context);
-    return pickRoute(scope, body, listed, settings);
+    pickRoute(scope, body, listed, settings);
   }
 
   const chat = createChat({ account, saveAccount, saveDetails, archived: archivedAt, call, time, report,
@@ -600,7 +580,6 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       return length <= maxDetail && savedSize + length <= maxDetails;
     },
     prepare: ({ user, token, scope }, task) => prepare(user, token, scope, task),
-    knownRoute: ({ user, token, scope }, id) => knownRoute(user, token, scope, id),
     saveJob: ({ user, scope }, job) => keep(user, "jobs/" + job.task_id, scope, job, ++clock),
     refresh: ({ user, token, scope }) => refresh(user, token, "jobs", scope),
     fail: code => new CodingError(code),
@@ -792,7 +771,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         return ok({ job: { task_id: local.id, archived_at: archivedAt(user.email, scope, local.id) } });
       }
       const data = await call(token, "jobs/" + local.id + "/delete?project=" + encodeURIComponent(scope),
-        { method: "POST", body: {}, surface: requestSurface(headers, {}), route: jobRoute(savedJob(user.email, scope, local.id)) });
+        { method: "POST", body: {}, surface: requestSurface(headers, {}) });
       await forgetJob(user.email, scope, local.id).catch(report);
       refresh(user, token, "jobs", scope).catch(report);
       return data;
@@ -826,17 +805,11 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       starter = verdict("starter", { starter_preset: body.starter_preset });
       delete body.starter_preset;
     }
-    let names;
-    if (path === "tasks/submit") {
-      names = await prepare(user, token, scope, body);
-    } else if (job.found) {
-      names = await knownRoute(user, token, scope, job.id);
-      if (route.fields.length) Object.assign(body, names);
-    }
+    if (path === "tasks/submit") await prepare(user, token, scope, body);
     if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
     if (now() >= nextRun) migrate().catch(report);
     const order = ++clock;
-    const data = await call(token, path + url.search, { method, body, surface: requestSurface(headers, body), route: names })
+    const data = await call(token, path + url.search, { method, body, surface: requestSurface(headers, body) })
       .finally(() => { if (holds("forgetsScans", { method, path })) forgetScans(user.email); });
     if (path === "projects" && method === "GET") data.starter_presets = catalog("starters");
     if (starter) Object.assign(data, starter);

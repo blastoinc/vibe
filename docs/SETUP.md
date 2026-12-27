@@ -112,8 +112,6 @@ For an optional Worker caller, copy the commented fragment in [wrangler.jsonc](.
 
 ## 5. Connect services and notifications
 
-Open-source [core-safety](https://github.com/blastoinc/core-safety) is always on in front of every Blasto Core deployment. It runs in enforce mode, blocks serious public safety harms and fails closed on content requests. It screens coding prompts and agent outputs. Dual-use coding and defensive security work remain allowed.
-
 Set `CORE_URL` to the trusted Blasto Core HTTPS origin for Coding, Help and Trust. Vibe falls back to `VIBE_CORE_URL` if `CORE_URL` is unset or empty. Supply personal credentials through [`VIBE_CORE_USER_TOKENS`](../README.md#help--docs).
 
 After a successful Core link, the Vibe backend verifies the workspace with GET `/api/state?project=default` and posts `{"client":"vibe"}` to Core `/api/setup/walkthrough/progress`. That acknowledgment is sent once per Core token, on startup and after sign-in. A missing Core walkthrough, a 404 or a network error is ignored and never blocks startup or login.

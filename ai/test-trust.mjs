@@ -23,9 +23,7 @@ async function checkGuardedFetch() {
     await assert.rejects(reply(409, { ok: false, api_version: "2026-12-22", trust: true, error: { code: "paused" } }),
       { trust: true, code: "paused" });
     for (const [status, body] of [
-      [403, { ok: false, api_version: "v1", code: "safety_blocked", error: "Blocked" }],
-      [503, { ok: false, api_version: "v1", code: "safety_unavailable", error: "Unavailable" }],
-      [403, { ok: false, api_version: "2026-12-22", trust: true, error: { code: "safety_blocked" }, message: "Blocked" }],
+      [403, { ok: false, api_version: "v1", code: "archived", error: "Other" }],
       [403, { ok: false, api_version: "2026-12-23", code: "forbidden", error: "Coding" }],
       [500, { error: "No code" }],
     ]) {
@@ -150,10 +148,6 @@ export async function checkTrust() {
     assert.equal(denied.status, 409);
     assert.equal((await denied.json()).error.code, code);
   }
-  respond = () => Response.json({ ok: false, api_version: "v1", code: "safety_blocked", error: "private" }, { status: 403 });
-  const unsafe = await write();
-  assert.equal(unsafe.status, 403);
-  assert.equal((await unsafe.json()).error.code, "safety_blocked");
   respond = () => ok({ decision: "allow" });
   assert.equal((await write()).status, 502); // Missing commit audit ID.
   assert.equal(store.projects.length, before + 1);

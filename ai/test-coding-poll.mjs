@@ -31,7 +31,6 @@ class Item {
   focus() {}
   reset() {}
 }
-const buttons = item => [item, ...item.children.flatMap(child => child instanceof Item ? buttons(child) : [])].filter(child => child.tag === "button");
 const settle = async () => { for (let turn = 0; turn < 30; turn++) await tick(); };
 
 async function page(lang = "en") {
@@ -67,65 +66,11 @@ async function page(lang = "en") {
   await settle();
   const poll = async (times = 1) => { while (times--) { await polls[0](); await settle(); } };
   const open = async id => { $("jobs").children.find(row => row.dataset.id === id).children[0].onclick(); await settle(); };
-  const refuse = () => respond(403, { ok: false, api_version: "v1", code: "safety_blocked", error: "Blocked" });
-  return { $, jobs, reads, replies, respond, refuse, poll, open, count: id => reads.filter(read => read === id).length };
+  return { $, jobs, reads, replies, respond, poll, open, count: id => reads.filter(read => read === id).length };
 }
 
-for (const lang of ["en", "es"]) {
-  test("live updates stop reading a blocked job and show one refusal (" + lang + ")", async () => {
-    const { $, replies, refuse, poll, open, count } = await page(lang);
-    const refusal = t("coding.details_blocked", lang);
-    await open("b");
-    assert.match($("prompt").textContent, /Prompt b/);
-    replies.a = refuse;
-    await open("a");
-    const before = count("a"), shown = $("activity").firstChild;
-    await poll(5);
-    assert.equal(count("a"), before);
-    assert.equal($("activity").textContent, refusal + t("ui.retry", lang));
-    assert.equal($("activity").firstChild, shown, "the refusal is announced once");
-    assert.equal(shown.attributes.role, "alert");
-    assert.equal($("error").textContent, "");
-    assert.equal($("prompt").textContent, "");
-
-    // Other jobs still update on every poll.
-    await open("b");
-    const others = count("b");
-    await poll(3);
-    assert.equal(count("b"), others + 3);
-    assert.equal(count("a"), before);
-  });
-}
-
-test("Retry, opening the job again and a new turn each allow one new read", async () => {
-  const { $, replies, refuse, poll, open, count } = await page();
-  replies.a = refuse;
-  await open("a");
-  let reads = count("a");
-  await buttons($("activity"))[0].onclick();
-  await poll(3);
-  assert.equal(count("a"), ++reads);
-  await open("b");
-  await open("a");
-  await poll(3);
-  assert.equal(count("a"), ++reads);
-  // Any successful change may have unblocked it.
-  await $("toggle").onclick({ currentTarget: $("toggle") });
-  await poll(3);
-  assert.equal(count("a"), ++reads);
-
-  delete replies.a;
-  await buttons($("activity"))[0].onclick();
-  await settle();
-  assert.match($("prompt").textContent, /Prompt a/);
-  assert.doesNotMatch($("activity").textContent, /Core Safety/);
-  reads = count("a");
-  await poll(2);
-  assert.equal(count("a"), reads + 2, "a readable job is live again");
-});
-
-test("transient errors keep polling and a late refusal does not stop a newer read", async () => {
-  const { $, replies, refuse, respond, poll, open, count } = await page();
+test("transient errors keep polling and a late error does not stop a newer read", async () => {
+  const { $, replies, respond, poll, open, count } = await page();
   replies.a = () => respond(502, { ok: false, code: "core_unavailable" });
   await open("a");
   const before = count("a");
@@ -134,7 +79,7 @@ test("transient errors keep polling and a late refusal does not stop a newer rea
   assert.equal($("error").textContent, t("coding.error.core_unavailable", "en"));
 
   let release;
-  replies.a = () => new Promise(resolve => { release = () => resolve(refuse()); });
+  replies.a = () => new Promise(resolve => { release = () => resolve(respond(403, { ok: false, code: "forbidden" })); });
   await open("a");
   delete replies.a;
   await open("a");
