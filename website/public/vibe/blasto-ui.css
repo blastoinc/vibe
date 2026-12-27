@@ -1,4 +1,4 @@
-/* Blasto UI 2.2.0: shared primitives for every Blasto module.
+/* Blasto UI 2.4.1: shared primitives for every Blasto module.
    Vendored from blastoinc/branding/ui. Do not edit copies; change them here and bump ui/version.json.
    Load ui/theme-head-snippet.html first in <head>, then this file, then module styles. */
 
@@ -879,6 +879,39 @@ html.blasto-scroll-locked { overflow: hidden; } /* on <html>, so sticky bars ins
 .status-strip progress { flex: 1 1 120px; min-width: 80px; max-width: 240px; height: 6px; accent-color: var(--blasto-accent); }
 .status-strip-summary { flex: 1 1 12em; min-width: 0; }
 
+/* ---------- Dialogs from BlastoUI.confirmDialog() and BlastoUI.promptDialog() ---------- */
+.blasto-dialog {
+  width: min(100% - 32px, 440px); max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: var(--blasto-card-pad); overflow-y: auto;
+  background: var(--blasto-surface-raised); color: var(--blasto-ink);
+  border: 1px solid var(--blasto-line); border-radius: var(--blasto-radius-lg); box-shadow: var(--blasto-shadow-overlay);
+}
+.blasto-dialog::backdrop { background: rgba(20, 19, 24, 0.55); }
+.blasto-dialog-form { display: grid; gap: 16px; margin: 0; }
+.blasto-dialog-title { margin: 0; font-size: var(--blasto-text-section-title); line-height: var(--blasto-leading-tight); }
+.blasto-dialog-message { margin: 0; color: var(--blasto-ink); font-size: var(--blasto-text-md); line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.blasto-dialog-title + .blasto-dialog-message { color: var(--blasto-muted); }
+.blasto-dialog-input {
+  width: 100%; min-height: var(--blasto-control-h); padding: 8px 12px; background: var(--blasto-surface); color: var(--blasto-ink);
+  border: 1px solid var(--blasto-line-strong); border-radius: var(--blasto-radius-md);
+}
+.blasto-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@media (max-width: 479px) { .blasto-dialog-actions { flex-direction: column-reverse; } .blasto-dialog-actions > .btn { width: 100%; } }
+
+/* ---------- Sign-in page: the same card, place and order in every app. The app's top bar names the app and holds language and theme ---------- */
+.blasto-signin { width: 100%; max-width: 472px; margin: 0 auto; padding: clamp(24px, 9vh, 88px) 16px 40px; }
+.blasto-signin-card {
+  display: grid; gap: 16px; padding: 28px 24px; text-align: left;
+  background: var(--blasto-surface); color: var(--blasto-ink);
+  border: 1px solid var(--blasto-line); border-radius: var(--blasto-radius-lg); box-shadow: var(--blasto-shadow-raised);
+}
+.blasto-signin-card > * { margin: 0; min-width: 0; }
+.blasto-signin-card > [hidden] { display: none; }
+.blasto-signin-card > h1 { font-size: var(--blasto-text-page-title); line-height: var(--blasto-leading-tight); }
+.blasto-signin-card > p { color: var(--blasto-muted); line-height: 1.5; }
+.blasto-signin-card > :is(.btn, button) { width: 100%; }
+.blasto-signin-links { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.blasto-signin-links > :is(a, button) { display: inline-flex; align-items: center; min-height: 44px; color: var(--blasto-accent-text); }
+
 /* ---------- Markdown from BlastoUI.renderMarkdown(). Every color is a theme token, so light and dark both follow ---------- */
 .blasto-md { min-width: 0; color: var(--blasto-ink); line-height: 1.6; white-space: normal; overflow-wrap: anywhere; }
 .blasto-md > :first-child, .blasto-md :is(li, blockquote) > :first-child { margin-top: 0; }
@@ -950,7 +983,7 @@ html.blasto-scroll-locked { overflow: hidden; } /* on <html>, so sticky bars ins
   .toast-region { left: auto; right: max(16px, env(safe-area-inset-right, 0px)); transform: none; width: clamp(320px, 30vw, 420px); top: calc(var(--blasto-topbar-h) + env(safe-area-inset-top, 0px) + 16px); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .toast, .blasto-nav-backdrop, .blasto-app-menu { animation: blasto-fade var(--blasto-dur) var(--blasto-ease); }
+  .toast, .blasto-nav-backdrop, .blasto-app-menu, .blasto-dialog { animation: blasto-fade var(--blasto-dur) var(--blasto-ease); }
   .blasto-nav-sheet { animation: blasto-sheet-up var(--blasto-dur) var(--blasto-ease); }
   @media (min-width: 480px) { .blasto-nav-sheet { animation-name: blasto-drawer-in; } }
 }
