@@ -54,6 +54,7 @@ const types = {
   ".js": text => minify(text, { loader: "js" }),
   ".mjs": text => minify(text, { loader: "js" }),
   ".json": text => JSON.stringify(JSON.parse(text)),
+  ".woff2": font => font,
 };
 const assets = {};
 async function walk(dir) {
@@ -63,7 +64,7 @@ async function walk(dir) {
     if (statSync(p).isDirectory()) await walk(p);
     else if (compile) {
       assets["/" + relative(join(root, "website/public"), p)] =
-        Buffer.from(await compile(readFileSync(p, "utf8"))).toString("base64");
+        Buffer.from(await compile(readFileSync(p, extname(name) === ".woff2" ? undefined : "utf8"))).toString("base64");
     }
   }
 }

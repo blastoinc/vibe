@@ -208,7 +208,7 @@ test("static assets and API errors", async () => {
   }
   assert.match((await read("/")).text, /Blasto Vibe/);
   for (const file of ["idea-generator.js", "idea-generator.css", "interview.js", "worksheet.js", "app-switcher.css",
-    "blasto-ui.js", "blasto-ui.css", "theme-head.js", "ui.css", "ui.mjs", "datetime.mjs"]) {
+    "blasto-ui.js", "blasto-ui.css", "theme-head.js", "ui.css", "ui.mjs", "datetime.mjs", "fonts/geist.woff2"]) {
     assert.equal((await read("/" + file)).status, 200);
   }
   assert.equal((await read("/../ai/vibe.mjs")).status, 404);

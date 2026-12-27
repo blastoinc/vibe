@@ -75,6 +75,7 @@
 !website/public/vibe/theme-head.js
 !website/public/vibe/ui.mjs
 !website/public/vibe/ui.css
+!website/public/vibe/fonts/*
 !website/public/vibe/onboarding.mjs
 !website/public/vibe/idea-generator.html
 !website/public/vibe/idea-generator.css

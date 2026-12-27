@@ -16,7 +16,7 @@ export function account(path: string, view: string, asset: boolean): boolean {
     if (asset) return true;
     const pages = ["/api/app-switcher", "/api/health", "/", "/settings.js", "/settings.css",
         "/api/profile/theme", "/vibe/theme-head.js", "/vibe/blasto-ui.js", "/vibe/blasto-ui.css",
-        "/vibe/ui.mjs", "/vibe/ui.css", "/vibe/onboarding.mjs",
+        "/vibe/ui.mjs", "/vibe/ui.css", "/vibe/fonts/outfit.woff2", "/vibe/fonts/geist.woff2", "/vibe/fonts/geist-mono.woff2", "/vibe/onboarding.mjs",
         "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css", "/vibe/help.css",
         "/vibe/help.mjs", "/vibe/markdown.mjs", "/vibe/trust.css", "/vibe/trust.mjs", "/vibe/i18n.mjs",
         "/vibe/languages.mjs", "/vibe/datetime.mjs", "/vibe/auth-alert.mjs",
