@@ -39,6 +39,7 @@
   "ui.offline": "Offline",
   "ui.loading": "Loading…",
   "setup.title": "Workspace settings",
+  "setup.page_title": "{page} · Blasto Vibe",
   "setup.verify": "Send verification email",
   "setup.confirm": "Verify email",
   "setup.emailVerified": "Email verified.",

@@ -123,6 +123,7 @@ function show(next) {
   el("auth").hidden = false;
   el("pageTitle").textContent = "";
   el("heading").textContent = el("submit").textContent = actions[next];
+  document.title = copy("setup.page_title", { page: actions[next] });
   el("access").reset();
   for (const [field, visible] of [
     [fields.email, ["login", "signup", "forgot-password"].includes(next)],
@@ -262,7 +263,7 @@ async function load() {
     if (await refresh()) return;
   } catch (error) { notice(error.message); }
   el("loading").hidden = true;
-  el("pageTitle").textContent = copy("setup.title");
+  el("pageTitle").textContent = document.title = copy("setup.title");
   el("workspace").hidden = el("openWorkspace").hidden = el("logout").hidden = false;
   window.dispatchEvent?.(new Event("vibe-signed-in"));
   if (user.verified) mountTrust();

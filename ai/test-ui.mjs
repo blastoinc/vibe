@@ -34,6 +34,13 @@ test("every page shows the Vibe icon in the browser tab", () => {
     assert.match(read(name), /<link rel="icon" type="image\/svg\+xml" href="\/vibe\/repo-icons\/vibe\.svg">/, name);
 });
 
+test("the sign-in page names the current form in the browser tab, in both languages", () => {
+  // Until the session is known the tab shows only the app name. test-turnstile-ui.mjs checks the title in the running page.
+  assert.match(read("setup.html"), /<title>Blasto Vibe<\/title>/);
+  assert.equal(t("setup.page_title", "en", { page: t("signup.login", "en") }), "Sign in · Blasto Vibe");
+  assert.equal(t("setup.page_title", "es", { page: t("signup.login", "es") }), "Iniciar sesión · Blasto Vibe");
+});
+
 test("the header and walkthrough both open the workspace and Settings returns explicitly", () => {
   const setup = read("setup.html");
   const header = html => html.match(/<header[\s\S]*?<\/header>/)[0];
