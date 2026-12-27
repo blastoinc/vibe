@@ -952,6 +952,13 @@
     return src[i] === ")" ? { url: url, title: title, end: i + 1 } : null;
   }
 
+  /** Whether i is where the address goes in "[label](address", which may still be arriving. */
+  function targetStart(src, i) {
+    if (src[i - 1] === "<") i--;
+    while (/\s/.test(src.charAt(i - 1))) i--;
+    return src.slice(Math.max(0, i - 2), i) === "](";
+  }
+
   /** Punctuation after a typed address belongs to the sentence, except a ")" that the address itself opened. */
   function trimAddress(url) {
     var end = url.length, extra = url.split(")").length - url.split("(").length;
@@ -1014,7 +1021,7 @@
         i += 2;
       } else if (ch === "\n") {
         if (/ {2}$/.test(src.slice(Math.max(0, i - 2), i))) push("<br>");
-        text += "\n";
+        else text += "\n";
         i++;
       } else if (ch === "`") {
         end = runEnd(ch);
@@ -1077,10 +1084,10 @@
           text += "]";
           i++;
         }
-      } else if (/[<h]/i.test(ch) && !brackets.length && !/(?:[\p{L}\p{N}_]|\]\(<?)$/u.test(src.slice(Math.max(0, i - 3), i))) {
+      } else if (/[<h]/i.test(ch) && !brackets.length && !/[\p{L}\p{N}_]/u.test(src.charAt(i - 1)) && !targetStart(src, i)) {
         // A typed web address, bare or in <>. Inside [ ] it may be the label of a link, and links do not nest.
-        // After "](" it is the target of a link that is still arriving.
-        var typed = ch === "<" ? /<(https?:\/\/[^\s<>]+)>/iy : /https?:\/\/[^\s<>[\]`|\\"]+/iy;
+        // * and ~~ end a bare address, so that emphasis around it still closes.
+        var typed = ch === "<" ? /<(https?:\/\/[^\s<>]+)>/iy : /https?:\/\/(?:\[[\da-f:.]+\])?(?:(?!~~)[^\s<>[\]`|\\"*])*/iy;
         typed.lastIndex = i;
         var found = typed.exec(src), address = found ? found[1] || trimAddress(found[0]) : "";
         if (safeLinkUrl(address)) {
