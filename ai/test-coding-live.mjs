@@ -8,6 +8,7 @@ import { activitySteps, patchFiles, taskFailure } from "../website/public/vibe/a
 import { t } from "../website/public/vibe/i18n.mjs";
 import { repoName } from "../website/public/vibe/repo-picker.mjs";
 import { sessionChoice } from "../website/public/vibe/session-repos.mjs";
+import { pullsChange, sessionPulls } from "../website/public/vibe/pulls.mjs";
 import { catalog } from "../blasto/facts.mjs";
 
 const source = readFileSync(new URL("../website/public/vibe/coding.js", import.meta.url), "utf8");
@@ -68,7 +69,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
     BlastoUI: { toast() {}, statusStrip: { update() {} },
       confirmDialog: async (message, options) => { asked.push([message, options.confirmLabel]); return answers.shift(); } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
-    openSessionRepos: options => { context.dialog = options; }, sessionChoice, enhanceRepoInput: (input, config) => ({ reload() { reloads.push(config.accountId()); } }), repoName, crypto: { randomUUID: () => "new-id" }, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
+    pullsChange, sessionPulls, openSessionRepos: options => { context.dialog = options; }, sessionChoice, enhanceRepoInput: (input, config) => ({ reload() { reloads.push(config.accountId()); } }), repoName, crypto: { randomUUID: () => "new-id" }, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
     sharedRead: async path => { shared.push(path); return { ok: true, status: 200, data: { user: { email: "ada.lovelace@example.org" } } }; },
     FormData, fetch: async url => respond(200, uploads && url === "/api/attachments/policy" ? { ok: true, policy: catalog("attachmentPolicy") } : {}),
