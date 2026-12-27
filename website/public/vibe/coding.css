@@ -337,3 +337,11 @@ dialog .row { margin-top: 12px }
 @media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
   body:not(.rail-closed) .rail { transition: margin .22s ease }
 }
+.pulls { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 6px }
+.pulls li { display: flex; gap: 8px; align-items: center; min-width: 0 }
+.pulls a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pull-status { flex: none; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--blasto-line); color: var(--blasto-muted) }
+.pull-status[data-status="open"] { color: var(--blasto-success) }
+.pull-status[data-status="merged"] { color: var(--blasto-info) }
+.pull-status[data-status="closed"] { color: var(--blasto-danger) }
+.pull-status[data-status="conflict"] { color: var(--blasto-warning, var(--blasto-danger)) }
