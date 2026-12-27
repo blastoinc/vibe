@@ -107,14 +107,15 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
     const task = { ...Object.fromEntries(kept.filter(name => job[name] !== undefined && job[name] !== null).map(name => [name, job[name]])),
       id: item.id, prompt: item.text + "\n\n" + background };
     await prepare(context, task);
-    const own = filesOf(email, scope, row, [item.text]), all = filesOf(email, scope, row, [item.text, ...earlier.toReversed()]);
+    const own = filesOf(email, scope, row, [item.text]), older = filesOf(email, scope, row, earlier.toReversed());
+    const all = [...new Set([...own, ...(files?.posted(row.jobs.map(id => keyOf(scope, id))) ?? []), ...older])];
     if (all.length) task.prompt += await files.contents(all);
-    if (own.length) await files.share(own, keyOf(scope, item.id));
     try { await post(context, "tasks/submit", task); }
     catch (error) {
       if (error.code !== "conflict") throw error;
       await read(context, item.id);
     }
+    if (own.length) await files.share(own, keyOf(scope, item.id));
     await saveJob(context, job);
     await saveTurn(email, scope, job, "finished", item);
     await saveAccount(email, previous => {
@@ -144,7 +145,11 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
     let ended = "stopped";
     for (let attempt = 1; ; attempt++) {
       let job = await read(context, id);
-      if (delivered(job, item)) return { result: "steered", task_id: id };
+      const own = filesOf(email, scope, { jobs: [id] }, [item.text]);
+      if (delivered(job, item)) {
+        if (own.length) await files.share(own, keyOf(scope, id));
+        return { result: "steered", task_id: id };
+      }
       item.additions ??= job.additions?.length ?? 0;
       const action = step("steer", job.status, archived(email, scope, id));
       if (action === "hold") throw fail("conflict");
@@ -160,9 +165,9 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
           await saveTurn(email, scope, job, ended);
           await post(context, "jobs/" + id + "/resume");
         }
-        const own = filesOf(email, scope, { jobs: [id] }, [item.text]);
-        if (own.length) await files.share(own, keyOf(scope, id));
-        await post(context, "jobs/" + id + "/append", { text: own.length ? item.text + await files.contents(own) : item.text });
+        const text = own.length ? item.text + await files.contents(own) : item.text;
+        const append = () => post(context, "jobs/" + id + "/append", { text });
+        await (own.length ? files.deliver(own, keyOf(scope, id), append, () => read(context, id)) : append());
         return { result: "steered", task_id: id };
       } catch (error) {
         // The turn ended, or a worker took the job again before the message was added.
@@ -210,7 +215,11 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
     if (!item || item.failed) return;
     try {
       const job = await read(context, id);
-      if (delivered(job, item)) return await setQueue(email, scope, id, without(item));
+      if (delivered(job, item)) {
+        const own = filesOf(email, scope, { jobs: [id] }, [item.text]);
+        if (own.length) await files.share(own, keyOf(scope, id));
+        return await setQueue(email, scope, id, without(item));
+      }
       if (step(item.mode ?? "queue", job.status, archived(email, scope, id)) === "follow_up") {
         return await followUp(context, job, { ...item, recovered: item.mode === "steer" });
       }
