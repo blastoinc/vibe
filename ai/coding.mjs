@@ -283,12 +283,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return { token, bot };
   }
 
-  async function call(token, path, { method = "GET", body, surface } = {}) {
+  async function call(token, path, { method = "GET", body, surface, timeout } = {}) {
     const write = method !== "GET";
     const lost = () => new CodingError(write ? "unconfirmed" : "core_unavailable");
     const suspended = data => Object.assign(new CodingError("LICENSE_SUSPENDED"), { license: suspension(data) });
     const response = await coreRequest({ env, send }, "/api/" + path,
-      { token, body, origin: surface, method, timeout: write ? 30000 : 15000 })
+      { token, body, origin: surface, method, timeout: timeout ?? (write ? 30000 : 15000) })
       .catch(error => { throw error.status === 402 ? suspended(error) : lost(); });
     const data = await response.json().catch(() => null);
     if (data?.code === "LICENSE_SUSPENDED") throw suspended(data);

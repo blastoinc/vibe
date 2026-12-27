@@ -32,11 +32,11 @@ export function chatStepTo(action: string, id: string, item: string): string {
     return `{"action":"${action}","id":${quoted(id)},"item":${quoted(item)}}`;
 }
 
-/// How a message is sent: its own mode, then the default queue. An unknown mode gets no answer.
+/// How a message is sent: its own mode, then the default the user saved in Blasto Core, then the queue. An unknown mode gets no answer.
 export function chatMode(input: string): string {
     const m = parsed(input);
     if (given(m, "/mode")) { return choice(m, "/mode", sendModes()) ? text(m, "/mode") : ""; }
-    return "queue";
+    return choice(m, "/preference", sendModes()) ? text(m, "/preference") : "queue";
 }
 
 /// Why a message cannot be accepted, or nothing.

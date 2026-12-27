@@ -64,6 +64,9 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
   const post = ({ token, scope, surface, approval_id }, path, body = {}) => call(token, path + query(scope),
     { method: "POST", body: { ...body, ...(approval_id && { approval_id }) }, surface });
 
+  // The user's own setting in Blasto Core. Without an answer the message queues, which never interrupts a reply.
+  const preferred = ({ token }) => call(token, "profile/chat", { timeout: 5000 }).then(data => data.chat_send_mode, () => undefined);
+
   // Saves what a job showed so far. The same output is saved once, also when a steer is tried again.
   function saveTurn(email, scope, job, status, next) {
     return saveDetails(email, rows => {
@@ -230,7 +233,8 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     const { user: { email }, scope } = context;
     const result = await inOrder(context, async () => {
       if (action === "send") {
-        const mode = ask("chatMode", { mode: body.mode });
+        const mode = ask("chatMode", { mode: body.mode,
+          preference: body.mode === undefined ? await preferred(context) : undefined });
         const problem = mode ? ask("chatMessage", { text: body.text, mode, queued: queueOf(email, scope, id).map(row => row.id) }) : "invalid_request";
         if (problem) throw fail(problem);
         const item = { id: crypto.randomUUID(), text: body.text.trim(), added_at: time() };

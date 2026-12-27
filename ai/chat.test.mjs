@@ -22,7 +22,7 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
   const env = { CORE_URL: "https://core.example.org",
     VIBE_CORE_USER_TOKENS: JSON.stringify({ [owner]: "personal", "member@example.org": "second", "bot@example.org": "robot" }),
     VIBE_CORE_BOTS: JSON.stringify({ "bot@example.org": "bot-1" }) };
-  const core = { calls: [], down: false, refuse: {}, before: {}, lose: {}, jobs: jobs ?? [
+  const core = { calls: [], down: false, modes: {}, refuse: {}, before: {}, lose: {}, jobs: jobs ?? [
     { id: "a", task_id: "a", status: "waiting", prompt: "Build a shop", kind: "code", repo: "team/shop", provider: "claude", model: null, events: [] }] };
   core.job = id => core.jobs.find(job => job.task_id === id);
   core.claim = (id, events = []) => Object.assign(core.job(id), { status: "running", events });
@@ -40,6 +40,7 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
       if (method === "POST" && core.lose[name]-- > 0) throw new Error("lost");
       return Response.json(value);
     };
+    if (path === "profile/chat") return headers.Authorization in core.modes ? done({ chat_send_mode: core.modes[headers.Authorization] }) : no(404);
     if (path === "projects") return done({ projects: [{ id: "default", name: "Default", repos: ["team/shop"] }] });
     if (path === "v1/schedules") return done({ schedules: [] });
     if (path === "state") return done({ jobs: core.jobs.map(({ events, patch, report, ...job }) => job), counts: {}, nodes: [], paused: false });
@@ -140,6 +141,29 @@ test("send-mode cleanup survives a failed flush and a later restore", async () =
   } finally {
     process.off("unhandledRejection", onReject);
   }
+});
+
+test("a message without a mode follows the sender's setting in Core", async () => {
+  const { core, post } = setup();
+  core.claim("a", [note("Working")]);
+  const send = async (text, more, as) => (await post("jobs/a/messages", { text, ...more }, { as })).result;
+  const reads = () => core.calls.filter(row => row.path === "profile/chat").length;
+  // An older Core does not know the setting.
+  assert.equal(await send("One"), "queued");
+  core.modes["Bearer personal"] = "later";
+  assert.equal(await send("Two"), "queued");
+  core.modes["Bearer personal"] = "steer";
+  assert.equal(await send("Three", {}, "member@example.org"), "queued");
+  assert.equal(core.job("a").status, "running");
+  const before = reads();
+  assert.equal(await send("Four", { mode: "queue" }), "queued");
+  assert.equal((await post("jobs/a/messages", { text: "Five", mode: null })).status, 400);
+  assert.equal(reads(), before);
+  assert.equal(await send("Six"), "steered");
+  assert.deepEqual(core.job("a").additions, [{ text: "Six" }]);
+  core.claim("a");
+  core.modes["Bearer personal"] = "queue";
+  assert.equal(await send("Seven"), "queued");
 });
 
 test("steering interrupts the turn, keeps its partial output and the session continues", async () => {
