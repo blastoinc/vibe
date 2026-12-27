@@ -34,6 +34,7 @@ const files = new Map([
   ["/vibe/coding.css", "text/css"],
   ["/vibe/coding.js", "text/javascript"],
   ["/vibe/keys.js", "text/javascript"],
+  ["/vibe/secrets.mjs", "text/javascript"],
   ["/vibe/activity.mjs", "text/javascript"],
   ["/vibe/settings.html", "text/html"],
   ["/vibe/settings.css", "text/css"],

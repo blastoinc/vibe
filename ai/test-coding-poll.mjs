@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { setImmediate as tick } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { activitySteps, patchFiles } from "../website/public/vibe/activity.mjs";
+import { findSecret, secretGuard } from "../website/public/vibe/secrets.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 
 const source = readFileSync(new URL("../website/public/vibe/coding.js", import.meta.url), "utf8");
@@ -49,7 +50,7 @@ async function page(lang = "en") {
     matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: poll => polls.push(poll), setTimeout() {}, clearTimeout() {},
     BlastoUI: { toast() {}, statusStrip: { update() {} } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
-    enhanceRepoInput: () => ({ setRepos() {} }), activitySteps, patchFiles, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
+    enhanceRepoInput: () => ({ setRepos() {} }), activitySteps, patchFiles, findSecret, secretGuard, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
     fetch: async () => respond(200, {}),
     guardedFetch: async (url, { method }) => {

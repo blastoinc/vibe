@@ -131,6 +131,16 @@
   </form>
 </dialog>
 
+<dialog id="secretDialog" aria-labelledby="secretTitle">
+  <h2 id="secretTitle" data-copy="keys.found_title"></h2>
+  <p><span data-copy="keys.found_about"></span> <code data-found></code></p>
+  <form autocomplete="off">
+    <label><span data-copy="keys.label"></span><input name="label" maxlength="80" required data-placeholder="keys.label_hint"></label>
+    <p class="bad" role="alert"></p>
+    <div class="row"><button class="primary" data-copy="keys.found_store"></button><button type="button" data-keep data-copy="keys.found_keep"></button><button type="button" value="close" data-copy="keys.found_back"></button></div>
+  </form>
+</dialog>
+
 <dialog id="projectDialog"><form>
   <h2></h2>
   <label><span data-copy="coding.name"></span><input name="name" required></label>

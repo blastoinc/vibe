@@ -832,6 +832,13 @@
   "keys.shared": "Used by several projects as {{name}}. Change it in Blasto Core.",
   "keys.replace": "Replace",
   "keys.replace_title": "Replace: {{label}}",
+  "keys.found_title": "Keep this out of your message?",
+  "keys.found_about": "This looks like a password or key. Messages stay in the session and go to the AI. Store it safely instead, and Vibe can still use it for this project. Found:",
+  "keys.found_label": "{{service}} key",
+  "keys.found_store": "Store it safely and send",
+  "keys.found_keep": "Send it as it is",
+  "keys.found_back": "Go back",
+  "keys.found_stored": "[stored safely as {{name}}]",
   "keys.remove": "Remove",
   "keys.confirm_remove": "Remove \"{{label}}\"? Vibe can no longer use it for this project."
 }

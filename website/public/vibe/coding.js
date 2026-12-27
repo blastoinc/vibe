@@ -7,6 +7,7 @@ import { activitySteps, patchFiles } from "./activity.mjs";
 import { markdown } from "./markdown.mjs";
 import { enhanceRepoInput, mountRepoPickers } from "./repo-picker.mjs";
 import { sharedRead } from "./shared-fetch.mjs";
+import { findSecret, secretGuard } from "./secrets.mjs";
 
 const { copy, lang } = localizePage();
 const c = (key, values) => copy("coding." + key, values);
@@ -134,6 +135,18 @@ click("keys", async () => {
   openKeys ??= (await import("./keys.js")).keysPanel({ dialog: $("keysDialog"), api, submit, button, copy });
   await openKeys();
 });
+// A password or key in a message would stay in the session and reach the AI, so offer to store it first.
+let guardSecrets;
+async function secretsHandled() {
+  const box = $("spec");
+  if (!findSecret(box.value)) return true;
+  guardSecrets ??= secretGuard({ dialog: $("secretDialog"), api, submit, copy });
+  const text = await guardSecrets(box.value);
+  if (text === undefined) return false;
+  box.value = text;
+  updateComposer();
+  return true;
+}
 function openForm(id) {
   const form = $(id).querySelector("form");
   form.reset();
@@ -283,6 +296,8 @@ $("stop").onclick = event => {
   }, c("confirm_interrupt", { id: titleOf(inspected) }));
 };
 submit($("submit"), async () => {
+  // Without a find nothing is awaited, so a message still shows at once.
+  if (findSecret($("spec").value) && !await secretsHandled()) return;
   const spec = $("spec").value.trim();
   if (!spec || sending) return;
   const kind = replyTo();
@@ -571,6 +586,7 @@ $("changes").onclick = () => {
   }
 };
 submit($("answer"), async () => {
+  if (!await secretsHandled()) return;
   await api("jobs/" + selected + "/answer", { answer: $("spec").value });
   $("spec").value = "";
   await refresh();

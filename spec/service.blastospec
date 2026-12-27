@@ -125,7 +125,7 @@
     },
     {
       "id": "project-keys",
-      "rule": "The coding page lets a person save a password or key for the open project in plain words: what it is for and its value. Vibe names the variable (APP_ and words of the label, never one in use), saves it in Core as a custom secret for that project only, and lists only labels and names. The value goes to Core once. Vibe never saves, logs or returns it, and the window forgets what was typed when it closes. Only a key that belongs to the open project alone can be replaced or removed there. A shared key says so. The rules are in blasto/keys.blasto.",
+      "rule": "The coding page lets a person save a password or key for the open project in plain words: what it is for and its value. Vibe names the variable (APP_ and words of the label, never one in use), saves it in Core as a custom secret for that project only, and lists only labels and names. The value goes to Core once. Vibe never saves, logs or returns it, and the window forgets what was typed when it closes. Only a key that belongs to the open project alone can be replaced or removed there. A shared key says so. Before a message leaves the coding page, the browser looks for a password or key in it (website/public/vibe/secrets.mjs) and offers to store it that way. The message then names the variable. The person can also send the message unchanged or go back to it. The find itself never leaves the browser unless the person stores or sends it. The rules are in blasto/keys.blasto.",
       "severity": "must"
     },
     {

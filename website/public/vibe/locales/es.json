@@ -832,6 +832,13 @@
   "keys.shared": "La usan varios proyectos como {{name}}. Cámbiela en Blasto Core.",
   "keys.replace": "Reemplazar",
   "keys.replace_title": "Reemplazar: {{label}}",
+  "keys.found_title": "¿Dejar esto fuera de su mensaje?",
+  "keys.found_about": "Esto parece una contraseña o una clave. Los mensajes quedan en la sesión y llegan a la IA. Guárdela de forma segura y Vibe podrá usarla igualmente en este proyecto. Encontrado:",
+  "keys.found_label": "Clave de {{service}}",
+  "keys.found_store": "Guardarla de forma segura y enviar",
+  "keys.found_keep": "Enviar tal como está",
+  "keys.found_back": "Volver",
+  "keys.found_stored": "[guardada de forma segura como {{name}}]",
   "keys.remove": "Quitar",
   "keys.confirm_remove": "¿Quitar \"{{label}}\"? Vibe ya no podrá usarla en este proyecto."
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { projectKeys } from "./project-keys.mjs";
 import { keysPanel } from "../website/public/vibe/keys.js";
+import { findSecret, secretGuard } from "../website/public/vibe/secrets.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 
 const secret = "sk_test_value_1234";
@@ -101,4 +102,69 @@ test("the window adds, replaces and removes, and forgets what was typed", async 
   value.value = "half typed";
   dialog.heard.close();
   assert.equal(value.value, "");
+});
+
+test("a password or key in a message is noticed, and ordinary words are not", () => {
+  const made = (...parts) => parts.join("");
+  for (const [text, value, service] of [
+    ["Use " + made("sk_", "live_", "abcdef123456") + " for payments", made("sk_", "live_", "abcdef123456"), "Stripe"],
+    ["key " + made("sk-", "ant-", "abc123-def456"), made("sk-", "ant-", "abc123-def456"), "Anthropic"],
+    [made("gh", "p_", "a1b2c3d4e5f6a7b8c9d0"), made("gh", "p_", "a1b2c3d4e5f6a7b8c9d0"), "GitHub"],
+    ["The password is hunter22.", "hunter22", ""],
+    ["contraseña: Verano2026!", "Verano2026!", ""],
+    ["La clave es 'casa-azul-9'", "casa-azul-9", ""],
+    ["API_KEY=abc123def", "abc123def", ""],
+    ["Connect to mysql://shop:pa55word@db.example.org/shop", "mysql://shop:pa55word@db.example.org/shop", ""],
+  ]) assert.deepEqual([findSecret(text)?.value, findSecret(text)?.service], [value, service], text);
+  for (const text of ["Add a password field to the sign-in page", "The password is required", "The password: must be long", "Make the API key optional",
+    "Use APP_STRIPE_KEY as the API key", "api_key = process.env.STRIPE_KEY1", "api_key: APP_STRIPE_2", "token: ${{ secrets.TOKEN1 }}", "password is <your-password1>",
+    "The secret is https://example.org/page1", "Call getToken(user1)", "Change sk-circle to a spinner", "", "Add two tokens: read and write"]) assert.equal(findSecret(text), undefined, text);
+  assert.equal(findSecret("The password is hunter22", new Set(["hunter22"])), undefined);
+});
+
+test("every find is stored, kept or taken back before the message goes", async () => {
+  const dialog = new Item(), calls = [];
+  dialog.close = () => { dialog.open = false; dialog.closing = true; };
+  let save, fail = false;
+  const label = dialog.querySelector("[name=label]"), keep = dialog.querySelector("[data-keep]");
+  const guard = secretGuard({ dialog, copy: (key, values) => t(key, "en", values), submit: (_, task) => { save = task; },
+    api: async (path, body) => {
+      if (fail) throw Error("no");
+      calls.push([path, body]);
+      return { name: "APP_KEY_" + calls.length };
+    } });
+  // The browser reports a closed window a little later.
+  const settle = async () => {
+    for (let turn = 0; turn < 5; turn++) await null;
+    if (dialog.closing) { dialog.closing = false; dialog.heard.close(); }
+    for (let turn = 0; turn < 5; turn++) await null;
+  };
+  const stripe = ["sk", "live", "abcdef123456"].join("_"), message = "Use " + stripe + ", the password is hunter22. Again: " + stripe;
+  let answer = guard(message);
+  await settle();
+  assert.deepEqual([label.value, dialog.querySelector("[data-found]").textContent, dialog.open], ["Stripe key", "sk_l…", true]);
+  fail = true;
+  await assert.rejects(save(), /no/);
+  assert.equal(dialog.open, true, "a refused save keeps the question open");
+  fail = false;
+  await save();
+  await settle();
+  assert.deepEqual([label.value, dialog.open], ["", true], "the second find gets its own question");
+  label.value = "Shop login";
+  await save();
+  await settle();
+  assert.equal(await answer, "Use [stored safely as APP_KEY_1], the password is [stored safely as APP_KEY_2]. Again: [stored safely as APP_KEY_1]");
+  assert.deepEqual(calls, [["keys", { label: "Stripe key", value: stripe }], ["keys", { label: "Shop login", value: "hunter22" }]]);
+  answer = guard("The password is hunter33");
+  await settle();
+  dialog.close();
+  await settle();
+  assert.equal(await answer, undefined, "going back sends nothing");
+  answer = guard("The password is hunter33");
+  await settle();
+  keep.onclick();
+  await settle();
+  assert.equal(await answer, "The password is hunter33");
+  assert.equal(await guard("The password is hunter33"), "The password is hunter33", "nobody is asked twice about the same words");
+  assert.equal(calls.length, 2);
 });

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { setImmediate as tick } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { activitySteps, patchFiles } from "../website/public/vibe/activity.mjs";
+import { findSecret, secretGuard } from "../website/public/vibe/secrets.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 
 const source = readFileSync(new URL("../website/public/vibe/coding.js", import.meta.url), "utf8");
@@ -61,7 +62,7 @@ async function page({ lang = "en", bootstrap = false, streams = true, jobs, hash
     matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: (poll, delay) => polls.push({ poll, delay }), setTimeout() {}, clearTimeout() {},
     BlastoUI: { toast() {}, statusStrip: { update() {} } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
-    enhanceRepoInput: () => ({ setRepos() {} }), activitySteps, patchFiles, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
+    enhanceRepoInput: () => ({ setRepos() {} }), activitySteps, patchFiles, findSecret, secretGuard, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
     sharedRead: async path => { shared.push(path); return { ok: true, status: 200, data: { user: { email: "ada.lovelace@example.org" } } }; },
     fetch: async () => respond(200, {}),
@@ -422,4 +423,23 @@ test("a hidden page neither streams nor polls and catches up when it returns", a
   await settle();
   assert.equal(sources.length, 2);
   assert.equal(count("GET state") - before, 1);
+});
+
+test("a password in a message waits for a decision, and the stored one takes its place", async () => {
+  const { $, replies, respond, press, count } = await page();
+  const dialog = $("secretDialog");
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  press("The password is hunter22, use it");
+  await settle();
+  assert.equal(dialog.open, true);
+  assert.equal(count("POST jobs/a/messages"), 0);
+  assert.equal($("spec").value, "The password is hunter22, use it", "the words stay in the composer meanwhile");
+  dialog.querySelector("[name=label]").value = "Shop";
+  let sent;
+  replies.keys = body => respond(200, { ok: true, name: "APP_SHOP" });
+  replies["jobs/a/messages"] = body => { sent = body.text; return respond(200, { ok: true }); };
+  dialog.querySelector("form").onsubmit({ preventDefault() {} });
+  await settle();
+  assert.equal(sent, "The password is [stored safely as APP_SHOP], use it");
 });
