@@ -14,7 +14,7 @@ export function gate(valid: boolean, status: string, gateway: boolean, path: str
 export function account(path: string, view: string, asset: boolean): boolean {
     if (path === "/api/capabilities" && view === "workspace") return false;
     if (asset) return true;
-    const pages = ["/api/app-switcher", "/", "/settings.js", "/settings.css",
+    const pages = ["/api/app-switcher", "/api/health", "/", "/settings.js", "/settings.css",
         "/api/profile/theme", "/vibe/theme-head.js", "/vibe/blasto-ui.js", "/vibe/blasto-ui.css",
         "/vibe/ui.mjs", "/vibe/ui.css", "/vibe/onboarding.mjs",
         "/vibe/setup.html", "/vibe/setup.js", "/vibe/setup.css", "/vibe/help.css",

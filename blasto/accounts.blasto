@@ -11,6 +11,8 @@ export function accountPolicy(): string {
 export function accountRoute(request: string): string {
     return match (request) {
         "GET /api/capabilities" => owned("capabilities", "public"),
+        // The apps ask this before they save a server, so nobody is signed in yet.
+        "GET /api/health" => owned("health", "public"),
         "GET /api/auth/me" | "GET /api/auth/session" => owned("me", "public"),
         "POST /api/setup/heartbeat" => owned("heartbeat", "public"),
         "POST /api/auth/forgot-password" => managed("forgot"),

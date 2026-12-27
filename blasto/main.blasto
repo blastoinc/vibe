@@ -316,6 +316,8 @@ test(gate(true, "active", false, "/api/app-switcher") === "switcher");
 test(gate(true, "active", false, "/api/app-switcher/") === "durable");
 test(account("/api/capabilities", "workspace", false) === false);
 test(account("/api/capabilities", "", false) === true);
+test(account("/api/health", "", false) === true);
+test(account("/api/health/details", "", false) === false);
 test(account("/api/profile/theme", "", false) === true);
 test(account("/api/profile/theme/extra", "", false) === false);
 test(account("/vibe/theme-head.js", "", false) === true);
@@ -635,6 +637,8 @@ test(codingStatus("queue_full") === 409);
 
 // Accounts and email
 test(accountRoute("POST /api/auth/signup") === `{"action":"signup","access":"public","managed":true}`);
+test(accountRoute("GET /api/health") === `{"action":"health","access":"public","managed":false}`);
+test(accountRoute("POST /api/health") === `{"action":"","access":"admin","managed":false}`);
 test(accountRoute("POST /api/invites") === `{"action":"invite","access":"admin","managed":false}`);
 test(accountRoute("DELETE /api/invites") === `{"action":"","access":"admin","managed":false}`);
 test(accountAdmin(sample("role=admin|sso=false")) === false);
