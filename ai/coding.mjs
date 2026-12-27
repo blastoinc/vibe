@@ -566,6 +566,11 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       modelSettings(user, token, scope),
     ]);
     const tasks = (Array.isArray(body.tasks) ? body.tasks : [body]).filter(object);
+    const repos = listed.projects?.find(row => row.id === scope)?.repos;
+    for (const { repo } of tasks) {
+      const refusal = ask("taskRepo", { repo, repos });
+      if (refusal) throw new CodingError(refusal);
+    }
     const repoOf = task => task.repo ?? body.repo;
     const scans = new Map(await Promise.all(Array.from(new Set(tasks.map(repoOf)),
       async repo => [repo, await inspect(user, token, scope, repo, listed)])));

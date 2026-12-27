@@ -1,5 +1,5 @@
 // Coding rules: which Core routes Vibe forwards, what a caller may send and which jobs belong to Coding.
-import { parsed, given, yes, text, units, is, isFlag, isList, isNull, isRecord, isText, listHas, choice, item, part, partCount, plainId, quoted, wordsJson, madeOf, alnum } from "./facts.blasto";
+import { parsed, given, yes, text, units, is, isFlag, isList, isNull, isRecord, isText, filled, listHas, choice, item, part, partCount, plainId, quoted, wordsJson, madeOf, alnum } from "./facts.blasto";
 
 // Compact job facts from the runtime bridge. Classification stays in Blasto.
 export interface JobFact {
@@ -219,7 +219,7 @@ export function codingCredentials(input: string): string {
 }
 
 export function codingStatus(code: string): u32 {
-    if (code === "invalid_request") { return 400; }
+    if (code === "invalid_request" || code === "repo_not_in_project") { return 400; }
     if (code === "sign_in") { return 401; }
     if (code === "LICENSE_SUSPENDED") { return 402; }
     if (code === "not_found") { return 404; }
@@ -528,4 +528,12 @@ export function scanRepo(input: string): string {
     const selected = text(m, "/repo");
     const repo = selected === "" ? text(m, "/primary") : selected;
     return listHas(m, "/repos", repo) ? repo : "";
+}
+
+/// Why a task may not name this repository, or nothing. A project that lists repositories only runs tasks in those.
+/// Core decides again, also about a list too large to inspect here.
+export function taskRepo(input: string): string {
+    const m = parsed(input);
+    if (!filled(m, "/repo") || units(m, "/repos") === 0) { return ""; }
+    return listHas(m, "/repos", text(m, "/repo")) ? "" : "repo_not_in_project";
 }

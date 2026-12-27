@@ -167,6 +167,10 @@ test("a new session shows its message until the session itself does", async () =
   press("Build a blog");
   await settle();
   assert.deepEqual([$("spec").value, $("error").textContent], ["Build a blog", t("coding.could_not_queue_work", "en")]);
+  replies["tasks/submit"] = () => respond(400, { ok: false, code: "repo_not_in_project" });
+  press("Build a blog");
+  await settle();
+  assert.deepEqual([$("spec").value, $("error").textContent], ["Build a blog", t("coding.error.repo_not_in_project", "en")]);
   replies["tasks/submit"] = () => { replies.state = () => respond(500, { error: "x" }); return respond(200, { ok: true, task_ids: ["next"] }); };
   press("Build a blog");
   await settle();
