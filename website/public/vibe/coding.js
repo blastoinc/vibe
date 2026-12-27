@@ -5,6 +5,7 @@ import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
 import { activitySteps, patchFiles, taskFailure } from "./activity.mjs";
 import { enhanceRepoInput, mountRepoPickers, repoName } from "./repo-picker.mjs";
+import { pullsChange, sessionPulls } from "./pulls.mjs";
 import { openSessionRepos, sessionChoice } from "./session-repos.mjs";
 import { sharedRead } from "./shared-fetch.mjs";
 
@@ -707,7 +708,7 @@ function taskButton(job, action) {
 // Pull requests
 const parsePull = value => /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(value);
 function pullState(job) {
-  return job.merge_status || { pr: "open", merged: "merged", closed: "closed" }[job.status] || (job.pr_url && !job.pr_unlinked ? "open" : "");
+  return sessionPulls(job)[0]?.status ?? "";
 }
 function mergeButton(repo, pull, sha) {
   return button(c("merge"), async () => {
@@ -716,6 +717,14 @@ function mergeButton(repo, pull, sha) {
     await refresh();
   }, "primary", c("pr_confirm_merge", { repo, number: pull, sha: sha.slice(0, 8) }));
 }
+// Every pull request of the session with its status. A change in the job redraws it.
+function pullList(job) {
+  const pulls = sessionPulls(job);
+  if (!pulls.length) return "";
+  return node("ul", { className: "pulls", "aria-label": c("pull_requests") }, ...pulls.map(pull => node("li", {},
+    node("span", { className: "pull-status", "data-status": pull.status }, c("pr_" + (pull.status || "unknown"))),
+    node("a", { href: pull.url, target: "_blank", rel: "noopener noreferrer" }, pull.title || pull.repo + " #" + pull.number))));
+}
 function showPull(job) {
   const box = $("pull");
   const url = job.pr || (job.pr_unlinked ? "" : job.pr_url);
@@ -723,7 +732,7 @@ function showPull(job) {
   box.replaceChildren();
   if (!url) return;
   const match = parsePull(url), status = pullState(job);
-  const label = ["open", "merged", "closed"].includes(status) ? c("pr_" + status) : c("pr_unknown");
+  const label = ["open", "merged", "closed", "conflict", "archived"].includes(status) ? c("pr_" + status) : c("pr_unknown");
   const summary = job.pr_title || c("pr_ready");
   if (match) {
     $("prLink").hidden = false;
@@ -736,7 +745,7 @@ function showPull(job) {
   const card = node("div", { className: "prcard" },
     node("p", {}, summary),
     match ? node("a", { className: "btn btn-primary", href: match[0], target: "_blank", rel: "noopener noreferrer" }, c("open_pr")) : null);
-  box.replaceChildren(card);
+  box.replaceChildren(card, pullList(job));
   const editable = job.id && (job.kind ?? "code") === "code" && ["review", "completed", "pr"].includes(job.status);
   if (!editable || !match || status !== "open" || !job.pr_head) return;
   const [, repo] = match, pull = Number(match[2]);
@@ -904,8 +913,10 @@ async function loadAccount() {
 // The open session streams its changes while it can still change. Polling covers every moment without a stream.
 let rest = 0;
 const following = status => ["waiting", "running", "needs_human"].includes(status);
+// A session with a pull request that can still change keeps streaming, so a merge or conflict shows at once.
+const listening = job => following(job?.status) || pullsChange(job ?? {});
 function follow() {
-  const id = !offline && !document.hidden && chatPages.includes(page) && inspected?.task_id === selected && following(inspected?.status) ? selected : "";
+  const id = !offline && !document.hidden && chatPages.includes(page) && inspected?.task_id === selected && listening(inspected) ? selected : "";
   if ((live?.id ?? "") === id) return;
   live?.source.close();
   live = undefined;

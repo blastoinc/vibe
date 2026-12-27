@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claim, needsAttention } from "./pr-watch.mjs";
+import { claim, describeThread, needsAttention } from "./pr-watch.mjs";
 
 const thread = (lastAuthor, { isResolved = false } = {}) => ({
   id: "PRRT_1",
@@ -28,4 +28,9 @@ test("claim lets one owner take a key and reclaims stale claims", () => {
   const stale = new Date(Date.now() - 3 * 60 * 60 * 1000);
   utimesSync(file, stale, stale);
   assert.equal(claim(dir, "PRRT_1:c2"), true);
+});
+
+test("describeThread reports the PR state so merged PRs can be handled in a new PR", () => {
+  const event = describeThread({ url: "u", state: "MERGED" }, { ...thread("reviewer"), path: "a.js", line: 1 });
+  assert.equal(event.prState, "MERGED");
 });
