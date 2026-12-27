@@ -126,7 +126,7 @@ export function openSessionRepos({ project, accountId, own, chosen, onAdded, onD
     list.scrollTop = top;
     // The rows are new, so keyboard focus moves to the same repository again.
     if (focused) [...list.querySelectorAll("input")].find(item => item.dataset.repo === focused)?.focus();
-    done.disabled = limited && !picked.length;
+    done.disabled = !!busy || limited && !picked.length;
   }
 
   async function load() {
