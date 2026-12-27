@@ -719,7 +719,7 @@
   "settings.projects_help": "Cree proyectos, añada repositorios y compártalos con otras personas.",
   "coding.add_machine": "Añadir máquina",
   "coding.no_machines": "Aún no hay máquinas. Se necesita una para ejecutar el trabajo.",
-  "coding.machine_steps": "Instale la CLI de Blasto Core, abra el repositorio e inicie sesión con uno de estos comandos.",
+  "coding.machine_steps": "Instale la CLI de Blasto Core, que añade el comando blasto-node. El compilador blasto es otro programa y no puede conectar una máquina. Después abra el repositorio e inicie sesión con uno de estos comandos.",
   "coding.machine_secret": "Después ejecute este comando en la misma carpeta. Contiene un secreto y sirve una sola vez. No lo comparta.",
   "coding.copy_command": "Copiar comando",
   "coding.done": "Listo",

@@ -644,6 +644,18 @@ test("Settings lists machines with the actions their state allows", async () => 
   list.children = [];
   await context.loadMachines();
   assert.equal(list.textContent, t("coding.no_machines", "en"));
+  // The join command runs blasto-node whatever the Core version calls it. The compiler owns `blasto`.
+  const addMachine = read("settings.js").match(/document\.querySelector\("#addMachine"\)\.onclick = [\s\S]*?\n\};/)[0];
+  for (const command of ["blasto-node", "blasto", "agent-foreman"]) {
+    const rest = " worker --control-plane 'https://core.example?project=default' --token t --execute";
+    const button = {}, joinCommand = {};
+    let shown = 0;
+    runInNewContext(addMachine, { document: { querySelector: () => button }, errorBox, joinCommand,
+      machineDialog: { showModal: () => shown++ }, coding: async () => ({ join_command: command + rest }) });
+    await button.onclick({ currentTarget: button });
+    assert.equal(joinCommand.textContent, "blasto-node" + rest);
+    assert.equal(shown, 1);
+  }
   // The one-time join secret is cleared with the dialog.
   assert.match(read("settings.js"), /machineDialog\.onclose = \(\) => \{\s*joinCommand\.textContent = "";/);
 });
