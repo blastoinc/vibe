@@ -63,6 +63,7 @@ body.settings-app > :where(main, h1, p, details, section, output, footer) {
 #activityFeed .bot { color: var(--studio-acc); }
 .row, .heading, .form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+#machineList { margin-top: 16px; }
 .grid > article, .mini { padding: 14px 16px; }
 .danger { margin-top: 18px; border-color: var(--blasto-danger-border); overflow: hidden; }
 .danger h3 { background: var(--blasto-danger-bg); color: var(--studio-danger); }

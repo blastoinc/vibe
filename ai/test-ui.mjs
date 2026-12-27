@@ -650,10 +650,12 @@ test("Settings lists machines with the actions their state allows", async () => 
   await context.loadMachines();
   assert.equal(list.textContent, t("coding.no_machines", "en"));
   // Add machine offers the app. Its links stay the same for every Blasto Node version, so an update needs no Vibe release.
-  const settings = read("settings.js"), dialog = read("settings.html").match(/<dialog id="machineDialog">[\s\S]*?<\/dialog>/)[0];
-  assert.deepEqual([...dialog.matchAll(/ download href="([^"]+)"/g)].map(([, href]) => href),
-    ["mac-arm64.dmg", "mac-x64.dmg", "linux-x64.AppImage", "linux-x64.deb"]
-      .map(name => "https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-" + name));
+  const settings = read("settings.js"), html = read("settings.html"), dialog = html.match(/<dialog id="machineDialog">[\s\S]*?<\/dialog>/)[0];
+  // The Machines page has the same downloads, so nobody has to open Add machine to find them.
+  for (const part of [dialog, html.match(/<section data-panel="machines"[\s\S]*?<\/section>/)[0]])
+    assert.deepEqual([...part.matchAll(/ download href="([^"]+)"/g)].map(([, href]) => href),
+      ["mac-arm64.dmg", "mac-x64.dmg", "linux-x64.AppImage", "linux-x64.deb"]
+        .map(name => "https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-" + name));
   assert.doesNotMatch(settings + dialog, /join_command|nodes\/tokens|blasto-node/);
   const start = settings.match(/document\.querySelector\("#addMachine"\)\.onclick = [\s\S]*?\n\};/)[0]
     + settings.match(/async function coreAddress[\s\S]*?\n\}/)[0];
