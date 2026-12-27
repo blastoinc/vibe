@@ -423,3 +423,26 @@ test("a hidden page neither streams nor polls and catches up when it returns", a
   assert.equal(sources.length, 2);
   assert.equal(count("GET state") - before, 1);
 });
+
+for (const lang of ["en", "es"]) {
+  test("a stopped turn says what happened and offers one way on (" + lang + ")", async () => {
+    const stuck = problem => [{ task_id: "a", title: "Job a", status: "blocked", prompt: "Build it", error: "SECRET stack", problem }];
+    for (const action of ["fix", "retry"]) {
+      const { $, replies, respond } = await page({ lang, jobs: stuck({ kind: "sign_in", action }) });
+      const [text, repair] = $("activity").children.slice(-2);
+      assert.equal(text.textContent, t("coding.problem.sign_in", lang));
+      assert.equal(repair.textContent, t("coding.problem_" + action, lang));
+      let sent;
+      replies["jobs/a/messages"] = body => { sent = body; return respond(200, { ok: true }); };
+      await repair.onclick();
+      await settle();
+      assert.deepEqual({ ...sent }, { text: t("coding.problem_" + action + "_message", lang), mode: "steer" });
+    }
+    for (const [problem, key] of [[{ kind: "limit", action: "" }, "limit"], [undefined, "other"]]) {
+      const { $ } = await page({ lang, jobs: stuck(problem) });
+      assert.equal($("activity").textContent, t("coding.problem." + key, lang));
+    }
+    const { $: calm } = await page({ lang, jobs: stuck(null) });
+    assert.equal(calm("activity").textContent, "");
+  });
+}

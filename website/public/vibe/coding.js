@@ -507,14 +507,26 @@ function showQueue(job) {
         await refresh();
       })]))));
 }
+// Sends the next message for people who cannot tell what went wrong. Core adds the reason to it.
+const repairButton = action => button(c("problem_" + action), () => {
+  const text = c("problem_" + action + "_message");
+  return sendMessage(text, async message => {
+    await api("jobs/" + message.id + "/messages", { text, mode: "steer" });
+    message.sent = true;
+    await refresh();
+  });
+}, "primary");
 function showActivity(job) {
   $("activity").replaceChildren(...activityParts(job));
+  if (job.problem?.action) $("activity").append(repairButton(job.problem.action));
 }
 function activityParts(job, _open, limit) {
   const steps = activitySteps(job, limit).map(({ step, text, current }) => text ? node("div", { className: "message" }, markdown(text)) :
     node("p", { className: current ? "good" : "step" }, c("activity." + step + (current || step === "writing" ? "" : "_done"))));
+  // Older answers name no kind.
+  const problem = job.problem === undefined ? job.error && { kind: "other" } : job.problem;
   return [...(steps.length ? [node("h3", {}, c("live_activity"))] : []), ...steps,
-    ...(job.error ? [node("p", { className: "bad" }, c("task_failed"))] : [])];
+    ...(problem ? [node("p", { className: problem.kind === "waiting" ? "step" : "bad" }, c("problem." + problem.kind))] : [])];
 }
 const counts = ({ added, removed }) => node("span", { className: "pm" }, node("span", { className: "plus" }, "+" + number(added)), " ",
   node("span", { className: "minus" }, "-" + number(removed)));

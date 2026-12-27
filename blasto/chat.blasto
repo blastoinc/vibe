@@ -83,6 +83,7 @@ export function chatContext(input: string): string {
     const m = parsed(input);
     const lines: string[] = ["This continues an earlier session. Answer the message above. The rest is background."];
     if (filled(m, "/request")) { lines.push("Earlier messages from the user:\n" + text(m, "/request")); }
+    if (filled(m, "/error")) { lines.push("What stopped the last attempt:\n" + text(m, "/error")); }
     if (filled(m, "/result")) { lines.push("Your last result:\n" + text(m, "/result")); }
     if (filled(m, "/branch")) { lines.push("Branch with the earlier work: " + text(m, "/branch")); }
     if (filled(m, "/pull")) { lines.push("Pull request with the earlier work: " + text(m, "/pull")); }

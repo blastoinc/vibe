@@ -379,7 +379,7 @@ test("Live activity stays short and never shows raw technical details", () => {
     const visible = shown.map(text);
     const phrases = keys => keys.map(key => t("coding." + key, lang));
     assert.deepEqual(visible, [...phrases(["live_activity", "activity.thinking_done", "activity.reading_done", "activity.checks_done"]),
-      "I'll update the login form.", ...phrases(["activity.writing", "task_failed"])]);
+      "I'll update the login form.", ...phrases(["activity.writing", "problem.other"])]);
     assert.equal(visible.filter(line => line.endsWith("…")).length, 1);
     assert.doesNotMatch(visible.join("\n"), /SECRET|technical_details/);
     show({ status: "review", events: [{ type: "message", summary: "[1]" }] });

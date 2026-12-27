@@ -82,6 +82,18 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
 const texts = rows => rows.map(row => row.text);
 const note = summary => ({ type: "message", summary });
 
+test("a stopped turn names its problem, and the next turn learns the reason", async () => {
+  const { call, post, core } = setup();
+  core.claim("a");
+  Object.assign(core.job("a"), { status: "blocked", error: "timed out after 1800s" });
+  assert.deepEqual((await call("jobs/a")).problem, { kind: "slow", action: "fix" });
+  const { task_id } = await post("jobs/a/messages", { text: "Fix it", mode: "steer" });
+  assert.match(core.job(task_id).prompt, /^Fix it\n\n[\s\S]*What stopped the last attempt:\ntimed out after 1800s/);
+  assert.equal((await call("jobs/" + task_id)).problem, null);
+  assert.deepEqual((await call("jobs/a")).problem, { kind: "slow", action: "" }, "a turn that continues needs no button");
+  assert.equal((await call("copy?job=a")).job.problem.action, "");
+});
+
 test("saved accounts drop chat_send_mode and a message without a mode queues", async () => {
   const documents = {
     document: memory(JSON.stringify({ version: 1, accounts: {

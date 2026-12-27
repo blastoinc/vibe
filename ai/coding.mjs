@@ -474,7 +474,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (!visible || !Object.hasOwn(records, key) || ledger[key].missing_since) throw new CodingError("not_found");
     const detail = saved.accounts[user.email]?.[key];
     const job = { ...records[key], ...detail?.data, archived_at: archivedAt(user.email, scope, name) };
-    return { ...result, job: { ...job, ...chat.view(user.email, scope, job) },
+    const shown = { ...job, ...chat.view(user.email, scope, job) };
+    return { ...result, job: { ...shown, problem: problemOf(shown, false) },
       detail_saved: !!detail?.data };
   }
 
@@ -853,6 +854,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (job.found && data && typeof data === "object") {
         data.archived_at = archivedAt(user.email, scope, job.id);
         if (data.task_id) Object.assign(data, chat.view(user.email, scope, data));
+        if (data.task_id) data.problem = problemOf(data, !bot && !viewer);
       }
     } else if (route.sync) {
       if (job.found && job.section === "delete") await forgetJob(user.email, scope, job.id).catch(report);
@@ -860,6 +862,10 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
     return data;
   }
+
+  // Why the turn stopped, for people. The raw text of the error stays in the answer for older clients.
+  const problemOf = (job, write) => verdict("jobProblem", { status: job.status, error: job.error, write,
+    archived: !!job.archived_at, followed: !!job.chat_next });
 
   // The coding page needs the GitHub account names only.
   function githubAccounts(data, scope) {

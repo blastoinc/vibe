@@ -95,7 +95,7 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     const { row } = sessionOf(details(email), scope, job.task_id);
     const earlier = [...row.turns.filter(turn => turn.task_id !== job.task_id).flatMap(turn => turn.messages), ...messagesOf(row, job)];
     const { context: background } = verdict("chatContext", { request: earlier.join("\n\n").slice(-maxRequest),
-      result: String(job.report ?? "").slice(0, maxResult), branch: job.branch, pull: job.pr || job.pr_url });
+      result: String(job.report ?? "").slice(0, maxResult), error: String(job.error ?? "").slice(0, maxRequest), branch: job.branch, pull: job.pr || job.pr_url });
     const task = { ...Object.fromEntries(kept.filter(name => job[name] !== undefined && job[name] !== null).map(name => [name, job[name]])),
       id: item.id, prompt: item.text + "\n\n" + background };
     const route = await prepare(context, task);

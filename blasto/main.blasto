@@ -21,6 +21,7 @@ import {
     pageRoute, forgetsScans,
 } from "./coding.blasto";
 import { assetRoute, assetCache } from "./delivery.blasto";
+import { jobProblem } from "./problem.blasto";
 import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
 import {
     accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
@@ -152,6 +153,7 @@ function main(op: string, input: string): void {
     if (op === "chatRetry") console.log(`${chatRetry(input)}`);
     if (op === "chatUncertain") console.log(`${chatUncertain(input)}`);
     if (op === "chatContext") console.log(chatContext(input));
+    if (op === "jobProblem") console.log(jobProblem(input));
     // Accounts and email
     if (op === "accountPolicy") console.log(accountPolicy());
     if (op === "accountRoute") console.log(accountRoute(input));
@@ -1084,3 +1086,25 @@ test(openingJob("[]") === -1);
 test(openingJob(`[{"hidden":true,"active":9}]`) === -1);
 test(openingJob(`[{"hidden":false,"active":0},{"hidden":false,"active":0}]`) === 1);
 test(openingJob(`[{"hidden":false,"active":1},{"hidden":false,"active":5},{"hidden":true,"active":9},{"hidden":false,"active":3}]`) === 1);
+
+// Why a turn stopped
+test(jobProblem("{}") === "null");
+test(jobProblem(sample("status=blocked|write=true")) === "null");
+test(jobProblem(sample("status=blocked|error=cancelled|write=true")) === "null");
+test(jobProblem(sample("status=blocked|error=Boom|write=true")) === `{"kind":"other","action":"fix"}`);
+test(jobProblem(sample("status=blocked|error=timed out after 1800s|write=true")) === `{"kind":"slow","action":"fix"}`);
+test(jobProblem(sample("status=blocked|error=Patch exceeded the worker transport limit.|write=true")) === `{"kind":"too_big","action":"fix"}`);
+test(jobProblem(sample("status=blocked|error=The AI provider isn't signed in on this worker. Please sign in again.|write=true")) === `{"kind":"sign_in","action":"retry"}`);
+test(jobProblem(sample("status=blocked|error=La sesión del proveedor de IA caducó en este worker. Inicie sesión de nuevo.|write=true")) === `{"kind":"sign_in","action":"retry"}`);
+test(jobProblem(sample("status=blocked|error=You've hit your weekly limit|write=true")) === `{"kind":"limit","action":"retry"}`);
+test(jobProblem(sample("status=stopped|error=cap_exceeded|write=true")) === `{"kind":"limit","action":"retry"}`);
+test(jobProblem(sample("status=blocked|error=Could not get a/b from GitHub for this task: denied|write=true")) === `{"kind":"repository","action":"retry"}`);
+test(jobProblem(sample("status=blocked|error=No se pudo obtener a/b de GitHub para esta tarea: no|write=true")) === `{"kind":"repository","action":"retry"}`);
+test(jobProblem(sample("status=waiting|error=no eligible provider (cooldown or quota gate)|write=true")) === `{"kind":"waiting","action":""}`);
+test(jobProblem(sample("status=running|error=Boom|write=true")) === "null");
+test(jobProblem(sample("status=blocked|error=Boom")) === `{"kind":"other","action":""}`);
+test(jobProblem(sample("status=blocked|error=Boom|write=true|archived=true")) === `{"kind":"other","action":""}`);
+test(jobProblem(sample("status=blocked|error=Boom|write=true|followed=true")) === `{"kind":"other","action":""}`);
+test(jobProblem(sample("status=review|error=Boom|write=true")) === `{"kind":"other","action":""}`);
+test(jobProblem(sample("status=blocked|error=LICENSE_SUSPENDED|write=true")) === `{"kind":"other","action":""}`);
+test(chatContext(sample("error=Tests failed")).includes("What stopped the last attempt:\\nTests failed") === true);

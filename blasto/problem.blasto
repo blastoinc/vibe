@@ -1,0 +1,46 @@
+// Why a coding turn stopped, in one word that the clients put into plain language, and what can be done about it.
+// Core reports the reason as text in the language of the job's owner. The clients never show that text.
+import { parsed, yes, choice, text, filled } from "./facts.blasto";
+
+export function mentions(value: string, words: string[]): boolean {
+    for (const word of words) {
+        if (value.includes(word)) { return true; }
+    }
+    return false;
+}
+
+/// sign_in, limit, repository, slow, too_big or other.
+export function problemKind(error: string): string {
+    const value = error.toLowerCase();
+    const signIn: string[] = ["signed in on this worker", "session expired", "not logged in", "not signed in",
+        "failed to authenticate", "sesión iniciada en este worker", "caducó en este worker"];
+    if (mentions(value, signIn)) { return "sign_in"; }
+    const limit: string[] = ["quota", "usage limit", "usage_limit", "rate limit", "rate_limit", "too many requests",
+        "credit balance", "out of credits", "limit reached", "cap_exceeded", "hit your", "reached your"];
+    if (mentions(value, limit)) { return "limit"; }
+    const repository: string[] = ["from github for this task", "de github para esta tarea", "needs a git repository",
+        "necesita un repositorio de git", "does not match selected repository"];
+    if (mentions(value, repository)) { return "repository"; }
+    if (value.includes("timed out after")) { return "slow"; }
+    if (value.includes("transport limit")) { return "too_big"; }
+    return "other";
+}
+
+/// The kind of problem of one turn and the step that a button offers: fix, retry or nothing.
+/// Waiting work goes on by itself, so only a reached limit is worth telling. A viewer, an archived session
+/// and a turn that already has a next one get no button.
+export function jobProblem(input: string): string {
+    const m = parsed(input);
+    const none = "null";
+    const error = text(m, "/error");
+    if (!filled(m, "/error") || error === "cancelled") { return none; }
+    const kind = problemKind(error);
+    if (choice(m, "/status", "waiting running")) {
+        return kind === "limit" ? `{"kind":"waiting","action":""}` : none;
+    }
+    const open = yes(m, "/write") && !yes(m, "/archived") && !yes(m, "/followed") && error !== "LICENSE_SUSPENDED"
+        && choice(m, "/status", "blocked stopped");
+    const outside = kind === "sign_in" || kind === "limit" || kind === "repository";
+    const action = !open ? "" : outside ? "retry" : "fix";
+    return `{"kind":"${kind}","action":"${action}"}`;
+}
