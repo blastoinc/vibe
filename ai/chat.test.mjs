@@ -41,7 +41,7 @@ function setup(documents = { document: memory(), details: memory() }, jobs) {
       return Response.json(value);
     };
     if (path === "profile/chat") return headers.Authorization in core.modes ? done({ chat_send_mode: core.modes[headers.Authorization] }) : no(404);
-    if (path === "projects") return done({ projects: [{ id: "default", name: "Default", repos: ["team/shop"] }] });
+    if (path === "projects") return done({ projects: core.projects ?? [{ id: "default", name: "Default", repos: ["team/shop"] }] });
     if (path === "v1/schedules") return done({ schedules: [] });
     if (path === "state") return done({ jobs: core.jobs.map(({ events, patch, report, ...job }) => job), counts: {}, nodes: [], paused: false });
     if (path === "tasks/submit") {
@@ -290,6 +290,25 @@ test("queued messages leave the running turn alone, then send in order", async (
   assert.deepEqual(last.chat_history.map(item => [item.messages[0], item.report]),
     [["Build a shop", "The shop is ready."], ["Add a cart", "The cart is ready."]]);
   assert.deepEqual([last.chat_messages, texts(last.chat_queue)], [["Add a footer"], ["Add a blog"]]);
+});
+
+test("the next turn keeps every repository of the session", async () => {
+  const { call, post, poll, core } = setup();
+  core.projects = [{ id: "default", name: "Default", repos: ["team/shop", "team/api"] }];
+  Object.assign(core.jobs[0], { prompt: "Build a shop\n\n[More repositories of this session: team/api] The current checkout is team/shop." });
+  core.claim("a", [note("Working.")]);
+  for (const text of ["Add a cart", "Add a blog"]) await post("jobs/a/messages", { text });
+  let id = "a";
+  for (const text of ["Add a cart", "Add a blog"]) {
+    core.finish(id, "Ready.");
+    await poll();
+    const next = core.jobs.at(-1);
+    id = next.task_id;
+    assert.deepEqual([next.repo, next.prompt.split("[More repositories of this session: team/api]").length], ["team/shop", 2]);
+    const seen = await call("jobs/" + id);
+    assert.deepEqual([seen.chat_messages, seen.repos], [[text], ["team/shop", "team/api"]]);
+    core.claim(id);
+  }
 });
 
 test("a queued message can be removed or steered with", async () => {

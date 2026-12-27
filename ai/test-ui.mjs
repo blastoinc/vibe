@@ -60,7 +60,7 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("coding.html"), /id="newTask"/);
   assert.match(read("coding.html"), /id="submit"/);
   assert.match(read("coding.html"), /href="\/vibe\/settings.html"/);
-  assert.match(read("coding.html"), /id="repo"[^>]*data-repo-picker/);
+  assert.match(read("coding.html"), /<button type="button" id="repo"[^>]*aria-haspopup="dialog"/);
   assert.match(read("coding.html"), /name="repos"[^>]*data-repo-picker[^>]*data-multiple="true"/);
   assert.match(read("settings.html"), /name="repos"[^>]*data-repo-picker/);
   assert.match(read("settings.html"), /name="repo"[^>]*data-repo-picker/);
@@ -568,7 +568,7 @@ test("the composer sends a message while a task runs and Core's setting decides 
   assert.doesNotMatch(html, /id="sendMode"/);
   const part = pattern => js.match(pattern)[0];
   const nodes = {}, $ = id => nodes[id] ??= { value: "", hidden: false, style: {} };
-  const context = { $, selected: "a", inspected: undefined, attachments: [], CSS: { supports: () => true }, c: key => key };
+  const context = { $, selected: "a", inspected: undefined, attachments: [], CSS: { supports: () => true }, c: key => key, showRepos() {} };
   runInNewContext(part(/function replyTo\(\)[\s\S]*?\n\}\n/) + part(/function updateComposer\(\)[\s\S]*?\n\}\n/), context);
   const shown = (status, text = "", extra = {}) => {
     context.inspected = { task_id: "a", status, ...extra };

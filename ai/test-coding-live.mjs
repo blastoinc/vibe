@@ -6,6 +6,7 @@ import { setImmediate as tick } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { activitySteps, patchFiles, taskFailure } from "../website/public/vibe/activity.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
+import { sessionChoice } from "../website/public/vibe/session-repos.mjs";
 import { catalog } from "../blasto/facts.mjs";
 
 const source = readFileSync(new URL("../website/public/vibe/coding.js", import.meta.url), "utf8");
@@ -63,7 +64,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
     BlastoUI: { toast() {}, statusStrip: { update() {} },
       confirmDialog: async (message, options) => { asked.push([message, options.confirmLabel]); return answers.shift(); } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
-    enhanceRepoInput: () => ({ setRepos() {} }), activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
+    openSessionRepos: options => { context.dialog = options; }, sessionChoice, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
     sharedRead: async path => { shared.push(path); return { ok: true, status: 200, data: { user: { email: "ada.lovelace@example.org" } } }; },
     FormData, fetch: async url => respond(200, uploads && url === "/api/attachments/policy" ? { ok: true, policy: catalog("attachmentPolicy") } : {}),
@@ -90,7 +91,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
     $("spec").value = text;
     $("submit").onsubmit({ preventDefault() {}, submitter: $("send") });
   };
-  return { $, jobs, state, calls, polls, early, replies, shared, asked, answers, respond, document, listeners, poll, choose, press,
+  return { $, jobs, state, calls, repoDialog: () => { $("repo").onclick(); return context.dialog; }, polls, early, replies, shared, asked, answers, respond, document, listeners, poll, choose, press,
     count: call => calls.filter(item => item === call).length, sources: Source.all,
     open: async id => { choose(id); await settle(); } };
 }
@@ -460,3 +461,29 @@ for (const lang of ["en", "es"]) {
     assert.deepEqual(chips(), []);
   });
 }
+
+test("a session sends all its repositories and shows them while it runs", async () => {
+  const { $, jobs, replies, respond, press, repoDialog, open } = await page({ jobs: [] });
+  assert.equal($("repoName").textContent, t("coding.current_checkout", "en"));
+  const dialog = repoDialog();
+  assert.deepEqual([...dialog.own], []);
+  dialog.onDone(["team/api", "team/web"]);
+  assert.deepEqual([$("repoName").textContent, $("repoCount").textContent], ["team/api", "+1"]);
+  let sent;
+  replies["tasks/submit"] = body => {
+    sent = body;
+    jobs.push({ task_id: "n", title: "New", status: "running", prompt: body.spec, repo: "team/api", repos: body.repos });
+    return respond(200, { task_ids: ["n"] });
+  };
+  press("Build a blog");
+  await settle();
+  assert.deepEqual([sent.repo, sent.repos], ["team/api", ["team/api", "team/web"]]);
+  await open("n");
+  assert.deepEqual([$("repo").disabled, $("repoCount").textContent], [true, "+1"]);
+
+  // The first repository of a project ends the free choice.
+  dialog.onAdded(["team/hidden"], "another");
+  assert.deepEqual([...repoDialog().own], []);
+  dialog.onAdded(["team/docs"], dialog.project);
+  assert.deepEqual([...repoDialog().chosen], ["team/docs"]);
+});

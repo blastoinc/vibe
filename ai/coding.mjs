@@ -12,7 +12,7 @@ import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stam
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
 import { FileError } from "./attachment-content.mjs";
-import { changeTexts, createFiles, fileRoute, filesBase, withoutContents, words } from "./attachments.mjs";
+import { changeTexts, createFiles, fileRoute, filesBase, moreRepos, withoutContents, words } from "./attachments.mjs";
 
 const api_version = "2026-12-23";
 export const migrationVersion = 1;
@@ -76,8 +76,11 @@ const changedFields = (before, after) => [...new Set([...Object.keys(before), ..
 function split({ events, patch, report, tasks, ...summary }) {
   return { summary, detail: { events, patch, report, tasks } };
 }
-// What people read of a job. The line that names its files stays in Vibe.
-const shown = job => changeTexts(job, words);
+// What people read of a job. The lines that name its files and its other repositories stay in Vibe.
+const shown = job => {
+  const more = moreRepos(job.prompt);
+  return { ...changeTexts(job, words), ...(more.length && { repos: [job.repo, ...more] }) };
+};
 const settled = job => !open.includes(job.status);
 const pause = delay => new Promise(resolve => setTimeout(resolve, delay));
 
@@ -599,6 +602,15 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     for (const { repo } of tasks) {
       const refusal = ask("taskRepo", { repo, repos });
       if (refusal) throw new CodingError(refusal);
+    }
+    if (body.repos !== undefined) {
+      const { repos: chosen, ...rest } = body, field = rest.spec || !rest.prompt ? "spec" : "prompt", text = rest[field];
+      const { code, repo, note } = verdict("sessionRepos", { repo: rest.repo, repos: chosen, project_repos: repos,
+        batch: rest.tasks !== undefined || !!rest.spec_url, address: /^https?:\/\/\S+$/.test(String(text).trim()) });
+      if (code) throw new CodingError(code);
+      delete body.repos;
+      body.repo = repo;
+      if (note && typeof text === "string" && text.trim()) body[field] = text + "\n\n" + note;
     }
     const repoOf = task => task.repo ?? body.repo;
     const scans = new Map(await Promise.all(Array.from(new Set(tasks.map(repoOf)),

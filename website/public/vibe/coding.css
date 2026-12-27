@@ -249,6 +249,22 @@ a.file:hover { background: var(--blasto-surface-hover) }
 #attach:hover { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
 #spec::placeholder { color: var(--blasto-muted); opacity: 1 }
 .crow { gap: 4px; padding: 2px 6px 6px }
+.repo-button {
+  position: relative; display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 320px; min-height: 44px;
+  padding: 0 28px 0 12px; border: 1px solid var(--blasto-line); border-radius: 12px; background: var(--blasto-surface);
+  color: var(--blasto-ink); font-size: 14px; font-weight: 500; cursor: pointer;
+}
+.repo-button:hover { background: var(--blasto-surface-hover) }
+.repo-button .icon { width: 17px; height: 17px; color: var(--blasto-muted) }
+.repo-button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.repo-button small { flex: none; padding: 1px 7px; border-radius: 999px; background: var(--blasto-accent-soft); font-weight: 600 }
+.repo-button small:empty { display: none }
+.repo-button::after {
+  content: ""; position: absolute; right: 13px; top: 50%; width: 6px; height: 6px; margin-top: -5px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg;
+}
+.repo-button:disabled { padding-right: 12px; border-color: transparent; background: transparent; color: var(--blasto-muted); opacity: 1; cursor: default }
+.repo-button:disabled::after { display: none }
 .crow select { min-width: 0; max-width: 220px; border: 0; border-radius: 12px; background: transparent; color: var(--blasto-muted); font-size: 14px; font-weight: 500; field-sizing: content }
 .crow select:hover { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
 [data-vibe-minimal] .crow { flex-wrap: nowrap }

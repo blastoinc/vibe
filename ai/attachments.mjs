@@ -10,11 +10,15 @@ const { prompt: maxPrompt, files: maxFiles } = catalog("attachmentLimits");
 // Core stores one text per message. A line in that text names the files of the message, and their contents follow a
 // second line. People see neither: Vibe turns the first into file links and leaves the rest to the agent.
 const named = /\n\n\[Attached files: ([\da-f-]{36}(?: [\da-f-]{36})*)\]/g;
+// Another line names the other repositories of the session, with what the agent has to know about them.
+const listed = /\n\n\[More repositories of this session: ([\w.-]+\/[\w.-]+(?: [\w.-]+\/[\w.-]+)*)\][^\n]*/g;
 const contentsLine = "\n\n[Contents of the attached files]\n";
 export const mention = (text, ids) => text + "\n\n[Attached files: " + ids.join(" ") + "]";
 export const withoutContents = text => text.split(contentsLine)[0];
-export const words = text => withoutContents(text).replace(named, "");
+export const words = text => withoutContents(text).replace(named, "").replace(listed, "");
 export const mentioned = text => [...withoutContents(text).matchAll(named)].flatMap(match => match[1].split(" "));
+/** The other repositories of a job, or nothing. */
+export const moreRepos = text => typeof text === "string" ? [...withoutContents(text).matchAll(listed)].flatMap(match => match[1].split(" ")) : [];
 /** Applies a change to every text of a job that people wrote. */
 export function changeTexts(job, change) {
   const edit = (row, name) => typeof row?.[name] === "string" ? { ...row, [name]: change(row[name]) } : row;
@@ -25,7 +29,7 @@ export function changeTexts(job, change) {
 const filesOfJob = job => [job.prompt, job.human_answer?.answer, ...(job.additions ?? []).map(item => item.text)]
   .flatMap(text => typeof text === "string" ? mentioned(text) : []);
 /** Text typed by a person. It cannot pass for one of the lines above and so hide words from the session. */
-export const typed = text => text.replaceAll(contentsLine, "\n\n").replace(named, "");
+export const typed = text => text.replaceAll(contentsLine, "\n\n").replace(named, "").replace(listed, "");
 
 const publicRecord = ({ owner, posts, ...record }) => record;
 
