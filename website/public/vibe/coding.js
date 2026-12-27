@@ -852,9 +852,9 @@ async function loadAccount() {
   const { ok, data } = await sharedRead("/api/auth/me");
   const name = data?.user?.email?.split("@")[0];
   if (!ok || !name) return;
-  $("accountName").textContent = name;
   $("avatar").textContent = name.split(/[._-]+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase();
   $("account").setAttribute("aria-label", name + ", " + copy("ui.settings"));
+  $("account").title = name;
 }
 
 // The open session streams its changes while it can still change. Polling covers every moment without a stream.
