@@ -231,16 +231,17 @@ async function steering(task) {
 }
 // Shows a message and a short status before the server answers. The task sets sent once the message is accepted.
 // A message that was not accepted goes back into the composer, above anything typed since.
-async function sendMessage(text, task, status = "activity.working") {
+async function sendMessage(text, task, status = "activity.working", typed = true) {
   const box = $("spec"), message = sending = { id: selected, sent: false };
   $("sending").replaceChildren(node("p", { className: "you" }, text), node("p", { className: "good", role: "status" }, c(status)));
-  box.value = "";
+  // A message from a button leaves the words in the composer alone.
+  if (typed) box.value = "";
   updateComposer();
   showSending();
   $("sending").scrollIntoView({ block: "end" });
   try { await task(message); }
   catch (error) {
-    if (!message.sent) box.value = [text, box.value].filter(part => part.trim()).join("\n\n");
+    if (typed && !message.sent) box.value = [text, box.value].filter(part => part.trim()).join("\n\n");
     throw error;
   } finally {
     sending = undefined;
@@ -514,7 +515,7 @@ const repairButton = action => button(c("problem_" + action), () => {
     await api("jobs/" + message.id + "/messages", { text, mode: "steer" });
     message.sent = true;
     await refresh();
-  });
+  }, undefined, false);
 }, "primary");
 function showActivity(job) {
   $("activity").replaceChildren(...activityParts(job));
@@ -526,7 +527,7 @@ function activityParts(job, _open, limit) {
   // Older answers name no kind.
   const problem = job.problem === undefined ? job.error && { kind: "other" } : job.problem;
   return [...(steps.length ? [node("h3", {}, c("live_activity"))] : []), ...steps,
-    ...(problem ? [node("p", { className: problem.kind === "waiting" ? "step" : "bad" }, c("problem." + problem.kind))] : [])];
+    ...(problem ? [node("p", { className: problem.kind === "waiting" ? "step" : "bad" }, translatedValue("coding.problem." + problem.kind, lang, c("problem.other")))] : [])];
 }
 const counts = ({ added, removed }) => node("span", { className: "pm" }, node("span", { className: "plus" }, "+" + number(added)), " ",
   node("span", { className: "minus" }, "-" + number(removed)));

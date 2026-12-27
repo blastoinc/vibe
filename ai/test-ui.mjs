@@ -363,7 +363,7 @@ test("Live activity stays short and never shows raw technical details", () => {
   for (const lang of ["en", "es"]) {
     let shown = [];
     const activity = { querySelector: tag => shown.find(item => item.tag === tag), replaceChildren(...items) { shown = items; } };
-    const show = runInNewContext(source + "\nshowActivity", { activitySteps, node, markdown: text => text, $: () => activity, c: key => t("coding." + key, lang) });
+    const show = runInNewContext(source + "\nshowActivity", { activitySteps, node, markdown: text => text, $: () => activity, c: key => t("coding." + key, lang), lang, translatedValue: t });
     const job = { status: "running", error: "SECRET stack", events: [
       { type: "thinking", summary: "SECRET thought" },
       { type: "tool_call", summary: "SECRET", data: { name: "Read", input: { file_path: "/SECRET.js" } } },
@@ -562,7 +562,7 @@ test("a session shows earlier turns, what an interrupted turn had shown and its 
     const nodes = {}, calls = [];
     const $ = id => nodes[id] ??= { replaceChildren(...items) { this.items = items; } };
     const c = (key, values) => t("coding." + key, lang, values);
-    const context = { $, node, c, activitySteps, patchFiles, markdown: text => text, shownJob: {}, Infinity, badge: label => node("span", {}, label),
+    const context = { $, node, c, lang, translatedValue: t, activitySteps, patchFiles, markdown: text => text, shownJob: {}, Infinity, badge: label => node("span", {}, label),
       number: String, diffCard: files => node("section", {}, ...files.map(file => file.name)), select() {}, refresh: async () => {},
       button: (label, task) => ({ ...node("button", {}, label), task }), steering: task => task(),
       api: async (path, body, method = "POST") => { calls.push(method + " " + path); } };

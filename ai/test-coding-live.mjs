@@ -434,11 +434,13 @@ for (const lang of ["en", "es"]) {
       assert.equal(repair.textContent, t("coding.problem_" + action, lang));
       let sent;
       replies["jobs/a/messages"] = body => { sent = body; return respond(200, { ok: true }); };
+      $("spec").value = "Half a thought";
       await repair.onclick();
       await settle();
+      assert.equal($("spec").value, "Half a thought", "the button leaves typed words alone");
       assert.deepEqual({ ...sent }, { text: t("coding.problem_" + action + "_message", lang), mode: "steer" });
     }
-    for (const [problem, key] of [[{ kind: "limit", action: "" }, "limit"], [undefined, "other"]]) {
+    for (const [problem, key] of [[{ kind: "limit", action: "" }, "limit"], [undefined, "other"], [{ kind: "from_a_newer_server", action: "" }, "other"]]) {
       const { $ } = await page({ lang, jobs: stuck(problem) });
       assert.equal($("activity").textContent, t("coding.problem." + key, lang));
     }
