@@ -1,5 +1,5 @@
 import { starterChoices } from "./ui.mjs";
-import { browserLanguage, localeFor } from "./languages.mjs";
+import { browserLanguage } from "./languages.mjs";
 import { formatDate, formatDateTime } from "./datetime.mjs";
 import { t, translatedValue, showSuspension } from "./i18n.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
@@ -233,92 +233,6 @@ async function loadCoding() {
   renderProjects();
 }
 
-function machineCard(item) {
-  const number = value => new Intl.NumberFormat(localeFor(locale), { maximumFractionDigits: 1 }).format(value);
-  const join = (...parts) => parts.flat().filter(Boolean).join(" · ");
-  const status = { online: copy("coding.online"), offline: copy("coding.offline"), stale: copy("coding.stale") }[item.status] ?? item.status;
-  const { telemetry = {}, active_leases: leases = [] } = item;
-  const server = item.role === "model_server";
-  const article = document.createElement("article");
-  const line = (tag, text, className = "") => {
-    if (text) article.append(Object.assign(document.createElement(tag), { textContent: text, className }));
-  };
-  line("strong", join(item.node_id, status, item.paused === true && copy("coding.status.paused"), item.revoked && copy("coding.revoked")));
-  line("p", server ? join(copy("coding.model_server"), item.backend, item.endpoint_url, item.models)
-    : join(item.managed ? "Cloudflare Container" : item.hostname, item.version, item.repo, item.labels, item.providers));
-  if (item.max_concurrency) {
-    line("p", copy("coding.active_of", { active: number(server ? item.active_requests ?? 0 : leases.length), max: number(item.max_concurrency) }));
-  }
-  if (telemetry.disk_free_pct < 10) {
-    const gib = bytes => number(bytes / 2 ** 30);
-    line("p", copy("coding.low_disk", { free: gib(telemetry.disk_free_bytes), total: gib(telemetry.disk_total_bytes) }), "bad");
-  }
-  const actions = document.createElement("div");
-  actions.className = "row";
-  const act = (text, verb, question) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = text;
-    if (question) button.className = "del";
-    button.onclick = async () => {
-      if (question && !await BlastoUI.confirmDialog(question, { danger: true, confirmLabel: text })) return;
-      button.disabled = true;
-      errorBox.textContent = "";
-      try {
-        await coding("nodes/" + encodeURIComponent(item.node_id) + "/" + verb, {});
-        await loadMachines();
-      } catch (error) { errorBox.textContent = error.message; }
-      finally { button.disabled = false; }
-    };
-    actions.append(button);
-  };
-  if (item.revoked) act(copy("coding.delete"), "delete", copy("coding.confirm_delete_machine", { id: item.node_id }));
-  else {
-    if (item.paused === true) act(copy("coding.resume"), "resume");
-    else act(copy("coding.pause"), "pause");
-    act(copy("coding.revoke"), "revoke", copy("coding.confirm_revoke", { id: item.node_id }));
-  }
-  article.append(actions);
-  return article;
-}
-
-async function loadMachines() {
-  const list = document.querySelector("#machineList");
-  if (!list.childElementCount) list.textContent = copy("ui.loading");
-  try {
-    const { nodes = [] } = await coding("state");
-    if (nodes.length) list.replaceChildren(...nodes.map(machineCard));
-    else list.textContent = copy("coding.no_machines");
-  } catch (error) {
-    if (!list.childElementCount) list.textContent = "";
-    throw error;
-  }
-}
-
-const machineDialog = document.querySelector("#machineDialog");
-const coreAddressBox = document.querySelector("#coreAddress");
-const showMachines = () => {
-  if (activeSection?.dataset.section !== "machines") return;
-  loadMachines().catch(error => { errorBox.textContent = error.message; });
-};
-// Blasto Node asks for the address of Core and signs in there in the browser.
-document.querySelector("#addMachine").onclick = async event => {
-  const button = event.currentTarget;
-  button.disabled = true;
-  const address = await coreAddress();
-  button.disabled = false;
-  coreAddressBox.textContent = address ?? "";
-  coreAddressBox.hidden = document.querySelector("#copyAddress").hidden = !address;
-  document.querySelector("#machineConnect").textContent = copy(address ? "coding.machine_connect" : "coding.machine_connect_own");
-  machineDialog.showModal();
-};
-document.querySelector("#copyAddress").onclick = async () => {
-  await navigator.clipboard.writeText(coreAddressBox.textContent);
-  globalThis.BlastoUI.toast(copy("coding.copied"), { kind: "success" });
-};
-document.querySelector("#closeMachine").onclick = () => machineDialog.close();
-machineDialog.onclose = showMachines;
-
 // The address of Core, when this installation names one.
 async function coreAddress() {
   try {
@@ -332,10 +246,15 @@ async function coreHome() { return await coreAddress() ?? defaultCoreHome(); }
 
 async function linkCore() {
   const home = await coreHome();
-  for (const [id, path] of [["coreKeys", "/"], ["coreSchedules", "/"], ["coreSetup", "/"]]) {
+  for (const [id, path] of [["coreMachines", "/#machines"], ["coreKeys", "/"], ["coreSchedules", "/"], ["coreSetup", "/"]]) {
     const link = document.querySelector("#" + id);
     if (link) link.href = home + path;
   }
+}
+
+// Core manages the machines. Older links to #machines on this page go there.
+async function openMachines() {
+  if (location.hash === "#machines") location.replace(await coreHome() + "/#machines");
 }
 
 async function workspaceApi(path = "", method = "GET", body) {
@@ -570,10 +489,9 @@ if (location.protocol !== "file:") {
   mountRepoPickers();
   loadStatus();
   fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
-  // Machines need the current project, so a direct link waits for it.
-  loadCoding().catch(error => { errorBox.textContent = error.message; }).then(showMachines);
-  document.querySelector("[data-section=machines]").addEventListener("click", showMachines);
-  window.addEventListener("hashchange", showMachines);
+  loadCoding().catch(error => { errorBox.textContent = error.message; });
+  openMachines();
+  window.addEventListener("hashchange", openMachines);
   loadWorkspace().catch(() => {});
   loadSetup().catch(() => {});
   linkCore().catch(() => {});
