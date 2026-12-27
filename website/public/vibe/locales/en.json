@@ -719,7 +719,7 @@
   "settings.projects_help": "Create projects, add repositories and share them with people.",
   "coding.add_machine": "Add machine",
   "coding.no_machines": "No machines yet. Add one to run coding work.",
-  "coding.machine_steps": "Install the Blasto Core CLI, open your repository and sign in with one of these commands.",
+  "coding.machine_steps": "Install the Blasto Core CLI, which adds the blasto-node command. The blasto compiler is a separate program and cannot connect a machine. Then open your repository and sign in with one of these commands.",
   "coding.machine_secret": "Then run this command in the same folder. It contains a secret and works once. Keep it private.",
   "coding.copy_command": "Copy command",
   "coding.done": "Done",

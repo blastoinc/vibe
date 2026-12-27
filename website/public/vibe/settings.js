@@ -306,7 +306,8 @@ document.querySelector("#addMachine").onclick = async event => {
   errorBox.textContent = "";
   try {
     const { join_command } = await coding("nodes/tokens", {});
-    joinCommand.textContent = join_command.replace(/^\S+ /, "blasto ");
+    // Older Core versions name other commands. `blasto` is also the compiler, which has no worker.
+    joinCommand.textContent = join_command.replace(/^\S+ /, "blasto-node ");
     machineDialog.showModal();
   } catch (error) { errorBox.textContent = error.message; }
   finally { button.disabled = false; }

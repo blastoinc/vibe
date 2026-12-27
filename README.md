@@ -416,7 +416,8 @@ and `CORE_API_TOKEN`, respectively, are unset or empty.
 ## Coding
 
 Open Coding from the workspace for new work, jobs and review. Add and manage
-coding machines under **Settings > Machines**. Blasto Core runs the jobs. Vibe forwards a fixed list of
+coding machines under **Settings > Machines**. The command there needs `blasto-node` from the
+Blasto Core CLI, not the `blasto` compiler. Blasto Core runs the jobs. Vibe forwards a fixed list of
 Core routes under `/api/coding/` and keeps its own copy of the records. It needs
 the `CORE_URL` and `VIBE_CORE_USER_TOKENS` settings described above and a
 verified account. `CORE_API_TOKEN` cannot open Coding.
