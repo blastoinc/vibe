@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { setupComplete, shouldOpenWorkspace } from "../website/public/vibe/onboarding.mjs";
 import { minimalUi, profileTheme } from "../website/public/vibe/ui.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
-import { activityStep, activitySteps, messageText, patchFiles } from "../website/public/vibe/activity.mjs";
+import { activityStep, activitySteps, messageText, patchFiles, taskFailure } from "../website/public/vibe/activity.mjs";
 
 const web = new URL("../website/public/vibe/", import.meta.url);
 const read = file => readFileSync(new URL(file, web), "utf8");
@@ -368,7 +368,8 @@ test("Live activity stays short and never shows raw technical details", () => {
   for (const lang of ["en", "es"]) {
     let shown = [];
     const activity = { querySelector: tag => shown.find(item => item.tag === tag), replaceChildren(...items) { shown = items; } };
-    const show = runInNewContext(source + "\nshowActivity", { activitySteps, node, markdown: text => text, $: () => activity, c: key => t("coding." + key, lang) });
+    const show = runInNewContext(source + "\nshowActivity", { activitySteps, taskFailure, node, markdown: text => text, $: () => activity,
+      c: (key, values) => t("coding." + key, lang, values) });
     const job = { status: "running", error: "SECRET stack", events: [
       { type: "thinking", summary: "SECRET thought" },
       { type: "tool_call", summary: "SECRET", data: { name: "Read", input: { file_path: "/SECRET.js" } } },
@@ -391,6 +392,19 @@ test("Live activity stays short and never shows raw technical details", () => {
     assert.equal(text(shown[1]), t("coding.activity.writing", lang));
     show({ status: "waiting" });
     assert.equal(shown.length, 0);
+    for (const [error, key] of [
+      ["Could not get team/demo from GitHub for this task: SECRET (exit 128).", "task_failed_github"],
+      ["No se pudo obtener team/demo de GitHub para esta tarea: SECRET.", "task_failed_github"],
+      ["The AI provider isn't signed in on this worker. SECRET", "task_failed_sign_in"],
+      ["The AI provider session expired on this worker. SECRET", "task_failed_sign_in"],
+      ["La sesión del proveedor de IA caducó en este worker. SECRET", "task_failed_sign_in"],
+      ["El proveedor de IA no tiene la sesión iniciada en este worker. SECRET", "task_failed_sign_in"],
+      ["SECRET: Could not get team/demo from GitHub", "task_failed"],
+      ["Could not get SECRET from GitHub", "task_failed"],
+    ]) {
+      show({ status: "blocked", error });
+      assert.deepEqual(shown.map(text), [t("coding." + key, lang, { repo: "team/demo" })], error);
+    }
   }
 });
 
@@ -567,7 +581,7 @@ test("a session shows earlier turns, what an interrupted turn had shown and its 
     const nodes = {}, calls = [];
     const $ = id => nodes[id] ??= { replaceChildren(...items) { this.items = items; } };
     const c = (key, values) => t("coding." + key, lang, values);
-    const context = { $, node, c, activitySteps, patchFiles, markdown: text => text, shownJob: {}, Infinity, badge: label => node("span", {}, label),
+    const context = { $, node, c, activitySteps, patchFiles, taskFailure, markdown: text => text, shownJob: {}, Infinity, badge: label => node("span", {}, label),
       number: String, diffCard: files => node("section", {}, ...files.map(file => file.name)), select() {}, refresh: async () => {},
       button: (label, task) => ({ ...node("button", {}, label), task }), steering: task => task(),
       api: async (path, body, method = "POST") => { calls.push(method + " " + path); } };

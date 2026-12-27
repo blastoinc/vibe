@@ -75,6 +75,20 @@ export function messageText(summary, limit = 300) {
   return letters.length > limit ? letters.slice(0, limit - 1).join("").trimEnd() + "…" : prose;
 }
 
+// Known reasons that a worker gives for a failed task, in both worker languages. They are matched by their
+// opening words because the installed workers send no error code. Any other error stays out of the page.
+const failures = [
+  ["task_failed_github", /^(?:Could not get|No se pudo obtener) ([\w.-]+\/[\w.-]+) (?:from|de) GitHub\b/],
+  ["task_failed_sign_in", /^(?:The AI provider (?:session expired|isn't signed in)|La sesión del proveedor de IA caducó|El proveedor de IA no tiene la sesión iniciada)/],
+];
+export function taskFailure(error) {
+  for (const [key, pattern] of failures) {
+    const found = pattern.exec(String(error ?? ""));
+    if (found) return { key, values: found[1] ? { repo: found[1] } : {} };
+  }
+  return { key: "task_failed", values: {} };
+}
+
 // The latest steps, oldest first. Readable messages keep their text, repeats share one line,
 // and only a running task has a current step. Status codes and output never replace that step.
 export function activitySteps(job, limit = 12) {

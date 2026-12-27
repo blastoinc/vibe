@@ -3,7 +3,7 @@ import { localizePage, showSuspension, translatedValue } from "./i18n.mjs";
 import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
-import { activitySteps, patchFiles } from "./activity.mjs";
+import { activitySteps, patchFiles, taskFailure } from "./activity.mjs";
 import { markdown } from "./markdown.mjs";
 import { enhanceRepoInput, mountRepoPickers } from "./repo-picker.mjs";
 import { sharedRead } from "./shared-fetch.mjs";
@@ -493,8 +493,9 @@ function showActivity(job) {
 function activityParts(job, _open, limit) {
   const steps = activitySteps(job, limit).map(({ step, text, current }) => text ? node("div", { className: "message" }, markdown(text)) :
     node("p", { className: current ? "good" : "step" }, c("activity." + step + (current || step === "writing" ? "" : "_done"))));
+  const { key, values } = taskFailure(job.error);
   return [...(steps.length ? [node("h3", {}, c("live_activity"))] : []), ...steps,
-    ...(job.error ? [node("p", { className: "bad" }, c("task_failed"))] : [])];
+    ...(job.error ? [node("p", { className: "bad" }, c(key, values))] : [])];
 }
 const counts = ({ added, removed }) => node("span", { className: "pm" }, node("span", { className: "plus" }, "+" + number(added)), " ",
   node("span", { className: "minus" }, "-" + number(removed)));
