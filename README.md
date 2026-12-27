@@ -245,8 +245,8 @@ itself lives in Blasto Core.
 The coding page opens as a focused chat: sessions on the left, the transcript
 in the middle and the composer at the bottom. Sessions slide over the chat on
 phones and tablets. **Settings** opens from your account at the bottom of the
-session list. Settings holds projects and repos, members, machines, setup,
-appearance and the license. AI keys and schedules open in Blasto
+session list. Settings holds projects and repos, members, setup,
+appearance and the license. Machines, AI keys and schedules open in Blasto
 Core.
 
 Under **Appearance** in Settings, choose **System**, **Light** or **Dark**. System follows
@@ -415,10 +415,10 @@ and `CORE_API_TOKEN`, respectively, are unset or empty.
 
 ## Coding
 
-Open Coding from the workspace for new work, jobs and review. Add and manage
-coding machines under **Settings > Machines**. The page offers the Blasto Node
-app, and **Add machine** also shows the Core address to sign in to. Its links on `downloads.blasto.dev` always
-serve the current version, so a new Blasto Node needs no Vibe release. Blasto Core runs the jobs. Vibe forwards a fixed list of
+Open Coding from the workspace for new work, jobs and review. Blasto
+Core runs the jobs and manages the machines, which Blasto Bots uses too.
+**Settings > Machines** opens that page in Core, and so does the older link
+`/vibe/settings.html#machines`. Vibe forwards a fixed list of
 Core routes under `/api/coding/` and keeps its own copy of the records. It needs
 the `CORE_URL` and `VIBE_CORE_USER_TOKENS` settings described above and a
 verified account. `CORE_API_TOKEN` cannot open Coding.
