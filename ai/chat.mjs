@@ -108,7 +108,8 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
       id: item.id, prompt: item.text + "\n\n" + background };
     await prepare(context, task);
     const own = filesOf(email, scope, row, [item.text]), older = filesOf(email, scope, row, earlier.toReversed());
-    const all = [...new Set([...own, ...(files?.posted(row.jobs.map(id => keyOf(scope, id))) ?? []), ...older])];
+    // Only the first files fit. Those of recent messages come before the rest, such as files of answers.
+    const all = [...new Set([...own, ...older, ...(files?.posted(row.jobs.map(id => keyOf(scope, id))) ?? [])])];
     if (all.length) task.prompt += await files.contents(all);
     try { await post(context, "tasks/submit", task); }
     catch (error) {

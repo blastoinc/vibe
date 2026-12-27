@@ -375,7 +375,7 @@ test("answers, instructions, queued and steering messages carry files", async t 
   // The next turn starts without the earlier one, so it gets those files again.
   const { prompt } = core.jobs[1];
   assert.match(prompt, /^Next/);
-  assert.deepEqual([...prompt.matchAll(/^Content of (\w+)$/gm)].map(match => match[1]), ["five", "four", "three", "two", "one"]);
+  assert.deepEqual([...prompt.matchAll(/^Content of (\w+)$/gm)].map(match => match[1]), ["five", "four", "two", "one", "three"]);
   assert.equal(prompt.match(/\[Attached files/g).length, 1);
   assert.equal((await get("attachments/" + five.id, member)).status, 200);
   let next;
@@ -401,6 +401,42 @@ test("a file opens to the session only after Core has the message", async t => {
       assert.equal(await opened(file), expected, name);
     }
   }
+});
+
+test("a refused save after Core has the message is tried again", async t => {
+  // Like a database: a refused save restores the stored text.
+  const memory = () => ({ onRestore() {}, async ready() {}, async flush() {}, write() {} });
+  const blobs = new Map();
+  let stored, written, restore, refuse = 0;
+  const document = { onRestore(task) { restore = task; }, async ready() {}, write(text) { written = text; }, async flush() {
+    if (refuse && refuse--) {
+      restore(stored);
+      throw Object.assign(new Error("changed"), { code: "DATABASE_UNAVAILABLE" });
+    }
+    stored = written;
+  } };
+  const files = { document, blobs: { put: async (id, bytes) => { blobs.set(id, bytes); }, get: async id => blobs.get(id) } };
+  const { core, post, add, get, member } = await setup(t, { coding: { document: memory(), details: memory(), files } });
+  const [first, second] = [await add("a.txt", "a"), await add("b.txt", "b")];
+  refuse = 1;
+  assert.deepEqual((await post("coding/tasks/submit", { spec: "Start", attachment_ids: [first.id] })).task_ids, ["job-0"]);
+  core.jobs[0].status = "needs_human";
+  refuse = 1;
+  assert.equal((await post("coding/jobs/job-0/answer", { answer: "This", attachment_ids: [second.id] })).ok, true);
+  for (const { id } of [first, second]) assert.equal((await get("attachments/" + id, member)).status, 200);
+});
+
+test("a file attached again counts as recent when a session has many files", async t => {
+  const { core, post, add } = await setup(t);
+  const old = await add("old.txt", "Content of old"), ids = [];
+  for (let index = 0; index < 32; index++) ids.push((await add("n" + index + ".txt", "Content of n" + index)).id);
+  await post("coding/tasks/submit", { spec: "Start", attachment_ids: ids.slice(0, 10) });
+  for (const [from, to] of [[10, 20], [20, 30], [30, 32]]) await post("coding/jobs/job-0/append", { text: "More", attachment_ids: ids.slice(from, to) });
+  await post("coding/jobs/job-0/append", { text: "Again", attachment_ids: [old.id] });
+  Object.assign(core.jobs[0], { status: "review", report: "Done" });
+  await post("coding/jobs/job-0/messages", { text: "Next", mode: "steer" });
+  assert.match(core.jobs[1].prompt, /\nContent of old\n/);
+  assert.match(core.jobs[1].prompt, /3 older files are left out/);
 });
 
 test("the files of an answer reach later turns after Core dropped the answer", async t => {

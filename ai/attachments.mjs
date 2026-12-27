@@ -30,7 +30,7 @@ export const typed = text => text.replaceAll(contentsLine, "\n\n").replace(named
 const publicRecord = ({ owner, posts, ...record }) => record;
 
 /** Where the server keeps files: the list of records and a store of bytes. */
-export function createFiles({ document, blobs }, time, report) {
+export function createFiles({ document, blobs }, time, report, wait) {
   const parse = text => ({ files: {}, ...(text && JSON.parse(text)) });
   let state = parse(document.text);
   document.onRestore(text => { state = parse(text); });
@@ -101,6 +101,17 @@ export function createFiles({ document, blobs }, time, report) {
     if (ids.length) await save(() => Object.fromEntries(ids.map(id => [id, { ...find(id), posts: [...find(id).posts, session] }])));
   }
 
+  // Core already has the message, so a refused save is tried again: another server may have saved the records first.
+  async function shareSent(records, session) {
+    for (const delay of [100, 1000, 0]) {
+      try { return await share(records, session); }
+      catch (error) {
+        if (!delay) return report(error);
+        await wait(delay);
+      }
+    }
+  }
+
   /** Sends a message and opens its files to the session once Core has it. After a lost confirmation the job itself tells. */
   async function deliver(records, session, send, readJob) {
     let result;
@@ -108,11 +119,11 @@ export function createFiles({ document, blobs }, time, report) {
     catch (error) {
       if (records.length && allows("chatUncertain", error.code ?? "unavailable")) {
         const found = await readJob().then(filesOfJob, () => []);
-        if (records.every(record => found.includes(record.id))) await share(records, session).catch(report);
+        if (records.every(record => found.includes(record.id))) await shareSent(records, session);
       }
       throw error;
     }
-    await share(records, session).catch(report);
+    await shareSent(records, session);
     return result;
   }
 
@@ -163,7 +174,7 @@ export function createFiles({ document, blobs }, time, report) {
     } });
   }
 
-  return { policy, upload, attach, readable, posted, share, deliver, contents, download, refs: (...args) => readable(...args).map(publicRecord) };
+  return { policy, upload, attach, readable, posted, share, shareSent, deliver, contents, download, refs: (...args) => readable(...args).map(publicRecord) };
 }
 
 export const fileRoute = (method, path) => verdict("attachmentRoute", { method, path: path.slice(filesBase.length + 1) });
