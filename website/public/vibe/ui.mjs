@@ -121,8 +121,7 @@ export function action(button, task, options = {}) {
 // Assistant text. The shared renderer escapes everything it does not write itself, so its result is safe as HTML.
 export function markdown(text) {
   const box = document.createElement("div");
-  // ui.css shows the line breaks of a reply, so a written break must not count twice.
-  box.innerHTML = ui.renderMarkdown(text).replaceAll("<br>\n", "<br>");
+  box.innerHTML = ui.renderMarkdown(text);
   return box.firstElementChild;
 }
 
