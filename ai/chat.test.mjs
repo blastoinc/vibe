@@ -461,6 +461,23 @@ test("the same steering message after a lost confirmation finds its first job", 
   }
 });
 
+test("trying a message without a mode again finds its first job when the setting cannot be read", async () => {
+  for (const passed of [false, true]) {
+    const { post, core, sendQueued } = setup();
+    core.finish("a", "Done.");
+    core.modes["Bearer personal"] = "steer";
+    core.lose["tasks/submit"] = 1;
+    assert.equal((await post("jobs/a/messages", { text: "More" })).code, "unconfirmed");
+    core.modes = {};
+    if (passed) await sendQueued();
+    const again = await post("jobs/a/messages", { text: " More " });
+    assert.deepEqual([again.result, again.chat_queue, core.jobs.length], ["sent", [], 2]);
+    assert.equal(again.task_id, core.jobs[1].task_id);
+  }
+  const { post } = setup();
+  for (const text of [undefined, null, 5]) assert.equal((await post("jobs/a/messages", { text })).status, 400);
+});
+
 test("the queue finishes an unconfirmed steering message and a later retry finds it", async () => {
   for (const status of ["review", "blocked"]) {
     const { post, call, core, sendQueued, writes } = setup();

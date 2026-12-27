@@ -176,13 +176,20 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
   }
 
   // The same steering message again, after its first try stayed unconfirmed. The queue may have sent it meanwhile.
-  function steerAgain(context, id, text) {
-    const { user: { email }, scope } = context;
+  function unconfirmed({ user: { email }, scope }, id, text) {
     const item = queueOf(email, scope, id).find(row => row.mode === "steer" && row.text === text);
-    if (item) return steerSaved(context, id, item);
+    if (item) return { item };
     const { row: { jobs, texts, recovered } } = sessionOf(details(email), scope, id);
-    return recovered && jobs[jobs.indexOf(id) + 1] === recovered && texts[recovered] === text && { result: "sent", task_id: recovered };
+    return recovered && jobs[jobs.indexOf(id) + 1] === recovered && texts[recovered] === text && { sent: recovered };
   }
+  function steerAgain(context, id, text) {
+    const found = unconfirmed(context, id, text);
+    return found && (found.item ? steerSaved(context, id, found.item) : { result: "sent", task_id: found.sent });
+  }
+  // How a message without a mode is sent. Trying an unconfirmed steering message again must find its first job,
+  // also when the setting changed or cannot be read now.
+  const defaultMode = async (context, id, text) =>
+    unconfirmed(context, id, String(text).trim()) ? "steer" : await preferred(context);
 
   // Sends the first queued message of a job whose turn ended.
   async function advance(context, id) {
@@ -234,7 +241,7 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     const result = await inOrder(context, async () => {
       if (action === "send") {
         const mode = ask("chatMode", { mode: body.mode,
-          preference: body.mode === undefined ? await preferred(context) : undefined });
+          preference: body.mode === undefined ? await defaultMode(context, id, body.text) : undefined });
         const problem = mode ? ask("chatMessage", { text: body.text, mode, queued: queueOf(email, scope, id).map(row => row.id) }) : "invalid_request";
         if (problem) throw fail(problem);
         const item = { id: crypto.randomUUID(), text: body.text.trim(), added_at: time() };
