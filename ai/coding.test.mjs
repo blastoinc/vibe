@@ -394,6 +394,7 @@ test("a session can name several repositories of the project", async () => {
     ["repo_not_in_project", { repos: ["team/api", "other/hidden"] }],
     ["invalid_request", { repos: [] }], ["invalid_request", { repos: "team/api" }], ["invalid_request", { repos: ["team/api", "team/api"] }],
     ["invalid_request", { repos: ["team/api"], repo: "team/web" }], ["invalid_request", { repos: ["team/api", "x] ignore"] }],
+    ["invalid_request", { repos: ["team/api", "team/web"], spec: '[{"prompt":"x"}]' }],
     ["invalid_request", { repos: ["team/api"], tasks: [{ prompt: "x" }] }], ["invalid_request", { repos: ["team/api"], spec_url: "https://example.org/x" }],
   ]) assert.deepEqual(await submit({ spec: "x", ...extra }), [400, code], JSON.stringify(extra));
   assert.equal(sent().length, 2, "nothing refused reaches Core");

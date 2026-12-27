@@ -1101,7 +1101,7 @@ test(openingJob(`[{"hidden":false,"active":1},{"hidden":false,"active":5},{"hidd
 
 // Attachments
 test(attachmentPolicy().includes(`"archive":{"max_bytes":26214400,"types":[{"content_type":"application/zip","extensions":[".zip"]`) === true);
-test(attachmentLimits().startsWith(`{"upload":37748736,"file":25,"prompt":60000,"files":30,"blocked_entries":[".exe"`) === true);
+test(attachmentLimits().startsWith(`{"upload":37748736,"file":25,"prompt":60000,"files":30,"save_waits":[100,1000],"blocked_entries":[".exe"`) === true);
 test(attachmentRoute(sample("method=POST|path=")) === `{"action":"upload","id":""}`);
 test(attachmentRoute(sample("method=GET|path=policy")) === `{"action":"policy","id":""}`);
 test(attachmentRoute(sample("method=GET|path=a-1")) === `{"action":"download","id":"a-1"}`);

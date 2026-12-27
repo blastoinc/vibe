@@ -114,6 +114,11 @@ function loadCoding(text) {
   return dropSendMode({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) });
 }
 
+// Core reads a JSON spec as a list of tasks, so a note after it would break it.
+function jsonTasks(spec) {
+  try { return object(JSON.parse(spec)) || Array.isArray(JSON.parse(spec)); } catch { return false; }
+}
+
 export function createCoding({ env = process.env, database, send = fetch, now = Date.now, wait = pause, passes,
   coding: { document, details, files: stored } }) {
   const parse = text => ({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) });
@@ -606,7 +611,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (body.repos !== undefined) {
       const { repos: chosen, ...rest } = body, field = rest.spec || !rest.prompt ? "spec" : "prompt", text = rest[field];
       const { code, repo, note } = verdict("sessionRepos", { repo: rest.repo, repos: chosen, project_repos: repos,
-        batch: rest.tasks !== undefined || !!rest.spec_url, address: /^https?:\/\/\S+$/.test(String(text).trim()) });
+        batch: rest.tasks !== undefined || !!rest.spec_url || jsonTasks(rest.spec), address: /^https?:\/\/\S+$/.test(String(text).trim()) });
       if (code) throw new CodingError(code);
       delete body.repos;
       body.repo = repo;
@@ -620,7 +625,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   // Without a store there are no files, and a message that names some is refused.
-  const files = stored && createFiles(stored, time, report);
+  const files = stored && createFiles(stored, time, report, wait);
   function attach(email, body, field) {
     if (files) return files.attach(email, body, field);
     if (body.attachment_ids !== undefined) throw new CodingError("attachment_missing");
@@ -890,7 +895,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const data = await (attached.length && job.found
       ? files.deliver(attached, scope + "/" + job.id, forward, () => call(token, "jobs/" + job.id + "?project=" + encodeURIComponent(scope))) : forward())
       .finally(() => { if (holds("forgetsScans", { method, path })) forgetScans(user.email); });
-    if (attached.length && !job.found) await files.share(attached, scope + "/" + data.task_ids?.[0]).catch(report);
+    if (attached.length && !job.found) await files.shareSent(attached, scope + "/" + data.task_ids?.[0]);
     if (path === "projects" && method === "GET") data.starter_presets = catalog("starters");
     if (starter) Object.assign(data, starter);
     // View tokens open a browser session without signing in, so they stay on the server.
