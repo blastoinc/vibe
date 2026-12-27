@@ -262,7 +262,8 @@ test("one request starts the page, and older servers still answer part by part",
   assert.equal(first.$("prompt").textContent, "Prompt a");
   assert.deepEqual(first.early, ["GET bootstrap"]);
   assert.deepEqual(first.shared, ["/api/auth/me"]);
-  assert.equal(first.$("accountName").textContent, "ada.lovelace");
+  assert.equal(first.$("accountName").textContent, "");
+  assert.equal(first.$("account").title, "ada.lovelace");
   // The first answers are used once. Afterwards the page reads again.
   await first.poll(5);
   assert.ok(first.count("GET state") > 0);
