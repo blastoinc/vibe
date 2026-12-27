@@ -34,6 +34,13 @@ test("every page shows the Vibe icon in the browser tab", () => {
     assert.match(read(name), /<link rel="icon" type="image\/svg\+xml" href="\/vibe\/repo-icons\/vibe\.svg">/, name);
 });
 
+test("the sign-in page names the current form in the browser tab, in both languages", () => {
+  // Until the session is known the tab shows only the app name. test-turnstile-ui.mjs checks the title in the running page.
+  assert.match(read("setup.html"), /<title>Blasto Vibe<\/title>/);
+  assert.equal(t("setup.page_title", "en", { page: t("signup.login", "en") }), "Sign in · Blasto Vibe");
+  assert.equal(t("setup.page_title", "es", { page: t("signup.login", "es") }), "Iniciar sesión · Blasto Vibe");
+});
+
 test("the header and walkthrough both open the workspace and Settings returns explicitly", () => {
   const setup = read("setup.html");
   const header = html => html.match(/<header[\s\S]*?<\/header>/)[0];
@@ -690,7 +697,7 @@ test("Settings lists machines with the actions their state allows", async () => 
   // The Machines page has the same downloads, so nobody has to open Add machine to find them.
   for (const part of [dialog, html.match(/<section data-panel="machines"[\s\S]*?<\/section>/)[0]])
     assert.deepEqual([...part.matchAll(/ download href="([^"]+)"/g)].map(([, href]) => href),
-      ["mac-arm64.dmg", "mac-x64.dmg", "linux-x64.AppImage", "linux-x64.deb"]
+      ["mac-arm64.dmg", "mac-x64.dmg", "windows-x64.exe", "linux-x64.AppImage", "linux-x64.deb"]
         .map(name => "https://downloads.blasto.dev/node-desktop/latest/Blasto-Node-" + name));
   assert.doesNotMatch(settings + dialog, /join_command|nodes\/tokens|blasto-node/);
   const start = settings.match(/document\.querySelector\("#addMachine"\)\.onclick = [\s\S]*?\n\};/)[0]
