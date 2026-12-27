@@ -16,7 +16,7 @@ const services = [
   ["", /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s/:@]+:[^\s/@]{3,}@[^\s"'`]+/i],
 ];
 // Words that announce a value, in both languages. The value has to look like one, so "the password is required" is no find.
-const named = /(?:pass(?:word|wd|code|phrase)|contraseña|clave|api[ _-]?key|secret(?:[ _-]?key)?|access[ _-]?key|token)["'`]?\s*(?::|=|\bis\b|\bes\b)\s*["'`]?([^\s"'`]{6,})/gi;
+const named = /(?:pass(?:word|wd|code|phrase)|contraseña|clave|api[ _-]?key|secret(?:[ _-]?key)?|access[ _-]?key|token)["'`]?\s*(?::|=|\bis\b|\bes\b)\s*(?:"([^\s"]{6,})"|'([^\s']{6,})'|`([^\s`]{6,})`|([^\s"'`]{6,}))/gi;
 const looksTyped = value => /\d/.test(value) && /[a-z]/i.test(value) || /[!@#$%^&*?+~]/.test(value) && /\w{3}/.test(value);
 // Names, placeholders and code that only point to a value.
 const pointer = /^(?:process\.|import\.|env\.|os\.|\$|<|\{|\[|\*{3}|https?:\/\/)|[()]|^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
@@ -28,8 +28,9 @@ export function findSecret(text, kept = new Set()) {
     for (const match of text.matchAll(new RegExp(form.source, form.flags + "g"))) finds.push({ value: match[0], service, at: match.index });
   }
   for (const match of text.matchAll(named)) {
-    const value = match[1].replace(/[.,;:)\]}]+$/, "");
-    if (value.length >= 6 && looksTyped(value) && !pointer.test(value)) finds.push({ value, service: "", at: match.index + match[0].lastIndexOf(match[1]) });
+    // Quotes say where a value ends. Without them, the end of the sentence is not part of it.
+    const quoted = match[1] ?? match[2] ?? match[3], value = quoted ?? match[4].replace(/[.,;:)\]}]+$/, "");
+    if (value.length >= 6 && looksTyped(value) && !pointer.test(value)) finds.push({ value, service: "", at: match.index + match[0].lastIndexOf(value) });
   }
   return finds.filter(find => !kept.has(find.value)).sort((a, b) => a.at - b.at || b.value.length - a.value.length)[0];
 }
@@ -47,8 +48,10 @@ export function secretGuard({ dialog, api, submit, copy }) {
     done?.(answer);
   };
   submit(dialog.querySelector("form"), async () => {
+    const mine = decide;
     const { name } = await api("keys", { label: label.value.trim(), value: find.value });
-    settle({ name });
+    // The person may have gone back meanwhile, and the window may ask about something else now.
+    if (mine && mine === decide) settle({ name });
   });
   dialog.querySelector("[data-keep]").onclick = () => settle({ keep: true });
   // The event of one window can arrive after the next find opened it again.

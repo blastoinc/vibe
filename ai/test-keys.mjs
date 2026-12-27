@@ -112,6 +112,7 @@ test("a password or key in a message is noticed, and ordinary words are not", ()
     [made("gh", "p_", "a1b2c3d4e5f6a7b8c9d0"), made("gh", "p_", "a1b2c3d4e5f6a7b8c9d0"), "GitHub"],
     ["The password is hunter22.", "hunter22", ""],
     ["contraseña: Verano2026!", "Verano2026!", ""],
+    ['The password is "hunter22."', "hunter22.", ""],
     ["La clave es 'casa-azul-9'", "casa-azul-9", ""],
     ["API_KEY=abc123def", "abc123def", ""],
     ["Connect to mysql://shop:pa55word@db.example.org/shop", "mysql://shop:pa55word@db.example.org/shop", ""],
@@ -125,12 +126,13 @@ test("a password or key in a message is noticed, and ordinary words are not", ()
 test("every find is stored, kept or taken back before the message goes", async () => {
   const dialog = new Item(), calls = [];
   dialog.close = () => { dialog.open = false; dialog.closing = true; };
-  let save, fail = false;
+  let save, slow, fail = false;
   const label = dialog.querySelector("[name=label]"), keep = dialog.querySelector("[data-keep]");
   const guard = secretGuard({ dialog, copy: (key, values) => t(key, "en", values), submit: (_, task) => { save = task; },
     api: async (path, body) => {
       if (fail) throw Error("no");
       calls.push([path, body]);
+      await slow;
       return { name: "APP_KEY_" + calls.length };
     } });
   // The browser reports a closed window a little later.
@@ -162,6 +164,20 @@ test("every find is stored, kept or taken back before the message goes", async (
   assert.equal(await answer, undefined, "going back sends nothing");
   answer = guard("The password is hunter33");
   await settle();
+  // An answer that arrives after going back never decides about the next find.
+  let release;
+  slow = new Promise(resolve => { release = resolve; });
+  const late = save();
+  dialog.close();
+  await settle();
+  assert.equal(await answer, undefined);
+  answer = guard("The password is hunter33");
+  await settle();
+  release();
+  await late;
+  await settle();
+  assert.equal(dialog.open, true);
+  calls.length = 2;
   keep.onclick();
   await settle();
   assert.equal(await answer, "The password is hunter33");
