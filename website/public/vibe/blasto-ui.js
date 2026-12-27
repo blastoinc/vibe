@@ -1,4 +1,4 @@
-/*! Blasto UI 2.4.0: shared browser helpers. Vendored from blastoinc/branding/ui; do not edit copies.
+/*! Blasto UI 2.4.1: shared browser helpers. Vendored from blastoinc/branding/ui; do not edit copies.
     Classic script, no dependencies. Exposes window.BlastoUI. Pair with blasto-ui.css.
     Node can load it too (module.exports, or globalThis.BlastoUI from an ES module) for tests and server rendering. */
 (function (window, document) {
@@ -402,6 +402,12 @@
       }
       ["click", "keydown", "keyup", "input", "change", "submit"].forEach(function (type) {
         dialog.addEventListener(type, function (event) { event.stopPropagation(); });
+      });
+      // Left to itself, a browser can answer a quick second Escape by closing the dialog behind this one too.
+      dialog.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape" || event.isComposing) return;
+        event.preventDefault();
+        finish(false);
       });
       cancel.addEventListener("click", function () { finish(false); });
       form.addEventListener("submit", function (event) { event.preventDefault(); finish(true); });
@@ -952,6 +958,12 @@
     return src[i] === ")" ? { url: url, title: title, end: i + 1 } : null;
   }
 
+  /** Whether a word can start at i. Underscores before it may open emphasis, but not after a letter or digit. */
+  function startsWord(src, i) {
+    while (src[i - 1] === "_") i--;
+    return !/[\p{L}\p{N}]$/u.test(src.slice(Math.max(0, i - 2), i));
+  }
+
   /** Whether i is where the address goes in "[label](address", which may still be arriving. */
   function targetStart(src, i) {
     if (src[i - 1] === "<") i--;
@@ -959,14 +971,35 @@
     return src.slice(Math.max(0, i - 2), i) === "](";
   }
 
-  /** Punctuation after a typed address belongs to the sentence, except a ")" that the address itself opened. */
-  function trimAddress(url) {
-    var end = url.length, extra = url.split(")").length - url.split("(").length;
-    for (; end; end--) {
-      var ch = url[end - 1];
-      if (ch === ")" ? extra-- <= 0 : "?!.,:;*_~'\"".indexOf(ch) < 0) break;
+  /**
+   * The bare web address at i, without the sentence's punctuation after it. It stops where the address does, so no text is read twice.
+   * * and ~~ end it, and so does a closing _ while underscore emphasis is open. It ends at a ")" that it did not open.
+   * Its query may hold [ ], as in ?filter[status]=active, but not the start of "[label](address".
+   */
+  function bareAddress(src, i, inUnderscores) {
+    var host = /https?:\/\/(?:\[[\da-f:.]+\])?/iy, pair = /\[[^\s<>[\]`|\\"*()]*\](?!\()/y;
+    var parens = 0, query = false;
+    host.lastIndex = i;
+    if (!host.test(src)) return "";
+    for (var end = host.lastIndex; end < src.length; end++) {
+      var ch = src[end];
+      if (/[\s<>\]`|\\"*]/.test(ch) || (ch === "~" && src[end + 1] === "~")) break;
+      if (ch === "?") query = true;
+      else if (ch === "(") parens++;
+      else if (ch === ")" && --parens < 0) break;
+      else if (ch === "[") {
+        pair.lastIndex = end;
+        if (!query || !pair.test(src)) break;
+        end = pair.lastIndex - 1;
+      } else if (ch === "_" && inUnderscores) {
+        var after = end;
+        while (src[after] === "_") after++;
+        if (!/^[\p{L}\p{N}]/u.test(src.slice(after, after + 2))) break;
+        end = after - 1;
+      }
     }
-    return url.slice(0, end);
+    while ("?!.,:;*_~'\"".indexOf(src[end - 1]) >= 0) end--;
+    return src.slice(i, end);
   }
 
   function linkHtml(target, label) {
@@ -1007,7 +1040,7 @@
   }
 
   function renderInline(src) {
-    var nodes = [], brackets = [], text = "", i = 0, lastTicks = null;
+    var nodes = [], brackets = [], text = "", i = 0, lastTicks = null, underscores = 0; // underscores still open
     function flush() { if (text) nodes.push(escapeHtml(text)); text = ""; }
     function push(node) { flush(); nodes.push(node); }
     function runEnd(ch) { var end = i; while (src[end] === ch) end++; return end; }
@@ -1055,16 +1088,21 @@
         var right = !spaceBefore && (!punctBefore || spaceAfter || punctAfter);
         if ((ch === "~" && end - i !== 2) || (!left && !right)) text += src.slice(i, end);
         else {
-          push({
+          var run = {
             ch: ch, size: end - i, left: end - i, before: "", after: "",
             open: left && (ch !== "_" || !right || punctBefore), // snake_case_names stay as they are
             close: right && (ch !== "_" || !left || punctAfter)
-          });
+          };
+          push(run);
+          if (ch === "_") {
+            if (run.close && underscores) underscores = Math.max(0, underscores - run.size);
+            else if (run.open) underscores += run.size;
+          }
         }
         i = end;
       } else if (ch === "[" || (ch === "!" && src[i + 1] === "[")) {
         flush();
-        brackets.push({ at: nodes.length, image: ch === "!" });
+        brackets.push({ at: nodes.length, image: ch === "!", underscores: underscores });
         nodes.push(ch === "!" ? "![" : "[");
         i += ch === "!" ? 2 : 1;
       } else if (ch === "]" && brackets.length) {
@@ -1073,6 +1111,7 @@
         var target = src[i + 1] === "(" ? linkTarget(src, i + 1) : null;
         if (target) {
           var label = joinEmphasis(nodes.splice(bracket.at).slice(1));
+          underscores = bracket.underscores;
           // Images are never loaded: a remote image would report the reader to its host. They become plain links.
           if (bracket.image && brackets.length) nodes.push(label);
           else {
@@ -1084,18 +1123,19 @@
           text += "]";
           i++;
         }
-      } else if (/[<h]/i.test(ch) && !brackets.length && !/[\p{L}\p{N}_]/u.test(src.charAt(i - 1)) && !targetStart(src, i)) {
+      } else if (/[<h]/i.test(ch) && !brackets.length && startsWord(src, i) && !targetStart(src, i)) {
         // A typed web address, bare or in <>. Inside [ ] it may be the label of a link, and links do not nest.
-        // * and ~~ end a bare address, so that emphasis around it still closes.
-        var typed = ch === "<" ? /<(https?:\/\/[^\s<>]+)>/iy : /https?:\/\/(?:\[[\da-f:.]+\])?(?:(?!~~)[^\s<>[\]`|\\"*])*/iy;
-        typed.lastIndex = i;
-        var found = typed.exec(src), address = found ? found[1] || trimAddress(found[0]) : "";
+        var enclosed = /<(https?:\/\/[^\s<>]+)>/iy;
+        enclosed.lastIndex = i;
+        var found = ch === "<" && enclosed.exec(src);
+        var address = found ? found[1] : bareAddress(src, i, underscores > 0);
         if (safeLinkUrl(address)) {
           push(linkHtml({ url: address }, ""));
-          i += found[1] ? found[0].length : address.length;
-        } else {
-          text += ch;
-          i++;
+          i += found ? found[0].length : address.length;
+        } else { // a bare address that is not valid is skipped as a whole
+          address = found ? ch : address || ch;
+          text += address;
+          i += address.length;
         }
       } else {
         text += ch;
@@ -1421,7 +1461,7 @@
   }
 
   window.BlastoUI = {
-    version: "2.4.0",
+    version: "2.4.1",
     runAction: runAction,
     toast: toast,
     setFormDirty: setFormDirty,
