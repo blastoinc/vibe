@@ -363,6 +363,28 @@ try {
   const next = await call("coding/jobs/" + jobs[1].id + "?project=default", { token: login.token });
   assert.deepEqual(next.chat_history.map(turn => turn.messages), [["Build a shop"]]);
   assert.deepEqual([next.chat_messages, next.chat_queue], [["Add a footer"], []]);
+  // A large file passes the Worker, outlives a restart and reaches Core as text only.
+  const attach = async (name, bytes) => {
+    const form = new FormData();
+    form.set("file", new Blob([bytes]), name);
+    const response = await fetch(base + "/api/attachments", { method: "POST", body: form, headers: { Authorization: "Bearer " + login.token, Origin: base } });
+    const data = await response.json();
+    assert.equal(response.status, 201, JSON.stringify(data));
+    return data.attachment;
+  };
+  const sound = Buffer.alloc(24 * 1024 * 1024, "sound");
+  sound.write("ID3");
+  const [song, note] = [await attach("song.mp3", sound), await attach("note.txt", "The door code is blue")];
+  assert.equal((await call("capabilities?view=workspace", { token: login.token })).capabilities.attachments, true);
+  await stop();
+  await start();
+  const get = (id, auth) => fetch(base + "/api/attachments/" + id, { headers: { Authorization: "Bearer " + auth } });
+  assert.ok(Buffer.from(await (await get(song.id, login.token)).arrayBuffer()).equals(sound));
+  assert.equal((await get(song.id, member.token)).status, 404);
+  await call("coding/tasks/submit?project=default", { token: login.token, body: { id: "with-file", spec: "Read this", attachment_ids: [note.id, song.id] } });
+  const { spec } = jobs.at(-1);
+  assert.match(spec, /^Read this[^]*The door code is blue/);
+  assert.ok(spec.length < 2000);
   console.log("Blasto Vibe Worker checks passed with " + provider);
 } finally {
   await stop();

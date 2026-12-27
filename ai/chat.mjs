@@ -2,6 +2,7 @@
 // Blasto Core starts every turn from its prompt and clears the earlier activity, so the output of an
 // interrupted turn is saved here before Core may start again. Nothing in this module removes a turn.
 import { digest } from "./accounts.mjs";
+import { mentioned, words } from "./attachments.mjs";
 import { allows, ask, catalog, verdict } from "../blasto/facts.mjs";
 
 const { attempts, every, request: maxRequest, result: maxResult, race, keep } = catalog("chatPolicy");
@@ -36,7 +37,7 @@ export function forgetTurns(rows, scope, id) {
   return true;
 }
 
-export function createChat({ account, saveAccount, details, saveDetails, fits, archived, call, prepare, saveJob, refresh, fail, time, report }) {
+export function createChat({ files, account, saveAccount, details, saveDetails, fits, archived, call, prepare, saveJob, refresh, fail, time, report }) {
   const queueOf = (email, scope, id) => account(email).queue?.[keyOf(scope, id)] ?? [];
 
   const setQueue = (email, scope, id, change) => saveAccount(email, previous => {
@@ -58,6 +59,12 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     next.then(done, done);
     return next;
   }
+
+  // Files named in these messages, newest first, for the agent. The caller records where they were posted.
+  const filesOf = (email, scope, row, texts) => files?.readable(email, row.jobs.map(id => keyOf(scope, id)), texts) ?? [];
+  // The same files for people, without any that this account may not open.
+  const refs = (email, scope, row, text) => mentioned(text).length ? files?.refs(email, row.jobs.map(id => keyOf(scope, id)), [text]) ?? [] : [];
+  const withRefs = (item, found) => found.length ? { ...item, attachments: found } : item;
 
   const query = scope => "?project=" + encodeURIComponent(scope);
   const read = ({ token, scope }, id) => call(token, "jobs/" + id + query(scope));
@@ -92,11 +99,14 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     const { user: { email }, scope } = context;
     const { row } = sessionOf(details(email), scope, job.task_id);
     const earlier = [...row.turns.filter(turn => turn.task_id !== job.task_id).flatMap(turn => turn.messages), ...messagesOf(row, job)];
-    const { context: background } = verdict("chatContext", { request: earlier.join("\n\n").slice(-maxRequest),
+    const { context: background } = verdict("chatContext", { request: earlier.map(words).join("\n\n").slice(-maxRequest),
       result: String(job.report ?? "").slice(0, maxResult), branch: job.branch, pull: job.pr || job.pr_url });
     const task = { ...Object.fromEntries(kept.filter(name => job[name] !== undefined && job[name] !== null).map(name => [name, job[name]])),
       id: item.id, prompt: item.text + "\n\n" + background };
     await prepare(context, task);
+    const own = filesOf(email, scope, row, [item.text]), all = filesOf(email, scope, row, [item.text, ...earlier.toReversed()]);
+    if (all.length) task.prompt += await files.contents(all);
+    if (own.length) await files.share(own, keyOf(scope, item.id));
     try { await post(context, "tasks/submit", task); }
     catch (error) {
       if (error.code !== "conflict") throw error;
@@ -147,7 +157,9 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
           await saveTurn(email, scope, job, ended);
           await post(context, "jobs/" + id + "/resume");
         }
-        await post(context, "jobs/" + id + "/append", { text: item.text });
+        const own = filesOf(email, scope, { jobs: [id] }, [item.text]);
+        if (own.length) await files.share(own, keyOf(scope, id));
+        await post(context, "jobs/" + id + "/append", { text: own.length ? item.text + await files.contents(own) : item.text });
         return { result: "steered", task_id: id };
       } catch (error) {
         // The turn ended, or a worker took the job again before the message was added.
@@ -223,8 +235,8 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     } catch (error) { report(error); } finally { passing.delete(name); }
   }
 
-  const shown = (email, scope, id) => queueOf(email, scope, id)
-    .map(({ id, text, added_at, failed = null }) => ({ id, text, added_at, failed }));
+  const shown = (email, scope, id) => queueOf(email, scope, id).map(({ id: name, text, added_at, failed = null }) =>
+    withRefs({ id: name, text: words(text), added_at, failed }, refs(email, scope, { jobs: [id] }, text)));
 
   async function serve(context, { action, id, item: name }, body) {
     const { user: { email }, scope } = context;
@@ -267,14 +279,21 @@ export function createChat({ account, saveAccount, details, saveDetails, fits, a
     const id = job.task_id, rows = details(email), { records } = account(email);
     const { row } = sessionOf(rows, scope, id);
     const index = row.jobs.indexOf(id), earlier = row.jobs.slice(0, index);
+    const filesIn = texts => texts.map(text => refs(email, scope, row, text));
+    const people = ({ messages, ...turn }) => {
+      const attachments = filesIn(messages);
+      return { ...turn, messages: messages.map(words), ...(attachments.some(list => list.length) && { attachments }) };
+    };
+    const messages = messagesOf(row, job).slice(lastTurn(row, id)?.count ?? 0), attachments = filesIn(messages);
     const finished = turn => {
       const key = "jobs/" + keyOf(scope, turn.task_id), data = rows[key]?.data;
       return { ...turn, error: records[key]?.error ?? null, ...(data ?? { trimmed: true }) };
     };
     return {
       chat_history: row.turns.filter(turn => earlier.includes(turn.task_id) || turn.task_id === id && turn.status !== "finished")
-        .map(({ count, version, ...turn }) => turn.status === "finished" ? finished(turn) : turn),
-      chat_messages: messagesOf(row, job).slice(lastTurn(row, id)?.count ?? 0),
+        .map(({ count, version, ...turn }) => people(turn.status === "finished" ? finished(turn) : turn)),
+      chat_messages: messages.map(words),
+      ...(attachments.some(list => list.length) && { chat_attachments: attachments }),
       chat_queue: shown(email, scope, id),
       chat_next: row.jobs[index + 1] ?? null,
     };

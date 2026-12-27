@@ -94,8 +94,12 @@
       <div class="compwrap">
         <ol id="queued" data-aria-label="coding.message_queue" hidden></ol>
         <form id="submit" class="comp">
-          <textarea id="spec" rows="1" required data-placeholder="coding.describe_change" data-aria-label="coding.spec"></textarea>
+          <div id="files" class="files" hidden></div>
+          <p id="dropHint" role="status" data-copy="coding.drop_files" hidden></p>
+          <textarea id="spec" rows="1" data-placeholder="coding.describe_change" data-aria-label="coding.spec"></textarea>
           <div class="crow">
+            <input type="file" id="fileInput" multiple hidden>
+            <button type="button" id="attach" data-aria-label="coding.attach_files" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
             <input type="hidden" id="repo" data-repo-picker data-compact="true" data-allow-empty="true" data-aria-label="coding.target_repository">
             <select id="githubAccount" data-aria-label="coding.github_account" hidden></select>
             <button class="primary send" id="send" data-copy="coding.send"></button>

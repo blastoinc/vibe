@@ -53,6 +53,8 @@
 !ai/database.mjs
 !ai/coding.mjs
 !ai/chat.mjs
+!ai/attachments.mjs
+!ai/attachment-content.mjs
 !ai/system-context.mjs
 !ai/memory-import.mjs
 !ai/context-redaction.mjs

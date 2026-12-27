@@ -431,7 +431,8 @@ runs are safe. Vibe marks records that Core no longer lists and never deletes th
 
 The copy lives in the documents `coding` and `coding-details` of the selected
 database. With local files on a server they are `vibe-state-coding.json` and
-`vibe-state-coding-details.json`, next to `VIBE_STATE`. Include both in backups.
+`vibe-state-coding-details.json`, next to `VIBE_STATE`. Include both in backups,
+together with the [uploaded files](#files).
 Activity, patches and reports of finished jobs are saved up to 1 MB per job and
 8 MB in total. Larger ones stay in Core only.
 
@@ -443,6 +444,26 @@ include them. Each job then has `archived_at`. Delete with
 `POST /api/coding/jobs/{id}/delete` or `DELETE /api/coding/jobs/{id}`. Delete
 asks Core to remove the job and then drops Vibe's copy. Only the signed-in
 account that owns the session can archive or delete it.
+
+### Files
+
+Add files to a message with the plus button, by dropping them on the chat or by
+pasting. A message takes up to 10 files and 50 MB, with a limit per type. The
+types and limits match Blasto Bots, and `GET /api/attachments/policy` lists them.
+Programs, scripts, web pages and Office files with macros are refused, also
+inside archives.
+
+- Upload each file with `POST /api/attachments`, then send its `id` in
+  `attachment_ids` with a task, an answer or a message.
+- The agent gets the extracted text of documents, spreadsheets, code and
+  archives, up to about 60,000 characters per message. It gets only the name
+  and type of images, audio and video.
+- A file is private to the person who uploaded it. After it was sent, people who
+  can open the session can download it.
+- Records live in the document `attachments` and the content in the same
+  database. With local files on a server they are `vibe-state-attachments.json`
+  and the folder `vibe-state-files`, next to `VIBE_STATE`. On Cloudflare without
+  a database they are in the Durable Object. Vibe does not delete files on its own.
 
 ### Steer and queue
 

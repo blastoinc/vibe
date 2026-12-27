@@ -11,7 +11,7 @@ import { discoveryWithTrust, guarded, serveTrust, TrustError, trustFailure, work
 import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from "./signup.mjs";
 import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
 import { acknowledgeStartup } from "./walkthrough.mjs";
-import { createCoding, fileDocument, serveCoding } from "./coding.mjs";
+import { createCoding, databaseCoding, localCoding, serveCoding } from "./coding.mjs";
 import { ideaService } from "./idea-generator.mjs";
 import { queueInterval } from "./chat.mjs";
 import { checkIn } from "./check-in.mjs";
@@ -26,7 +26,7 @@ import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 
 // The Worker uses the same bundled copy.
-export { accounts, queueInterval, serviceTokenValid };
+export { accounts, databaseCoding, queueInterval, serviceTokenValid };
 const api_version = "2026-12-22";
 const files = new Map([
   ["/vibe/index.html", "text/html"],
@@ -350,7 +350,7 @@ export function createVibeHandler(file, options = {}) {
       if (request.method === "GET" && url.pathname === "/api/app-switcher") return await serveSwitcher(request, response, options);
       if (url.pathname.startsWith("/api/help/")) return await serveHelp(request, response, url, options);
       if (url.pathname.startsWith("/api/trust/")) return await serveTrust(request, response, url, options);
-      if (coding && url.pathname.startsWith("/api/coding/")) return await serveCoding(request, response, url, coding);
+      if (coding && /^\/api\/(coding\/|attachments(\/|$))/.test(url.pathname)) return await serveCoding(request, response, url, coding);
       const parts = url.pathname.split("/");
       const projects = decodeURIComponent(parts[2]) === "projects";
       let account, service;
@@ -425,6 +425,7 @@ export function createVibeHandler(file, options = {}) {
         result = await commit(body, projects ? await workspaceUser(request, options) : undefined);
         if (url.pathname === "/api/capabilities") {
           if (coding) result.capabilities.coding = true;
+          if (coding?.attachments) result.capabilities.attachments = true;
           if (ssoEnabled(env)) Object.assign(result, ssoDiscovery(env));
           result = await discoveryWithTrust(result, options);
         }
@@ -484,10 +485,9 @@ if (process.argv[1]?.endsWith("vibe-server.mjs") && import.meta.url === pathToFi
     contextDocument: database.document,
     document: await database.document("workspace", existsSync(file) ? readFileSync(file, "utf8") : undefined),
     database: async () => accounts({ text: await database.read("accounts") }, Date.now, true),
-    coding: { document: await database.document("coding"), details: await database.document("coding-details") },
+    coding: await databaseCoding(database),
   } : {
-    coding: { document: fileDocument(file.replace(/(\.json)?$/, "-coding.json")),
-      details: fileDocument(file.replace(/(\.json)?$/, "-coding-details.json")) },
+    coding: localCoding(file),
   });
   protect(keepSending(server)).listen(
     Number(process.env.PORT || 3000), process.env.BLASTO_LOCAL_MODE === "true" ? "127.0.0.1" : process.env.VIBE_HOST || "127.0.0.1");

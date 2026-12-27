@@ -9,6 +9,9 @@ users/*/system_context.json
 /vibe-state.json.tmp
 /vibe-state-coding*.json
 /vibe-state-coding*.json.tmp
+/vibe-state-attachments.json
+/vibe-state-attachments.json.tmp
+/vibe-state-files/
 vibe.local.json
 vibe.local.json.tmp
 

@@ -1,0 +1,182 @@
+// Files attached to coding messages: accepted types, limits, routes, access and how a file is served.
+// The policy matches Blasto Bots, so one file is accepted or refused by both.
+// ai/attachments.mjs reads the bytes and carries out the answers.
+import { parsed, given, yes, text, amount, choice, part, partCount, plainId, quoted, wordsJson } from "./facts.blasto";
+
+/// category; limit in MB; content type; extensions; other names of the type. Later rows win when a type is not stated.
+export function attachmentTypes(): string {
+    const office = "application/vnd.openxmlformats-officedocument.";
+    const open = "application/vnd.oasis.opendocument.";
+    return [
+        "image;10;image/png;png;",
+        "image;10;image/jpeg;jpg jpeg;image/jpg",
+        "image;10;image/webp;webp;",
+        "image;10;image/gif;gif;",
+        "image;10;image/bmp;bmp;image/x-ms-bmp image/x-bmp",
+        "image;10;image/avif;avif;",
+        "image;10;image/heic;heic heif;image/heif",
+        "pdf;25;application/pdf;pdf;application/x-pdf",
+        `document;15;${office}wordprocessingml.document;docx;`,
+        `document;15;${office}presentationml.presentation;pptx;`,
+        "document;15;application/rtf;rtf;text/rtf application/msword",
+        `document;15;${open}text;odt;`,
+        `document;15;${open}presentation;odp;`,
+        "document;15;application/epub+zip;epub;",
+        `spreadsheet;15;${office}spreadsheetml.sheet;xlsx;`,
+        `spreadsheet;15;${open}spreadsheet;ods;`,
+        "spreadsheet;15;text/csv;csv;application/csv application/vnd.ms-excel text/plain",
+        "spreadsheet;15;text/tab-separated-values;tsv;text/plain",
+        "text;5;text/plain;txt log toml ini cfg conf properties diff patch ts tsx css scss less sql graphql go rs java kt swift c h cpp hpp cs dart;video/mp2t",
+        "text;5;text/markdown;md markdown;",
+        "text;5;application/json;json;",
+        "text;5;application/yaml;yaml yml;",
+        "audio;25;audio/mpeg;mp3;audio/mp3",
+        "audio;25;audio/wav;wav;audio/x-wav audio/wave audio/vnd.wave",
+        "audio;25;audio/mp4;m4a;audio/x-m4a audio/m4a video/mp4",
+        "audio;25;audio/ogg;ogg;application/ogg video/ogg",
+        "audio;25;audio/flac;flac;audio/x-flac",
+        "audio;25;audio/aac;aac;audio/x-aac audio/aacp audio/vnd.dlna.adts",
+        "audio;25;audio/webm;webm;",
+        "video;25;video/mp4;mp4;",
+        "video;25;video/quicktime;mov;",
+        "video;25;video/webm;webm;",
+        "video;25;video/x-matroska;mkv;video/matroska",
+        "archive;25;application/zip;zip;application/x-zip-compressed application/x-zip",
+        "archive;25;application/x-tar;tar;",
+        "archive;25;application/gzip;tar.gz tgz gz;application/x-gzip application/x-tgz application/x-gtar application/x-compressed-tar",
+        "archive;25;application/x-bzip2;tar.bz2 bz2;application/bzip2 application/x-bzip application/x-bzip-compressed-tar",
+        "archive;25;application/x-xz;tar.xz xz;application/x-xz-compressed-tar",
+        "archive;25;application/x-7z-compressed;7z;",
+    ].join("\n");
+}
+
+export function blockedPrograms(): string {
+    return "exe dll msi com scr pif cpl elf bin so dylib macho app dmg pkg deb rpm apk ipa wasm jar class " +
+        "sh bash zsh fish bat cmd ps1 psm1 vbs vbe js mjs cjs jse wsf wsh hta py rb pl php asp aspx jsp cgi lua";
+}
+export function blockedMarkup(): string { return "html htm xhtml svg swf"; }
+export function blockedRisky(): string { return "docm xlsm pptm dotm xltm potm lnk url reg inf iso img vhd"; }
+export function blockedTypes(): string {
+    return "image/svg+xml text/html application/xhtml+xml text/xml application/xml application/x-shockwave-flash " +
+        "text/javascript application/javascript application/x-javascript text/x-python application/x-httpd-php " +
+        "application/x-sh application/x-msdownload application/x-msdos-program application/x-executable " +
+        "application/vnd.microsoft.portable-executable application/wasm application/java-archive " +
+        "application/vnd.ms-word.document.macroenabled.12 application/vnd.ms-excel.sheet.macroenabled.12 " +
+        "application/vnd.ms-powerpoint.presentation.macroenabled.12";
+}
+export function inlineTypes(): string { return "image/png image/jpeg image/webp image/gif image/bmp image/avif"; }
+
+export function megabytes(count: i64): i64 { return count * 1048576; }
+export function maxFiles(): i64 { return 10; }
+export function maxFilesTotal(): i64 { return megabytes(50); }
+
+export function hasWord(words: string, wanted: string): boolean {
+    const all: string[] = words.split(" ");
+    return wanted !== "" && all.includes(wanted);
+}
+
+/// Space-separated extensions as a JSON list with their dots.
+export function dotted(words: string): string { return wordsJson("." + words.replaceAll(" ", " .")); }
+
+/// The public policy. Clients read it, so they never keep their own list.
+export function attachmentPolicy(): string {
+    const rows: string[] = attachmentTypes().split("\n");
+    const groups: string[] = [];
+    let types = "";
+    let open = "";
+    let limit = "";
+    for (const row of rows) {
+        const category = part(row, ";", 0);
+        if (open !== "" && category !== open) {
+            groups.push(`"${open}":{"max_bytes":${limit},"types":[${types}]}`);
+            types = "";
+        }
+        open = category;
+        limit = megabytes(i64(part(row, ";", 1))).toString();
+        types += (types === "" ? "" : ",") + `{"content_type":"${part(row, ";", 2)}","extensions":${dotted(part(row, ";", 3))},"aliases":${wordsJson(part(row, ";", 4))}}`;
+    }
+    groups.push(`"${open}":{"max_bytes":${limit},"types":[${types}]}`);
+    const archives = `{"max_entries":100,"max_uncompressed_bytes":${megabytes(50)},"max_compression_ratio":100,"ratio_min_bytes":${megabytes(1)},"max_depth":2,"max_package_entries":5000,"extracted_extensions":${dotted("zip tar gz tar.gz tgz")}}`;
+    const blocked = blockedPrograms() + " " + blockedMarkup() + " " + blockedRisky();
+    return `{"api_version":"v1","max_attachments_per_message":${maxFiles()},"max_total_bytes":${maxFilesTotal()},"max_extracted_text_chars":262144,"categories":{${groups.join(",")}},"archive_limits":${archives},"inline_content_types":${wordsJson(inlineTypes())},"blocked_extensions":${dotted(blocked)},"blocked_content_types":${wordsJson(blockedTypes())}}`;
+}
+
+/// Limits that only the server needs. upload is the size of a request, where base64 adds a third, and file the
+/// largest file in MB.
+/// prompt is how many characters of file text one message gives the agent, and files how many files.
+/// They fit the smallest context window that Core knows.
+/// Markup counts as blocked inside an e-book only when it runs, so packages use their own list.
+export function attachmentLimits(): string {
+    return `{"upload":${megabytes(36)},"file":25,"prompt":60000,"files":30,"blocked_entries":${dotted(blockedPrograms() + " " + blockedRisky())}}`;
+}
+
+/// The attachment requests. Anything else is not found.
+export function attachmentRoute(input: string): string {
+    const m = parsed(input);
+    const method = text(m, "/method");
+    const path = text(m, "/path");
+    const id = part(path, "/", 0);
+    if (path === "" && method === "POST") { return attachmentStep("upload", ""); }
+    if (method !== "GET" || !plainId(id)) { return attachmentStep("", ""); }
+    if (path === "policy") { return attachmentStep("policy", ""); }
+    return partCount(path, "/") === 1 ? attachmentStep("download", id) : attachmentStep("", "");
+}
+
+export function attachmentStep(action: string, id: string): string { return `{"action":"${action}","id":${quoted(id)}}`; }
+
+/// The stored type of a file and why it is refused, or no error. The name decides the type and the content must match it.
+export function attachmentCheck(input: string): string {
+    const m = parsed(input);
+    const extension = text(m, "/extension").stripPrefix(".");
+    const sent = text(m, "/sent");
+    const size = amount(m, "/size", 0.0);
+    const blocked = blockedPrograms() + " " + blockedMarkup() + " " + blockedRisky();
+    if (hasWord(blocked, extension) || hasWord(blockedTypes(), sent)) { return attachmentAnswer("attachment_blocked", ""); }
+    // A .webm file is video unless it was sent as audio.
+    let found = "";
+    let exact = false;
+    const rows: string[] = attachmentTypes().split("\n");
+    for (const row of rows) {
+        if (exact || !hasWord(part(row, ";", 3), extension)) { continue; }
+        found = row;
+        exact = part(row, ";", 2) === sent;
+    }
+    if (found === "") { return attachmentAnswer("attachment_type", ""); }
+    // An empty file inside an archive is harmless. A direct upload must have content.
+    if (size <= 0.0) { return attachmentAnswer(yes(m, "/nested") ? "" : "attachment_empty", found); }
+    if (size > float(megabytes(i64(part(found, ";", 1))))) { return attachmentAnswer("attachment_too_large", found); }
+    const generic = sent === "" || sent === "application/octet-stream" || exact || hasWord(part(found, ";", 4), sent);
+    // Browsers have no fixed types for source files, but media is never text.
+    const media = sent.startsWith("image/") || sent.startsWith("audio/") || sent.startsWith("video/") || sent.startsWith("font/");
+    if (!generic && (part(found, ";", 0) !== "text" || media)) { return attachmentAnswer("attachment_mismatch", found); }
+    return attachmentAnswer("", found);
+}
+
+export function attachmentAnswer(error: string, row: string): string {
+    const limit = row === "" ? "0" : part(row, ";", 1);
+    return `{"error":"${error}","category":"${part(row, ";", 0)}","content_type":"${part(row, ";", 2)}","limit":${limit}}`;
+}
+
+/// Why these files cannot go into one message, or nothing.
+export function attachmentTotal(input: string): string {
+    const m = parsed(input);
+    if (!given(m, "/count") || !given(m, "/bytes")) { return "attachment_missing"; }
+    if (amount(m, "/count", 1000.0) > float(maxFiles())) { return "attachment_count"; }
+    return amount(m, "/bytes", 1000000000.0) > float(maxFilesTotal()) ? "attachment_total" : "";
+}
+
+/// Who can read a file: its uploader, and people who can open a session where it was posted.
+/// The host asks Core with the reader's own token before it reports the session as open.
+export function attachmentAccess(input: string): string {
+    const m = parsed(input);
+    if (yes(m, "/own")) { return "read"; }
+    if (!yes(m, "/posted")) { return "not_found"; }
+    if (!given(m, "/open")) { return "ask"; }
+    return yes(m, "/open") ? "read" : "not_found";
+}
+
+/// Only listed images open in the page. Everything else downloads.
+export function attachmentDisposition(input: string): string {
+    const m = parsed(input);
+    return yes(m, "/inline") && choice(m, "/content_type", inlineTypes()) ? "inline" : "attachment";
+}

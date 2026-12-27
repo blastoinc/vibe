@@ -1,7 +1,7 @@
 import { httpServerHandler } from "cloudflare:node";
 import { DurableObject } from "cloudflare:workers";
 import { Buffer } from "node:buffer";
-import { accounts, createVibeServer, queueInterval, sendQueued, serviceTokenValid } from "./vibe-bundle.mjs";
+import { accounts, createVibeServer, databaseCoding, queueInterval, sendQueued, serviceTokenValid } from "./vibe-bundle.mjs";
 import { createVibe, candidates, switcherAssets } from "./account-bundle.mjs";
 import { bindSql, loadFiles, seed, existsSync, readFileSync, writeFileSync } from "./fs-shim.mjs";
 import { assets } from "./assets.mjs";
@@ -49,14 +49,16 @@ let documents;
 let storage, context;
 async function openDocuments(env) {
   const database = await openDatabase(env);
-  if (!database) return { coding: sqlDocument("coding"), details: sqlDocument("coding-details"), contextDocument: sqlDocument };
+  if (!database) {
+    return { coding: { document: sqlDocument("coding"), details: sqlDocument("coding-details"),
+      files: { document: sqlDocument("attachments"), blobs: sqlBlobs } }, contextDocument: sqlDocument };
+  }
   const stored = path => existsSync(path) ? readFileSync(path, "utf8") : undefined;
   return {
     accounts: await database.document("accounts", stored(ACCOUNTS)),
     workspace: await database.document("workspace", stored(STATE)),
     contextDocument: database.document,
-    coding: await database.document("coding"),
-    details: await database.document("coding-details"),
+    coding: await databaseCoding(database),
   };
 }
 
@@ -80,11 +82,31 @@ function sqlDocument(name) {
   };
 }
 
+// Uploaded files. They never pass the file shim, which keeps every file in memory.
+const blobPart = 1000000;
+const sqlBlobs = {
+  async put(name, bytes) {
+    const { sql } = storage;
+    storage.transactionSync(() => {
+      sql.exec("CREATE TABLE IF NOT EXISTS vibe_blob_parts (name TEXT, part INTEGER, data BLOB, PRIMARY KEY (name, part))");
+      for (let part = 0; part * blobPart < bytes.length; part++) {
+        sql.exec("INSERT INTO vibe_blob_parts (name, part, data) VALUES (?, ?, ?)", name, part,
+          bytes.slice(part * blobPart, (part + 1) * blobPart));
+      }
+    });
+  },
+  async get(name) {
+    const parts = [];
+    for (const { data } of storage.sql.exec("SELECT data FROM vibe_blob_parts WHERE name = ? ORDER BY part", name)) parts.push(Buffer.from(data));
+    return Buffer.concat(parts);
+  },
+};
+
 const passes = sessionPasses();
 let workspaceHandler, workspaceServer;
 function workspace(env) {
   if (!workspaceHandler) {
-    const { accounts: document, workspace, coding, details } = documents;
+    const { accounts: document, workspace, coding } = documents;
     // Coding, schedules and trust checks look up the signed-in account, read-only.
     const stored = () => document ? document.text :
       existsSync(ACCOUNTS) ? readFileSync(ACCOUNTS, "utf8") : undefined;
@@ -93,7 +115,7 @@ function workspace(env) {
       contextDocument: documents.contextDocument,
       waitUntil: promise => context.waitUntil(promise),
       workspaceCsp: invoke("csp", "workspace"),
-      coding: { document: coding, details },
+      coding,
       // Same accounts as the sign-in server. VIBE_URL is for email links only, and fetch() below checks the origin.
       env: { ...env, VIBE_DB: ACCOUNTS, VIBE_URL: undefined },
       database: () => accounts({ text: stored() }, Date.now, true),

@@ -20,7 +20,7 @@ import { cookieNamed, handleBackchannelLogout, handleCallback, localCookie, logo
 import { databaseSetup, openDatabase } from "./database.mjs";
 import { createMailer } from "./email.mjs";
 import { accounts as workspaceAccounts, createVibeServer, keepSending } from "./vibe-server.mjs";
-import { fileDocument } from "./coding.mjs";
+import { databaseCoding, localCoding } from "./coding.mjs";
 
 import { reviewSamples } from "./vibe.mjs";
 import { normalizeLanguage, resolveLanguage } from "../website/public/vibe/languages.mjs";
@@ -474,10 +474,9 @@ if (/(^|\/)server\.mjs$/.test(process.argv[1] || "") && import.meta.url === path
       contextDocument: database.document,
       document: await database.document("workspace", existsSync(file) ? readFileSync(file, "utf8") : undefined),
       database: async () => workspaceAccounts({ text: await database.read("accounts") }, Date.now, true),
-      coding: { document: await database.document("coding"), details: await database.document("coding-details") },
+      coding: await databaseCoding(database),
     } : {
-      coding: { document: fileDocument(file.replace(/(\.json)?$/, "-coding.json")),
-        details: fileDocument(file.replace(/(\.json)?$/, "-coding-details.json")) },
+      coding: localCoding(file),
     });
     protect(keepSending(server)).listen(Number(process.env.PORT || 3000), "127.0.0.1");
   } else {

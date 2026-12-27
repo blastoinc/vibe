@@ -569,7 +569,7 @@ test("the composer always queues while a task runs", () => {
   assert.doesNotMatch(html, /id="sendMode"/);
   const part = pattern => js.match(pattern)[0];
   const nodes = {}, $ = id => nodes[id] ??= { value: "", hidden: false, style: {} };
-  const context = { $, selected: "a", inspected: undefined, CSS: { supports: () => true }, c: key => key };
+  const context = { $, selected: "a", inspected: undefined, attachments: [], CSS: { supports: () => true }, c: key => key };
   runInNewContext(part(/function replyTo\(\)[\s\S]*?\n\}\n/) + part(/function updateComposer\(\)[\s\S]*?\n\}\n/), context);
   const shown = (status, text = "", extra = {}) => {
     context.inspected = { task_id: "a", status, ...extra };
@@ -585,6 +585,8 @@ test("the composer always queues while a task runs", () => {
     assert.equal(nodes.send.ariaLabel, "send");
     assert.equal(context.replyTo(), kind, status);
   }
+  context.attachments = [{}];
+  assert.equal(shown("running"), "send", "a file alone can be sent");
   shown("running", "Hi", { archived_at: "2026-01-01" });
   assert.equal(context.replyTo(), undefined);
 });
@@ -597,11 +599,12 @@ test("a session shows earlier turns, what an interrupted turn had shown and its 
     const nodes = {}, calls = [];
     const $ = id => nodes[id] ??= { replaceChildren(...items) { this.items = items; } };
     const c = (key, values) => t("coding." + key, lang, values);
-    const context = { $, node, c, activitySteps, patchFiles, taskFailure, markdown: text => text, shownJob: {}, Infinity, badge: label => node("span", {}, label),
+    const context = { $, node, c, lang, localeFor: () => lang, uploads: { inline_content_types: ["image/png"] },
+      activitySteps, patchFiles, taskFailure, markdown: text => text, shownJob: {}, Infinity, badge: label => node("span", {}, label),
       number: String, diffCard: files => node("section", {}, ...files.map(file => file.name)), select() {}, refresh: async () => {},
       button: (label, task) => ({ ...node("button", {}, label), task }), steering: task => task(),
       api: async (path, body, method = "POST") => { calls.push(method + " " + path); } };
-    runInNewContext(part(/function showHistory\(job\)[\s\S]*?\n\}\n/) + part(/function showQueue\(job\)[\s\S]*?\n\}\n/) +
+    runInNewContext(part(/const fileSize = [\s\S]*?;\n/) + part(/function fileLinks[\s\S]*?\n\}\n/) + part(/const messageParts = .*\n/) + part(/function showHistory\(job\)[\s\S]*?\n\}\n/) + part(/function showQueue\(job\)[\s\S]*?\n\}\n/) +
       part(/function activityParts[\s\S]*?\n\}\n/) + part(/function changeList[\s\S]*?\n\}\n/) +
       part(/function resultParts[\s\S]*?\n\}\n/) + part(/const total = .*\n/) + part(/function reportParts[\s\S]*?\n\}\n/), context);
     const events = Array.from({ length: 20 }, (_, index) => ({ type: "message", summary: "Step " + index + " is done." }));
@@ -616,6 +619,10 @@ test("a session shows earlier turns, what an interrupted turn had shown and its 
     for (const event of events) assert.ok(second.includes(event.summary));
     assert.equal(second.at(-1), t("coding.interrupted", lang));
     assert.deepEqual(third, ["Use blue", "Which blue?", t("coding.status.stopped", lang)]);
+    context.showHistory({ chat_history: [{ task_id: "a", status: "finished", messages: ["See this", "Thanks"], attachments: [[
+      { name: "plan.png", content_type: "image/png", size_bytes: 2048, download_url: "/api/attachments/1" }], []] }] });
+    const links = nodes.history.items[0].children.filter(item => item.className === "files").flatMap(item => item.children);
+    assert.deepEqual(links.map(link => [link.href, link.download, link.children[0].src]), [["/api/attachments/1", "plan.png", "/api/attachments/1?inline=1"]]);
     const { items } = nodes.history;
     context.showHistory({});
     assert.notEqual(nodes.history.items, items);
@@ -879,7 +886,7 @@ test("every place that shows assistant text formats it, and typed text stays as 
   for (const source of [js, help]) assert.match(source, /import \{ [^}]*\bmarkdown\b[^}]*\} from "\.\/ui\.mjs";/);
   for (const call of ["markdown(text)", "markdown(turn.question)", "markdown(job.report)", "markdown([question.question, question.context]"])
     assert.ok(js.includes(call), call);
-  assert.match(js, /node\("p", \{ className: "you" \}, message\)/);
+  assert.match(js, /node\("p", \{ className: "you" \}, text\)/);
   assert.match(help, /message\.role === "assistant" \? markdown\(message\.content\) : element\("p", message\.content\)/);
   assert.match(read("ui.css"), /\.blasto-md :is\(p, li\) \{ white-space: pre-line \}/);
   assert.doesNotMatch(css, /\n\.blasto-md/);

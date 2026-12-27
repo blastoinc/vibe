@@ -1,6 +1,6 @@
 // Vibe owns projects and coding for users. Blasto Core runs the jobs, so this module forwards an
 // explicit list of Core routes and keeps Vibe's own copy of the records in a separate document.
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { accounts, digest, sessionUser } from "./accounts.mjs";
 import { codingContext, attachContext } from "./system-context.mjs";
 import { readOnly } from "./core-sso.mjs";
@@ -11,6 +11,8 @@ import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stampJobs } from "../blasto/coding-jobs.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
+import { FileError } from "./attachment-content.mjs";
+import { changeTexts, createFiles, fileRoute, filesBase, withoutContents, words } from "./attachments.mjs";
 
 const api_version = "2026-12-23";
 export const migrationVersion = 1;
@@ -19,6 +21,7 @@ const base = "/api/coding/";
 const { body: maxBody, detail: maxDetail, details: maxDetails, batch: detailBatch, retry: retryDelay, runs: maxRuns, open,
   scan: scanLife, scans: maxScans, stream: live } = catalog("codingPolicy");
 const reserved = catalog("reservedFields");
+const { upload: maxUpload, file: maxFile } = catalog("attachmentLimits");
 
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -40,6 +43,28 @@ export function fileDocument(file) {
   };
 }
 
+// Where a launcher keeps coding data: next to the workspace file, or in its database.
+const beside = (file, name) => file.replace(/(\.json)?$/, "-" + name);
+export const localCoding = file => ({
+  document: fileDocument(beside(file, "coding.json")),
+  details: fileDocument(beside(file, "coding-details.json")),
+  files: {
+    document: fileDocument(beside(file, "attachments.json")),
+    blobs: {
+      async put(id, bytes) {
+        mkdirSync(beside(file, "files"), { recursive: true, mode: 0o700 });
+        writeFileSync(beside(file, "files") + "/" + id, bytes, { mode: 0o600 });
+      },
+      get: async id => readFileSync(beside(file, "files") + "/" + id),
+    },
+  },
+});
+export const databaseCoding = async database => ({
+  document: await database.document("coding"),
+  details: await database.document("coding-details"),
+  files: { document: await database.document("attachments"), blobs: database.blobs },
+});
+
 // Heartbeats move the lease without changing the job.
 const canonical = value => JSON.stringify(value, (key, item) => key === "lease_expires_at" ? undefined :
   object(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : 1)) : item);
@@ -51,6 +76,8 @@ const changedFields = (before, after) => [...new Set([...Object.keys(before), ..
 function split({ events, patch, report, tasks, ...summary }) {
   return { summary, detail: { events, patch, report, tasks } };
 }
+// What people read of a job. The line that names its files stays in Vibe.
+const shown = job => changeTexts(job, words);
 const settled = job => !open.includes(job.status);
 const pause = delay => new Promise(resolve => setTimeout(resolve, delay));
 
@@ -85,7 +112,7 @@ function loadCoding(text) {
 }
 
 export function createCoding({ env = process.env, database, send = fetch, now = Date.now, wait = pause, passes,
-  coding: { document, details } }) {
+  coding: { document, details, files: stored } }) {
   const parse = text => ({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) });
   const loaded = loadCoding(document.text);
   let state = loaded.state;
@@ -294,7 +321,9 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (data?.code === "LICENSE_SUSPENDED") throw suspended(data);
     if (response.ok) {
       if (data === null) throw lost();
-      return data;
+      // The contents of files are only for the agent. Vibe keeps the files themselves.
+      if (Array.isArray(data.jobs)) data.jobs = data.jobs.map(job => changeTexts(job, withoutContents));
+      return data.task_id ? changeTexts(data, withoutContents) : data;
     }
     const code = ask("codingFailure", { status: String(response.status), write });
     if (code !== "core_token_rejected" && data?.api_version === "v1" && data.ok === false && data.code) {
@@ -451,23 +480,23 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const showArchived = includeArchived(query.get("include_archived") ?? "");
     if (name === null) {
       const jobs = visible ? stampJobs(codingJobs(rows("jobs/" + scope + "/")), account(user.email).archived, scope, showArchived) : [];
-      return { ...result, projects, jobs: dated(user.email, scope, jobs), schedules: rows("schedules/") };
+      return { ...result, projects, jobs: dated(user.email, scope, jobs.map(shown)), schedules: rows("schedules/") };
     }
     const key = "jobs/" + scope + "/" + name;
     if (!visible || !Object.hasOwn(records, key) || ledger[key].missing_since) throw new CodingError("not_found");
     const detail = saved.accounts[user.email]?.[key];
     const job = { ...records[key], ...detail?.data, archived_at: archivedAt(user.email, scope, name) };
-    return { ...result, job: { ...job, ...chat.view(user.email, scope, job) },
+    return { ...result, job: { ...shown(job), ...chat.view(user.email, scope, job) },
       detail_saved: !!detail?.data };
   }
 
-  function checkWrite(request) {
+  function checkWrite(request, types = ["application/json"]) {
     const { headers } = request;
     const origin = headers.get("origin");
     const expected = [headers.get("host"), URL.parse(env.VIBE_URL || "")?.host].filter(Boolean);
     if (!holds("sameOrigin", { site: headers.get("sec-fetch-site"), expected,
       origin: origin ? URL.parse(origin)?.host ?? "invalid origin" : undefined })) throw new CodingError("cross_site");
-    if (headers.get("content-type")?.split(";")[0].trim() !== "application/json") throw new CodingError("invalid_request");
+    if (!types.includes(headers.get("content-type")?.split(";")[0].trim())) throw new CodingError("invalid_request");
   }
 
   // Successful repository scans and model settings by account. Concurrent readers share one request.
@@ -578,7 +607,31 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     pickRoute(scope, body, listed, settings);
   }
 
-  const chat = createChat({ account, saveAccount, saveDetails, archived: archivedAt, call, time, report,
+  // Without a store there are no files, and a message that names some is refused.
+  const files = stored && createFiles(stored, time);
+  function attach(email, body, field) {
+    if (files) return files.attach(email, body, field);
+    if (body.attachment_ids !== undefined) throw new CodingError("attachment_missing");
+    return [];
+  }
+  async function serveFile(user, request, url) {
+    const { action, id } = files ? fileRoute(request.method, url.pathname) : {};
+    if (action === "policy") return ok({ policy: files.policy });
+    if (action === "upload") {
+      checkWrite(request, ["application/json", "multipart/form-data"]);
+      if (credentials(user).bot) throw new CodingError("bot_account");
+      return Response.json(ok({ attachment: await files.upload(user.email, request) }), { status: 201, headers: { "Cache-Control": "no-store" } });
+    }
+    const response = action === "download" && await files.download(user.email, id, url.searchParams.get("inline") === "1", (scope, job) =>
+      call(credentials(user).token, "jobs/" + job + "?project=" + encodeURIComponent(scope)).then(() => true, error => {
+        if (["not_found", "forbidden"].includes(error.code)) return false;
+        throw error;
+      }));
+    if (!response) throw new CodingError("not_found");
+    return response;
+  }
+
+  const chat = createChat({ files, account, saveAccount, saveDetails, archived: archivedAt, call, time, report,
     details: email => saved.accounts[email] ?? {},
     fits: data => {
       const { length } = JSON.stringify(data);
@@ -620,6 +673,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const refusal = refusalFor(user, request.method);
     if (refusal) throw new CodingError(refusal);
     const url = new URL(request.url);
+    if (!url.pathname.startsWith(base)) return serveFile(user, request, url);
     const page = verdict("pageRoute", { method: request.method, path: url.pathname.slice(base.length) });
     if (!page.action) return serve(user, request);
     const scope = url.searchParams.get("project") ?? "default";
@@ -742,11 +796,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (bot) throw new CodingError("bot_account");
       const body = await request.json().catch(() => method === "DELETE" ? {} : null);
       if (!holds("codingBody", { path, record: object(body), names: Object.keys(body ?? {}),
-        allowed: asked.action === "send" ? ["text", "mode"] : [], reserved: false })) throw new CodingError("invalid_request");
+        allowed: asked.action === "send" ? ["text", "mode", "attachment_ids"] : [], reserved: false })) throw new CodingError("invalid_request");
       const decision = jobLifecycle({ method, section: "messages", archived: !!archivedAt(user.email, scope, asked.id), canWrite: !viewer });
       if (!decision.allow) throw new CodingError(decision.reason);
       await findJob(user, token, scope, asked.id);
       const context = { user, token, scope, surface: requestSurface(headers, {}), approval_id: body.approval_id };
+      attach(user.email, body, "text");
       return ok(await chat.serve(context, asked, body));
     }
     if (local.found) {
@@ -810,12 +865,21 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       starter = verdict("starter", { starter_preset: body.starter_preset });
       delete body.starter_preset;
     }
+    // Only messages accept attachment_ids. A batch has no single message to add them to.
+    const field = path === "tasks/submit" ? body.spec || !body.prompt ? "spec" : "prompt" : method === "POST" && { answer: "answer", append: "text" }[job.section];
+    if (body?.attachment_ids !== undefined && (body.tasks || body.spec_url)) throw new CodingError("invalid_request");
+    const attached = field ? attach(user.email, body, field) : [];
     if (path === "tasks/submit") await prepare(user, token, scope, body);
+    if (attached.length) {
+      body[field] += await files.contents(attached);
+      if (job.found) await files.share(attached, scope + "/" + job.id);
+    }
     if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
     if (now() >= nextRun) migrate().catch(report);
     const order = ++clock;
     const data = await call(token, path + url.search, { method, body, surface: requestSurface(headers, body) })
       .finally(() => { if (holds("forgetsScans", { method, path })) forgetScans(user.email); });
+    if (attached.length && !job.found) await files.share(attached, scope + "/" + data.task_ids?.[0]).catch(report);
     if (path === "projects" && method === "GET") data.starter_presets = catalog("starters");
     if (starter) Object.assign(data, starter);
     // View tokens open a browser session without signing in, so they stay on the server.
@@ -826,11 +890,11 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (path === "state") {
         if (!bot && !viewer) void chat.sendReady({ user, token, scope });
         const view = codingView(data, account(user.email).archived, scope, includeArchived(url.searchParams.get("include_archived") ?? ""));
-        return Array.isArray(view?.jobs) ? { ...view, jobs: dated(user.email, scope, view.jobs) } : view;
+        return Array.isArray(view?.jobs) ? { ...view, jobs: dated(user.email, scope, view.jobs.map(shown)) } : view;
       }
       if (job.found && data && typeof data === "object") {
         data.archived_at = archivedAt(user.email, scope, job.id);
-        if (data.task_id) Object.assign(data, chat.view(user.email, scope, data));
+        if (data.task_id) return { ...shown(data), ...chat.view(user.email, scope, data) };
       }
     } else if (route.sync) {
       if (job.found && job.section === "delete") await forgetJob(user.email, scope, job.id).catch(report);
@@ -858,35 +922,51 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       const language = resolveLanguage({ acceptLanguage: accept });
       let { status = 500, code = "unavailable" } = error;
       let details;
+      if (error instanceof FileError) status = Number(plain("codingStatus", code));
       if (error.license) ({ status, body: details } = denial(error.license, accept));
       else if (code === "DATABASE_UNAVAILABLE") details = { error: t("database.unavailable", language) };
       else if (error.ssoError) details = { error: t("sso." + code, language) };
-      else if (!(error instanceof CodingError)) {
+      else if (!(error instanceof CodingError || error instanceof FileError)) {
         report(error);
         [status, code] = [500, "unavailable"];
       }
-      return Response.json({ ok: false, api_version, code, ...(details ?? { error: t("coding.error." + code, language) }) },
-        { status, headers: { "Cache-Control": "no-store" } });
+      return Response.json({ ok: false, api_version, code, ...(error.values && { values: error.values }),
+        ...(details ?? { error: t("coding.error." + code, language, error.values) }) }, { status, headers: { "Cache-Control": "no-store" } });
     }
   }
-  return { handle, migrate, queued, sendQueued };
+  return { handle, migrate, queued, sendQueued, attachments: !!files };
 }
 
 export async function serveCoding(req, res, url, coding) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size <= maxBody) chunks.push(chunk);
-  }
+  const file = !url.pathname.startsWith(base), limit = file ? maxUpload : maxBody;
   const headers = new Headers(req.headers);
-  const response = size > maxBody
-    ? Response.json({ ok: false, api_version, code: "too_large",
-      error: t("coding.error.too_large", resolveLanguage({ acceptLanguage: headers.get("accept-language") })) }, { status: 413 })
-    : await coding.handle(new Request(url, { method: req.method, headers, body: size && req.method !== "GET" ? Buffer.concat(chunks) : undefined }));
+  let size = Number(headers.get("content-length")) || 0, body;
+  // A file goes straight to its reader, because a Worker has little memory for a second copy.
+  if (file && size && size <= limit) {
+    body = ReadableStream.from(async function* () {
+      let read = 0;
+      for await (const chunk of req) {
+        if ((read += chunk.length) > size) throw new FileError("attachment_invalid");
+        yield new Uint8Array(chunk);
+      }
+    }());
+  } else {
+    const chunks = [];
+    size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size <= limit) chunks.push(chunk);
+    }
+    if (size && req.method !== "GET") body = Buffer.concat(chunks);
+  }
+  const code = file ? "attachment_too_large" : "too_large";
+  const response = size > limit
+    ? Response.json({ ok: false, api_version, code,
+      error: t("coding.error." + code, resolveLanguage({ acceptLanguage: headers.get("accept-language") }), { limit: maxFile }) }, { status: 413 })
+    : await coding.handle(new Request(url, { method: req.method, headers, body: req.method === "GET" ? undefined : body, duplex: "half" }));
   res.statusCode = response.status;
   response.headers.forEach((value, name) => res.setHeader(name, value));
-  if (!response.headers.get("content-type")?.startsWith("text/event-stream")) return res.end(await response.text());
+  if (!response.headers.get("content-type")?.startsWith("text/event-stream")) return res.end(Buffer.from(await response.arrayBuffer()));
   const reader = response.body.getReader();
   res.on("close", () => reader.cancel().catch(() => {}));
   res.flushHeaders?.();

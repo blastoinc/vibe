@@ -143,7 +143,7 @@ main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min
 .col > * { min-width: 0; margin: 0 }
 .col > :empty { display: none }
 #prompt { display: flex; flex-direction: column; align-items: flex-end; gap: 10px }
-.turn > .you { align-self: flex-end }
+.turn > :is(.you, .files) { align-self: flex-end }
 .you {
   max-width: 86%; margin: 0; padding: 11px 16px; border-radius: 20px 20px 6px 20px; background: var(--blasto-surface-alt);
   font-size: 16px; line-height: 1.45; white-space: pre-wrap; text-wrap: pretty;
@@ -231,6 +231,22 @@ pre.minus { background: var(--blasto-danger-bg); color: var(--blasto-danger-text
   display: block; width: 100%; min-height: 50px; max-height: 32dvh; padding: 14px 18px 6px; border: 0; outline: 0; resize: none;
   background: transparent; font-size: 16px; line-height: 1.5; field-sizing: content;
 }
+.files:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0 }
+:is(#prompt, .turn) > .files { justify-content: flex-end; max-width: 86% }
+.comp > .files { padding: 12px 12px 0 }
+.file {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 260px; min-height: 44px; padding: 0 12px;
+  border: 1px solid var(--blasto-line); border-radius: 12px; background: var(--blasto-surface); color: var(--blasto-ink); font-size: 14px; text-decoration: none;
+}
+a.file:hover { background: var(--blasto-surface-hover) }
+.file > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.file small { flex: none; color: var(--blasto-muted) }
+.file img { flex: none; width: 32px; height: 32px; border-radius: 6px; object-fit: cover }
+.file button { flex: none; width: 44px; min-height: 44px; margin-right: -12px; padding: 0; border: 0; background: transparent; color: var(--blasto-muted); font-size: 18px }
+#queued .files { flex: none; flex-wrap: nowrap; max-width: 40%; overflow: hidden }
+#dropHint { margin: 0; padding: 12px 18px 0; color: var(--blasto-muted); font-size: 14px }
+#attach { flex: none; width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--blasto-muted) }
+#attach:hover { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
 #spec::placeholder { color: var(--blasto-muted); opacity: 1 }
 .crow { gap: 4px; padding: 2px 6px 6px }
 .crow select { min-width: 0; max-width: 220px; border: 0; border-radius: 12px; background: transparent; color: var(--blasto-muted); font-size: 14px; font-weight: 500; field-sizing: content }
