@@ -570,7 +570,9 @@ function renderJobs() {
   }
   if (!shown.some(job => job.task_id === selected)) {
     selected = drafting ? "" : shown[Math.min(Math.max(0, previous), shown.length - 1)]?.task_id ?? "";
-    if (selected && shownJob.id !== undefined && (!inspected || isCopy(inspected))) carry(selected);
+    // Unsent text goes along, except when the person archives the session.
+    const left = shownJob.id;
+    if (left !== undefined && left !== selected && !moving.has(left) && (!inspected || isCopy(inspected))) carry(selected);
   }
   selectionChanged();
   const screen = "blasto first screen";

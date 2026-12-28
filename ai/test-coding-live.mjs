@@ -1040,13 +1040,16 @@ for (const [lang, sameOrder] of [["en", false], ["es", true]]) {
 
   test("a message sent on the saved copy waits, and stays unsent when another session opens (" + lang + ")", async () => {
     const saved = [finished("a", { status: "stopped", review: undefined }), finished("b")];
-    const { $, core, press, calls } = await startSlowly({ lang, saved });
-    press("Add a footer");
-    await settle();
-    assert.deepEqual([changes(calls), $("spec").value], [[], "Add a footer"]);
-    await core([saved[1]]);
-    assert.deepEqual([$("title").textContent, $("spec").value, $("error").textContent], ["Job b", "Add a footer", t("coding.not_sent_here", lang)]);
-    assert.deepEqual(changes(calls), []);
+    // Without another session, a new one takes the text.
+    for (const [left, title] of [[[saved[1]], "Job b"], [[], t("coding.new_session", lang)]]) {
+      const { $, core, press, calls } = await startSlowly({ lang, saved });
+      press("Add a footer");
+      await settle();
+      assert.deepEqual([changes(calls), $("spec").value], [[], "Add a footer"]);
+      await core(left);
+      assert.deepEqual([$("title").textContent, $("spec").value, $("error").textContent], [title, "Add a footer", t("coding.not_sent_here", lang)]);
+      assert.deepEqual(changes(calls), []);
+    }
   });
 }
 
@@ -1060,6 +1063,22 @@ test("a message sent on the saved copy follows the state that Core reports", asy
     assert.deepEqual(changes(calls), []);
     await core([{ ...saved, status }]);
     assert.deepEqual(changes(calls), [call]);
+  }
+});
+
+test("text for a session that is archived on the saved copy stays with it", async () => {
+  for (const ids of [["a", "b"], ["a"]]) {
+    const { $, core, row, jobs, open, replies } = await startSlowly({ saved: ids.map(id => finished(id)) });
+    replies["jobs/a/archive"] = () => { jobs[0] = { ...jobs[0], archived_at: "2026-01-01" }; return answer(200, { ok: true }); };
+    $("spec").value = "Then add";
+    row("a").children[1].children[1].children[0].onclick();
+    await settle();
+    assert.equal($("spec").value, "");
+    await core();
+    $("archivedToggle").onclick();
+    await settle();
+    await open("a");
+    assert.deepEqual([$("title").textContent, $("spec").value], ["Job a", "Then add"]);
   }
 });
 
