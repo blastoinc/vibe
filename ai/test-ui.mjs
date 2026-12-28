@@ -894,7 +894,10 @@ test("the rules board opens from the coding rail and shows only what the server 
     assert.match(read("../../../ai/vibe-server.mjs"), new RegExp('"/vibe/' + file.replace(".", "\\.") + '"'), file);
   // An answer for a repository that is no longer the chosen one is dropped, and so is its error.
   assert.match(read("rules.js"), /const turn = \+\+asked;[\s\S]*?await read\("rules\?project="[^\n]*\n\s*if \(turn !== asked\) return;/);
-  assert.match(read("rules.js"), /catch \(error\) \{\s*if \(turn === asked\) \$\("status"\)\.textContent = error\.message;/);
+  // The board of one repository never stays under the name of another. It goes when another
+  // repository is chosen and when the chosen one cannot be read.
+  assert.match(read("rules.js"), /const turn = \+\+asked;\s*if \(repo !== shown\) show\(blank\(""\)\);/);
+  assert.match(read("rules.js"), /catch \(error\) \{\s*if \(turn !== asked\) return;\s*show\(blank\(error\.message\)\);\s*shown = undefined;/);
   // Repository text reaches the page as text only.
   for (const file of ["rules.js", "rules-view.mjs"]) assert.doesNotMatch(read(file), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, file);
   // The page never compares an expected answer with an actual one. The server decides each status.
@@ -936,6 +939,12 @@ test("the rules board opens from the coding rail and shows only what the server 
     // The three states without a board say what to do next.
     assert.equal(boardView({ status: "unknown", repo: "team/sample" }, copy, create).status, t("rules.unknown", language));
     assert.equal(boardView({ status: "unknown", repo: "" }, copy, create).status, t("rules.no_repo", language));
+    // A repository that could not be listed whole is never said to have no spec, and a board of it says that rules may be missing.
+    const cut = boardView({ status: "empty", repo: "team/sample", operations: [], services: [], partial: true }, copy, create);
+    assert.equal(cut.status, t("rules.partial", language));
+    assert.deepEqual(boardView({ ...board, partial: true, skipped: 0, unreadable: [] }, copy, create).notes.map(note => note.text), [t("rules.partial", language)]);
+    assert.deepEqual(boardView({ ...board, partial: false, skipped: 0, unreadable: [] }, copy, create).notes, []);
+    assert.equal(boardView({ ...board, partial: true, skipped: 2, unreadable: [] }, copy, create).notes.length, 1);
     const empty = boardView({ status: "empty", repo: "team/sample", operations: [], services: [] }, copy, create);
     assert.deepEqual([empty.status, empty.summary, empty.cards], [t("rules.empty", language), [], []]);
   }

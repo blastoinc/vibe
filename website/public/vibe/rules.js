@@ -23,24 +23,34 @@ async function read(path) {
   return data;
 }
 
+function show(view) {
+  $("status").textContent = view.status;
+  $("advice").textContent = view.advice;
+  $("advice").hidden = !view.advice;
+  $("summary").hidden = !view.summary.length;
+  $("summary").replaceChildren(...view.summary);
+  $("board").replaceChildren(...view.cards);
+  $("notes").replaceChildren(...view.notes);
+}
+const blank = status => ({ status, advice: "", summary: [], cards: [], notes: [] });
+
 // Only the answer for the latest choice is shown. An earlier one that arrives late is dropped.
-let asked = 0;
+// The board of one repository never stays under the name of another: it goes when another
+// repository is chosen, and when the board of the chosen one cannot be read.
+let asked = 0, shown;
 async function open(repo) {
   const turn = ++asked;
+  if (repo !== shown) show(blank(""));
   $("status").textContent = copy("rules.loading");
   try {
     const board = await read("rules?project=" + encodeURIComponent(project) + (repo ? "&repo=" + encodeURIComponent(repo) : ""));
     if (turn !== asked) return;
-    const view = boardView(board, copy, create);
-    $("status").textContent = view.status;
-    $("advice").textContent = view.advice;
-    $("advice").hidden = !view.advice;
-    $("summary").hidden = !view.summary.length;
-    $("summary").replaceChildren(...view.summary);
-    $("board").replaceChildren(...view.cards);
-    $("notes").replaceChildren(...view.notes);
+    show(boardView(board, copy, create));
+    shown = repo;
   } catch (error) {
-    if (turn === asked) $("status").textContent = error.message;
+    if (turn !== asked) return;
+    show(blank(error.message));
+    shown = undefined;
   }
 }
 

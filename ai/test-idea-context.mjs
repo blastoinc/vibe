@@ -6,8 +6,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { checkId, exact } from "./context.mjs";
-import { createVibeServer } from "./idea-generator.mjs";
-import interview from "../website/public/vibe/interview.js";
+import { createVibeServer, IdeaGenerator } from "./idea-generator.mjs";
 import { SystemContextStore } from "./system-context.mjs";
 
 const context = "/api/context/system";
@@ -182,29 +181,32 @@ test("adaptive interview, refinement, project inventory and learning", async () 
 });
 
 test("a platform limit is not a stack the person named", () => {
-  const ideas = profile => interview.generate({ known_context: [], profile: { interests: "Urban gardening", background: "Horticulture",
-    skills: "UX research", target_users: "Renters", goals: "Learn", constraints: "Two weekends", ...profile } });
-  const sources = profile => [...new Set(ideas(profile).map(idea => idea.stack_source))];
-  assert.deepEqual(sources({}), ["default"]);
-  // "Web only" and "Offline first" choose a platform. Vibe picks the stack, so it stays Vibe's default.
-  assert.deepEqual(sources({ constraints: "Web only" }), ["default"]);
-  assert.deepEqual(sources({ constraints: "Offline first" }), ["default"]);
-  assert.deepEqual(sources({ constraints: "Mobile first" }), ["default"]);
-  assert.ok(ideas({ constraints: "Offline first" })[0].recommended_stack.includes("Service worker"));
-  // A tool named in any answer is the person's choice.
-  assert.deepEqual(sources({ constraints: "Web only, in Vue" }), ["stated"]);
-  assert.deepEqual(sources({ skills: "Python" }), ["stated"]);
-  assert.deepEqual(sources({ skills: "Swift" }), ["stated"]);
+  const ideas = new IdeaGenerator();
+  const made = profile => {
+    const session = ideas.start();
+    Object.assign(session, { ready_to_generate: true, next_question: null, profile: { interests: "Urban gardening", background: "Horticulture",
+      skills: "UX research", target_users: "Renters", goals: "Learn", constraints: "Two weekends", ...profile } });
+    return { id: session.id, ideas: ideas.run(session.id, "generate", {}).ideas };
+  };
+  const advice = profile => [...new Set(made(profile).ideas.map(idea => idea.stack_source + " " + idea.language_advice.reason))];
+  assert.deepEqual(advice({}), ["default new_project"]);
+  // "Web only" and "Offline first" choose a platform. Vibe picks the tools, so the stack stays Vibe's default.
+  assert.deepEqual(advice({ constraints: "Web only" }), ["default new_project"]);
+  assert.deepEqual(advice({ constraints: "Offline first" }), ["default new_project"]);
+  assert.deepEqual(advice({ constraints: "Mobile first" }), ["default native_screens"]);
+  assert.ok(made({ constraints: "Offline first" }).ideas[0].recommended_stack.includes("Service worker"));
+  // A tool named in the answer that picks the stack is the person's choice.
+  assert.deepEqual(advice({ constraints: "Web only, in Vue" }), ["stated your_stack"]);
+  assert.deepEqual(advice({ skills: "Python" }), ["stated your_stack"]);
   // The limit comes first: it picks the stack, and the tool named elsewhere did not.
-  assert.deepEqual(sources({ constraints: "Web only", skills: "Python" }), ["default"]);
-  // Feedback that names a tool makes the stack the person's. Feedback that names a platform does not.
-  const session = { known_context: [], refinements: [], profile: { interests: "Urban gardening", background: "Horticulture", skills: "UX research",
-    target_users: "Renters", goals: "Learn", constraints: "Two weekends" } };
-  const [idea] = interview.generate(session);
-  interview.refine(session, idea, "Use Flutter");
-  assert.equal(idea.stack_source, "stated");
-  interview.refine(session, idea, "Make it work offline");
-  assert.equal(idea.stack_source, "default");
+  assert.deepEqual(advice({ constraints: "Web only", skills: "Python" }), ["default new_project"]);
+  // Feedback that names a tool makes the stack the person's. Feedback that names a platform does not,
+  // and feedback that picks no stack changes nothing.
+  const { id, ideas: [idea] } = made({});
+  const refined = feedback => ideas.run(id, "refine", { idea_id: idea.id, feedback }).idea.stack_source;
+  assert.equal(refined("Use Svelte"), "stated");
+  assert.equal(refined("Add reminders"), "stated");
+  assert.equal(refined("Make it work offline"), "default");
 });
 
 test("live Blasto Vibe server serves static files, capabilities and both APIs", async t => {

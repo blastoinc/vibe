@@ -40,6 +40,17 @@ export function advisedStack(reason: string): string {
     return ["already_blasto", "business_rules", "new_project"].includes(reason) ? "blasto" : "guardrail";
 }
 
+/// Whose choice the stack of an idea is. The host sends the answer that picked the stack.
+/// stated: the answer names a tool to build with. default: it names none, or only a platform such
+/// as "web only" or "offline first", and Vibe chose the tools.
+export function stackSource(input: string): string {
+    const answer = text(parsed(input), "/text").toLowerCase();
+    for (const tool of ["vue", "svelte", "flutter", "dart", "swift", "python", "django", "react", "typescript", "node", "javascript"]) {
+        if (answer.includes(tool)) { return "stated"; }
+    }
+    return "default";
+}
+
 export function languageAdvice(input: string): string {
     const reason = adviceReason(parsed(input));
     return `{"recommended":"${advisedStack(reason)}","reason":"${reason}"}`;

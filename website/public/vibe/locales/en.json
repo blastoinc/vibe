@@ -900,6 +900,7 @@
   "rules.left_out": "More written rules that are not shown: {count}",
   "rules.skipped": "Spec files left out because they are too large or past the limit of 40: {count}",
   "rules.unreadable": "Not valid BlastoSpec files: {files}",
+  "rules.partial": "Vibe could not list every file of this repository, so rules may be missing from this board.",
   "rules.severity.must": "Must",
   "rules.severity.should": "Should",
   "rules.severity.may": "May"
