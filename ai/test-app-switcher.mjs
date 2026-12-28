@@ -514,3 +514,14 @@ test("workspace header sign-out stays hidden when signed out", async t => {
   assert.equal(account.lastElementChild.textContent, "Cerrar sesión");
   assert.equal(account.lastElementChild.hidden, true);
 });
+
+test("Blasto Cloud uses the verified workspace in the menu, quick jump and settings", () => {
+  const host = "alpha.vibe.blasto.dev";
+  const instance_urls = { core: "https://alpha.core.blasto.dev", vibe: "https://" + host,
+    admin: "https://admin.blasto.dev", bots: "https://beta.bots.blasto.dev", "command-center": "https://alpha.command.blasto.dev" };
+  const offered = candidates({ ...license, instance_urls }, {}, host);
+  assert.deepEqual(Array.from(offered, app => app.id), ["command-center", "core", "vibe"]);
+  assert.deepEqual(Array.from(resolveApps(offered, host, instance_urls.vibe), app => app.id), ["command-center", "core", "vibe"]);
+  assert.deepEqual(Array.from(resolveApps([], host, instance_urls.vibe), app => app.web_url), [instance_urls.core, instance_urls.vibe]);
+  assert.equal(defaultCoreHome(host), instance_urls.core);
+});

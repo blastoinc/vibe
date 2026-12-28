@@ -17,7 +17,7 @@ export function move(index, key, length) {
   return (index + (key === "ArrowUp" ? -1 : 1) + length) % length;
 }
 
-// Every app, for signed-out pages and failed, missing or empty answers. The page's hostname picks production or
+// Default apps for signed-out pages and failed, missing or empty answers. The hostname picks Cloud, production or
 // development. On other hosts Vibe itself stays on this server.
 export function defaultApps(hostname = location.hostname, origin = location.origin) {
   const hosted = /(^|\.)blasto\.dev$/.test(hostname);
@@ -28,6 +28,8 @@ export { defaultCoreHome } from "./core-home.mjs";
 
 // The apps from the server, with missing names and addresses filled in, or every app when there are none.
 export function resolveApps(entitled, hostname, origin) {
+  const workspace = shared().workspaceApps(entitled, { hostname });
+  if (workspace) return workspace;
   const defaults = defaultApps(hostname, origin);
   const known = new Map(defaults.map(app => [app.id, app]));
   const apps = (Array.isArray(entitled) ? entitled : []).filter(app => known.has(app?.id));
