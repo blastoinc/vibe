@@ -1258,3 +1258,8 @@ test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: 
 test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7961) + "\na: x=2 -> 12345")).endsWith(`"questions":[],"problems":[]}`) === true);
 test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7961) + "\na: x=2 -> 12345\nb: y=1 -> 7")).endsWith(`"problems":[{"line":3,"code":"too_long"}]}`) === true);
 test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> " + "9".repeat(8100))).endsWith(`{"decisions":[],"questions":[],"problems":[{"line":1,"code":"too_long"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=(long)")) === `{"decisions":[],"questions":[],"problems":[{"line":1,"code":"too_long"}]}`);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=service: users=1 -> 1\nseats: guests=1 -> 1\nService: users=2 -> ?")).endsWith(`"questions":[],"problems":[{"line":1,"code":"reserved"},{"line":3,"code":"reserved"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=service: users=1 -> 1\nseats: guests=1 -> 1")).includes("spec/service") === false);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=service: users=1 -> 1\nseats: guests=1 -> 1")).includes("spec/seats.blastospec") === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=services: users=1 -> 1")).includes("spec/services.blastospec") === true);

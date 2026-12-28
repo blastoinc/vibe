@@ -395,6 +395,12 @@ test("worksheet examples export as decision files and open questions", async () 
   const cut = await call("POST", path + "/export", { answers: { examples: long } });
   assert.deepEqual(cut.decisions.map(row => row.file), ["spec/seats.blastospec"]);
   assert.deepEqual(cut.problems, [{ line: 2, code: "too_long" }]);
+  // An answer too long to check at all says so. It is never taken for an empty one.
+  const vast = await call("POST", path + "/export", { answers: { examples: "seats: guests=3 -> 4\n" + "#".repeat(70001) } });
+  assert.deepEqual([vast.decisions, vast.problems], [[], [{ line: 1, code: "too_long" }]]);
+  // The name service is kept for the service spec, which is exported as spec/service.blastospec.
+  const kept = await call("POST", path + "/export", { answers: { examples: "service: users=1 -> 1\nseats: guests=1 -> 1" } });
+  assert.deepEqual([kept.decisions.map(row => row.file), kept.problems], [["spec/seats.blastospec"], [{ line: 1, code: "reserved" }]]);
 });
 
 test("worksheet export follows the project stack and preserves rules and routes", async () => {
