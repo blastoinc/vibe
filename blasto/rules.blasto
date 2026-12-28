@@ -29,6 +29,14 @@ export function rulePath(path: string): boolean {
     return path.endsWith(".json") && (folders.includes("/spec/") || folders.includes("/specs/"));
 }
 
+/// A path that a fix must leave alone: a .blastospec file or a .json file in a spec folder, in any
+/// folder. Folders that the board does not read count too, since the task forbids every such file.
+export function guardedPath(path: string): boolean {
+    const folders = "/" + path.toLowerCase();
+    if (folders.endsWith(".blastospec")) { return true; }
+    return folders.endsWith(".json") && (folders.includes("/spec/") || folders.includes("/specs/"));
+}
+
 /// The files of one page of a repository listing that the board reads, and how many it leaves out.
 export function ruleFiles(input: string): string {
     const m = parsed(input);
@@ -398,9 +406,17 @@ export function fixBrief(input: string): string {
     const head = quoted(fixHead(input));
     const tail = quoted(fixTail(input));
     if (unread(m, "/inputs") || unread(m, "/expected") || i64(head.chars()) + i64(tail.chars()) > 40000) {
-        return `{"ok":false,"code":"fix_too_large","head":"","tail":""}`;
+        return `{"ok":false,"code":"fix_too_large","head":"","tail":"","title":""}`;
     }
-    return `{"ok":true,"code":"","head":${head},"tail":${tail}}`;
+    return `{"ok":true,"code":"","head":${head},"tail":${tail},"title":${quoted(fixTitle(input))}}`;
+}
+
+/// The name of a fix task in Coding: the rule of the example on one line, or the operation and the
+/// ID of the example when the rule has no text. At most 80 characters.
+export function fixTitle(input: string): string {
+    const m = parsed(input);
+    const rule = text(m, "/rule").replaceAll("\n", " ").trim();
+    return (rule === "" ? text(m, "/operation") + " " + text(m, "/example") : rule).slice(0, 80);
 }
 
 /// How many of an account's fixes for a project the list shows: the newest 20.
@@ -421,7 +437,7 @@ export function fixPaths(input: string): string {
         const path = text(m, key);
         if (unread(m, key) && guarded.length < 5) { guarded.push(`"${i}"`); }
         if (path === "") { continue; }
-        if (rulePath(path) && guarded.length < 5) { guarded.push(`"${i}"`); }
+        if (guardedPath(path) && guarded.length < 5) { guarded.push(`"${i}"`); }
         if (sensitivePath(path) && sensitive.length < 5) { sensitive.push(`"${i}"`); }
     }
     return `{"protected":[${guarded.join(",")}],"sensitive":[${sensitive.join(",")}]}`;
@@ -440,7 +456,7 @@ export function fixVerdict(input: string): string {
         // A path too long to send cannot be cleared, so it counts as a spec file.
         if (unread(m, item("/paths", i)) && guarded.length < 5) { guarded.push(quoted("…")); }
         if (path === "") { continue; }
-        if (rulePath(path) && guarded.length < 5) { guarded.push(quoted(path)); }
+        if (guardedPath(path) && guarded.length < 5) { guarded.push(quoted(path)); }
         if (sensitivePath(path) && sensitive.length < 5) { sensitive.push(quoted(path)); }
     }
     const counts = new Map<string, i64>();

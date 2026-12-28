@@ -296,13 +296,13 @@ export function createFixes({ account, saveAccount, time, settled }) {
         ({ inputs: canon(row.inputs), expected: canon(row.expected), hidden: index > plan.others }));
       // The inputs in one sorted list, so nothing tells the hidden ones from those of the spec.
       const cases = [...new Set(checks.map(check => check.inputs))].sort();
-      // The rule writes the task in two parts, and the inputs to work out go between them, one on a line.
-      const brief = verdict("fixBrief", { operation: operation.operation, file: operation.file, revision: operation.revision, rule: example.rule,
+      // The rule names the task and writes it in two parts. The inputs to work out go between them, one on a line.
+      const brief = verdict("fixBrief", { operation: operation.operation, example: example.id, file: operation.file, revision: operation.revision, rule: example.rule,
         inputs: canon(example.inputs), expected: canon(example.expected),
         answers: example.targets.filter(target => target.status === "failed").map(target => ({ target: target.target, actual: canon(target.actual) })) });
       if (brief.code) return { code: brief.code };
       const prompt = [brief.head, ...cases, brief.tail].join("\n");
-      const task_id = await submit({ prompt, repo: board.repo, title: String(example.rule || operation.operation + " " + example.id).slice(0, 80) });
+      const task_id = await submit({ prompt, repo: board.repo, title: brief.title });
       await saveAccount(email, previous => ({ fixes: { ...previous.fixes, [keyOf(scope, task_id)]:
         { repo: board.repo, operation: operation.operation, example: example.id, revision: operation.revision, checks, created_at: time() } } }));
       return { task_id };

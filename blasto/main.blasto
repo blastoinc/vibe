@@ -69,7 +69,7 @@ import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseC
 import { modelPick, reviewTopics } from "./models.blasto";
 
 import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer, inOrder, stackSource } from "./adoption.blasto";
-import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under, fixRequest, fixBrief, fixHead, fixTail, fixListing, fixVerdict, sensitivePath, fileAnswers, fixPaths, vaultRemoval } from "./rules.blasto";
+import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under, fixRequest, fixBrief, fixHead, fixTail, fixListing, fixVerdict, sensitivePath, fileAnswers, fixPaths, vaultRemoval, fixTitle, guardedPath } from "./rules.blasto";
 
 function main(op: string, input: string): void {
     if (op === "starterBriefs") console.log(starterBriefs());
@@ -1454,14 +1454,14 @@ test(vaultRemoval(sample("bot=false|project=true|found=false")) === `{"ok":false
 test(vaultRemoval(sample("bot=false|project=false|found=true")) === `{"ok":false,"code":"not_found"}`);
 test(vaultRemoval(sample("bot=true|project=true|found=true")) === `{"ok":false,"code":"bot_account"}`);
 test(vaultRemoval("{}") === `{"ok":false,"code":"not_found"}`);
-test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")) === `{"ok":true,"code":"","head":${quoted(fixHead(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")))},"tail":${quoted(fixTail(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")))}}`);
+test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")) === `{"ok":true,"code":"","head":${quoted(fixHead(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")))},"tail":${quoted(fixTail(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")))},"title":"a.b "}`);
 test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")).includes("\n") === false);
 test(fixBrief("{}").startsWith(`{"ok":true,"code":"","head":"Fix one failing rule`) === true);
-test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=(long)|expected=n3")) === `{"ok":false,"code":"fix_too_large","head":"","tail":""}`);
-test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=(long)")) === `{"ok":false,"code":"fix_too_large","head":"","tail":""}`);
+test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=(long)|expected=n3")) === `{"ok":false,"code":"fix_too_large","head":"","tail":"","title":""}`);
+test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=(long)")) === `{"ok":false,"code":"fix_too_large","head":"","tail":"","title":""}`);
 test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|expected=n3|inputs=" + "g".repeat(13000))).startsWith(`{"ok":true`) === true);
-test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|expected=n3|inputs=" + "g".repeat(21000))) === `{"ok":false,"code":"fix_too_large","head":"","tail":""}`);
-test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|expected=n3|inputs=" + "é".repeat(4000))) === `{"ok":false,"code":"fix_too_large","head":"","tail":""}`);
+test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|expected=n3|inputs=" + "g".repeat(21000))) === `{"ok":false,"code":"fix_too_large","head":"","tail":"","title":""}`);
+test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|expected=n3|inputs=" + "é".repeat(4000))) === `{"ok":false,"code":"fix_too_large","head":"","tail":"","title":""}`);
 test(fixHead(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3|answers=[2]|answers/0/target=web|answers/0/actual=" + "9".repeat(900) + "x|answers/1/target=ios|answers/1/actual=(long)")).includes("Answer of web now: " + "9".repeat(400) + "\nAnswer of ios now: too long to show\n") === true);
 test(fixTail(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")).startsWith("\nEnd your report with one fenced block") === true);
 test(fixRequest(sample("found=true|status=failed|hidden=2|others=3|size=10|hidden_size=20|sizes=[3]|sizes/0=100|sizes/1=200|sizes/2=300")) === `{"ok":true,"code":"","others":3}`);
@@ -1485,3 +1485,22 @@ test(stackSource(sample("text=Use Flutter and add watering reminders")) === "sta
 test(stackSource(sample("text=React Native")) === "stated");
 test(stackSource(sample("text=(long)")) === "default");
 test(stackSource("{}") === "default");
+test(fixTitle(sample("operation=room.seats.v1|example=two|rule=Two guests leave three seats.")) === "Two guests leave three seats.");
+test(fixTitle(sample("operation=room.seats.v1|example=two")) === "room.seats.v1 two");
+test(fixTitle(sample("operation=room.seats.v1|example=two|rule=  ")) === "room.seats.v1 two");
+test(fixTitle(sample("operation=room.seats.v1|example=two|rule=(long)")) === "room.seats.v1 two");
+test(fixTitle(sample("operation=room.seats.v1|example=two|rule=" + "r".repeat(200))) === "r".repeat(80));
+test(fixTitle(sample("operation=room.seats.v1|example=two|rule=" + "é".repeat(200))) === "é".repeat(80));
+test(fixTitle("{}") === " ");
+test(fixBrief(sample("operation=a.b|example=two|rule=Seats left.|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")).endsWith(`,"title":"Seats left."}`) === true);
+test(guardedPath("spec/room.blastospec") === true);
+test(guardedPath("spec/room-python.json") === true);
+test(guardedPath(".config/r.blastospec") === true);
+test(guardedPath("generated/r.blastospec") === true);
+test(guardedPath("vendor/pkg/specs/report.json") === true);
+test(guardedPath("docs/Rules.BlastoSpec") === true);
+test(guardedPath("src/app.json") === false);
+test(guardedPath("src/seats.py") === false);
+test(rulePath("generated/r.blastospec") === false);
+test(fixPaths(sample("paths=[3]|paths/0=.config/r.blastospec|paths/1=src/seats.py|paths/2=generated/r.blastospec")) === `{"protected":["0","2"],"sensitive":[]}`);
+test(fixVerdict(sample("settled=true|report=true|paths=[1]|paths/0=generated/r.blastospec|checks=[1]|checks/0/expected=n3|checks/0/answered=true|checks/0/actual=n3")).startsWith(`{"status":"protected_changed"`) === true);
