@@ -910,6 +910,7 @@
   "rules.left_out": "Más reglas escritas que no se muestran: {count}",
   "rules.skipped": "Archivos de especificación omitidos por ser demasiado grandes o superar el límite de 40: {count}",
   "rules.unreadable": "No son archivos BlastoSpec válidos: {files}",
+  "rules.partial": "Vibe no pudo listar todos los archivos de este repositorio, así que pueden faltar reglas en este tablero.",
   "rules.severity.must": "Obligatoria",
   "rules.severity.should": "Recomendada",
   "rules.severity.may": "Opcional",
