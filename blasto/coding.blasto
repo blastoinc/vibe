@@ -348,9 +348,10 @@ export function streamPolicy(): string {
 }
 
 /// Sizes in characters or bytes, times in milliseconds. Jobs with an open status still change.
+/// save is the pause after an answer before what the read changed in the copy is saved.
 /// scan is how long a repository scan and the model settings of a project may be reused, for at most scans entries.
 export function codingPolicy(): string {
-    return `{"body":1048576,"detail":1048576,"details":8388608,"batch":40,"retry":300000,"runs":20,"open":["waiting","running","needs_human"],"scan":90000,"scans":200,"stream":${streamPolicy()}}`;
+    return `{"body":1048576,"detail":1048576,"details":8388608,"batch":40,"retry":300000,"runs":20,"open":["waiting","running","needs_human"],"save":250,"scan":90000,"scans":200,"stream":${streamPolicy()}}`;
 }
 
 /// New GitHub repositories stay private and initialized unless the caller sets those flags.
