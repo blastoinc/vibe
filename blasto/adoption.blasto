@@ -174,6 +174,27 @@ export function inputNames(inputs: string): string {
     return names.join(" ");
 }
 
+/// The pairs of "guides=2 guests=12" in the order of the names "guests guides", or nothing when the
+/// names differ. Examples of one decision may list their inputs in any order.
+export function inOrder(inputs: string, names: string): string {
+    const pairs: string[] = inputs.split(" ");
+    const wanted: string[] = names.split(" ");
+    const ordered: string[] = [];
+    if (pairs.length !== wanted.length) { return ""; }
+    for (const name of wanted) {
+        let found = "";
+        for (const pair of pairs) {
+            if (part(pair, "=", 0) === name) { found = pair; }
+        }
+        if (found === "") { return ""; }
+        ordered.push(found);
+    }
+    return ordered.join(" ");
+}
+
+/// The most characters of examples that are read.
+export function examplesLimit(): i64 { return 8000; }
+
 /// "guests=3 guides=1" as the inputs object of a spec.
 export function inputsJson(inputs: string): string {
     const fields: string[] = [];
@@ -183,18 +204,23 @@ export function inputsJson(inputs: string): string {
 
 /// Decision specs and open questions from the examples of a worksheet. Each named decision becomes one
 /// version 1 BlastoSpec. Its ranges cover the numbers given. A line that cannot be used is reported
-/// with its number and never guessed.
+/// with its number and never guessed. Past 8,000 characters only whole lines are read: the line that
+/// crosses the limit is reported and left out with every line after it, so no number is ever cut short.
 export function worksheetDecisions(input: string): string {
     const m = parsed(input);
     const project = slug(text(m, "/title")).slice(0, 36).stripSuffix("-");
     const purpose = text(m, "/answers/purpose/value").trim();
     const goal = (purpose === "" ? text(m, "/title").trim() : purpose).replaceAll("\n", " ").slice(0, 200);
-    const lines: string[] = text(m, "/answers/examples/value").slice(0, 8000).split("\n");
+    const written = text(m, "/answers/examples/value");
+    // One character past the limit shows whether the last line read ends there or crosses it.
+    const lines: string[] = written.slice(0, examplesLimit() + 1).split("\n");
+    const whole: i64 = written.chars() > examplesLimit() ? i64(lines.length) - 1 : i64(lines.length);
     const problems: string[] = [];
     const names: string[] = [];
     let row: i64 = 0;
     for (const raw of lines) {
         row++;
+        if (row > whole) { problems.push(`{"line":${row},"code":"too_long"}`); break; }
         const line = raw.trim();
         if (line === "") { continue; }
         const name = exampleName(line);
@@ -218,14 +244,15 @@ export function worksheetDecisions(input: string): string {
         for (const raw of lines) {
             row++;
             const line = raw.trim();
-            if (row > 64) { break; }
+            if (row > 64 || row > whole) { break; }
             if (line === "" || exampleName(line) !== name) { continue; }
-            const inputs = exampleInputs(line);
+            const given = exampleInputs(line);
             const answer = exampleAnswer(line);
-            if (inputs === "" || answer === "") { continue; }
+            if (given === "" || answer === "") { continue; }
             if (first === 0) { first = row; }
-            if (keys === "") { keys = inputNames(inputs); }
-            if (inputNames(inputs) !== keys) { problems.push(`{"line":${row},"code":"inputs_differ"}`); continue; }
+            if (keys === "") { keys = inputNames(given); }
+            const inputs = inOrder(given, keys);
+            if (inputs === "") { problems.push(`{"line":${row},"code":"inputs_differ"}`); continue; }
             if (seen.includes(inputs)) { problems.push(`{"line":${row},"code":"repeated"}`); continue; }
             seen.push(inputs);
             for (const pair of inputs.split(" ")) {
