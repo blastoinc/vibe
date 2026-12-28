@@ -170,6 +170,10 @@ try {
     assert.match(font.headers.get("content-type"), /^font\/woff2/);
     assert.deepEqual(Buffer.from(await font.arrayBuffer()), await readFile(new URL("../website/public/vibe/fonts/" + file, import.meta.url)));
   }
+  // The Worker holds the styles of Coding as one file, which the page names further down.
+  const styles = await fetch(base + "/vibe/coding-page.css"), stylesTag = styles.headers.get("etag");
+  assert.deepEqual([styles.status, styles.headers.get("content-type")], [200, "text/css; charset=utf-8"]);
+  assert.match(await styles.text(), /fonts\/geist\.woff2\?v=\w+/);
   // Public files come straight from the Worker with an ETag. Only the address of the current content is kept for good.
   const plain = await fetch(base + "/vibe/coding.js"), etag = plain.headers.get("etag"), version = etag?.slice(1, -1);
   assert.deepEqual([plain.status, plain.headers.get("cache-control")], [200, "public, max-age=300, stale-while-revalidate=86400"]);
@@ -335,6 +339,7 @@ try {
   assert.equal(coding.headers.get("cache-control"), "no-store");
   assert.match(codingPage, new RegExp(`<link rel="modulepreload" href="/vibe/coding\\.js\\?v=${version}">`));
   assert.match(codingPage, new RegExp(`<script type="module" src="/vibe/coding\\.js\\?v=${version}">`));
+  assert.deepEqual(codingPage.match(/rel="stylesheet" href="[^"]+"/g), [`rel="stylesheet" href="/vibe/coding-page.css?v=${stylesTag.slice(1, -1)}"`]);
   // The stream stays open through the Durable Object and brings the change without another request.
   const visitor = new AbortController();
   const stream = await fetch(base + "/api/coding/jobs/a/stream?project=default",
