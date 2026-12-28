@@ -883,8 +883,16 @@ test("the rules board opens from the coding rail and shows only what the server 
   assert.match(page, /<html data-module="vibe" data-vibe-minimal lang="en"[ >]/);
   assert.match(page, /rel="icon" type="image\/svg\+xml" href="\/vibe\/repo-icons\/vibe\.svg"/);
   assert.match(page.match(/<header[\s\S]*?<\/header>/)[0], /href="\/vibe\/" data-copy="coding\.title"/);
+  // Both pages hand the project of the page to each other, so the board never falls back to a stored one.
+  assert.match(read("coding.js"), /\$\("rules"\)\.href \+= "\?project=" \+ encodeURIComponent\(project\);/);
+  assert.match(page, /<a id="back"[^>]*href="\/vibe\/"/);
+  assert.match(read("rules.js"), /\$\("back"\)\.href \+= "\?project=" \+ encodeURIComponent\(project\);/);
+  assert.match(read("rules.js"), /const project = params\.get\("project"\) \|\| stored\(\) \|\| "default";/);
   for (const file of ["rules.html", "rules.css", "rules.js", "rules-view.mjs"])
     assert.match(read("../../../ai/vibe-server.mjs"), new RegExp('"/vibe/' + file.replace(".", "\\.") + '"'), file);
+  // An answer for a repository that is no longer the chosen one is dropped, and so is its error.
+  assert.match(read("rules.js"), /const turn = \+\+asked;[\s\S]*?await read\("rules"[^\n]*\n\s*if \(turn !== asked\) return;/);
+  assert.match(read("rules.js"), /catch \(error\) \{\s*if \(turn === asked\) \$\("status"\)\.textContent = error\.message;/);
   // Repository text reaches the page as text only.
   for (const file of ["rules.js", "rules-view.mjs"]) assert.doesNotMatch(read(file), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, file);
   // The page never compares an expected answer with an actual one. The server decides each status.
@@ -1040,6 +1048,8 @@ test("a failed rule can be sent to an agent, and the board and the session say h
   assert.match(read("coding.html"), /<small id="fixCheck" class="cmeta" role="status" hidden><\/small>/);
   assert.match(read("coding.js"), /\$\("fixCheck"\)\.textContent = fix \? c\("fix\." \+ fix\.status, fix\)/);
   assert.doesNotMatch(read("coding.js") + read("rules-view.mjs") + read("rules.js"), /blasto-report|hidden_failed [><=]|_failed >/);
+  // Check again reads the fixes again too, so a task that ended shows its verdict without a reload.
+  assert.match(read("rules.js"), /\$\("pick"\)\.onsubmit = event => \{\s*event\.preventDefault\(\);\s*open\(\$\("repo"\)\.value\);[^}]*showFixes\(\);\s*\};/);
 });
 
 test("the image build can read every module and Idea Generator file that it needs", () => {

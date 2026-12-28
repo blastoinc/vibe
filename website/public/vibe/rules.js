@@ -7,6 +7,7 @@ const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const stored = () => { try { return localStorage.getItem("vibe.coding.project"); } catch { return null; } };
 const project = params.get("project") || stored() || "default";
+$("back").href += "?project=" + encodeURIComponent(project);
 
 function create(tag, text, className) {
   const item = document.createElement(tag);
@@ -26,16 +27,19 @@ async function read(path, body, query = {}) {
   return data;
 }
 
-let canWrite = false;
+// Only the answer for the latest choice is shown. An earlier one that arrives late is dropped.
+let canWrite = false, asked = 0;
 // A fix is a task in Coding. Its line here says how it did.
 async function showFixes() {
   const { fixes } = await read("fixes").catch(() => ({}));
   $("fixes").replaceChildren(...fixesView(fixes, copy, create, project));
 }
 async function open(repo, quiet) {
+  const turn = ++asked;
   if (!quiet) $("status").textContent = copy("rules.loading");
   try {
     const board = await read("rules", undefined, { repo });
+    if (turn !== asked) return;
     const view = boardView(board, copy, create, canWrite);
     $("status").textContent = view.status;
     $("advice").textContent = view.advice;
@@ -45,13 +49,15 @@ async function open(repo, quiet) {
     $("board").replaceChildren(...view.cards);
     $("notes").replaceChildren(...view.notes);
   } catch (error) {
-    $("status").textContent = error.message;
+    if (turn === asked) $("status").textContent = error.message;
   }
 }
 
 $("pick").onsubmit = event => {
   event.preventDefault();
   open($("repo").value);
+  // A task may have ended since the page opened, so its fix is read again too.
+  showFixes();
 };
 $("repo").onchange = () => open($("repo").value);
 
