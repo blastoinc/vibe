@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { promisify } from "node:util";
-import { ssoEnabled, ssoUser } from "./core-sso.mjs";
+import { confirmedAt, ssoEnabled, ssoUser } from "./core-sso.mjs";
 import { ask, catalog, holds } from "../blasto/facts.mjs";
 
 export const digest = value => createHash("sha256").update(value).digest("hex");
@@ -139,9 +139,9 @@ export async function sessionAccount(headers, database, env = process.env, send)
     const user = await ssoUser(store, { bearer, cookie }, env, send);
     if (!user) return;
     const session = store.lookup(store.state.sessions, bearer || cookie);
-    return { session, user };
+    return { session, user, confirmed_at: confirmedAt(store, bearer || cookie, env) };
   }
   const { state, lookup } = store;
   const session = lookup(state.sessions, bearer || cookie);
-  if (session) return { session, user: state.users.find(user => user.email === session.email) };
+  if (session) return { session, user: state.users.find(user => user.email === session.email), confirmed_at: store.now() };
 }

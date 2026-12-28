@@ -5,15 +5,15 @@ import test from "node:test";
 import { setImmediate as tick } from "node:timers/promises";
 import { accounts, digest } from "./accounts.mjs";
 import { createCoding } from "./coding.mjs";
+import { memoryCoding } from "./coding-rows.test-helper.mjs";
 
-const memory = text => ({ text, onRestore() {}, async ready() {}, async flush() {}, write(value) { this.text = value; } });
 const owner = "owner@example.org";
 const transitions = {
   pause: [["waiting", "running"], "paused"], resume: [["paused", "stopped"], "waiting"],
   stop: [["waiting", "running", "paused", "needs_human"], "stopped"],
 };
 
-function setup(documents = { document: memory(), details: memory() }, jobs) {
+function setup(documents = memoryCoding(), jobs) {
   const database = accounts(null, Date.now);
   for (const [email, role] of [[owner, "owner"], ["member@example.org", "member"], ["bot@example.org", "member"], ["new@example.org", "member"]]) {
     database.state.users.push({ email, role, verified: true });
@@ -90,13 +90,10 @@ const texts = rows => rows.map(row => row.text);
 const note = summary => ({ type: "message", summary });
 
 test("saved accounts drop chat_send_mode and a message without a mode queues", async () => {
-  const documents = {
-    document: memory(JSON.stringify({ version: 1, accounts: {
-      [owner]: { chat_send_mode: "steer", records: {} },
-      "member@example.org": { chat_send_mode: "queue", queue: {} },
-    } })),
-    details: memory(),
-  };
+  const documents = memoryCoding(JSON.stringify({ version: 1, accounts: {
+    [owner]: { chat_send_mode: "steer", records: { "projects/default": { id: "default" } } },
+    "member@example.org": { chat_send_mode: "queue", queue: { "default/a": [{ id: "m", text: "Hi" }] } },
+  } }));
   const { call, post, documents: saved } = setup(documents);
   const accounts = JSON.parse(saved.document.text).accounts;
   assert.equal(Object.hasOwn(accounts[owner], "chat_send_mode"), false);
@@ -114,17 +111,19 @@ test("saved accounts drop chat_send_mode and a message without a mode queues", a
 test("send-mode cleanup survives a failed flush and a later restore", async () => {
   let restore;
   let broken = false;
-  const document = {
-    text: JSON.stringify({ version: 1, accounts: { [owner]: { chat_send_mode: "steer", records: {} } } }),
+  const documents = memoryCoding(JSON.stringify({ version: 1, accounts: {
+    [owner]: { chat_send_mode: "steer", records: { "projects/default": { id: "default" } } } } }));
+  const { document } = documents, { write } = document;
+  Object.assign(document, {
     onRestore(callback) { restore = callback; },
     async ready() {
       if (!broken) return;
-      restore(this.text);
       broken = false;
+      restore();
     },
-    write(value) {
+    write(changes) {
       if (broken) throw Object.assign(new Error("unavailable"), { code: "DATABASE_UNAVAILABLE" });
-      this.text = value;
+      if (!this.fail) write(changes);
     },
     async flush() {
       if (this.fail) {
@@ -134,16 +133,18 @@ test("send-mode cleanup survives a failed flush and a later restore", async () =
       }
     },
     fail: true,
-  };
+  });
   const rejections = [];
   const onReject = error => rejections.push(error);
   process.on("unhandledRejection", onReject);
   try {
-    const { call, documents } = setup({ document, details: memory() });
+    const { call } = setup(documents);
     await tick();
     assert.equal(rejections.length, 0);
+    assert.equal(document.text, undefined);
     assert.equal((await call("status")).status, 200);
-    assert.equal(Object.hasOwn(JSON.parse(documents.document.text).accounts[owner], "chat_send_mode"), false);
+    assert.deepEqual(JSON.parse(document.text).accounts[owner].records, { "projects/default": { id: "default" } });
+    assert.equal(Object.hasOwn(JSON.parse(document.text).accounts[owner], "chat_send_mode"), false);
   } finally {
     process.off("unhandledRejection", onReject);
   }

@@ -1,7 +1,7 @@
 // Vibe owns projects and coding for users. Blasto Core runs the jobs, so this module forwards an
 // explicit list of Core routes and keeps Vibe's own copy of the records in a separate document.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { accounts, digest, sessionUser } from "./accounts.mjs";
+import { accounts, digest, sessionAccount, sessionUser } from "./accounts.mjs";
 import { codingContext, attachContext } from "./system-context.mjs";
 import { readOnly } from "./core-sso.mjs";
 import { denial, suspension } from "./check-in.mjs";
@@ -11,7 +11,8 @@ import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stampJobs } from "../blasto/coding-jobs.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
-import { openCopy } from "./coding-copy.mjs";
+import { accountRows, detailRows, openCopy } from "./coding-copy.mjs";
+import { readRows } from "./database.mjs";
 import { FileError } from "./attachment-content.mjs";
 import { changeTexts, createFiles, fileRoute, filesBase, moreRepos, withoutContents, words } from "./attachments.mjs";
 
@@ -44,11 +45,54 @@ export function fileDocument(file) {
   };
 }
 
+/** Rows in a local file. Each line is one save, so a crash leaves all of it or nothing. The last text of a row counts. */
+export function fileRows(file, earlierFile) {
+  const rows = new Map();
+  const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [""];
+  // Only a save that did not end leaves something after the last line break.
+  let unfinished = lines.pop() !== "", length = 0;
+  function apply(changes) {
+    for (const [id, text] of changes) {
+      if (text === undefined || text === null) rows.delete(id);
+      else rows.set(id, text);
+    }
+  }
+  for (const line of lines) {
+    apply(JSON.parse(line));
+    length += line.length;
+  }
+  return {
+    read() {
+      const text = existsSync(earlierFile) ? readFileSync(earlierFile, "utf8") : "";
+      return readRows(rows, text && digest(text), () => text);
+    },
+    onRestore() {}, async ready() {}, async flush() {},
+    write(changes) {
+      const used = rows.values().reduce((total, text) => total + text.length, 0);
+      // The file is written anew when most of it is out of date, and after a save that did not end.
+      if (unfinished || length > 1000000 + 2 * used) {
+        const next = new Map([...rows, ...changes]);
+        const line = JSON.stringify([...next].filter(([, text]) => text !== undefined)) + "\n";
+        writeFileSync(file + ".tmp", line, { mode: 0o600 });
+        renameSync(file + ".tmp", file);
+        length = line.length;
+      } else {
+        const line = JSON.stringify([...changes].map(([id, text]) => [id, text ?? null])) + "\n";
+        unfinished = true;
+        writeFileSync(file, line, { flag: "a", mode: 0o600 });
+        length += line.length;
+      }
+      unfinished = false;
+      apply(changes);
+    },
+  };
+}
+
 // Where a launcher keeps coding data: next to the workspace file, or in its database.
 const beside = (file, name) => file.replace(/(\.json)?$/, "-" + name);
 export const localCoding = file => ({
-  document: fileDocument(beside(file, "coding.json")),
-  details: fileDocument(beside(file, "coding-details.json")),
+  document: fileRows(beside(file, "coding-rows.jsonl"), beside(file, "coding.json")),
+  details: fileRows(beside(file, "coding-details-rows.jsonl"), beside(file, "coding-details.json")),
   files: {
     document: fileDocument(beside(file, "attachments.json")),
     blobs: {
@@ -61,8 +105,8 @@ export const localCoding = file => ({
   },
 });
 export const databaseCoding = async database => ({
-  document: await database.document("coding"),
-  details: await database.document("coding-details"),
+  document: await database.rows("coding"),
+  details: await database.rows("coding-details"),
   files: { document: await database.document("attachments"), blobs: database.blobs },
 });
 
@@ -74,7 +118,8 @@ const canonical = value => JSON.stringify(value, (key, item) => key === "lease_e
 const changedFields = (before, after) => [...new Set([...Object.keys(before), ...Object.keys(after)])]
   .filter(name => canonical(before[name]) !== canonical(after[name]));
 
-function split({ events, patch, report, tasks, ...summary }) {
+// Text that is still being written is only passed on. Nothing stores it.
+function split({ events, patch, report, tasks, partial, ...summary }) {
   return { summary, detail: { events, patch, report, tasks } };
 }
 // What people read of a job. The lines that name its files and its other repositories stay in Vibe.
@@ -83,6 +128,8 @@ const shown = job => {
   return { ...changeTexts(job, words), ...(more.length && { repos: [job.repo, ...more] }) };
 };
 const settled = job => !open.includes(job.status);
+// What a stream compares. Each heartbeat renews the lease, which nobody sees.
+const visible = job => JSON.stringify(job, (key, item) => key === "lease_expires_at" ? undefined : item);
 const pause = delay => new Promise(resolve => setTimeout(resolve, delay));
 
 const paths = {
@@ -97,24 +144,6 @@ const listings = {
   schedules: data => ({ prefix: "schedules/", items: data.schedules.map(row => [row.id, row]) }),
 };
 
-function dropSendMode(parsed) {
-  let changed = false;
-  const accounts = {};
-  for (const [email, row] of Object.entries(parsed.accounts ?? {})) {
-    if (row && typeof row === "object" && !Array.isArray(row) && Object.hasOwn(row, "chat_send_mode")) {
-      const next = { ...row };
-      delete next.chat_send_mode;
-      accounts[email] = next;
-      changed = true;
-    } else accounts[email] = row;
-  }
-  return { state: changed ? { ...parsed, accounts } : parsed, changed };
-}
-
-function loadCoding(text) {
-  return dropSendMode({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) });
-}
-
 // Core reads a JSON spec as a list of tasks, so a note after it would break it.
 function jsonTasks(spec) {
   try { return object(JSON.parse(spec)) || Array.isArray(JSON.parse(spec)); } catch { return false; }
@@ -123,24 +152,11 @@ function jsonTasks(spec) {
 export function createCoding({ env = process.env, database, send = fetch, now = Date.now, wait = pause, passes, waitUntil,
   coding: { document, details, files: stored } }) {
   const report = error => console.error("Blasto Vibe coding copy:", error.message);
-  let dropPending = false;
-  const main = openCopy({ document, later, hold: waitUntil, report, load(text) {
-    const { state, changed } = loadCoding(text);
-    dropPending = changed;
-    return state;
-  } });
-  const saved = openCopy({ document: details, later, hold: waitUntil, report,
-    load: text => ({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) }) });
-  async function persistDrop() {
-    await main.ready();
-    if (!dropPending) return;
-    await main.save(main.value);
-    dropPending = false;
-  }
-  if (dropPending) main.save(main.value).then(() => { dropPending = false; }, report);
+  const main = openCopy({ store: document, rows: accountRows, later, hold: waitUntil, report });
+  const saved = openCopy({ store: details, rows: detailRows, later, hold: waitUntil, report });
 
   const account = email => {
-    const previous = main.value.accounts[email] ?? {};
+    const previous = main.accounts[email] ?? {};
     return { records: {}, ledger: {}, runs: [], ...previous, archived: { ...previous.archived } };
   };
   const time = () => new Date(now()).toISOString();
@@ -155,9 +171,6 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     seen.set(name, order);
     return true;
   }
-
-  // Changes one account in the copy.
-  const withAccount = (copy, email, row) => ({ ...copy.value, accounts: { ...copy.value.accounts, [email]: row } });
 
   // Applies everything in one atomic save, which follows the answer of a read. Only a full copy, given as run, waits for it.
   // Records absent from Core are marked, never deleted.
@@ -210,15 +223,16 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       previous.runs = [...previous.runs, run].slice(-maxRuns);
       if (!run.errors.length) previous.migration = { version: migrationVersion, completed_at: run.finished_at };
     }
-    const next = () => withAccount(main, email, { ...previous, records, ledger });
-    if (run) await main.save(next());
-    else if (changed) main.saveLater(next());
+    const next = { ...previous, records, ledger };
+    if (run) await main.save(email, next);
+    else if (changed) main.saveLater(email, next);
   }
 
   async function saveAccount(email, patch) {
     await main.ready();
     const previous = account(email);
-    await main.save(withAccount(main, email, { ...previous, ...patch(previous) }));
+    await main.save(email, { ...previous, ...patch(previous) });
+    wake(email);
   }
 
   // Core does not date its jobs. The ledger knows when Vibe first saw a job and when it last changed.
@@ -272,13 +286,15 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   // The change edits a copy of the account's rows in one step. Answering false saves nothing.
   async function saveDetails(email, change) {
     await saved.ready();
-    const rows = { ...saved.value.accounts[email] };
-    if (change(rows) !== false) await saved.save(withAccount(saved, email, rows));
+    const rows = { ...saved.accounts[email] };
+    if (change(rows) === false) return;
+    await saved.save(email, rows);
+    wake(email);
   }
 
   async function storeDetails(email, entries, save = saved.saveLater) {
     await saved.ready();
-    const rows = { ...saved.value.accounts[email] };
+    const rows = { ...saved.accounts[email] };
     let added = 0;
     for (const [key, version, data] of entries) {
       const length = JSON.stringify(data).length;
@@ -288,7 +304,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (fits) added += length;
       rows[key] = fits ? { version, data } : { version, omitted: true };
     }
-    await save(withAccount(saved, email, rows), added);
+    await save(email, rows, added);
   }
 
   function credentials(user) {
@@ -304,7 +320,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return { token, bot };
   }
 
-  async function call(token, path, { method = "GET", body, surface, timeout } = {}) {
+  // held is one read of a job that Core may hold for some seconds until its revision changes. It gets the new revision.
+  async function call(token, path, { method = "GET", body, surface, held, timeout } = {}) {
+    if (held?.wait) {
+      path += "&" + new URLSearchParams({ after: held.revision, wait: held.wait });
+      timeout = held.wait * 1000 + 15000;
+    }
     const write = method !== "GET";
     const lost = () => new CodingError(write ? "unconfirmed" : "core_unavailable");
     const suspended = data => Object.assign(new CodingError("LICENSE_SUSPENDED"), { license: suspension(data) });
@@ -317,7 +338,11 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (data === null) throw lost();
       // The contents of files are only for the agent. Vibe keeps the files themselves.
       if (Array.isArray(data.jobs)) data.jobs = data.jobs.map(job => changeTexts(job, withoutContents));
-      return data.task_id ? changeTexts(data, withoutContents) : data;
+      if (!data.task_id) return data;
+      // The revision covers what Core knows about the job, not what Vibe adds. So clients of Vibe do not get it.
+      const { revision, ...job } = data;
+      if (held) held.revision = revision;
+      return changeTexts(job, withoutContents);
     }
     const code = ask("codingFailure", { status: String(response.status), write });
     if (code !== "core_token_rejected" && data?.api_version === "v1" && data.ok === false && data.code) {
@@ -376,7 +401,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   const copied = (row, version) => row?.version === version && !!(row.data || row.omitted);
   function pendingDetails(email) {
     const { records, ledger } = account(email);
-    const rows = saved.value.accounts[email] ?? {};
+    const rows = saved.accounts[email] ?? {};
     return Object.keys(ledger).filter(key => key.startsWith("jobs/") && !ledger[key].missing_since &&
       settled(records[key]) && !copied(rows[key], ledger[key].source_version));
   }
@@ -442,7 +467,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       const key = "jobs/" + scope + "/" + data.task_id;
       await store(user.email, [{ prefix: "jobs/" + scope + "/", items: [[data.task_id, summary]], order, partial: true }]);
       const version = account(user.email).ledger[key]?.source_version;
-      if (settled(data) && !copied(saved.value.accounts[user.email]?.[key], version)) {
+      if (settled(data) && !copied(saved.accounts[user.email]?.[key], version)) {
         await storeDetails(user.email, [[key, version, detail]]);
       }
     }
@@ -478,7 +503,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
     const key = "jobs/" + scope + "/" + name;
     if (!visible || !Object.hasOwn(records, key) || ledger[key].missing_since) throw new CodingError("not_found");
-    const detail = saved.value.accounts[user.email]?.[key];
+    const detail = saved.accounts[user.email]?.[key];
     const job = { ...records[key], ...detail?.data, archived_at: archivedAt(user.email, scope, name) };
     return { ...result, job: { ...shown(job), ...chat.view(user.email, scope, job) },
       detail_saved: !!detail?.data };
@@ -635,7 +660,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   const chat = createChat({ files, account, saveAccount, saveDetails, archived: archivedAt, call, time, report,
-    details: email => saved.value.accounts[email] ?? {},
+    details: email => saved.accounts[email] ?? {},
     fits: data => {
       const { length } = JSON.stringify(data);
       return length <= maxDetail && saved.size + length <= maxDetails;
@@ -646,10 +671,10 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     fail: code => new CodingError(code),
   });
 
-  const queued = () => Object.keys(main.value.accounts).some(email => chat.pending(email).length);
+  const queued = () => Object.keys(main.accounts).some(email => chat.pending(email).length);
   /** Sends queued messages while nobody has the page open. Answers whether some still wait. */
   async function sendQueued(allowed = () => true) {
-    await persistDrop();
+    await main.ready();
     if (!queued()) return false;
     if (!await allowed()) return true;
     for (const user of await users()) {
@@ -671,7 +696,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     viewer: !!user && readOnly(user, env), method });
 
   async function dispatch(request) {
-    await persistDrop();
+    await main.ready();
     const user = await sessionUser(request.headers, database, env, send, passes);
     const refusal = refusalFor(user, request.method);
     if (refusal) throw new CodingError(refusal);
@@ -682,10 +707,10 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const scope = url.searchParams.get("project") ?? "default";
     if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: page.query, scope })) throw new CodingError("invalid_request");
     // Every part goes through the same rules as its own request.
-    const read = (path, query) => serve(user, new Request(new URL(base + path + (query ? "?" + new URLSearchParams(query) : ""), url),
-      { headers: request.headers }));
+    const read = (path, query, held) => serve(user, new Request(new URL(base + path + (query ? "?" + new URLSearchParams(query) : ""), url),
+      { headers: request.headers }), held);
     if (page.action === "bootstrap") return bootstrap(read, scope, url.searchParams);
-    return streamJob(user, request.headers, () => read("jobs/" + page.id, { project: scope }));
+    return streamJob(user, request.headers, held => read("jobs/" + page.id, { project: scope }, held));
   }
 
   // What the coding page needs to start, in one answer. Without the projects there is no page, so only that failure counts.
@@ -706,32 +731,59 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return ok({ project: scope, projects, state, job });
   }
 
-  // One open job as server-sent events. Core has no push, so one reader here replaces the polls of the browser.
-  // It sends the job when it changes, a comment while nothing does, and the reason when the page should stop following.
+  // One open job as server-sent events. One reader here replaces the polls of the browser. Core holds each read until
+  // the job changes. An older Core cannot, and a full one does not, so that one is read once a second.
+  // The stream sends the job when it changes, a comment while nothing does, and the reason when the page should stop following.
   const watchers = new Map();
+  // Core does not know about a change in Vibe, such as a queued message, so that change ends the wait here.
+  const wake = email => watchers.get(email)?.forEach(changed => changed());
   async function streamJob(user, headers, read) {
-    const count = (watchers.get(user.email) ?? 0) + 1;
-    if (count > live.each) throw new CodingError("rate_limited");
-    watchers.set(user.email, count);
-    let open = true;
+    const streams = watchers.get(user.email) ?? new Set();
+    if (streams.size >= live.each) throw new CodingError("rate_limited");
+    let open = true, stale = false, tell;
+    const changed = () => { stale = true; tell?.(); };
+    watchers.set(user.email, streams.add(changed));
     function leave() {
       if (!open) return;
       open = false;
-      const left = watchers.get(user.email) - 1;
-      if (left) watchers.set(user.email, left);
-      else watchers.delete(user.email);
+      streams.delete(changed);
+      if (!streams.size) watchers.delete(user.email);
+      tell?.();
     }
     // The first read decides whether there is a stream at all, so a refusal keeps its usual status and message.
-    let job;
-    try { job = await read(); } catch (error) { leave(); throw error; }
+    let job, held = {};
+    try { job = await read(held); } catch (error) { leave(); throw error; }
+    // The pause after an answer. Core gets a second when it answered at once without a change. That is each time for an
+    // older Core, and also for one without room for another wait.
+    let rest = held.revision ? live.gap : live.every;
     const encoder = new TextEncoder();
     async function follow(put) {
       const event = (name, data) => put("event: " + name + "\ndata: " + JSON.stringify(data) + "\n\n");
       const started = now();
-      let shown, spoken = started, confirmed = started;
+      let shown, spoken = started, confirmed;
+      const refused = async () => {
+        const found = await sessionAccount(headers, database, env, send);
+        confirmed = found?.confirmed_at;
+        return refusalFor(found?.user, "GET");
+      };
+      // Reads the job again. Core holds the read, unless something is due or already changed.
+      async function next() {
+        const before = held.revision, asked = now();
+        held = { revision: before, wait: stale ? 0 : Number(ask("streamHold", { revision: before,
+          quiet: now() - spoken, confirmed: now() - confirmed, open: now() - started })) };
+        stale = false;
+        const reading = read(held);
+        const found = held.wait ? await Promise.race([reading, new Promise(resolve => { tell = resolve; })]) : await reading;
+        tell = undefined;
+        rest = !found || held.revision !== before ? live.gap : held.wait && now() - asked >= held.wait * 1000 ? 0 : live.every;
+        if (found || !open) return found ?? job;
+        reading.catch(() => {});
+        stale = false;
+        return read(held = {});
+      }
       put("retry: " + live.retry + "\n\n");
       while (open) {
-        const text = JSON.stringify(job);
+        const text = visible(job);
         if (text !== shown) {
           event("job", job);
           shown = text;
@@ -743,14 +795,14 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         if (settled(job)) return event("end", { reason: "settled" });
         // The browser connects again on its own, which repeats the license and session checks.
         if (now() - started >= live.life) return;
-        await wait(live.every);
+        if (rest) await wait(rest);
         if (!open) return;
         try {
-          if (now() - confirmed >= live.session) {
-            if (refusalFor(await sessionUser(headers, database, env, send), "GET")) return event("end", { reason: "session" });
-            confirmed = now();
-          }
-          job = await read();
+          // A check that is still new tells how long Core may hold the read.
+          if (!(now() - confirmed < live.heartbeat) && await refused()) return event("end", { reason: "session" });
+          job = await next();
+          // Nothing leaves on a check that became too old while Core answered.
+          if (!(now() - confirmed < live.session) && await refused()) return event("end", { reason: "session" });
         } catch (error) { return event("end", { reason: "error", code: error.code ?? "unavailable" }); }
       }
     }
@@ -768,7 +820,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       "X-Accel-Buffering": "no" } });
   }
 
-  async function serve(user, request) {
+  async function serve(user, request, held) {
     const url = new URL(request.url);
     const path = url.pathname.slice(base.length);
     const { method, headers } = request;
@@ -877,7 +929,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
     if (now() >= nextRun) migrate().catch(report);
     const order = ++clock;
-    const forward = () => call(token, path + url.search, { method, body, surface: requestSurface(headers, body) });
+    const forward = () => call(token, path + url.search, { method, body, held, surface: requestSurface(headers, body) });
     const data = await (attached.length && job.found
       ? files.deliver(attached, scope + "/" + job.id, forward, () => call(token, "jobs/" + job.id + "?project=" + encodeURIComponent(scope))) : forward())
       .finally(() => { if (holds("forgetsScans", { method, path })) forgetScans(user.email); });

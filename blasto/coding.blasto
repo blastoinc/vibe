@@ -1,5 +1,5 @@
 // Coding rules: which Core routes Vibe forwards, what a caller may send and which jobs belong to Coding.
-import { parsed, given, yes, text, units, is, isFlag, isList, isNull, isRecord, isText, filled, listHas, choice, item, part, partCount, plainId, quoted, wordsJson, madeOf, alnum } from "./facts.blasto";
+import { parsed, given, yes, text, units, is, isFlag, isList, isNull, isRecord, isText, filled, listHas, choice, item, part, partCount, plainId, quoted, wordsJson, madeOf, alnum, amount } from "./facts.blasto";
 import { isRepository } from "./schedules.blasto";
 
 // Compact job facts from the runtime bridge. Classification stays in Blasto.
@@ -341,10 +341,33 @@ export function jobPick(input: string): string {
     return `{"ok":true,"provider":${quoted(provider)},"model":${quoted(model)}}`;
 }
 
-/// A live job stream reads Core every second while the job is open. It confirms the session as often as Core sign-in does
-/// and ends before a license approval is a minute old, so the browser connects again through every check.
+/// A live job stream follows the job while it is open. It sends a comment after a quiet time, confirms the session as
+/// often as Core sign-in does and ends before a license approval is a minute old, so the browser connects again through
+/// every check. An unchanged job is read at most once a second, and a changed one after a short gap.
+export function streamComment(): i64 { return 10000; }
+export function streamSession(): i64 { return 15000; }
+export function streamLife(): i64 { return 50000; }
 export function streamPolicy(): string {
-    return `{"every":1000,"heartbeat":10000,"session":15000,"life":50000,"retry":1000,"each":6}`;
+    return `{"every":1000,"gap":250,"heartbeat":${streamComment()},"session":${streamSession()},"life":${streamLife()},"retry":1000,"each":6}`;
+}
+
+/// Whole seconds that Core may hold the next read of a stream while the job stays the same: until the next comment, but
+/// never past the next check of the session or the end of the stream. A Core that gives no revision cannot wait.
+export function streamHold(input: string): i64 {
+    const m = parsed(input);
+    if (!filled(m, "/revision")) { return 0; }
+    // A comment may come a moment late. A check may not.
+    const comment = (streamComment() - streamAge(m, "/quiet", streamComment()) + 999) / 1000;
+    const check = (streamSession() - streamAge(m, "/confirmed", streamSession())) / 1000;
+    const end = (streamLife() - streamAge(m, "/open", streamLife())) / 1000;
+    const first = comment < check ? comment : check;
+    const left = end < first ? end : first;
+    return left < 0 ? 0 : left;
+}
+/// A time that already passed. An unknown or negative one counts as used up.
+export function streamAge(m: Map<string,string>, key: string, limit: i64): i64 {
+    const value = i64(amount(m, key, float(limit)));
+    return value < 0 ? limit : value;
 }
 
 /// Sizes in characters or bytes, times in milliseconds. Jobs with an open status still change.

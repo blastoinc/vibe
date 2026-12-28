@@ -12,6 +12,7 @@ import { inspectAttachment } from "./attachment-content.mjs";
 import { databaseCoding, localCoding } from "./coding.mjs";
 import { openDatabase } from "./database.mjs";
 import { createVibeServer } from "./vibe-server.mjs";
+import { memoryCoding } from "./coding-rows.test-helper.mjs";
 
 const policy = catalog("attachmentPolicy");
 const MB = 1024 * 1024;
@@ -477,8 +478,7 @@ test("the agent gets a bounded part of long files and hears what is missing", as
 });
 
 test("a server without file storage says so", async t => {
-  const memory = () => ({ onRestore() {}, async ready() {}, async flush() {}, write() {} });
-  const { read, post, upload } = await setup(t, { coding: { document: memory(), details: memory() } });
+  const { read, post, upload } = await setup(t, { coding: memoryCoding() });
   assert.equal((await read("capabilities")).capabilities.attachments, undefined);
   assert.equal((await read("attachments/policy")).code, "not_found");
   assert.equal((await upload("a.txt", "a")).code, "not_found");
