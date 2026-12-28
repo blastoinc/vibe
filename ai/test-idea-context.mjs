@@ -343,6 +343,34 @@ test("worksheets recommend Blasto for new rule-driven work and the guardrail els
   assert.equal(mobile.language_advice.reason, "native_screens");
 });
 
+test("worksheet examples export as decision files and open questions", async () => {
+  const call = api();
+  const { worksheet } = await call("POST", "/api/worksheets", { topic: "Garden Club" });
+  assert.equal(worksheet.answers.examples.value, "");
+  const path = "/api/worksheets/" + worksheet.id;
+  const examples = ["seats: guests=3 guides=1 -> 4 # Everyone who rides needs a seat", "seats: guests=0 guides=1 -> 1",
+    "seats: guests=12 guides=2 -> ? # Does a full bus need a second guide seat?", "refund: days three -> 100"].join("\n");
+  // An unsaved preview and the saved worksheet give the same files.
+  const preview = await call("POST", path + "/export", { answers: { examples } });
+  await call("PATCH", path, { answers: { examples, purpose: "Book tours" } });
+  const saved = await call("GET", path + "?format=blastospec");
+  assert.equal(saved.blastospec.version, 5);
+  assert.deepEqual(saved.decisions.map(row => [row.file, row.examples]), [["spec/seats.blastospec", 2]]);
+  assert.deepEqual(preview.decisions[0].spec.examples, saved.decisions[0].spec.examples);
+  const { spec } = saved.decisions[0];
+  assert.equal(spec.operation, "garden-club.seats.v1");
+  assert.deepEqual(spec.inputs, { guests: { min: 0, max: 12 }, guides: { min: 0, max: 2 } });
+  assert.deepEqual(spec.output, { min: 0, max: 4 });
+  assert.deepEqual(spec.examples[0], { id: "case-1", rule: "Everyone who rides needs a seat", inputs: { guests: 3, guides: 1 }, expected: 4 });
+  // The undecided line stays a question. It never becomes an example with a guessed answer.
+  assert.deepEqual(saved.questions, [{ file: "spec/seats-open-1.json", proposal: { version: 1, operation: "garden-club.seats.v1",
+    revision: 1, scenario: "open-1", inputs: { guests: 12, guides: 2 }, question: "Does a full bus need a second guide seat?" } }]);
+  assert.equal(JSON.stringify(spec).includes("12,\"guides\":2},\"expected\""), false);
+  assert.deepEqual(saved.problems, [{ line: 4, code: "syntax" }]);
+  const empty = await call("POST", path + "/export", { answers: { examples: "" } });
+  assert.deepEqual([empty.decisions, empty.questions, empty.problems], [[], [], []]);
+});
+
 test("worksheet export follows the project stack and preserves rules and routes", async () => {
   const call = api();
   for (const existing_repo of [true, false]) {

@@ -80,7 +80,9 @@ export function handleWorksheets(records, generator, store, method, url, body, l
   check(record, "Worksheet not found.", 404, "not_found");
   if (kind === "export" || kind === "preview") {
     const { title, summary, answers } = kind === "preview" ? update(record.worksheet, body.answers, false) : record.worksheet;
-    return { blastospec: verdict("worksheetSpec", { title, summary, answers }) };
+    // The examples become decision files and open questions next to the service spec.
+    return { blastospec: verdict("worksheetSpec", { title, summary, answers }),
+      ...verdict("worksheetDecisions", { title, answers }) };
   }
   if (kind === "read") {
     const { worksheet } = record;
