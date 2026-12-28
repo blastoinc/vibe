@@ -30,7 +30,7 @@ const selectRows = "SELECT id, data FROM vibe_document_rows WHERE name = ? ORDER
 const requireVersion = "INSERT INTO vibe_documents (name, version) SELECT name, version FROM vibe_documents WHERE name = ? AND version <> ?";
 const deleteRowParts = "DELETE FROM vibe_document_rows WHERE name = ? AND id = ? AND part >= ?";
 const replaceRows = "REPLACE INTO vibe_document_rows (name, id, part, data) VALUES ";
-// D1 takes 100 values in a statement.
+// D1 takes 100 values in a statement. Together they are no longer than one part, far below the packet size of MySQL.
 const rowsAtOnce = 25;
 
 const insertFilePart = "INSERT INTO vibe_document_parts (name, version, part, data) VALUES (?, ?, ?, ?)";
@@ -235,8 +235,10 @@ async function openRows(driver, name) {
       if (part < (counts.get(id) ?? 0)) statements.push([deleteRowParts, name, id, part]);
       used.set(id, part);
     }
-    for (let at = 0; at < values.length; at += rowsAtOnce) {
-      const some = values.slice(at, at + rowsAtOnce);
+    while (values.length) {
+      let length = 0;
+      const next = values.slice(0, rowsAtOnce).findIndex(([, , , data]) => (length += data.length) > partSize);
+      const some = values.splice(0, next < 0 ? rowsAtOnce : next);
       statements.push([replaceRows + some.map(() => "(?, ?, ?, ?)").join(", "), ...some.flat()]);
     }
     await driver.run(statements).catch(error => {

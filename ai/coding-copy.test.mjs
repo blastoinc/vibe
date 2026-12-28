@@ -170,6 +170,18 @@ test("a save writes only the sessions that changed", async t => {
   assert.equal(storage.saves.length, 1, "nothing changed");
 });
 
+test("no statement is longer than one part, however large the sessions are", async t => {
+  const storage = storages.database(t);
+  const { main } = await start(storage);
+  storage.saves.length = 0;
+  const records = Object.fromEntries(Array.from({ length: 60 }, (_, index) => ["jobs/default/" + index, { id: "" + index, prompt: "x".repeat(index < 4 ? 1200000 : 900) }]));
+  await main.save(owner, { ...main.accounts[owner], records });
+  const lengths = storage.saves.flat().filter(({ sql }) => sql.startsWith("REPLACE"))
+    .map(({ params }) => params.reduce((total, value) => total + String(value).length, 0));
+  assert.ok(lengths.length > 9 && lengths.every(length => length < 505000), lengths.join(" "));
+  assert.deepEqual((await start(storage)).main.accounts[owner].records, records);
+});
+
 test("an import that broke off is done again, database", async t => {
   const storage = storages.database(t);
   await withEarlier(storage);
