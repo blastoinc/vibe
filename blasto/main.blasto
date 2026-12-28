@@ -2,7 +2,7 @@
 // blasto/facts.mjs and blasto/policy.mjs call it from Node and both Cloudflare Workers.
 // The rules live in the modules below. Add an operation here only together with its bridge call and tests.
 import {
-    parsed, text, units, amount, truthy, trimmed, filled, plainId, hasControl, byteText, partCount, sample,
+    parsed, text, units, amount, truthy, trimmed, filled, plainId, hasControl, byteText, partCount, sample, quoted,
 } from "./facts.blasto";
 import {
     gate, account, publicBase, route, accountOrigin, session, workspace, csp, locale, denial, legacyOwner, gateOp,
@@ -69,6 +69,7 @@ import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseC
 import { modelPick, reviewTopics } from "./models.blasto";
 
 import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer } from "./adoption.blasto";
+import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf } from "./rules.blasto";
 
 function main(op: string, input: string): void {
     if (op === "starterBriefs") console.log(starterBriefs());
@@ -78,6 +79,12 @@ function main(op: string, input: string): void {
     if (op === "languageAdvice") console.log(languageAdvice(input));
     if (op === "worksheetSpec") console.log(worksheetSpec(input));
     if (op === "worksheetDecisions") console.log(worksheetDecisions(input));
+    if (op === "ruleFiles") console.log(ruleFiles(input));
+    if (op === "ruleFile") console.log(ruleFile(input));
+    if (op === "ruleBoard") console.log(ruleBoard(input));
+    if (op === "ruleGrades") console.log(ruleGrades(input));
+    if (op === "ruleInvariants") console.log(ruleInvariants(input));
+    if (op === "boardStatus") console.log(boardStatus(input));
     if (op === "ruleExample") console.log(ruleExample());
     if (op === "repoStatus") console.log(repoStatus(input));
     if (op === "scanRepo") console.log(scanRepo(input));
@@ -1238,3 +1245,57 @@ test(attachmentDisposition(sample("inline=true|content_type=text/plain")) === "a
 test(codingStatus("attachment_blocked") === 400);
 test(codingStatus("attachment_total") === 413);
 test(codingFailure(`{"/status":"s3:413","/write":"t"}`) === "too_large");
+
+// The rules board: which files are read, what each one is and how every example did.
+test(codingRoute(sample("method=GET|path=rules")) === `{"found":true,"query":["project","repo"],"fields":[],"sync":""}`);
+test(rulePath("spec/room.blastospec") === true);
+test(rulePath("app/rules.blastospec") === true);
+test(rulePath("spec/room-results.json") === true);
+test(rulePath("docs/room.json") === false);
+test(rulePath("web/node_modules/pkg/spec/a.json") === false);
+test(rulePath(".github/spec/a.json") === false);
+test(rulePath("spec/room.py") === false);
+test(operationName("room.seats.v1") === true);
+test(operationName("") === false);
+test(operationName("Room.seats") === false);
+test(operationName(".seats") === false);
+test(ruleFiles(sample("taken=0|files=[3]|files/0=spec/room.blastospec|files/1=app.py|files/2=spec/big.blastospec|sizes=[3]|sizes/0=900|sizes/1=10|sizes/2=70000")) === `{"read":[${quoted("spec/room.blastospec")}],"skipped":1}`);
+// A file without a known size is left out, and so is every file after the limit.
+test(ruleFiles(sample("files=[1]|files/0=spec/room.blastospec")) === `{"read":[],"skipped":1}`);
+test(ruleFiles(sample("taken=40|files=[1]|files/0=spec/room.blastospec|sizes=[1]|sizes/0=900")) === `{"read":[],"skipped":1}`);
+test(ruleFiles("{}") === `{"read":[],"skipped":0}`);
+test(ruleFile(sample("version=1|operation=room.seats.v1|revision=1|examples=2")) === `{"kind":"decision","operation":"room.seats.v1","revision":1,"target":""}`);
+test(ruleFile(sample("version=2|operation=room.seats.v1|revision=1|target=python|results=2")) === `{"kind":"report","operation":"room.seats.v1","revision":1,"target":"python"}`);
+test(ruleFile(sample("version=1|operation=room.seats.v1|revision=1|scenario=full|question=What should the app show?")) === `{"kind":"proposal","operation":"room.seats.v1","revision":1,"target":""}`);
+// A proposal never carries an answer.
+test(ruleFile(sample("version=1|operation=room.seats.v1|revision=1|scenario=full|question=What?|expected=0")).includes(`"kind":"other"`) === true);
+test(ruleFile(sample("version=5|kind=service|service=class-api")) === `{"kind":"service","operation":"","revision":0,"target":""}`);
+test(ruleFile("{}") === `{"kind":"other","operation":"","revision":0,"target":""}`);
+test(ruleFile(sample("version=1|operation=Room|revision=1|examples=2")).includes(`"kind":"other"`) === true);
+test(ruleFile(sample("version=1|operation=room.seats.v1|revision=0|examples=2")).includes(`"kind":"other"`) === true);
+test(ruleFile(sample("version=1|operation=room.seats.v1|revision=1|examples=0")).includes(`"kind":"other"`) === true);
+test(ruleBoard("{}") === `{"operations":[],"services":[],"examples":200,"batch":25}`);
+// The released spec stays the spec when a candidate for the next revision sits next to it.
+test(ruleBoard(sample("files=[5]|files/0/path=spec/room-candidate.json|files/0/kind=decision|files/0/operation=room.seats.v1|files/0/revision=2|files/1/path=spec/room-full.json|files/1/kind=proposal|files/1/operation=room.seats.v1|files/1/revision=1|files/2/path=spec/room-results.json|files/2/kind=report|files/2/operation=room.seats.v1|files/2/revision=1|files/2/target=python|files/3/path=spec/room.blastospec|files/3/kind=decision|files/3/operation=room.seats.v1|files/3/revision=1|files/4/path=spec/service.blastospec|files/4/kind=service")) === `{"operations":[{"operation":"room.seats.v1","spec":${quoted("spec/room.blastospec")},"revision":1,"reports":[{"path":${quoted("spec/room-results.json")},"target":"python","current":true}],"questions":[{"path":${quoted("spec/room-full.json")},"current":true}]}],"services":[${quoted("spec/service.blastospec")}],"examples":200,"batch":25}`);
+test(ruleBoard(sample("files=[2]|files/0/path=spec/old.json|files/0/kind=report|files/0/operation=room.seats.v1|files/0/revision=1|files/0/target=python|files/1/path=spec/room.blastospec|files/1/kind=decision|files/1/operation=room.seats.v1|files/1/revision=2")).includes(`"target":"python","current":false`) === true);
+test(gradeOf("passed failed stale") === "failed");
+test(gradeOf("stale passed unchecked") === "passed");
+test(gradeOf("unchecked stale") === "stale");
+test(gradeOf("") === "unchecked");
+test(ruleGrades(sample("revision=1|examples=[3]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/1/id=two|examples/1/inputs=g:2|examples/1/expected=3.0|examples/2/id=full|examples/2/inputs=g:5|examples/2/expected=0.0|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[2]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=5.0|reports/0/results/1/id=two|reports/0/results/1/inputs=g:2|reports/0/results/1/actual=4.0")) === `{"rows":[{"id":"start","status":"passed","targets":[{"target":"python","status":"passed"}]},{"id":"two","status":"failed","targets":[{"target":"python","status":"failed"}]},{"id":"full","status":"unchecked","targets":[{"target":"python","status":"unchecked"}]}],"counts":{"passed":1,"failed":1,"stale":0,"unchecked":1}}`);
+// A report for an older revision or for other inputs proves nothing about the spec as it is now.
+test(ruleGrades(sample("revision=2|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=5.0")).includes(`"counts":{"passed":0,"failed":0,"stale":1,"unchecked":0}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:1|reports/0/results/0/actual=5.0")).includes(`"status":"stale"`) === true);
+// A result without an answer fails. An example without an expected answer is never passed.
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0")).includes(`"status":"failed"`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0")).includes(`"counts":{"passed":0,"failed":0,"stale":0,"unchecked":1}`) === true);
+// One target failing counts before another passing.
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|reports=[2]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=5.0|reports/1/target=swift|reports/1/revision=1|reports/1/results=[1]|reports/1/results/0/id=start|reports/1/results/0/inputs=g:0|reports/1/results/0/actual=4.0")).includes(`{"id":"start","status":"failed","targets":[{"target":"python","status":"passed"},{"target":"swift","status":"failed"}]}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/inputs=g:0|examples/0/expected=5.0")) === `{"rows":[],"counts":{"passed":0,"failed":0,"stale":0,"unchecked":0}}`);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0")) === `{"rows":[{"id":"start","status":"unchecked","targets":[]}],"counts":{"passed":0,"failed":0,"stale":0,"unchecked":1}}`);
+test(ruleInvariants(sample("invariants=[3]|invariants/0/id=private|invariants/0/severity=should|invariants/0/rule=Keep orders private.|invariants/1/id=empty|invariants/2/id=members|invariants/2/severity=urgent|invariants/2/rule=Require a member.")) === `{"rows":[{"id":"private","severity":"should","rule":"Keep orders private."},{"id":"members","severity":"must","rule":"Require a member."}],"left_out":0}`);
+test(ruleInvariants(sample("taken=120|invariants=[1]|invariants/0/id=private|invariants/0/rule=Keep orders private.")) === `{"rows":[],"left_out":1}`);
+test(ruleInvariants(sample("invariants=[1]|invariants/0/id=long|invariants/0/rule=" + "Keep. ".repeat(100))).chars() === 470);
+test(boardStatus("{}") === "unknown");
+test(boardStatus(sample("files=[0]")) === "empty");
+test(boardStatus(sample("files=[1]|files/0=spec/room.blastospec")) === "ready");
