@@ -21,6 +21,8 @@ const params = new URLSearchParams(location.search);
 const stored = key => { try { return localStorage.getItem("vibe.coding." + key); } catch { return null; } };
 const remember = (key, value) => { try { localStorage.setItem("vibe.coding." + key, value); } catch { /* Storage disabled */ } };
 const project = params.get("project") || stored("project") || "default";
+// The rules board opens for this project, which may differ from the one last stored.
+$("rules").href += "?project=" + encodeURIComponent(project);
 // A workspace project whose plan still needs a repository, such as an import from Blasto Pulse.
 const handoff = params.get("handoff");
 

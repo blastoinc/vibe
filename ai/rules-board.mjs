@@ -1,6 +1,6 @@
 // The rules board of one repository. blasto/rules.blasto decides which files are read, what each
 // one is, how they belong together and how every example did. This file only fetches and assembles.
-import { ask, verdict } from "../blasto/facts.mjs";
+import { ask, fitting, verdict } from "../blasto/facts.mjs";
 
 const record = value => !!value && typeof value === "object" && !Array.isArray(value);
 const list = value => Array.isArray(value) ? value : [];
@@ -12,6 +12,34 @@ const outline = doc => Object.fromEntries(Object.entries(doc).map(([key, item]) 
   [key, Array.isArray(item) ? item.length : record(item) ? {} : item]));
 
 export const unknownBoard = repo => ({ status: ask("boardStatus", {}), repo });
+
+// The grades of some examples of one spec against its reports. A question that is too large for a
+// rule to read whole is split: first into fewer examples, then into one report at a time, with the
+// statuses found so far sent along. No report is ever left out of a question unseen.
+function grades(revision, examples, reports, seen) {
+  const ids = new Set(examples.map(example => example.id));
+  const question = { revision,
+    examples: examples.map(example => ({ id: example.id, inputs: canon(example.inputs), expected: canon(example.expected), seen })),
+    reports: reports.map(report => ({ target: report.target, revision: report.doc.revision,
+      results: list(report.doc.results).filter(result => record(result) && ids.has(result.id))
+        .map(result => ({ id: result.id, inputs: canon(result.inputs), actual: canon(result.actual) })) })) };
+  const whole = fitting("ruleGrades", question);
+  if (whole) return whole;
+  if (examples.length > 1) {
+    const half = Math.ceil(examples.length / 2), first = grades(revision, examples.slice(0, half), reports);
+    const rest = grades(revision, examples.slice(half), reports);
+    for (const name of Object.keys(rest.counts)) rest.counts[name] += first.counts[name];
+    return { rows: [...first.rows, ...rest.rows], counts: rest.counts };
+  }
+  // One example against one report that still does not fit is answered as it is: the rule calls what it cannot read unchecked.
+  if (reports.length < 2) return verdict("ruleGrades", question);
+  let last, targets = [];
+  for (const report of reports) {
+    last = grades(revision, examples, [report], targets.map(target => target.status).join(" ") || undefined);
+    targets.push(...last.rows.flatMap(row => row.targets));
+  }
+  return { rows: last.rows.map(row => ({ ...row, targets })), counts: last.counts };
+}
 
 /** Reads the spec files among blobs, the file listing of repo, with anonymous requests through send. */
 export async function readBoard(send, repo, blobs, truncated) {
@@ -26,18 +54,26 @@ export async function readBoard(send, repo, blobs, truncated) {
     skipped += picked.skipped;
   }
   const docs = new Map(), unreadable = [];
-  await Promise.all(paths.map(async path => {
+  const answers = await Promise.all(paths.map(async path => {
     try {
       // File contents do not count against GitHub's small hourly limit for anonymous API requests.
       const response = await send(new URL("https://raw.githubusercontent.com/" + repo + "/HEAD/" + path.split("/").map(encodeURIComponent).join("/")),
         { signal, redirect: "error", headers: { "User-Agent": "Blasto-Vibe" } });
-      const doc = response.ok ? JSON.parse(await response.text()) : undefined;
-      if (!record(doc)) throw Error("Not a spec file");
-      docs.set(path, doc);
+      return { status: response.status, text: await response.text() };
     } catch {
-      unreadable.push(path);
+      return { status: 0 };
     }
   }));
+  // A file that is not there or is no spec is listed as unreadable. A request that failed says nothing
+  // about its file, so the board fails as a whole and is read again next time.
+  const said = verdict("fileAnswers", { statuses: answers.map(answer => answer.status) });
+  if (said.includes("retry")) throw Error("A spec file could not be requested");
+  paths.forEach((path, at) => {
+    let doc;
+    try { if (said[at] === "read") doc = JSON.parse(answers[at].text); } catch {}
+    if (record(doc)) docs.set(path, doc);
+    else unreadable.push(path);
+  });
   const files = paths.filter(path => docs.has(path)).map(path => ({ path, ...verdict("ruleFile", outline(docs.get(path))) }));
   const plan = verdict("ruleBoard", { files });
   const summary = { passed: 0, failed: 0, stale: 0, unchecked: 0, questions: 0, rules: 0 };
@@ -47,17 +83,14 @@ export async function readBoard(send, repo, blobs, truncated) {
     const reports = row.reports.map(report => ({ ...report, doc: docs.get(report.path) }));
     const all = list(spec.examples).filter(record), read = all.slice(0, plan.examples), examples = [];
     for (let index = 0; index < read.length; index += plan.batch) {
-      const part = read.slice(index, index + plan.batch), ids = new Set(part.map(example => example.id));
-      const results = report => list(report.doc.results).filter(result => record(result) && ids.has(result.id));
-      const graded = verdict("ruleGrades", { revision: row.revision,
-        examples: part.map(example => ({ id: example.id, inputs: canon(example.inputs), expected: canon(example.expected) })),
-        reports: reports.map(report => ({ target: report.target, revision: report.doc.revision,
-          results: results(report).map(result => ({ id: result.id, inputs: canon(result.inputs), actual: canon(result.actual) })) })) });
+      const part = read.slice(index, index + plan.batch);
+      const graded = grades(row.revision, part, reports);
       for (const name of Object.keys(graded.counts)) summary[name] += graded.counts[name];
       for (const grade of graded.rows) {
         const example = part.find(item => item.id === grade.id);
         examples.push({ id: grade.id, rule: String(example.rule ?? ""), inputs: example.inputs, expected: example.expected, status: grade.status,
-          targets: grade.targets.map((target, at) => ({ ...target, actual: results(reports[at]).find(result => result.id === grade.id)?.actual })) });
+          targets: grade.targets.map((target, at) => ({ ...target,
+            actual: list(reports[at].doc.results).find(result => record(result) && result.id === grade.id)?.actual })) });
       }
     }
     const questions = row.questions.map(question => {

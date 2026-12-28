@@ -68,7 +68,7 @@ import {
 import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseChoice, databaseProblem } from "./storage.blasto";
 import { modelPick, reviewTopics } from "./models.blasto";
 
-import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf } from "./rules.blasto";
+import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, fileAnswers } from "./rules.blasto";
 import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer, inOrder } from "./adoption.blasto";
 
 function main(op: string, input: string): void {
@@ -83,6 +83,7 @@ function main(op: string, input: string): void {
     if (op === "ruleFile") console.log(ruleFile(input));
     if (op === "ruleBoard") console.log(ruleBoard(input));
     if (op === "ruleGrades") console.log(ruleGrades(input));
+    if (op === "fileAnswers") console.log(fileAnswers(input));
     if (op === "ruleInvariants") console.log(ruleInvariants(input));
     if (op === "boardStatus") console.log(boardStatus(input));
     if (op === "ruleExample") console.log(ruleExample());
@@ -1319,3 +1320,19 @@ test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: 
 test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7961) + "\na: x=2 -> 12345")).endsWith(`"questions":[],"problems":[]}`) === true);
 test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7961) + "\na: x=2 -> 12345\nb: y=1 -> 7")).endsWith(`"problems":[{"line":3,"code":"too_long"}]}`) === true);
 test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> " + "9".repeat(8100))).endsWith(`{"decisions":[],"questions":[],"problems":[{"line":1,"code":"too_long"}]}`) === true);
+
+// Evidence that was too long to send is never a pass, and never a failure either.
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=(long)|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=(long)")).includes(`"counts":{"passed":0,"failed":0,"stale":0,"unchecked":1}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=(long)")).includes(`"counts":{"passed":0,"failed":0,"stale":0,"unchecked":1}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=(long)|examples/0/expected=5.0|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=(long)|reports/0/results/0/actual=5.0")).includes(`"counts":{"passed":0,"failed":0,"stale":0,"unchecked":1}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=(long)|reports/0/results/0/actual=5.0")).includes(`"counts":{"passed":0,"failed":0,"stale":0,"unchecked":1}`) === true);
+// Statuses found in earlier questions count toward the status of the example.
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/0/seen=failed passed|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=5.0")) === `{"rows":[{"id":"start","status":"failed","targets":[{"target":"python","status":"passed"}]}],"counts":{"passed":0,"failed":1,"stale":0,"unchecked":0}}`);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/0/seen=passed|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=4.0")).includes(`"counts":{"passed":0,"failed":1,"stale":0,"unchecked":0}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/0/seen=unchecked stale|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=5.0")).includes(`"counts":{"passed":1,"failed":0,"stale":0,"unchecked":0}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/0/seen=failed|reports=[0]")).includes(`"rows":[{"id":"start","status":"failed","targets":[]}]`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/0/seen=FAILED broken failedx|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=5.0")).includes(`"counts":{"passed":1,"failed":0,"stale":0,"unchecked":0}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/0/seen=7|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=5.0")).includes(`"counts":{"passed":1,"failed":0,"stale":0,"unchecked":0}`) === true);
+test(fileAnswers(sample("statuses=[9]|statuses/0=200|statuses/1=404|statuses/2=0|statuses/3=503|statuses/4=429|statuses/5=408|statuses/6=403|statuses/7=204|statuses/8=301")) === `["read","gone","retry","retry","retry","retry","gone","read","gone"]`);
+test(fileAnswers(sample("statuses=[2]|statuses/0=none|statuses/1=-1")) === `["retry","retry"]`);
+test(fileAnswers("{}") === `[]`);
