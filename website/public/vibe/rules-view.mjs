@@ -77,7 +77,8 @@ export function boardView(board, copy, create, canWrite = false) {
 
   const ready = board.status === "ready";
   return {
-    status: ready ? "" : c(board.status === "empty" ? "empty" : board.repo ? "unknown" : "no_repo"),
+    // An empty board of a repository that could not be listed whole does not mean that it has no spec.
+    status: ready ? "" : c(board.status === "empty" ? (board.partial ? "partial" : "empty") : board.repo ? "unknown" : "no_repo"),
     advice: board.language_advice ? copy("idea.advice." + board.language_advice.reason) : "",
     summary: (ready ? ["passed", "failed", "stale", "unchecked", "questions", "rules", ...(board.vault ? ["hidden"] : [])] : []).map(name => {
       const item = create("li");
@@ -85,7 +86,7 @@ export function boardView(board, copy, create, canWrite = false) {
       return item;
     }),
     cards: [...(board.operations ?? []).map(operationCard), ...(board.services ?? []).map(serviceCard)],
-    notes: [board.skipped > 0 && c("skipped", { count: board.skipped }),
+    notes: [ready && board.partial && !(board.skipped > 0) && c("partial"), board.skipped > 0 && c("skipped", { count: board.skipped }),
       board.unreadable?.length && c("unreadable", { files: board.unreadable.join(", ") })].filter(Boolean).map(text => create("li", text)),
   };
 }

@@ -68,7 +68,7 @@ import {
 import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseChoice, databaseProblem } from "./storage.blasto";
 import { modelPick, reviewTopics } from "./models.blasto";
 
-import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer, inOrder } from "./adoption.blasto";
+import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer, inOrder, stackSource } from "./adoption.blasto";
 import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under, fileAnswers, vaultRemoval } from "./rules.blasto";
 
 function main(op: string, input: string): void {
@@ -77,6 +77,7 @@ function main(op: string, input: string): void {
     if (op === "starter") console.log(starter(input));
     if (op === "worksheetOptions") console.log(worksheetOptions(input));
     if (op === "languageAdvice") console.log(languageAdvice(input));
+    if (op === "stackSource") console.log(stackSource(input));
     if (op === "worksheetSpec") console.log(worksheetSpec(input));
     if (op === "worksheetDecisions") console.log(worksheetDecisions(input));
     if (op === "ruleFiles") console.log(ruleFiles(input));
@@ -1402,3 +1403,13 @@ test(vaultRemoval(sample("bot=false|project=true|found=false")) === `{"ok":false
 test(vaultRemoval(sample("bot=false|project=false|found=true")) === `{"ok":false,"code":"not_found"}`);
 test(vaultRemoval(sample("bot=true|project=true|found=true")) === `{"ok":false,"code":"bot_account"}`);
 test(vaultRemoval("{}") === `{"ok":false,"code":"not_found"}`);
+test(stackSource(sample("text=Web only")) === "default");
+test(stackSource(sample("text=Offline first")) === "default");
+test(stackSource(sample("text=Mobile first, iOS and Android")) === "default");
+test(stackSource(sample("text=Two weekends")) === "default");
+test(stackSource(sample("text=Web only, in Vue")) === "stated");
+test(stackSource(sample("text=PYTHON and Django")) === "stated");
+test(stackSource(sample("text=Use Flutter and add watering reminders")) === "stated");
+test(stackSource(sample("text=React Native")) === "stated");
+test(stackSource(sample("text=(long)")) === "default");
+test(stackSource("{}") === "default");
