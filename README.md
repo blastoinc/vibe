@@ -430,10 +430,15 @@ their answer first and the copy is saved right after it. The owner can copy
 again with **Copy from Blasto Core now** or `POST /api/coding/migrate`. Repeated
 runs are safe. Vibe marks records that Core no longer lists and never deletes them.
 
-The copy lives in the documents `coding` and `coding-details` of the selected
-database. With local files on a server they are `vibe-state-coding.json` and
-`vibe-state-coding-details.json`, next to `VIBE_STATE`. Include both in backups,
-together with the [uploaded files](#files).
+The copy lives in the selected database, with one row per account and session, so
+a change saves only that session. The rows are in the table `vibe_document_rows`
+under the names `coding` and `coding-details`. With local files on a server they
+are `vibe-state-coding-rows.jsonl` and `vibe-state-coding-details-rows.jsonl`,
+next to `VIBE_STATE`. Include both in backups, together with the
+[uploaded files](#files). Earlier releases kept the copy in
+`vibe-state-coding.json` and `vibe-state-coding-details.json`, or in the documents
+`coding` and `coding-details`. Vibe [reads them once and leaves them as they
+are](docs/data-migrations.md#one-row-per-session-in-the-coding-copy).
 Activity, patches and reports of finished jobs are saved up to 1 MB per job and
 8 MB in total. Larger ones stay in Core only.
 
@@ -491,7 +496,7 @@ messages show above the composer in order. Remove one, or steer with it.
 - If Blasto Core does not confirm a steering message for a reply that ended, the
   message stays in the queue. Sending it again does not start a second job.
 
-The queue is in the `coding` document and the earlier turns in
+The queue is in the `coding` rows and the earlier turns in
 `coding-details`.
 
 ## Trust & Guardrails

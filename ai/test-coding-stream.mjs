@@ -13,10 +13,10 @@ import { fileURLToPath } from "node:url";
 import { catalog } from "../blasto/facts.mjs";
 import { accounts, digest, sessionUser } from "./accounts.mjs";
 import { createCoding, serveCoding } from "./coding.mjs";
+import { memoryCoding } from "./coding-rows.test-helper.mjs";
 import { passHeader, sessionPasses } from "./session-pass.mjs";
 
 const { stream: live, scan: scanLife } = catalog("codingPolicy");
-const memory = () => ({ text: "", onRestore() {}, async ready() {}, async flush() {}, write(value) { this.text = value; } });
 const owner = "owner@example.org";
 
 // A clock that only the test moves. Each wait of the stream ends when the test allows it.
@@ -65,7 +65,7 @@ async function setup({ passes } = {}) {
     if (init.method !== "GET") return Response.json({ ok: true, task_ids: ["new"] });
     return Response.json({ error: "missing" }, { status: 404 });
   }
-  const { handle } = createCoding({ env, database, send, now: () => time.now, wait: time.wait, passes, coding: { document: memory(), details: memory() } });
+  const { handle } = createCoding({ env, database, send, now: () => time.now, wait: time.wait, passes, coding: memoryCoding() });
   const api = (path, { method = "GET", body, as = owner, headers, signal } = {}) => handle(new Request("https://vibe.example.org/api/coding/" + path,
     { method, signal, body: body && JSON.stringify(body), headers: { host: "vibe.example.org", "content-type": "application/json",
       ...(as && { authorization: "Bearer " + as }), ...headers } }));

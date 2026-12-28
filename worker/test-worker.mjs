@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { accountRows, detailRows } from "../ai/coding-copy.mjs";
 import { zip } from "../ai/zip-fixture.test-helper.mjs";
 
 const provider = process.argv[2];
@@ -103,29 +104,53 @@ async function stop() {
     }
   } catch (error) { if (error.code !== "ESRCH") throw error; }
 }
-// Saves every project under the legacy name again, the way earlier builds did.
-async function restoreLegacyOwner(email) {
-  const change = column => `REPLACE(${column}, '"owner_user_id":"${email}"', '"owner_user_id":"chris"')`;
-  const parts = `UPDATE vibe_document_parts SET data = ${change("data")} WHERE name = 'workspace'`;
+// Reads and changes the database of the stopped Worker that has this table.
+async function withTable(table, work) {
   if (provider === "hyperdrive") {
     const { createConnection } = await import("mysql2/promise");
     const connection = await createConnection({ uri: env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE });
-    const [{ affectedRows }] = await connection.query(parts);
-    await connection.end();
-    return assert.equal(affectedRows, 1);
+    try { return await work(async (sql, ...params) => (await connection.query(sql, params))[0]); } finally { await connection.end(); }
   }
   const { DatabaseSync } = await import("node:sqlite");
-  const [folder, table, sql] = provider === "d1" ? ["d1", "vibe_document_parts", parts] : ["do", "vibe_files",
-    `UPDATE vibe_files SET data = CAST(${change("CAST(data AS TEXT)")} AS BLOB) WHERE path = '/data/vibe-state.json'`];
-  let changes = 0;
-  const base = join(dir, "state", "v3", folder);
+  const base = join(dir, "state", "v3", provider === "d1" ? "d1" : "do");
   for (const name of readdirSync(base, { recursive: true }).filter(name => name.endsWith(".sqlite"))) {
     const file = new DatabaseSync(join(base, name));
-    file.exec("PRAGMA busy_timeout = 10000");
-    if (file.prepare("SELECT name FROM sqlite_master WHERE name = ?").get(table)) changes += Number(file.prepare(sql).run().changes);
-    file.close();
+    try {
+      file.exec("PRAGMA busy_timeout = 10000");
+      if (!file.prepare("SELECT name FROM sqlite_master WHERE name = ?").get(table)) continue;
+      return await work(async (sql, ...params) => {
+        const statement = file.prepare(sql);
+        return sql.startsWith("SELECT") ? statement.all(...params) : { affectedRows: Number(statement.run(...params).changes) };
+      });
+    } finally { file.close(); }
   }
-  assert.equal(changes, 1);
+  throw new Error("No table " + table);
+}
+// Saves every project under the legacy name again, the way earlier builds did.
+async function restoreLegacyOwner(email) {
+  const change = column => `REPLACE(${column}, '"owner_user_id":"${email}"', '"owner_user_id":"chris"')`;
+  const [table, sql] = provider === "local"
+    ? ["vibe_files", `UPDATE vibe_files SET data = CAST(${change("CAST(data AS TEXT)")} AS BLOB) WHERE path = '/data/vibe-state.json'`]
+    : ["vibe_document_parts", `UPDATE vibe_document_parts SET data = ${change("data")} WHERE name = 'workspace'`];
+  assert.equal((await withTable(table, run => run(sql))).affectedRows, 1);
+}
+// Puts the rows of the coding copy back into one document for all accounts, the way earlier releases kept it.
+async function restoreEarlierCoding() {
+  const table = provider === "local" ? "vibe_coding_rows" : "vibe_document_rows";
+  await withTable(table, async run => {
+    for (const [name, { unpack }] of [["coding", accountRows], ["coding-details", detailRows]]) {
+      const rows = await run(`SELECT data FROM ${table} WHERE name = ? AND id <> 'imported' ORDER BY id, part`, name), accounts = {};
+      for (const { account, key, value } of rows.map(row => JSON.parse(row.data))) (accounts[account] ??= {})[key] = value;
+      assert.ok(rows.length);
+      const text = JSON.stringify({ version: 1, accounts: Object.fromEntries(Object.entries(accounts).map(([email, entry]) => [email, unpack(entry)])) });
+      if (provider === "local") await run("INSERT INTO vibe_coding_parts (name, part, data) VALUES (?, 0, ?)", name, text);
+      else {
+        await run("INSERT INTO vibe_documents (name, version) VALUES (?, 'earlier')", name);
+        await run("INSERT INTO vibe_document_parts (name, version, part, data) VALUES (?, 'earlier', 0, ?)", name, text);
+      }
+      await run(`DELETE FROM ${table} WHERE name = ?`, name);
+    }
+  });
 }
 // Without email settings the Worker prints each message, so the links can be read from its output.
 async function mailLink(path, token, origin, type, body = {}) {
@@ -377,7 +402,11 @@ try {
   const [song, note] = [await attach("song.mp3", sound), await attach("note.txt", "The door code is blue")];
   assert.equal((await call("capabilities?view=workspace", { token: login.token })).capabilities.attachments, true);
   await stop();
+  await restoreEarlierCoding();
   await start();
+  // The sessions of the earlier copy are still there, with the turns that only Vibe has.
+  const kept = await call("coding/jobs/" + jobs[1].id + "?project=default", { token: login.token });
+  assert.deepEqual([kept.chat_history, kept.chat_messages], [next.chat_history, next.chat_messages]);
   const get = (id, auth) => fetch(base + "/api/attachments/" + id, { headers: { Authorization: "Bearer " + auth } });
   assert.ok(Buffer.from(await (await get(song.id, login.token)).arrayBuffer()).equals(sound));
   assert.equal((await get(song.id, member.token)).status, 404);

@@ -3,13 +3,13 @@ import test from "node:test";
 import { setImmediate as tick, setTimeout as sleep } from "node:timers/promises";
 import { accounts, digest } from "./accounts.mjs";
 import { createCoding } from "./coding.mjs";
+import { memoryCoding } from "./coding-rows.test-helper.mjs";
 import { catalog } from "../blasto/facts.mjs";
 import { botsChatJob, codingJobs, codingView, jobCounts, stampJobs } from "../blasto/coding-jobs.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { notConnected } from "../website/public/vibe/repo-picker.mjs";
 import { readFileSync } from "node:fs";
 
-const memory = text => ({ text, onRestore() {}, async ready() {}, async flush() {}, write(value) { this.text = value; } });
 
 function setup(texts = {}, options) {
   const database = accounts(null, Date.now);
@@ -65,7 +65,7 @@ function setup(texts = {}, options) {
     if (init.method === "POST" || init.method === "DELETE") return Response.json({ ok: true });
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
-  const documents = { document: memory(texts.document), details: memory(texts.details) };
+  const documents = memoryCoding(texts.document, texts.details);
   const clock = {};
   const { handle } = createCoding({ env, database, send, now: () => clock.now ?? Date.now(), coding: documents, ...options });
   const api = (path, { method = "GET", body, as = "owner@example.org", headers } = {}) => handle(
@@ -584,7 +584,7 @@ test("the detail copy tries again after a transient error", async () => {
 function slow(document) {
   const saves = { texts: [], held: [], end: () => saves.held.splice(0).forEach(resolve => resolve()) };
   const { write } = document;
-  document.write = function (text) { saves.texts.push(JSON.parse(text)); write.call(this, text); };
+  document.write = function (changes) { write.call(this, changes); saves.texts.push(JSON.parse(this.text)); };
   document.flush = () => saves.texts.length ? new Promise(resolve => saves.held.push(resolve)) : Promise.resolve();
   return saves;
 }
