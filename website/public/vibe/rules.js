@@ -71,18 +71,40 @@ $("pick").onsubmit = event => {
 };
 $("repo").onchange = () => open($("repo").value);
 
-// The hidden vault: add an example with the form of an operation, or remove one.
+// A form of an operation adds a hidden example. A form of a question answers it: kept hidden, or added to the spec by a task.
 $("board").addEventListener("submit", async event => {
-  const form = event.target.closest("form[data-operation]");
+  const form = event.target.closest("form[data-operation], form[data-answer]");
   if (!form) return;
   event.preventDefault();
-  const inputs = Object.fromEntries([...form.querySelectorAll("[data-input]")].map(field => [field.dataset.input, Number(field.value)]));
-  const note = form.elements.note.value.trim();
+  // One answer is sent once. While a request is under way the form takes no other.
+  if (form.dataset.busy) return;
+  form.dataset.busy = "1";
+  const said = form.querySelector("[role=status]"), expected = Number(form.elements.expected.value);
+  const buttons = [...form.querySelectorAll("button")], toSpec = event.submitter?.value === "spec";
+  for (const button of buttons) button.disabled = true;
+  let started = false;
   try {
-    await read("vault", { operation: form.dataset.operation, inputs, expected: Number(form.elements.expected.value), ...(note && { note }) });
+    if (form.dataset.answer) {
+      const answer = { operation: form.dataset.answer, inputs: JSON.parse(form.dataset.inputs), expected }, rule = form.elements.rule.value.trim();
+      if (toSpec) {
+        await read("examples", { repo: $("repo").value, ...answer, ...(rule && { rule }) });
+        said.textContent = copy("rules.answer.started");
+        started = true;
+        return;
+      }
+      await read("vault", { ...answer, ...(rule && { note: rule }) });
+    } else {
+      const inputs = Object.fromEntries([...form.querySelectorAll("[data-input]")].map(field => [field.dataset.input, Number(field.value)]));
+      const note = form.elements.note.value.trim();
+      await read("vault", { operation: form.dataset.operation, inputs, expected, ...(note && { note }) });
+    }
     await open($("repo").value, true);
   } catch (error) {
-    form.querySelector("[role=status]").textContent = error.message;
+    said.textContent = error.message;
+  } finally {
+    delete form.dataset.busy;
+    // After a task has started, the answer cannot be sent to the spec a second time.
+    for (const button of buttons) button.disabled = started && button.value === "spec";
   }
 });
 $("board").addEventListener("click", async event => {

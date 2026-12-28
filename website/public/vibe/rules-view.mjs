@@ -87,12 +87,28 @@ export function boardView(board, copy, create, canWrite = false) {
       Object.assign(create("button", c("vault.add"), "btn btn-secondary"), { type: "submit" }), Object.assign(create("p", "", "form-status"), { role: "status" }));
     return [...parts, form];
   }
+  // The owner's answer to a question: kept hidden, or added to the spec by a task.
+  function answerForm(operation, inputs) {
+    const form = create("form", undefined, "vault"), rule = create("label", c("answer.rule"));
+    Object.assign(form.dataset, { answer: operation.operation, inputs: JSON.stringify(inputs) });
+    rule.append(Object.assign(create("input"), { type: "text", name: "rule", maxLength: 200 }));
+    form.append(field(c("answer.expected"), "expected", operation.output), rule,
+      ...["hidden", "spec"].map(to => Object.assign(create("button", c("answer." + to), "btn btn-secondary"), { type: "submit", name: "to", value: to })),
+      Object.assign(create("p", "", "form-status"), { role: "status" }));
+    return form;
+  }
   function operationCard(operation) {
     const after = [];
     if (operation.more_examples > 0) after.push(create("p", c("more", { count: operation.more_examples }), "small"));
-    if (operation.questions.length) {
+    // Open questions of the repository, then boundary cases that nothing covers. Each can be answered here.
+    const asked = [...operation.questions.map(question => [questionRow(question), question.inputs]), ...(operation.missing ?? []).map(found =>
+      [row("question", c("status.question"), c("missing." + found.kind), c("for", { inputs: inputsText(found.inputs) })), found.inputs])];
+    if (asked.length) {
       const list = create("ul", undefined, "rows");
-      list.append(...operation.questions.map(questionRow));
+      list.append(...asked.map(([item, inputs]) => {
+        if (canWrite && board.vault && inputs && typeof inputs === "object") item.append(answerForm(operation, inputs));
+        return item;
+      }));
       after.push(create("h3", c("questions")), list);
     }
     if (board.vault) after.push(...hiddenSection(operation));

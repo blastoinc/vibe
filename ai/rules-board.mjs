@@ -131,7 +131,7 @@ export async function readBoard(send, repo, blobs, truncated) {
     summary.questions += questions.length;
     return { operation: row.operation, file: row.spec, revision: row.revision, purpose: String(spec.purpose ?? ""),
       inputs: record(spec.inputs) ? spec.inputs : {}, output: record(spec.output) ? spec.output : {},
-      examples, more_examples: all.length - read.length, questions,
+      examples, more_examples: all.length - read.length, questions, more_questions: row.more_questions,
       reports: reports.map(({ path, target, current }) => ({ file: path, target, current })) };
   });
 
@@ -152,6 +152,22 @@ export async function readBoard(send, repo, blobs, truncated) {
     skipped, unreadable: unreadable.sort(), partial: truncated !== false || skipped > 0 } };
 }
 
+// The input ranges of a spec, sorted by name as Blasto expects them.
+const rangesOf = operation => Object.keys(record(operation?.inputs) ? operation.inputs : {}).sort()
+  .map(name => ({ name, min: operation.inputs[name]?.min, max: operation.inputs[name]?.max }));
+
+/** The task that adds the owner's answer to a spec of the board as an example, or the code of a refusal. */
+export function exampleTask(bot, body, { board }) {
+  const operation = list(board.operations).find(row => row.operation === body.operation);
+  const given = record(body.inputs) ? canon(body.inputs) : undefined;
+  const answer = verdict("exampleRequest", { bot: !!bot, found: !!operation, file: operation?.file, operation: operation?.operation,
+    revision: operation?.revision, case: given, ranges: rangesOf(operation), inputs: body.inputs, expected: body.expected, rule: body.rule,
+    output: record(operation?.output) ? operation.output : undefined, exists: list(operation?.examples).some(row => canon(row.inputs) === given),
+    more_examples: operation?.more_examples });
+  return answer.code ? { code: answer.code }
+    : { task: { prompt: answer.prompt, repo: board.repo, title: answer.title } };
+}
+
 /**
  * The hidden vault of each account: private examples for a project. Their expected answers stay in
  * Vibe's own records. blasto/rules.blasto decides what may be stored and how each example did.
@@ -161,19 +177,28 @@ export function createVault({ account, saveAccount, time }) {
   const same = (entry, operation, inputs) => entry.operation === operation && canon(entry.inputs) === canon(inputs);
   return {
     entries,
-    /** The board with the account's hidden examples under each operation. A bot gets the board alone. */
+    /**
+     * The board with the account's hidden examples under each operation, and the boundary cases that neither the
+     * spec, the vault nor an open question covers. A bot gets the board alone.
+     */
     shown(email, scope, bot, { board, answers }) {
       if (!holds("vaultOpen", { bot: !!bot }) || !board.operations) return board;
       const mine = entries(email, scope);
-      let hidden = 0;
+      let hidden = 0, asked = 0;
       const operations = board.operations.map(operation => {
         const rows = mine.filter(entry => entry.operation === operation.operation), given = answers.get(operation.operation);
         const graded = hiddenRows(rows.map(entry =>
           ({ id: entry.id, expected: canon(entry.expected), answers: given?.get(canon(entry.inputs)) ?? [] })));
         hidden += rows.length;
-        return { ...operation, hidden: rows.map(entry => ({ ...entry, status: graded.find(row => row.id === entry.id)?.status })) };
+        // The rule asks nothing when the board left examples or open questions of the operation out, or
+        // could not read every spec file. The same holds when the known cases are too many to read whole.
+        const missing = fitting("missingCases", { ranges: rangesOf(operation), more_examples: operation.more_examples,
+          more_questions: operation.more_questions, partial: !!board.partial,
+          known: [...operation.examples, ...rows, ...operation.questions].map(row => canon(row.inputs)) })?.cases ?? [];
+        asked += missing.length;
+        return { ...operation, hidden: rows.map(entry => ({ ...entry, status: graded.find(row => row.id === entry.id)?.status })), missing };
       });
-      return { ...board, operations, summary: { ...board.summary, hidden }, vault: true };
+      return { ...board, operations, summary: { ...board.summary, questions: board.summary.questions + asked, hidden }, vault: true };
     },
     /** Adds or removes one hidden example. Answers a refusal as { code }. */
     async change(email, scope, bot, path, body, project) {
