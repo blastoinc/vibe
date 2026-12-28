@@ -425,7 +425,8 @@ verified account. `CORE_API_TOKEN` cannot open Coding.
 
 The first coding request after a start copies each account's projects, jobs,
 review records, schedules and shares from Core. Loading the screens keeps the
-copy fresh, and it stays readable while Core is unreachable. The owner can copy
+copy fresh, and it stays readable while Core is unreachable. The screens get
+their answer first and the copy is saved right after it. The owner can copy
 again with **Copy from Blasto Core now** or `POST /api/coding/migrate`. Repeated
 runs are safe. Vibe marks records that Core no longer lists and never deletes them.
 

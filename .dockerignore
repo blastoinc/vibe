@@ -54,6 +54,7 @@
 !website/public/vibe/trust.css
 !ai/database.mjs
 !ai/coding.mjs
+!ai/coding-copy.mjs
 !ai/chat.mjs
 !ai/attachments.mjs
 !ai/attachment-content.mjs

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { setImmediate as tick } from "node:timers/promises";
+import { setImmediate as tick, setTimeout as sleep } from "node:timers/promises";
 import { accounts, digest } from "./accounts.mjs";
 import { createCoding } from "./coding.mjs";
+import { catalog } from "../blasto/facts.mjs";
 import { botsChatJob, codingJobs, codingView, jobCounts, stampJobs } from "../blasto/coding-jobs.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { notConnected } from "../website/public/vibe/repo-picker.mjs";
@@ -10,7 +11,7 @@ import { readFileSync } from "node:fs";
 
 const memory = text => ({ text, onRestore() {}, async ready() {}, async flush() {}, write(value) { this.text = value; } });
 
-function setup(texts = {}) {
+function setup(texts = {}, options) {
   const database = accounts(null, Date.now);
   for (const [email, role] of [["owner@example.org", "owner"], ["member@example.org", "member"], ["bot@example.org", "member"]]) {
     database.state.users.push({ email, role, verified: true });
@@ -54,7 +55,7 @@ function setup(texts = {}) {
     if (path.startsWith("jobs/") && init.method === "GET") {
       const id = path.slice(5).split("?")[0];
       const job = core.jobs.find(row => row.task_id === id || row.id === id);
-      return job ? Response.json({ ...job, patch: "+line" }) : Response.json({ error: "missing" }, { status: 404 });
+      return job ? Response.json({ patch: "+line", ...job }) : Response.json({ error: "missing" }, { status: 404 });
     }
     if (path.startsWith("jobs/") && path.endsWith("/delete") && init.method === "POST") {
       const id = path.slice(5, -7).split("?")[0];
@@ -66,7 +67,7 @@ function setup(texts = {}) {
   }
   const documents = { document: memory(texts.document), details: memory(texts.details) };
   const clock = {};
-  const { handle } = createCoding({ env, database, send, now: () => clock.now ?? Date.now(), coding: documents });
+  const { handle } = createCoding({ env, database, send, now: () => clock.now ?? Date.now(), coding: documents, ...options });
   const api = (path, { method = "GET", body, as = "owner@example.org", headers } = {}) => handle(
     new Request("https://vibe.example.org/api/coding/" + path, { method, body: body && JSON.stringify(body),
       headers: { host: "vibe.example.org", "content-type": "application/json", ...(as && { authorization: "Bearer " + as }), ...headers } }));
@@ -577,4 +578,137 @@ test("the detail copy tries again after a transient error", async () => {
   core.failing.clear();
   await poll();
   assert.match(documents.details.text, /\+line/);
+});
+
+// Counts what is written to a document and holds each save until the test lets it end.
+function slow(document) {
+  const saves = { texts: [], held: [], end: () => saves.held.splice(0).forEach(resolve => resolve()) };
+  const { write } = document;
+  document.write = function (text) { saves.texts.push(JSON.parse(text)); write.call(this, text); };
+  document.flush = () => saves.texts.length ? new Promise(resolve => saves.held.push(resolve)) : Promise.resolve();
+  return saves;
+}
+const { save: later } = catalog("codingPolicy");
+const saved = saves => saves.texts.at(-1).accounts["owner@example.org"];
+
+test("a read answers before its copy is saved, and one save holds every change", async () => {
+  const held = [], { api, core, documents } = setup({}, { waitUntil: promise => held.push(promise) });
+  core.jobs[0].status = "running";
+  await migrate(api);
+  const saves = slow(documents.document), details = slow(documents.details);
+  core.jobs.push({ id: "b", task_id: "b", status: "running", prompt: "B" });
+  const jobs = await (await api("state")).json();
+  assert.deepEqual(jobs.jobs.map(job => job.created_at !== null), [true, true], "the answer already knows the new session");
+  core.jobs[0] = { ...core.jobs[0], status: "review" };
+  assert.equal((await (await api("jobs/a")).json()).patch, "+line");
+  assert.deepEqual([saves.texts.length, details.texts.length], [0, 0], "no answer waited for a save");
+  assert.equal(held.length, 2, "a Worker stays until the saves have ended");
+  await sleep(later + 100);
+  assert.deepEqual([saves.texts.length, details.texts.length], [1, 1]);
+  assert.equal(saved(details)["jobs/default/a"].data.patch, "+line");
+  assert.deepEqual(Object.keys(saved(saves).records).filter(key => key.startsWith("jobs/")), ["jobs/default/a", "jobs/default/b"]);
+  // A change during a save follows it. Without a change nothing is saved.
+  core.jobs[1] = { ...core.jobs[1], status: "review" };
+  assert.equal((await api("state")).status, 200);
+  await sleep(later + 100);
+  assert.equal(saves.texts.length, 1, "one save at a time");
+  saves.end();
+  await sleep(later + 100);
+  assert.deepEqual([saves.texts.length, saved(saves).records["jobs/default/b"].status], [2, "review"]);
+  saves.end();
+  assert.equal((await api("state")).status, 200);
+  await sleep(later + 100);
+  assert.equal(saves.texts.length, 2);
+});
+
+test("opening a session with files is no change of its record", async () => {
+  const { api, core, documents } = setup();
+  core.jobs[0].attachments = [{ name: "plan.png" }];
+  await migrate(api);
+  // Core lists sessions without their files.
+  const { attachments, ...listed } = core.jobs[0];
+  const open = () => { core.jobs = [{ ...listed, attachments }]; return api("jobs/a"); };
+  const list = () => { core.jobs = [listed]; return api("state"); };
+  await list();
+  assert.deepEqual((await (await open()).json()).attachments, attachments);
+  await sleep(later + 100);
+  const saves = slow(documents.document);
+  for (const read of [list, open, list, open]) assert.equal((await read()).status, 200);
+  await sleep(later + 100);
+  assert.equal(saves.texts.length, 0);
+  core.down = true;
+  assert.deepEqual((await (await api("copy?job=a")).json()).job.attachments, attachments);
+});
+
+test("the copy keeps the files of a session that is not finished", async () => {
+  const { api, core } = setup();
+  await migrate(api);
+  const attachments = [{ name: "plan.png" }], [job] = core.jobs;
+  for (const status of ["waiting", "running", "needs_human"]) {
+    core.jobs = [{ ...job, status, attachments }];
+    assert.equal((await api("jobs/a")).status, 200);
+    core.jobs = [{ ...job, status }];
+    assert.equal((await api("state")).status, 200);
+    core.down = true;
+    assert.deepEqual((await (await api("copy?job=a")).json()).job.attachments, attachments, status);
+    core.down = false;
+  }
+  // The answer for one job is complete, so without files it has none.
+  assert.equal((await api("jobs/a")).status, 200);
+  core.down = true;
+  assert.equal((await (await api("copy?job=a")).json()).job.attachments, undefined);
+});
+
+test("a result that changes before its save counts once towards the limit", async () => {
+  const { api, core, documents } = setup();
+  await migrate(api);
+  const { detail, details } = catalog("codingPolicy"), saves = slow(documents.details);
+  const patch = "x".repeat(detail - 1000);
+  for (let version = 2; version < 4 + details / detail; version++) {
+    core.jobs[0] = { ...core.jobs[0], review: { version }, patch };
+    assert.equal((await api("jobs/a")).status, 200);
+  }
+  assert.equal(saves.texts.length, 0, "all of it is still unsaved");
+  await sleep(later + 100);
+  assert.equal(saved(saves)["jobs/default/a"].data?.patch.length, patch.length);
+  saves.end();
+});
+
+test("a write is confirmed only after its save, which holds the earlier reads", async () => {
+  const { api, core, documents } = setup();
+  await migrate(api);
+  const saves = slow(documents.document);
+  core.jobs.push({ id: "b", task_id: "b", status: "running", prompt: "B" });
+  await api("state");
+  let confirmed = false;
+  const archiving = api("jobs/a/archive", { method: "POST", body: {} }).then(response => { confirmed = true; return response.status; });
+  while (!saves.held.length) await tick();
+  for (let turn = 0; turn < 20; turn++) await tick();
+  assert.deepEqual([confirmed, saves.texts.length], [false, 1]);
+  assert.ok(saved(saves).archived["default/a"] && saved(saves).records["jobs/default/b"]);
+  saves.end();
+  assert.equal(await archiving, 200);
+  await sleep(later + 100);
+  assert.equal(saves.texts.length, 1, "nothing is left to save");
+});
+
+test("a failed save of a read is reported once and the next change is saved again", async () => {
+  const { api, core, documents } = setup();
+  await migrate(api);
+  const { write } = documents.document, errors = [], { error } = console;
+  console.error = (...args) => errors.push(args.join(" "));
+  try {
+    documents.document.write = () => { throw new Error("disk full"); };
+    core.jobs[0] = { ...core.jobs[0], status: "running" };
+    assert.equal((await api("state")).status, 200);
+    await sleep(2 * later + 100);
+    assert.deepEqual(errors, ["Blasto Vibe coding copy: disk full"]);
+    assert.equal((await api("jobs/a/archive", { method: "POST", body: {} })).status, 500, "a write says that it failed");
+    assert.equal((await (await api("state")).json()).jobs.length, 1, "and changes nothing");
+  } finally { console.error = error; }
+  documents.document.write = write;
+  core.jobs[0] = { ...core.jobs[0], status: "review" };
+  await api("state");
+  await sleep(later + 100);
+  assert.equal(JSON.parse(documents.document.text).accounts["owner@example.org"].records["jobs/default/a"].status, "review");
 });

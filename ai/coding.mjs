@@ -11,6 +11,7 @@ import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stampJobs } from "../blasto/coding-jobs.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
+import { openCopy } from "./coding-copy.mjs";
 import { FileError } from "./attachment-content.mjs";
 import { changeTexts, createFiles, fileRoute, filesBase, moreRepos, withoutContents, words } from "./attachments.mjs";
 
@@ -19,7 +20,7 @@ export const migrationVersion = 1;
 const base = "/api/coding/";
 // blasto/coding.blasto owns the forwarded routes, access rules, limits and error codes.
 const { body: maxBody, detail: maxDetail, details: maxDetails, batch: detailBatch, retry: retryDelay, runs: maxRuns, open,
-  scan: scanLife, scans: maxScans, stream: live } = catalog("codingPolicy");
+  save: later, scan: scanLife, scans: maxScans, stream: live } = catalog("codingPolicy");
 const reserved = catalog("reservedFields");
 const { upload: maxUpload, file: maxFile } = catalog("attachmentLimits");
 
@@ -119,45 +120,30 @@ function jsonTasks(spec) {
   try { return object(JSON.parse(spec)) || Array.isArray(JSON.parse(spec)); } catch { return false; }
 }
 
-export function createCoding({ env = process.env, database, send = fetch, now = Date.now, wait = pause, passes,
+export function createCoding({ env = process.env, database, send = fetch, now = Date.now, wait = pause, passes, waitUntil,
   coding: { document, details, files: stored } }) {
-  const parse = text => ({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) });
-  const loaded = loadCoding(document.text);
-  let state = loaded.state;
-  let saved = parse(details.text);
-  let savedSize = details.text?.length ?? 0;
-  let dropPending = loaded.changed;
+  const report = error => console.error("Blasto Vibe coding copy:", error.message);
+  let dropPending = false;
+  const main = openCopy({ document, later, hold: waitUntil, report, load(text) {
+    const { state, changed } = loadCoding(text);
+    dropPending = changed;
+    return state;
+  } });
+  const saved = openCopy({ document: details, later, hold: waitUntil, report,
+    load: text => ({ version: migrationVersion, accounts: {}, ...(text && JSON.parse(text)) }) });
   async function persistDrop() {
-    await document.ready();
+    await main.ready();
     if (!dropPending) return;
-    const next = dropSendMode(state);
-    state = next.state;
-    document.write(JSON.stringify(state));
-    await document.flush();
+    await main.save(main.value);
     dropPending = false;
   }
-  if (dropPending) {
-    document.write(JSON.stringify(state));
-    void document.flush().then(() => { dropPending = false; }).catch(error => {
-      console.error("Blasto Vibe coding:", error.message);
-    });
-  }
-  document.onRestore(text => {
-    const next = loadCoding(text);
-    state = next.state;
-    dropPending = next.changed;
-  });
-  details.onRestore(text => {
-    saved = parse(text);
-    savedSize = text?.length ?? 0;
-  });
+  if (dropPending) main.save(main.value).then(() => { dropPending = false; }, report);
 
   const account = email => {
-    const previous = state.accounts[email] ?? {};
+    const previous = main.value.accounts[email] ?? {};
     return { records: {}, ledger: {}, runs: [], ...previous, archived: { ...previous.archived } };
   };
   const time = () => new Date(now()).toISOString();
-  const report = error => console.error("Blasto Vibe coding copy:", error.message);
   const synced = new Map();
 
   // A slow read must not replace what a later read already stored.
@@ -170,9 +156,13 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return true;
   }
 
-  // Applies everything in one atomic save. Records absent from Core are marked, never deleted.
+  // Changes one account in the copy.
+  const withAccount = (copy, email, row) => ({ ...copy.value, accounts: { ...copy.value.accounts, [email]: row } });
+
+  // Applies everything in one atomic save, which follows the answer of a read. Only a full copy, given as run, waits for it.
+  // Records absent from Core are marked, never deleted.
   async function store(email, lists, run) {
-    await document.ready();
+    await main.ready();
     const previous = account(email);
     const records = { ...previous.records };
     const ledger = { ...previous.ledger };
@@ -180,10 +170,13 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     let changed = false;
     for (const { prefix, items, order, partial } of lists) {
       const found = new Set();
-      for (const [name, data] of items) {
+      for (const [name, item] of items) {
         const key = prefix + name;
         found.add(key);
         if (!newest(email, key, order)) continue;
+        // Lists of Core leave out the files of a job, so the known ones stay. Otherwise each list would look like a change.
+        const files = !partial && !Object.hasOwn(item, "attachments") && records[key]?.attachments;
+        const data = files ? { ...item, attachments: files } : item;
         const source_version = digest(canonical(data));
         const entry = ledger[key];
         // Unchanged in Core since the import, so any later edit in Vibe stays.
@@ -217,21 +210,15 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       previous.runs = [...previous.runs, run].slice(-maxRuns);
       if (!run.errors.length) previous.migration = { version: migrationVersion, completed_at: run.finished_at };
     }
-    if (!changed && !run) return;
-    const next = { ...state, accounts: { ...state.accounts, [email]: { ...previous, records, ledger, archived: previous.archived ?? {} } } };
-    document.write(JSON.stringify(next));
-    state = next;
-    await document.flush();
+    const next = () => withAccount(main, email, { ...previous, records, ledger });
+    if (run) await main.save(next());
+    else if (changed) main.saveLater(next());
   }
 
   async function saveAccount(email, patch) {
-    await document.ready();
+    await main.ready();
     const previous = account(email);
-    const update = typeof patch === "function" ? patch(previous) : patch;
-    const next = { ...state, accounts: { ...state.accounts, [email]: { ...previous, ...update } } };
-    document.write(JSON.stringify(next));
-    state = next;
-    await document.flush();
+    await main.save(withAccount(main, email, { ...previous, ...patch(previous) }));
   }
 
   // Core does not date its jobs. The ledger knows when Vibe first saw a job and when it last changed.
@@ -284,26 +271,25 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
 
   // The change edits a copy of the account's rows in one step. Answering false saves nothing.
   async function saveDetails(email, change) {
-    await details.ready();
-    const rows = { ...saved.accounts[email] };
-    if (change(rows) === false) return;
-    const next = { ...saved, accounts: { ...saved.accounts, [email]: rows } };
-    const text = JSON.stringify(next);
-    details.write(text);
-    saved = next;
-    savedSize = text.length;
-    await details.flush();
+    await saved.ready();
+    const rows = { ...saved.value.accounts[email] };
+    if (change(rows) !== false) await saved.save(withAccount(saved, email, rows));
   }
 
-  const storeDetails = (email, entries) => saveDetails(email, rows => {
-    let size = savedSize;
+  async function storeDetails(email, entries, save = saved.saveLater) {
+    await saved.ready();
+    const rows = { ...saved.value.accounts[email] };
+    let added = 0;
     for (const [key, version, data] of entries) {
       const length = JSON.stringify(data).length;
-      const fits = length <= maxDetail && size + length <= maxDetails;
-      if (fits) size += length;
+      // The row that this one replaces no longer counts.
+      if (rows[key]?.data) added -= JSON.stringify(rows[key].data).length;
+      const fits = length <= maxDetail && saved.size + added + length <= maxDetails;
+      if (fits) added += length;
       rows[key] = fits ? { version, data } : { version, omitted: true };
     }
-  });
+    await save(withAccount(saved, email, rows), added);
+  }
 
   function credentials(user) {
     let token, bot;
@@ -390,7 +376,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   const copied = (row, version) => row?.version === version && !!(row.data || row.omitted);
   function pendingDetails(email) {
     const { records, ledger } = account(email);
-    const rows = saved.accounts[email] ?? {};
+    const rows = saved.value.accounts[email] ?? {};
     return Object.keys(ledger).filter(key => key.startsWith("jobs/") && !ledger[key].missing_since &&
       settled(records[key]) && !copied(rows[key], ledger[key].source_version));
   }
@@ -410,7 +396,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
           });
           entries.push([key, version, split(job).detail]);
         }
-        await storeDetails(user.email, entries);
+        await storeDetails(user.email, entries, saved.save);
       }
     } catch (error) { report(error); } finally { filling.delete(user.email); }
   }
@@ -456,7 +442,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       const key = "jobs/" + scope + "/" + data.task_id;
       await store(user.email, [{ prefix: "jobs/" + scope + "/", items: [[data.task_id, summary]], order, partial: true }]);
       const version = account(user.email).ledger[key]?.source_version;
-      if (settled(data) && !copied(saved.accounts[user.email]?.[key], version)) {
+      if (settled(data) && !copied(saved.value.accounts[user.email]?.[key], version)) {
         await storeDetails(user.email, [[key, version, detail]]);
       }
     }
@@ -492,7 +478,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
     const key = "jobs/" + scope + "/" + name;
     if (!visible || !Object.hasOwn(records, key) || ledger[key].missing_since) throw new CodingError("not_found");
-    const detail = saved.accounts[user.email]?.[key];
+    const detail = saved.value.accounts[user.email]?.[key];
     const job = { ...records[key], ...detail?.data, archived_at: archivedAt(user.email, scope, name) };
     return { ...result, job: { ...shown(job), ...chat.view(user.email, scope, job) },
       detail_saved: !!detail?.data };
@@ -649,10 +635,10 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   const chat = createChat({ files, account, saveAccount, saveDetails, archived: archivedAt, call, time, report,
-    details: email => saved.accounts[email] ?? {},
+    details: email => saved.value.accounts[email] ?? {},
     fits: data => {
       const { length } = JSON.stringify(data);
-      return length <= maxDetail && savedSize + length <= maxDetails;
+      return length <= maxDetail && saved.size + length <= maxDetails;
     },
     prepare: ({ user, token, scope }, task) => prepare(user, token, scope, task),
     saveJob: ({ user, scope }, job) => keep(user, "jobs/" + job.task_id, scope, job, ++clock),
@@ -660,7 +646,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     fail: code => new CodingError(code),
   });
 
-  const queued = () => Object.keys(state.accounts).some(email => chat.pending(email).length);
+  const queued = () => Object.keys(main.value.accounts).some(email => chat.pending(email).length);
   /** Sends queued messages while nobody has the page open. Answers whether some still wait. */
   async function sendQueued(allowed = () => true) {
     await persistDrop();
