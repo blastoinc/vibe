@@ -20,8 +20,16 @@ class Item {
   get textContent() { return this.own + this.children.map(child => child.textContent ?? child).join(""); }
   set textContent(value) { this.children = []; this.own = value; }
   get firstChild() { return this.children[0]; }
-  append(...items) { this.children.push(...items); }
-  replaceChildren(...items) { this.own = ""; this.children = items; }
+  append(...items) { for (const item of items) this.insertBefore(item, null); }
+  replaceChildren(...items) { this.own = ""; this.children = []; this.append(...items); }
+  insertBefore(item, next) {
+    if (item instanceof Item) {
+      item.remove();
+      item.box = this;
+    }
+    this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, item);
+  }
+  remove() { if (this.box) this.box.children = this.box.children.filter(item => item !== this); }
   setAttribute(name, value) { this.attributes[name] = value; }
   querySelector(selector) { return this.found[selector] ??= new Item(); }
   querySelectorAll() { return []; }

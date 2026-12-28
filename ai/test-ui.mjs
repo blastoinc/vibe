@@ -377,14 +377,17 @@ test("coding messages show readable prose and hide JSON, code and logs", () => {
   assert.equal(messageText("😀".repeat(400)), "😀".repeat(299) + "…");
 });
 
+// Draws a whole list. The page itself keeps what did not change, which test-coding-live.mjs covers.
+const drawAll = $ => (id, items, draw) => $(id).replaceChildren(...items.map(draw));
+
 test("Live activity stays short and never shows raw technical details", () => {
-  const source = read("coding.js").match(/function showActivity\(job\) \{[\s\S]*?\n\}\nfunction activityParts[\s\S]*?\n\}/)[0];
+  const source = read("coding.js").match(/function showActivity\(job\) \{[\s\S]*?\n\}\nfunction activityItems[\s\S]*?\n\}\nfunction activityPart\([\s\S]*?\n\}/)[0];
   const node = (tag, props, ...children) => ({ tag, ...props, children });
   const text = item => typeof item === "string" ? item : item.children.map(text).join("\n");
   for (const lang of ["en", "es"]) {
     let shown = [];
     const activity = { querySelector: tag => shown.find(item => item.tag === tag), replaceChildren(...items) { shown = items; } };
-    const show = runInNewContext(source + "\nshowActivity", { activitySteps, taskFailure, node, markdown: text => text, $: () => activity,
+    const show = runInNewContext(source + "\nshowActivity", { renew: drawAll(() => activity), activitySteps, taskFailure, node, markdown: text => text, $: () => activity,
       c: (key, values) => t("coding." + key, lang, values) });
     const job = { status: "running", error: "SECRET stack", events: [
       { type: "thinking", summary: "SECRET thought" },
@@ -533,12 +536,12 @@ test("the focused UI always shows the resolved model of the selected task", asyn
   assert.doesNotMatch(css, /#modelRoute[^{]*\{[^}]*(display:|nowrap|ellipsis)/);
 
   const nodes = {}, jobs = {};
-  const $ = id => nodes[id] ??= { hidden: true, textContent: "", replaceChildren(...items) { if (!items.length) this.textContent = ""; }, reset() {} };
+  const $ = id => nodes[id] ??= { hidden: true, textContent: "", children: [], replaceChildren(...items) { if (!items.length) this.textContent = ""; }, reset() {} };
   const nothing = () => {}, label = lang => (key, values) => t("coding." + key, lang, values);
   const context = { $, state: { jobs: [] }, page: "work", selected: "", inspection: 0, inspected: undefined, shownJob: {}, offline: false,
     minimal: true, blocked: new Set(), taskActions: {}, api: async path => jobs[path.slice(5)], c: label("en"), node: nothing, statusText: job => job.status,
     titleOf: job => job.task_id, workTypes: [], pick: nothing, showPull: nothing, taskButton: nothing, button: nothing, showActivity: nothing, showOutput: nothing,
-    showHistory: nothing, showQueue: nothing, updateComposer: nothing, selectionChanged: nothing };
+    showHistory: nothing, showQueue: nothing, updateComposer: nothing, selectionChanged: nothing, changed: () => true, uploads: undefined, places: new Map() };
   const part = pattern => js.match(pattern)[0];
   runInNewContext([part(/const join = .*\n/), part(/const routeText = .*\n/), part(/function modelText[\s\S]*?\n\}\n/), part(/function clearJob[\s\S]*?\n\}\n/),
     part(/async function inspect\(\)[\s\S]*?\n\}\n/)].join(""), context);
@@ -599,13 +602,13 @@ test("a session shows earlier turns, what an interrupted turn had shown and its 
     const nodes = {}, calls = [];
     const $ = id => nodes[id] ??= { replaceChildren(...items) { this.items = items; } };
     const c = (key, values) => t("coding." + key, lang, values);
-    const context = { $, node, c, lang, localeFor: () => lang, uploads: { inline_content_types: ["image/png"] },
+    const context = { $, renew: drawAll($), node, c, lang, localeFor: () => lang, uploads: { inline_content_types: ["image/png"] },
       activitySteps, patchFiles, taskFailure, markdown: text => text, shownJob: {}, Infinity, badge: label => node("span", {}, label),
       number: String, diffCard: files => node("section", {}, ...files.map(file => file.name)), select() {}, refresh: async () => {},
       button: (label, task) => ({ ...node("button", {}, label), task }), steering: task => task(),
       api: async (path, body, method = "POST") => { calls.push(method + " " + path); } };
     runInNewContext(part(/const fileSize = [\s\S]*?;\n/) + part(/function fileLinks[\s\S]*?\n\}\n/) + part(/const messageParts = .*\n/) + part(/function showHistory\(job\)[\s\S]*?\n\}\n/) + part(/function showQueue\(job\)[\s\S]*?\n\}\n/) +
-      part(/function activityParts[\s\S]*?\n\}\n/) + part(/function changeList[\s\S]*?\n\}\n/) +
+      part(/function activityItems[\s\S]*?\n\}\n/) + part(/function activityPart\([\s\S]*?\n\}\n/) + part(/function changeList[\s\S]*?\n\}\n/) +
       part(/function resultParts[\s\S]*?\n\}\n/) + part(/const total = .*\n/) + part(/function reportParts[\s\S]*?\n\}\n/), context);
     const events = Array.from({ length: 20 }, (_, index) => ({ type: "message", summary: "Step " + index + " is done." }));
     context.showHistory({ chat_history: [
@@ -649,7 +652,7 @@ test("a session shows earlier turns, what an interrupted turn had shown and its 
 test("the page follows a queued message into the next turn", () => {
   const js = read("coding.js");
   assert.match(js, /if \(!job\.chat_next\) shownJob\.latest = true;/);
-  assert.match(js, /shownJob\.latest && state\.jobs\.some\(item => item\.task_id === job\.chat_next\)\) return select\(job\.chat_next\)/);
+  assert.match(js, /shownJob\.latest && state\.jobs\.some\(item => item\.task_id === job\.chat_next\)\) return carry\(job\.chat_next\), select\(job\.chat_next\);/);
   assert.doesNotMatch(read("settings.html"), /id="sendMode"/);
   assert.doesNotMatch(read("settings.js"), /chat_send_mode|loadSendMode/);
   assert.match(js, /kind: "code", work_type: "auto"/);
@@ -796,7 +799,7 @@ test("New session keeps the accepted task selected", async () => {
   const $ = id => nodes[id] ??= { value: "", children: [], replaceChildren: nothing, querySelector: () => null,
     setAttribute() {}, focus() { focused.push(id); }, click() { this.onclick(); } };
   const old = [job("question", "needs_human"), { ...job("result", "review"), review: {} }, job("finished", "completed")];
-  const context = { $, page: "work", selected: "question", drafting: false, listed: "", shown: old, shownJob: {},
+  const context = { $, page: "work", selected: "question", drafting: false, listed: "", shown: old, shownJob: {}, isArchived: item => Boolean(item.archived_at),
     showArchived: false, blocked: new Set(),
     state: { jobs: old }, chatPages: ["work"], document: { body: { dataset: {} } },
     CSS: { escape: String }, titleOf: item => item.task_id,

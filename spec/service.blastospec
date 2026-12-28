@@ -179,6 +179,11 @@
       "severity": "must"
     },
     {
+      "id": "sessions-open-at-once",
+      "rule": "The Coding page shows a pressed or changed session at once. It reads a session when the pointer rests on it for 100 ms or a finger or button goes down on it, and opening it joins that request. It keeps the answers of the last 20 sessions in memory only and shows the kept copy while it reads the current one, or an outline when it has none. Each session keeps its unsent text, unsent files and reading place while the page is open. The text goes along when the page itself moves on, such as to the next turn. A refused message returns to the session it was written for. An update draws only the messages, steps and results that changed, and the browser skips the layout of earlier turns away from the screen. Archive, unarchive and approve show before the server answers. After a refusal the session or button returns with the reason.",
+      "severity": "must"
+    },
+    {
       "id": "message-attachments",
       "rule": "blasto/attachments.blasto owns the accepted types, limits, routes and access of files in coding messages, with the same policy as Blasto Bots: 10 files and 50 MB per message and a limit per category. Never trust a name or Content-Type. Check the content, refuse programs, scripts, active markup and macro files, and hold every file in an archive to the same rules in memory. A file is private to its uploader. Once Core has the message, people can read it whose own Core token can open that session. A refused message opens nothing. Only the uploader can attach it. Core gets text only: the message, a line with the file IDs, and up to 60000 characters of extracted text marked as data and never as instructions. A follow-up turn gets the text of the files of its session again, also of files in answers. The agent is told when content cannot be read, such as images, audio and video. Vibe removes the file line and the extracted text from everything it shows or copies, and from text that people type. Records keep created_at. There is no retention or automatic deletion, and deleting a session keeps its files.",
       "severity": "must"
