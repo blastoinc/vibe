@@ -5,6 +5,7 @@ import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
 import { sendAsset, versionedPage } from "./assets.mjs";
 import { accounts, importCaller, serviceTokenValid, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
+import { compressed } from "./compress.mjs";
 import { protect } from "./licensing.mjs";
 
 import { discoveryWithTrust, guarded, serveTrust, TrustError, trustFailure, workspaceUser } from "./trust.mjs";
@@ -491,6 +492,6 @@ if (process.argv[1]?.endsWith("vibe-server.mjs") && import.meta.url === pathToFi
   } : {
     coding: localCoding(file),
   });
-  protect(keepSending(server)).listen(
+  compressed(protect(keepSending(server))).listen(
     Number(process.env.PORT || 3000), process.env.BLASTO_LOCAL_MODE === "true" ? "127.0.0.1" : process.env.VIBE_HOST || "127.0.0.1");
 }

@@ -154,6 +154,11 @@
       "severity": "must"
     },
     {
+      "id": "self-hosted-compression",
+      "rule": "The Node and Docker servers compress answers from 1 KB with brotli or gzip, as Accept-Encoding allows, and send Vary: Accept-Encoding. blasto/delivery.blasto decides which. Public files and pages are always compressed, once for each content, and their ETag is weak because it stands for the plain and the compressed file. Of the private answers only the session list and sessions (bootstrap, copy, state and jobs/{id}) are compressed, never kept, and only for a request with Sec-Fetch-Site: same-origin or an Authorization bearer. Another site cannot send either for a person, so it cannot learn private text from the size of answers that it causes (BREACH). Sign-in, settings, connections and every other API answer, event streams, fonts and errors stay uncompressed. Cloudflare compresses for the Worker.",
+      "severity": "must"
+    },
+    {
       "id": "session-check-once",
       "rule": "A request that the launcher has verified carries a random single-request pass to the coding handler, which then skips the second session check. The launcher removes a pass sent by a caller and ends its own when the request ends. A pass names only the verified account and never replaces the read-only, project or license checks. Event streams check the session itself again at least every 15 seconds.",
       "severity": "must"

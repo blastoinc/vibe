@@ -20,7 +20,7 @@ import {
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
     pageRoute, forgetsScans,
 } from "./coding.blasto";
-import { assetRoute, assetCache } from "./delivery.blasto";
+import { assetRoute, assetCache, compression } from "./delivery.blasto";
 import {
     attachmentPolicy, attachmentLimits, attachmentRoute, attachmentCheck, attachmentTotal, attachmentAccess, attachmentUse, attachmentDisposition,
 } from "./attachments.blasto";
@@ -102,6 +102,7 @@ function main(op: string, input: string): void {
     // Static files
     if (op === "assetRoute") console.log(assetRoute(input));
     if (op === "assetCache") console.log(assetCache(input));
+    if (op === "compression") console.log(compression(input));
     // Workspaces
     if (op === "projectLifecycle") console.log(projectLifecycleOp(input));
     if (op === "projectListed") {
@@ -1104,6 +1105,28 @@ test(assetCache(sample("path=/vibe/locales/en.json")) === "public, max-age=300, 
 test(assetCache(sample("path=/vibe/coding.html|current=true")) === "no-store");
 test(assetCache(sample("path=/api/coding/state.json|current=true")) === "no-store");
 test(assetCache(sample("path=/")) === "no-store");
+test(compression(sample("method=GET|type=text/javascript; charset=utf-8|path=/vibe/coding.js|public=true|size=46142")) === "keep");
+test(compression(sample("method=GET|type=text/html; charset=utf-8|path=/|public=false|size=9682")) === "keep");
+test(compression(sample("method=GET|type=text/html; charset=utf-8|path=/|public=false|size=1024")) === "keep");
+test(compression(sample("method=GET|type=text/html; charset=utf-8|path=/|public=false|size=1023")) === "");
+test(compression(sample("method=GET|type=text/html|path=/")) === "");
+test(compression(sample("method=HEAD|type=text/html|path=/|size=9682")) === "");
+test(compression(sample("method=GET|type=text/css|path=/vibe/ui.css|public=true|size=8181|encoded=true")) === "");
+test(compression(sample("method=GET|type=font/woff2|path=/vibe/fonts/geist.woff2|public=true|size=30000")) === "");
+test(compression(sample("method=GET|type=application/json|path=/account.json|public=false|size=9000")) === "");
+test(compression(sample("method=GET|type=application/json|path=/api/coding/state|size=90000|site=same-origin")) === "once");
+test(compression(sample("method=GET|type=application/json|path=/api/coding/bootstrap|size=90000|site=same-origin")) === "once");
+test(compression(sample("method=GET|type=application/json|path=/api/coding/copy|size=90000|bearer=true")) === "once");
+test(compression(sample("method=GET|type=application/json|path=/api/coding/jobs/a1|size=90000|bearer=true")) === "once");
+test(compression(sample("method=GET|type=application/json|path=/api/coding/state|size=90000|site=cross-site")) === "");
+test(compression(sample("method=GET|type=application/json|path=/api/coding/state|size=90000|site=same-site")) === "");
+test(compression(sample("method=GET|type=application/json|path=/api/coding/state|size=90000|site=none")) === "");
+test(compression(sample("method=GET|type=application/json|path=/api/coding/state|size=90000|bearer=false")) === "");
+test(compression(sample("method=POST|type=application/json|path=/api/coding/jobs/a1|size=90000|site=same-origin")) === "");
+test(compression(sample("method=GET|type=text/event-stream|path=/api/coding/jobs/a1/stream|size=90000|site=same-origin")) === "");
+test(compression(sample("method=GET|type=application/json|path=/api/coding/connections|size=90000|site=same-origin")) === "");
+test(compression(sample("method=GET|type=application/json|path=/api/auth/me|size=90000|site=same-origin|public=true")) === "");
+test(compression(sample("method=GET|type=application/json|path=/api/settings|size=90000|bearer=true")) === "");
 test(pageRoute(sample("method=GET|path=bootstrap")) === `{"action":"bootstrap","id":"","query":["project","include_archived","job"]}`);
 test(pageRoute(sample("method=GET|path=jobs/t1/stream")) === `{"action":"stream","id":"t1","query":["project"]}`);
 test(pageRoute(sample("method=POST|path=jobs/t1/stream")).includes(`"action":""`) === true);
