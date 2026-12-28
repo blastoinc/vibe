@@ -1,6 +1,6 @@
 // The rules board. It shows every BlastoSpec example of a repository as passed, failed, stale or
 // unchecked, and every open question. The host reads the files. Every choice is made here.
-import { parsed, text, units, item, yes, isWhole, isList, isText, kindOf, bodyOf, filled, quoted, lower, digits, madeOf, hasControl } from "./facts.blasto";
+import { parsed, text, units, item, yes, is, isWhole, isList, isText, kindOf, bodyOf, filled, quoted, lower, digits, madeOf, hasControl } from "./facts.blasto";
 import { specName, specNumber } from "./adoption.blasto";
 
 /// The largest file the board reads. The Blasto CLI refuses larger spec files as well.
@@ -27,6 +27,14 @@ export function rulePath(path: string): boolean {
     }
     if (path.endsWith(".blastospec")) { return true; }
     return path.endsWith(".json") && (folders.includes("/spec/") || folders.includes("/specs/"));
+}
+
+/// A path that a fix must leave alone: a .blastospec file or a .json file in a spec folder, in any
+/// folder. Folders that the board does not read count too, since the task forbids every such file.
+export function guardedPath(path: string): boolean {
+    const folders = "/" + path.toLowerCase();
+    if (folders.endsWith(".blastospec")) { return true; }
+    return folders.endsWith(".json") && (folders.includes("/spec/") || folders.includes("/specs/"));
 }
 
 /// The files of one page of a repository listing that the board reads, and how many it leaves out.
@@ -303,4 +311,166 @@ export function hiddenGrades(input: string): string {
         rows.push(`{"id":${quoted(id)},"status":"${status}"}`);
     }
     return `{"rows":[${rows.join(",")}],"counts":{"passed":${counts.get("passed") ?? 0},"failed":${counts.get("failed") ?? 0},"unchecked":${counts.get("unchecked") ?? 0}}}`;
+}
+
+// The checked fix. A failed example becomes a task for an agent. The agent reports what the changed
+// code answers for a list of inputs, and Vibe compares those answers with the spec and with the
+// hidden vault. Vibe does not run the code. The agent never receives a hidden answer.
+
+/// The most inputs that a fix task asks about.
+export function fixInputLimit(): i64 { return 120; }
+
+/// A whole number of a fact, or zero.
+export function count(m: Map<string,string>, key: string): i64 {
+    return isWhole(m, key) && bodyOf(m, key).chars() <= 9 ? i64(bodyOf(m, key)) : 0;
+}
+
+/// The most characters that the inputs of one fix task may have together.
+export function fixCaseBudget(): i64 { return 60000; }
+
+/// Whether a fix may be asked for an example, and how many other examples of the spec the task
+/// asks about. Every hidden example is asked about, then the failed one, then the others while
+/// there is room. The host sends how long the inputs are: size for the failed example, hidden_size
+/// for all hidden ones together and sizes for each other example. The others stop before the list
+/// would pass fixCaseBudget. A failed example that does not fit with the hidden ones is refused.
+export function fixRequest(input: string): string {
+    const m = parsed(input);
+    let code = "";
+    let used = count(m, "/size") + count(m, "/hidden_size");
+    if (yes(m, "/bot")) { code = "bot_account"; }
+    else if (!yes(m, "/found")) { code = "not_found"; }
+    else if (!is(m, "/status", "failed")) { code = "nothing_to_fix"; }
+    else if (used > fixCaseBudget()) { code = "fix_too_large"; }
+    const room = fixInputLimit() - 1 - count(m, "/hidden");
+    const most = count(m, "/others") < room ? count(m, "/others") : room;
+    let others: i64 = 0;
+    for (let i: i64 = 0; i < most; i++) {
+        used += count(m, item("/sizes", i));
+        if (used > fixCaseBudget()) { break; }
+        others++;
+    }
+    return `{"ok":${code === ""},"code":"${code}","others":${others}}`;
+}
+
+/// The first part of the task for the agent: what fails and what to change. The host sends inputs
+/// and answers as canonical JSON text. An answer given now is shown up to 400 characters.
+export function fixHead(input: string): string {
+    const m = parsed(input);
+    const file = text(m, "/file");
+    const lines: string[] = ["Fix one failing rule of this repository.", ""];
+    if (filled(m, "/rule")) { lines.push("Rule: " + text(m, "/rule").slice(0, 400)); }
+    lines.push(`Operation: ${text(m, "/operation")}, revision ${bodyOf(m, "/revision")}, in ${file}`);
+    lines.push("Inputs: " + text(m, "/inputs"));
+    lines.push("Expected answer: " + text(m, "/expected"));
+    for (let i: i64 = 0; i < units(m, "/answers"); i++) {
+        const answer = item("/answers", i);
+        const actual = unread(m, answer + "/actual") ? "too long to show" : (m.has(answer + "/actual") ? text(m, answer + "/actual").slice(0, 400) : "none");
+        lines.push(`Answer of ${text(m, answer + "/target")} now: ${actual}`);
+    }
+    lines.push("");
+    lines.push("Change the code so that these inputs give the expected answer. Keep every other example of the spec passing.");
+    lines.push(`Do not edit ${file}, any other .blastospec file or any report file in a spec folder. If the spec itself looks wrong, change nothing and say so.`);
+    lines.push("");
+    lines.push("When you are done, work out what the changed code answers for each of these inputs:");
+    return lines.join("\n");
+}
+
+/// The last part of the task: how the agent reports the answers.
+export function fixTail(input: string): string {
+    const m = parsed(input);
+    const lines: string[] = ["", "End your report with one fenced block in exactly this form, with one result for each input above:", "```blasto-report"];
+    lines.push(`{"operation":${quoted(text(m, "/operation"))},"results":[{"inputs":${text(m, "/inputs")},"actual":0}]}`);
+    lines.push("```");
+    lines.push("Report what the code really answers, also when an answer looks wrong. The answers are checked against examples that you cannot see.");
+    return lines.join("\n");
+}
+
+/// A changed file that calls for a closer look: sign-in, permissions, payments, secrets or CI.
+export function sensitivePath(path: string): boolean {
+    const words: string[] = path.toLowerCase().replaceAll("/", " ").replaceAll(".", " ").replaceAll("-", " ").replaceAll("_", " ").split(" ");
+    const watched: string[] = ["auth", "authn", "authz", "authentication", "authorization", "login", "signin", "sso", "oauth", "password",
+        "passwords", "permission", "permissions", "rbac", "payment", "payments", "billing", "checkout", "secret", "secrets",
+        "credential", "credentials", "workflows"];
+    for (const word of words) {
+        if (watched.includes(word)) { return true; }
+    }
+    return false;
+}
+
+/// The task in two parts, as one line of JSON. The host puts the inputs to work out between them,
+/// one on a line: the inputs of the spec mixed with the hidden ones, without any hidden answer. So
+/// no answer of this rule grows with the number of cases. A failed example that is too long to
+/// send, or whose parts would be too long to answer, is refused.
+export function fixBrief(input: string): string {
+    const m = parsed(input);
+    const head = quoted(fixHead(input));
+    const tail = quoted(fixTail(input));
+    if (unread(m, "/inputs") || unread(m, "/expected") || i64(head.chars()) + i64(tail.chars()) > 40000) {
+        return `{"ok":false,"code":"fix_too_large","head":"","tail":"","title":""}`;
+    }
+    return `{"ok":true,"code":"","head":${head},"tail":${tail},"title":${quoted(fixTitle(input))}}`;
+}
+
+/// The name of a fix task in Coding: the rule of the example on one line, or the operation and the
+/// ID of the example when the rule has no text. At most 80 characters.
+export function fixTitle(input: string): string {
+    const m = parsed(input);
+    const rule = text(m, "/rule").replaceAll("\n", " ").trim();
+    return (rule === "" ? text(m, "/operation") + " " + text(m, "/example") : rule).slice(0, 80);
+}
+
+/// How many of an account's fixes for a project the list shows: the newest 20.
+export function fixListing(input: string): string {
+    const have = count(parsed(input), "/count");
+    return `{"take":${have < 20 ? have : 20}}`;
+}
+
+/// The paths of one part of a change that matter to a fix: its spec and report files and its sensitive
+/// paths, up to 5 of each. The host asks about every changed path, part by part, and hands what is
+/// named here to fixVerdict. A path too long to send counts as a spec file, so it is never passed over.
+export function fixPaths(input: string): string {
+    const m = parsed(input);
+    const guarded: string[] = [];
+    const sensitive: string[] = [];
+    for (let i: i64 = 0; i < units(m, "/paths"); i++) {
+        const key = item("/paths", i);
+        const path = text(m, key);
+        if (unread(m, key) && guarded.length < 5) { guarded.push(`"${i}"`); }
+        if (path === "") { continue; }
+        if (guardedPath(path) && guarded.length < 5) { guarded.push(`"${i}"`); }
+        if (sensitivePath(path) && sensitive.length < 5) { sensitive.push(`"${i}"`); }
+    }
+    return `{"protected":[${guarded.join(",")}],"sensitive":[${sensitive.join(",")}]}`;
+}
+
+/// How a fix did, without any value of a hidden example.
+/// running: the task has not ended. protected_changed: the change edits a spec or report file.
+/// no_report: an asked input has no answer. visible_failed: an example of the spec gives another
+/// answer. hidden_regression: only hidden examples give another answer. checked: every answer matches.
+export function fixVerdict(input: string): string {
+    const m = parsed(input);
+    const guarded: string[] = [];
+    const sensitive: string[] = [];
+    for (let i: i64 = 0; i < units(m, "/paths"); i++) {
+        const path = text(m, item("/paths", i));
+        // A path too long to send cannot be cleared, so it counts as a spec file.
+        if (unread(m, item("/paths", i)) && guarded.length < 5) { guarded.push(quoted("…")); }
+        if (path === "") { continue; }
+        if (guardedPath(path) && guarded.length < 5) { guarded.push(quoted(path)); }
+        if (sensitivePath(path) && sensitive.length < 5) { sensitive.push(quoted(path)); }
+    }
+    const counts = new Map<string, i64>();
+    for (let i: i64 = 0; i < units(m, "/checks"); i++) {
+        const check = item("/checks", i);
+        const group = yes(m, check + "/hidden") ? "hidden" : "visible";
+        const name = !yes(m, check + "/answered") ? "missing" : (m.has(check + "/actual") && text(m, check + "/actual") === text(m, check + "/expected") ? group + "_passed" : group + "_failed");
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    let status = "checked";
+    if (!yes(m, "/settled")) { status = "running"; }
+    else if (guarded.length > 0) { status = "protected_changed"; }
+    else if (!yes(m, "/report") || (counts.get("missing") ?? 0) > 0 || units(m, "/checks") === 0) { status = "no_report"; }
+    else if ((counts.get("visible_failed") ?? 0) > 0) { status = "visible_failed"; }
+    else if ((counts.get("hidden_failed") ?? 0) > 0) { status = "hidden_regression"; }
+    return `{"status":"${status}","visible_passed":${counts.get("visible_passed") ?? 0},"visible_failed":${counts.get("visible_failed") ?? 0},"hidden_passed":${counts.get("hidden_passed") ?? 0},"hidden_failed":${counts.get("hidden_failed") ?? 0},"missing":${counts.get("missing") ?? 0},"protected":[${guarded.join(",")}],"sensitive":[${sensitive.join(",")}]}`;
 }

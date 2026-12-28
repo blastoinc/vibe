@@ -979,7 +979,53 @@ test("the rules board opens from the coding rail and shows only what the server 
   // The page asks the server for every change and for whether this account may write.
   assert.match(read("rules.js"), /read\("status"\)/);
   assert.match(read("rules.js"), /read\("vault", \{ operation: form\.dataset\.operation, inputs, expected:/);
-  assert.match(read("rules.js"), /read\("vault\/" \+ id \+ "\/delete", \{\}\)/);
+  assert.match(read("rules.js"), /read\("vault\/" \+ remove \+ "\/delete", \{\}\)/);
+});
+
+test("a failed rule can be sent to an agent, and the board and the session say how the fix did", async () => {
+  const { boardView, fixesView, fixText } = await import("../website/public/vibe/rules-view.mjs");
+  const create = (tag, text, className) => ({ tag, text, className, dataset: {}, children: [], append(...items) { this.children.push(...items); } });
+  const all = item => typeof item === "string" ? [] : [item, ...item.children.flatMap(all)];
+  const example = (id, status) => ({ id, rule: id, inputs: { guests: 1 }, expected: 1, status, targets: [] });
+  const board = { status: "ready", repo: "team/sample", summary: { passed: 1, failed: 1, stale: 1, unchecked: 1, questions: 0, rules: 0 }, services: [],
+    operations: [{ operation: "room.seats.v1", file: "spec/room.blastospec", revision: 1, more_examples: 0, reports: [{}], questions: [],
+      examples: [example("a", "passed"), example("b", "failed"), example("c", "stale"), example("d", "unchecked")] }] };
+  const counts = { visible_passed: 3, visible_failed: 1, hidden_passed: 2, hidden_failed: 4, missing: 5, protected: [], sensitive: [] };
+  for (const language of ["en", "es"]) {
+    const copy = (key, values) => t(key, language, values);
+    // Only a failed example gets the button, and only for an account that may write.
+    const buttons = view => all(view.cards[0]).filter(item => item.dataset.fix);
+    assert.deepEqual(buttons(boardView(board, copy, create)), []);
+    assert.deepEqual(buttons(boardView(board, copy, create, true)).map(item => [item.tag, item.type, item.text, item.dataset.fix, item.dataset.operation]),
+      [["button", "button", t("rules.fix.start", language), "b", "room.seats.v1"]]);
+
+    assert.deepEqual(fixesView([], copy, create, "default"), []);
+    assert.deepEqual(fixesView(undefined, copy, create, "default"), []);
+    const fix = status => ({ task_id: "t-" + status, repo: "team/sample", operation: "room.seats.v1", example: "b", status, ...counts });
+    const statuses = ["running", "checked", "hidden_regression", "visible_failed", "protected_changed", "no_report"];
+    const [card] = fixesView(statuses.map(fix), copy, create, "my project");
+    assert.deepEqual(card.children.slice(0, 2).map(item => item.text), [t("rules.fix.title", language), t("rules.fix.help", language)]);
+    const rows = card.children[2].children;
+    assert.deepEqual(rows.map(item => item.children[0].dataset.status), ["unchecked", "passed", "failed", "failed", "failed", "failed"]);
+    assert.deepEqual(rows.map(item => item.children[2].text), statuses.map(status => t("coding.fix." + status, language, { operation: "room.seats.v1", ...counts })));
+    assert.deepEqual(rows.map(item => [item.children[1].text, item.children[3].tag, item.children[3].href, item.children[3].text])[0],
+      ["room.seats.v1 · b", "a", "/vibe/?project=my%20project", t("rules.fix.open", language)]);
+    // Every count that a sentence names is in it. A change near sign-in or payments adds a warning.
+    assert.match(fixText(fix("checked"), copy), /3\D+2\./);
+    assert.match(fixText(fix("hidden_regression"), copy), /4\.$/);
+    assert.match(fixText(fix("visible_failed"), copy), /1\.$/);
+    assert.match(fixText(fix("no_report"), copy), /5\.$/);
+    assert.equal(fixText({ ...fix("checked"), sensitive: ["src/auth/login.py"] }, copy),
+      t("coding.fix.checked", language, counts) + " " + t("coding.fix.sensitive", language));
+  }
+  // The pages ask the server. Coding shows the server's verdict on the session and never works one out.
+  assert.match(read("rules.js"), /read\("fixes", \{ repo: \$\("repo"\)\.value, operation, example: fix \}\)/);
+  assert.match(read("rules.js"), /read\("fixes"\)\.catch/);
+  assert.match(read("coding.html"), /<small id="fixCheck" class="cmeta" role="status" hidden><\/small>/);
+  assert.match(read("coding.js"), /\$\("fixCheck"\)\.textContent = fix \? c\("fix\." \+ fix\.status, fix\)/);
+  assert.doesNotMatch(read("coding.js") + read("rules-view.mjs") + read("rules.js"), /blasto-report|hidden_failed [><=]|_failed >/);
+  // Check again reads the fixes again too, so a task that ended shows its verdict without a reload.
+  assert.match(read("rules.js"), /\$\("pick"\)\.onsubmit = event => \{\s*event\.preventDefault\(\);\s*open\(\$\("repo"\)\.value\);[^}]*showFixes\(\);\s*\};/);
 });
 
 test("the image build can read every module and Idea Generator file that it needs", () => {

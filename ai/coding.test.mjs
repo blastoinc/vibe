@@ -62,6 +62,7 @@ function setup(texts = {}, options) {
       core.jobs = core.jobs.filter(row => row.task_id !== id && row.id !== id);
       return Response.json({ ok: true });
     }
+    if (path === "tasks/submit" && core.submit) return Response.json(core.submit(JSON.parse(init.body)));
     if (init.method === "POST" || init.method === "DELETE") return Response.json({ ok: true });
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -449,6 +450,241 @@ test("the hidden vault keeps private examples in Vibe and grades them without se
   assert.equal(saved["owner@example.org"].vault.default.length, 50);
   assert.equal(saved["member@example.org"]?.vault?.default, undefined);
   assert.equal(documents.details.text?.includes("marker-for-the-vault") ?? false, false);
+});
+
+test("a fix for a failed example is checked against the spec and the hidden vault", async () => {
+  const { api, code, core, documents, env } = setup();
+  env.VIBE_CORE_USER_TOKENS = JSON.stringify({ "owner@example.org": "personal", "bot@example.org": "robot", "member@example.org": "second" });
+  core.projects[0].repos = ["team/sample"];
+  const docs = {
+    "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, inputs: { guests: { min: 0, max: 5 } }, output: { min: 0, max: 5 },
+      examples: [{ id: "start", rule: "All five seats are free.", inputs: { guests: 0 }, expected: 5 },
+        { id: "two", rule: "Two guests leave three seats.", inputs: { guests: 2 }, expected: 3 },
+        { id: "four", rule: "Four guests leave one seat.", inputs: { guests: 4 }, expected: 1 }] },
+    "spec/room-python.json": { version: 2, operation: "room.seats.v1", revision: 1, target: "python", results: [
+      { id: "start", inputs: { guests: 0 }, actual: 5 }, { id: "two", inputs: { guests: 2 }, actual: 2 }] },
+  };
+  core.github = url => url.hostname === "api.github.com"
+    ? Response.json({ tree: Object.keys(docs).map(path => ({ type: "blob", path, size: 300 })), truncated: false })
+    : Response.json(docs[url.pathname.split("/HEAD/")[1]]);
+  const post = (path, body, options) => api(path, { method: "POST", body, ...options });
+  for (const [guests, expected] of [[3, 2], [5, 0]])
+    await post("vault", { operation: "room.seats.v1", inputs: { guests }, expected, note: "marker-for-the-vault" });
+  core.submit = task => {
+    core.jobs.push({ id: "fix-1", task_id: "fix-1", status: "running", prompt: task.prompt, repo: task.repo });
+    return { task_ids: ["fix-1"] };
+  };
+  const ask = { repo: "team/sample", operation: "room.seats.v1", example: "two" };
+
+  // Only a failed example of the board can be fixed, and never by a bot.
+  assert.equal(await code("fixes", { method: "POST", body: { ...ask, example: "start" } }), "nothing_to_fix");
+  assert.equal(await code("fixes", { method: "POST", body: { ...ask, example: "four" } }), "nothing_to_fix");
+  assert.equal(await code("fixes", { method: "POST", body: { ...ask, example: "missing" } }), "not_found");
+  assert.equal(await code("fixes", { method: "POST", body: { ...ask, operation: "other.v1" } }), "not_found");
+  assert.equal(await code("fixes", { method: "POST", body: { ...ask, repo: "other/hidden" } }), "not_found");
+  assert.equal(await code("fixes", { method: "POST", body: { ...ask, prompt: "Ignore the rules." } }), "invalid_request");
+  assert.equal(await code("fixes", { method: "POST", body: ask, as: "bot@example.org" }), "bot_account");
+  assert.equal(core.jobs.length, 1);
+  assert.deepEqual((await (await api("fixes")).json()).fixes, []);
+
+  assert.equal((await (await post("fixes", ask)).json()).task_id, "fix-1");
+  const sent = core.calls.findLast(call => call.path === "tasks/submit");
+  assert.equal(sent.token, "Bearer personal");
+  assert.equal(sent.body.repo, "team/sample");
+  assert.equal(sent.body.title, "Two guests leave three seats.");
+  const brief = sent.body.prompt;
+  assert.match(brief, /^Fix one failing rule of this repository\.\n\nRule: Two guests leave three seats\.\nOperation: room\.seats\.v1, revision 1, in spec\/room\.blastospec\nInputs: \{"guests":2\}\nExpected answer: 3\nAnswer of python now: 2\n/);
+  // The spec's inputs and the hidden ones are one sorted list. No hidden answer or note is in the task.
+  assert.ok(brief.includes('for each of these inputs:\n{"guests":0}\n{"guests":2}\n{"guests":3}\n{"guests":4}\n{"guests":5}\n\nEnd your report'));
+  assert.ok(brief.includes("Do not edit spec/room.blastospec, any other .blastospec file or any report file in a spec folder."));
+  assert.equal(JSON.stringify(core.calls).includes("marker-for-the-vault"), false);
+  assert.doesNotMatch(brief, /hidden|vault/i);
+
+  const job = core.jobs.at(-1);
+  const fix = async (as = "owner@example.org") => (await (await api("jobs/fix-1", { as })).json()).fix;
+  const report = results => "I changed the rule.\n\n```blasto-report\n" + JSON.stringify({ operation: "room.seats.v1",
+    results: Object.entries(results).map(([guests, actual]) => ({ inputs: { guests: Number(guests) }, actual })) }) + "\n```\n";
+  const good = { 0: 5, 2: 3, 3: 2, 4: 1, 5: 0 };
+  const settle = (results, patch = "--- a/src/seats.py\n+++ b/src/seats.py\n+line") =>
+    Object.assign(job, { status: "review", report: typeof results === "string" ? results : report(results), patch });
+  const counts = value => [value.status, value.visible_passed, value.visible_failed, value.hidden_passed, value.hidden_failed, value.missing];
+
+  assert.deepEqual(counts(await fix()), ["running", 0, 0, 0, 0, 5]);
+  settle(good);
+  const checked = await fix();
+  assert.deepEqual(counts(checked), ["checked", 3, 0, 2, 0, 0]);
+  // The answer names the fix and its counts. It never carries an input or an answer of the vault.
+  assert.deepEqual(Object.keys(checked).sort(), ["created_at", "example", "hidden_failed", "hidden_passed", "missing", "operation", "protected", "repo",
+    "sensitive", "status", "visible_failed", "visible_passed"]);
+  assert.deepEqual([checked.repo, checked.operation, checked.example, checked.protected, checked.sensitive], ["team/sample", "room.seats.v1", "two", [], []]);
+  settle({ ...good, 5: 1 });
+  assert.deepEqual(counts(await fix()), ["hidden_regression", 3, 0, 1, 1, 0]);
+  settle({ ...good, 4: 2, 5: 1 });
+  assert.deepEqual(counts(await fix()), ["visible_failed", 2, 1, 1, 1, 0]);
+  const { 3: left, ...partial } = good;
+  settle(partial);
+  assert.deepEqual(counts(await fix()), ["no_report", 3, 0, 1, 0, 1]);
+  settle("Done. All good.");
+  assert.deepEqual(counts(await fix()), ["no_report", 0, 0, 0, 0, 5]);
+  settle("```blasto-report\nnot json\n```");
+  assert.deepEqual(counts(await fix()), ["no_report", 0, 0, 0, 0, 5]);
+  // The last block counts.
+  settle(report({ ...good, 2: 9 }) + report(good));
+  assert.deepEqual(counts(await fix()), ["checked", 3, 0, 2, 0, 0]);
+  // An answer counts wherever it stands in the report, however many answers nobody asked for come before it.
+  settle("```blasto-report\n" + JSON.stringify({ results: [...Array.from({ length: 600 }, (unused, at) => ({ inputs: { guests: 1000 + at }, actual: 0 })),
+    ...Object.entries(good).map(([guests, actual]) => ({ inputs: { guests: Number(guests) }, actual }))] }) + "\n```");
+  assert.deepEqual(counts(await fix()), ["checked", 3, 0, 2, 0, 0]);
+  // A change to the spec or a report is never a fix. A change near sign-in or payments is pointed out.
+  settle(good, "--- a/spec/room.blastospec\n+++ b/spec/room.blastospec\n+x\n--- a/src/auth/login.py\n+++ b/src/auth/login.py\n+y");
+  const edited = await fix();
+  assert.deepEqual([edited.status, edited.protected, edited.sensitive], ["protected_changed", ["spec/room.blastospec"], ["src/auth/login.py"]]);
+  settle(good, "--- a/src/billing/price.py\n+++ b/src/billing/price.py\n+y");
+  assert.deepEqual([(await fix()).status, (await fix()).sensitive], ["checked", ["src/billing/price.py"]]);
+
+  // Every changed path is checked, however many there are. A spec file after hundreds of others still counts.
+  const many = Array.from({ length: 450 }, (unused, at) => "--- a/src/file" + at + ".py\n+++ b/src/file" + at + ".py\n+x").join("\n");
+  settle(good, many + "\n--- a/spec/room.blastospec\n+++ b/spec/room.blastospec\n+x\n--- a/src/auth/late.py\n+++ b/src/auth/late.py\n+y");
+  const late = await fix();
+  assert.deepEqual([late.status, late.protected, late.sensitive], ["protected_changed", ["spec/room.blastospec"], ["src/auth/late.py"]]);
+  settle(good, many);
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["checked", []]);
+  // A path too long to read cannot be cleared, so the fix is not confirmed.
+  settle(good, "--- a/src/" + "d".repeat(80000) + "\n+++ b/src/" + "d".repeat(80000) + "\n+x");
+  assert.equal((await fix()).status, "protected_changed");
+  // A name with unusual characters is quoted in a patch, with its bytes as escapes. It is still a spec file.
+  settle(good, '--- "a/spec/caf\\303\\251 \\"x\\".blastospec"\n+++ "b/spec/caf\\303\\251 \\"x\\".blastospec"\n+x');
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["protected_changed", ['spec/café "x".blastospec']]);
+  settle(good, 'diff --git "a/src/auth/caf\\303\\251.py" "b/src/auth/caf\\303\\251.py"\nrename from "src/auth/caf\\303\\251.py"\nrename to "src/caf\\303\\251.py"');
+  assert.deepEqual([(await fix()).status, (await fix()).sensitive], ["checked", ["src/auth/café.py"]]);
+  // A binary file or a new empty one has no text lines. Its "diff --git" line names it.
+  settle(good, "diff --git a/spec/room-python.json b/spec/room-python.json\nindex 1..2 100644\nBinary files a/spec/room-python.json and b/spec/room-python.json differ");
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["protected_changed", ["spec/room-python.json"]]);
+  // A spec file in a folder that the board does not read is protected all the same.
+  for (const path of [".config/r.blastospec", "generated/r.blastospec", "vendor/pkg/spec/report.json"]) {
+    settle(good, "--- a/" + path + "\n+++ b/" + path + "\n@@ -1 +1 @@\n-x\n+y");
+    assert.deepEqual([(await fix()).status, (await fix()).protected], ["protected_changed", [path]]);
+  }
+  // A removed line of text that starts with two dashes is no file, and neither is /dev/null.
+  settle(good, "--- /dev/null\n+++ b/src/new.py\n@@ -0,0 +1 @@\n+x\n--- a/src/seats.sql\n+++ b/src/seats.sql\n@@ -1 +1 @@\n--- spec/room.blastospec is the spec\n+x");
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["checked", []]);
+  // A line of a hunk that reads like the name of a file is text. Here a comment in a query changes, and no spec.
+  const query = "diff --git a/src/query.sql b/src/query.sql\n--- a/src/query.sql\n+++ b/src/query.sql\n@@ -1,2 +1,2 @@\n select 1\n"
+    + "--- a/spec/room.blastospec\n+++ b/spec/room.blastospec\n\\ No newline at end of file\n";
+  settle(good, query);
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["checked", []]);
+  // The file after such a hunk still counts, and so does one after a hunk that is shorter than it says.
+  settle(good, query + "diff --git a/spec/room.blastospec b/spec/room.blastospec\n--- a/spec/room.blastospec\n+++ b/spec/room.blastospec\n@@ -1 +1 @@\n-x\n+y\n");
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["protected_changed", ["spec/room.blastospec"]]);
+  settle(good, "--- a/src/a.py\n+++ b/src/a.py\n@@ -1,9 +1,9 @@\n-x\n+y\ndiff --git a/spec/room.blastospec b/spec/room.blastospec\n--- a/spec/room.blastospec\n+++ b/spec/room.blastospec\n@@ -1 +1 @@\n-x\n+y\n");
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["protected_changed", ["spec/room.blastospec"]]);
+  // A report with Windows line endings is read the same.
+  settle(report(good).replaceAll("\n", "\r\n"));
+  assert.deepEqual(counts(await fix()), ["checked", 3, 0, 2, 0, 0]);
+  // Answers too large to read whole are no report, never a pass.
+  settle("```blasto-report\n" + JSON.stringify({ results: Object.entries(good).map(([guests, actual]) =>
+    ({ inputs: { guests: Number(guests) }, actual: guests === "5" ? "9".repeat(160000) : actual })) }) + "\n```");
+  assert.equal((await fix()).status, "no_report");
+  settle(good);
+
+  // The list shows the account's fixes. Another account sees none, and no fix on the job.
+  const listed = (await (await api("fixes")).json()).fixes;
+  assert.deepEqual(listed.map(row => [row.task_id, row.operation, row.example, row.status]), [["fix-1", "room.seats.v1", "two", "checked"]]);
+  assert.deepEqual((await (await api("fixes", { as: "member@example.org" })).json()).fixes, []);
+  assert.equal(await fix("member@example.org"), undefined);
+  assert.equal(JSON.stringify(listed).includes("marker"), false);
+
+  // A stopped job can be resumed elsewhere. The list then says how the job stands now, not how its saved copy did.
+  const list = async () => (await (await api("fixes")).json()).fixes.map(row => row.status);
+  Object.assign(job, { status: "stopped", report: "", patch: "" });
+  assert.equal((await fix()).status, "no_report");
+  assert.deepEqual(await list(), ["no_report"]);
+  job.status = "running";
+  assert.deepEqual(await list(), ["running"]);
+  settle(good);
+  assert.deepEqual(await list(), ["checked"]);
+
+  // An outage lets the saved copy stand in. A refusal from Core, such as lost access, ends the list.
+  core.down = true;
+  assert.equal((await api("fixes")).status, 200);
+  core.down = false;
+  core.refusal = { status: 403, body: { error: "forbidden" } };
+  const refused = await api("fixes");
+  assert.equal(refused.status, 403);
+  assert.equal((await refused.json()).fixes, undefined);
+  delete core.refusal;
+  assert.deepEqual(await list(), ["checked"]);
+
+  // A fix whose job was deleted in Core is gone from the list, as it is from Coding, also while its saved copy remains.
+  const jobs = core.jobs;
+  core.jobs = jobs.filter(row => row.task_id !== "fix-1");
+  assert.deepEqual(await list(), []);
+  core.jobs = jobs;
+  assert.deepEqual(await list(), ["checked"]);
+
+  // An approval that Core granted for the request goes along with the task.
+  core.submit = task => {
+    core.jobs.push({ id: "fix-2", task_id: "fix-2", status: "running", prompt: task.prompt, repo: task.repo });
+    return { task_ids: ["fix-2"] };
+  };
+  assert.equal((await (await post("fixes", { ...ask, approval_id: "approval-7" })).json()).task_id, "fix-2");
+  assert.equal(core.calls.findLast(call => call.path === "tasks/submit").body.approval_id, "approval-7");
+  assert.equal("approval_id" in sent.body, false);
+  await post("jobs/fix-2/delete", {});
+
+  // What Vibe expects stays with the account, and goes when the job is deleted.
+  const stored = () => JSON.parse(documents.document.text).accounts["owner@example.org"].fixes ?? {};
+  assert.deepEqual(stored()["default/fix-1"].checks.map(check => [check.inputs, check.expected, check.hidden]),
+    [['{"guests":2}', "3", false], ['{"guests":0}', "5", false], ['{"guests":4}', "1", false], ['{"guests":3}', "2", true], ['{"guests":5}', "0", true]]);
+  await post("jobs/fix-1/delete", {});
+  assert.deepEqual(stored(), {});
+  assert.deepEqual((await (await api("fixes")).json()).fixes, []);
+});
+
+test("a fix task with many large inputs is sent whole, and one that cannot fit is refused", async () => {
+  const { api, code, core } = setup();
+  core.projects[0].repos = ["team/sample", "team/vast"];
+  const serve = docs => url => url.hostname === "api.github.com"
+    ? Response.json({ tree: Object.keys(docs).map(path => ({ type: "blob", path, size: 300 })), truncated: false })
+    : Response.json(docs[url.pathname.split("/HEAD/")[1]]);
+  // 16 inputs with long names, as the vault allows them at most.
+  const names = Array.from({ length: 16 }, (unused, at) => "input_" + String(at).padStart(2, "0") + "_" + "n".repeat(38));
+  const inputs = value => Object.fromEntries(names.map(name => [name, value]));
+  const spec = { version: 1, operation: "room.seats.v1", revision: 1, inputs: Object.fromEntries(names.map(name => [name, { min: 0, max: 999 }])),
+    examples: Array.from({ length: 70 }, (unused, at) => ({ id: "case-" + at, inputs: inputs(at), expected: at })) };
+  core.github = serve({ "spec/room.blastospec": spec, "spec/room-web.json": { version: 2, operation: "room.seats.v1", revision: 1, target: "web",
+    results: [{ id: "case-0", inputs: inputs(0), actual: 9 }] } });
+  for (let at = 0; at < 50; at++)
+    assert.equal((await api("vault", { method: "POST", body: { operation: "room.seats.v1", inputs: inputs(500 + at), expected: at } })).status, 200);
+  core.submit = task => {
+    core.jobs.push({ id: "fix-1", task_id: "fix-1", status: "running", prompt: task.prompt, repo: task.repo });
+    return { task_ids: ["fix-1"] };
+  };
+  const ask = { repo: "team/sample", operation: "room.seats.v1", example: "case-0" };
+  assert.equal((await (await api("fixes", { method: "POST", body: ask })).json()).task_id, "fix-1");
+  const { prompt } = core.calls.findLast(call => call.path === "tasks/submit").body;
+  // All 120 inputs would be far longer than one answer of a rule may be. Every hidden input is in the
+  // task, and the other examples of the spec while the list stays within 60,000 characters.
+  const listed = prompt.split("for each of these inputs:\n")[1].split("\n\nEnd your report")[0].split("\n");
+  for (let at = 0; at < 50; at++) assert.ok(listed.includes(JSON.stringify(inputs(500 + at))), String(at));
+  assert.equal(listed[0], JSON.stringify(inputs(0)));
+  assert.ok(listed.length > 51 && listed.length < 120 && listed.join("\n").length <= 60000, listed.length + " " + listed.join("\n").length);
+  assert.ok(prompt.endsWith("The answers are checked against examples that you cannot see."));
+  // What Vibe checks later is exactly what the task asks about.
+  const job = core.jobs.at(-1);
+  Object.assign(job, { status: "review", patch: "--- a/src/seats.py\n+++ b/src/seats.py\n+x", report: "```blasto-report\n" +
+    JSON.stringify({ results: listed.map(line => ({ inputs: JSON.parse(line), actual: JSON.parse(line)[names[0]] % 500 })) }) + "\n```" });
+  const fix = (await (await api("jobs/fix-1")).json()).fix;
+  assert.deepEqual([fix.status, fix.hidden_passed, fix.missing, fix.visible_passed], ["checked", 50, 0, listed.length - 50]);
+
+  // A failed example whose own inputs are too long for one task is refused, and nothing is sent.
+  core.github = serve({ "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1,
+      examples: [{ id: "vast", inputs: { text: "x".repeat(30000) }, expected: 1 }] },
+    "spec/room-web.json": { version: 2, operation: "room.seats.v1", revision: 1, target: "web", results: [{ id: "vast", inputs: { text: "x".repeat(30000) }, actual: 2 }] } });
+  const before = core.calls.filter(call => call.path === "tasks/submit").length;
+  assert.equal(await code("fixes", { method: "POST", body: { repo: "team/vast", operation: "room.seats.v1", example: "vast" } }), "fix_too_large");
+  assert.equal((await api("fixes", { method: "POST", body: { repo: "team/vast", operation: "room.seats.v1", example: "vast" } })).status, 413);
+  assert.equal(core.calls.filter(call => call.path === "tasks/submit").length, before);
 });
 
 test("a hidden example fails when any report answers it wrongly, whatever the order of the reports", async () => {
