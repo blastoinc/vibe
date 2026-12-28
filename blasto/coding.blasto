@@ -1,6 +1,7 @@
 // Coding rules: which Core routes Vibe forwards, what a caller may send and which jobs belong to Coding.
 import { parsed, given, yes, text, units, is, isFlag, isList, isNull, isRecord, isText, filled, listHas, choice, item, part, partCount, plainId, quoted, wordsJson, madeOf, alnum, amount } from "./facts.blasto";
 import { isRepository } from "./schedules.blasto";
+import { languageAdvice } from "./adoption.blasto";
 
 // Compact job facts from the runtime bridge. Classification stays in Blasto.
 export interface JobFact {
@@ -405,7 +406,9 @@ export function repoStatus(input: string): string {
     }
     const status = spec === "" ? absent : "present";
     const action = status === "missing" ? "Generate spec/service.blastospec v5 from existing routes, capabilities and business rules. Keep the current stack." : (status === "present" ? "Check BlastoSpec coverage against the repository and report missing routes and rules." : "");
-    return `{"spec_status":"${status}","blasto_status":"${language}","spec":${JSON.stringify(spec)},"action":${JSON.stringify(action)},"rules":"Write business rules and passing tests in Blasto."}`;
+    // A repository that could not be read gets no advice.
+    const advice = language === "unknown" ? "null" : languageAdvice(`{"/blasto_status":"s${language.chars()}:${language}","/existing_repo":"t"}`);
+    return `{"spec_status":"${status}","blasto_status":"${language}","spec":${JSON.stringify(spec)},"action":${JSON.stringify(action)},"rules":"Write business rules and passing tests in Blasto.","language_advice":${advice}}`;
 }
 
 /// Archived coding jobs stay out of the default session list.

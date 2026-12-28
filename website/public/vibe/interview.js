@@ -106,7 +106,8 @@ const interview = (() => {
     const { interests, background, skills, target_users, goals, constraints } = session.profile;
     const notes = session.known_context.filter(row => ["convention", "project_learning"].includes(row.category))
       .map(row => row.content).join(", ");
-    const stack = stackFor(constraints) || stackFor(notes) || stackFor(skills) || stackFor("web");
+    const named = stackFor(constraints) || stackFor(notes) || stackFor(skills);
+    const stack = named || stackFor("web");
     const platform = platformFor(stack);
     const topic = interests.split(",")[0].slice(0, 40);
     const paid = /sell|subscription|revenue|income|paid/i.test(goals);
@@ -122,7 +123,8 @@ const interview = (() => {
     session.ideas = concepts.map(([name, action, core_features, scope], index) => ({
       id: "idea-" + (index + 1), title: topic + " " + name,
       pitch: "Help " + target_users + " " + action + ".", target_user: target_users,
-      core_features, recommended_stack: stack, platform, mvp_scope: scope + " (" + constraints + ").",
+      core_features, recommended_stack: stack, stack_source: named ? "stated" : "default", platform,
+      mvp_scope: scope + " (" + constraints + ").",
       why_it_fits: "Draw on " + background + " and " + skills + " to pursue " + goals + "." +
         (notes ? " Apply what you learned from " + notes + "." : ""),
     }));
@@ -138,6 +140,7 @@ const interview = (() => {
     const stack = stackFor(feedback);
     if (stack) {
       idea.recommended_stack = stack;
+      idea.stack_source = "stated";
       idea.platform = platformFor(stack);
     }
     const extras = [

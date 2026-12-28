@@ -1,4 +1,4 @@
-import { parsed, text, yes, is, item, units, quoted, lower, digits } from "./facts.blasto";
+import { parsed, text, yes, is, item, units, quoted, lower, digits, filled } from "./facts.blasto";
 
 export function starters(): string { return `["blasto","guardrail"]`; }
 
@@ -21,10 +21,33 @@ export function starterBriefs(): string {
     return `{"blasto":${quoted(starterBrief("blasto"))},"guardrail":${quoted(starterBrief("guardrail"))}}`;
 }
 
+/// Why one stack suits a project. Blasto fits new work whose rules can be tested from the first day.
+/// An existing codebase, the tools someone already named and native screens keep their stack and
+/// protect their rules with BlastoSpec.
+export function adviceReason(m: Map<string,string>): string {
+    if (is(m, "/blasto_status", "present")) { return "already_blasto"; }
+    if (yes(m, "/existing_repo")) { return "existing_stack"; }
+    if (yes(m, "/stated_stack")) { return "your_stack"; }
+    const platform = text(m, "/platform").toLowerCase();
+    for (const word of ["mobile", "ios", "iphone", "ipad", "android", "desktop", "flutter", "swiftui", "react native"]) {
+        if (platform.includes(word)) { return "native_screens"; }
+    }
+    return filled(m, "/rules") ? "business_rules" : "new_project";
+}
+
+/// The starter that goes with a reason: "blasto" or "guardrail".
+export function advisedStack(reason: string): string {
+    return ["already_blasto", "business_rules", "new_project"].includes(reason) ? "blasto" : "guardrail";
+}
+
+export function languageAdvice(input: string): string {
+    const reason = adviceReason(parsed(input));
+    return `{"recommended":"${advisedStack(reason)}","reason":"${reason}"}`;
+}
+
 export function worksheetOptions(input: string): string {
-    const existing = yes(parsed(input), "/existing_repo");
-    const first = existing ? "guardrail" : "blasto";
-    const second = existing ? "blasto" : "guardrail";
+    const first = advisedStack(adviceReason(parsed(input)));
+    const second = first === "blasto" ? "guardrail" : "blasto";
     return `[{"id":"language","input_type":"select","default_value":"${first}","options":[{"value":"${first}","recommended":true},{"value":"${second}","recommended":false},{"value":"later","recommended":false}]},{"id":"purpose","input_type":"text","default_value":""},{"id":"rules","input_type":"text","default_value":""},{"id":"routes","input_type":"text","default_value":""}]`;
 }
 

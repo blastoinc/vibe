@@ -142,6 +142,8 @@ test("adaptive interview, refinement, project inventory and learning", async () 
     assert.match(idea.pitch, /Urban gardening/);
     assert.equal(idea.target_user, "Apartment renters");
     assert.ok(idea.recommended_stack.includes("Python"));
+    // The person named Python, so Vibe keeps it and suggests the guardrail.
+    assert.deepEqual(idea.language_advice, { recommended: "guardrail", reason: "your_stack" });
     assert.match(idea.mvp_scope, /Two weekends/);
     assert.match(idea.why_it_fits, /Sell workshops/);
   }
@@ -149,6 +151,7 @@ test("adaptive interview, refinement, project inventory and learning", async () 
   const refined = await call("POST", path + "/refine", { idea_id: ideas[1].id, feedback });
   assert.equal(refined.session.refinements[0].feedback, feedback);
   assert.ok(refined.idea.recommended_stack.includes("Flutter"));
+  assert.equal(refined.idea.language_advice.recommended, "guardrail");
   assert.match(refined.idea.mvp_scope, /watering reminders/);
   assert.match(refined.idea.pitch, /watering reminders/);
   assert.ok(refined.idea.core_features.some(x => x.includes("watering reminders")));
@@ -319,6 +322,25 @@ test("worksheet applies to the selected idea even with automatic learning disabl
   const project = await call("POST", path + "/create-project", { idea_id: idea.id });
   assert.match(project.starter_brief, /blind drawing challenge/);
   assert.deepEqual((await call("GET", context)).entries, []);
+});
+
+test("worksheets recommend Blasto for new rule-driven work and the guardrail elsewhere", async () => {
+  const call = api();
+  const create = body => call("POST", "/api/worksheets", { topic: "Garden Club", ...body });
+  const fresh = await create({});
+  assert.deepEqual(fresh.language_advice, { recommended: "blasto", reason: "new_project" });
+  const path = "/api/worksheets/" + fresh.worksheet.id;
+  const ruled = await call("PATCH", path, { answers: { rules: "Orders need one item" } });
+  assert.deepEqual(ruled.language_advice, { recommended: "blasto", reason: "business_rules" });
+  // The advice follows the answers. A phone app keeps its own tools.
+  const phone = await call("PATCH", path, { answers: { platform: "Mobile" } });
+  assert.deepEqual(phone.language_advice, { recommended: "guardrail", reason: "native_screens" });
+  assert.deepEqual((await call("GET", path)).language_advice, phone.language_advice);
+  assert.equal((await call("POST", path + "/submit", {})).language_advice.reason, "native_screens");
+  assert.deepEqual((await create({ existing_repo: true })).language_advice, { recommended: "guardrail", reason: "existing_stack" });
+  const mobile = await create({ idea: { title: "Garden Club", platform: "iOS only" } });
+  assert.equal(mobile.worksheet.answers.language.value, "guardrail");
+  assert.equal(mobile.language_advice.reason, "native_screens");
 });
 
 test("worksheet export follows the project stack and preserves rules and routes", async () => {

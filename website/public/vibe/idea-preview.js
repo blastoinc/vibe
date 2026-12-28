@@ -239,7 +239,13 @@ window.ideaPreview = (() => {
     "idea.choice.later": "Decide later or keep the current stack",
     "idea.question.purpose": "What should the project do?",
     "idea.question.rules": "Which rules must always hold? Enter one per line.",
-    "idea.question.routes": "Routes (GET /orders), screens or capabilities, one per line"
+    "idea.question.routes": "Routes (GET /orders), screens or capabilities, one per line",
+    "idea.advice.new_project": "Blasto is a good fit: a new project keeps its rules, tests and spec together from the first day.",
+    "idea.advice.business_rules": "Blasto is a good fit: the rules you listed become tests that run on every change.",
+    "idea.advice.existing_stack": "Keep your current stack and add BlastoSpec to protect its rules. You can write new business rules in Blasto later.",
+    "idea.advice.your_stack": "Keep the tools you named and add BlastoSpec to protect the rules. Blasto stays an option for new business rules.",
+    "idea.advice.native_screens": "Build the screens with the platform's own tools and protect the rules with BlastoSpec. Rules shared by several apps can move to Blasto later.",
+    "idea.advice.already_blasto": "This project already uses Blasto. Keep its rules and tests there."
   },
   "es": {
     "idea.private": "Lo que Blasto recuerda sobre usted.",
@@ -479,7 +485,13 @@ window.ideaPreview = (() => {
     "idea.choice.later": "Decidir después o conservar las tecnologías actuales",
     "idea.question.purpose": "¿Qué debe hacer el proyecto?",
     "idea.question.rules": "¿Qué reglas se deben cumplir siempre? Escriba una por línea.",
-    "idea.question.routes": "Rutas (GET /pedidos), pantallas o funciones, una por línea"
+    "idea.question.routes": "Rutas (GET /pedidos), pantallas o funciones, una por línea",
+    "idea.advice.new_project": "Blasto es una buena opción: un proyecto nuevo mantiene juntas sus reglas, pruebas y especificación desde el primer día.",
+    "idea.advice.business_rules": "Blasto es una buena opción: las reglas que indicó se convierten en pruebas que se ejecutan con cada cambio.",
+    "idea.advice.existing_stack": "Conserve sus tecnologías actuales y agregue BlastoSpec para proteger sus reglas. Más adelante puede escribir reglas de negocio nuevas en Blasto.",
+    "idea.advice.your_stack": "Conserve las herramientas que indicó y agregue BlastoSpec para proteger las reglas. Blasto sigue disponible para reglas de negocio nuevas.",
+    "idea.advice.native_screens": "Cree las pantallas con las herramientas propias de la plataforma y proteja las reglas con BlastoSpec. Las reglas que comparten varias aplicaciones pueden pasar a Blasto más adelante.",
+    "idea.advice.already_blasto": "Este proyecto ya usa Blasto. Mantenga allí sus reglas y pruebas."
   }
 };
   const params = new URLSearchParams(location.search);

@@ -68,13 +68,14 @@ import {
 import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseChoice, databaseProblem } from "./storage.blasto";
 import { modelPick, reviewTopics } from "./models.blasto";
 
-import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample } from "./adoption.blasto";
+import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice } from "./adoption.blasto";
 
 function main(op: string, input: string): void {
     if (op === "starterBriefs") console.log(starterBriefs());
     if (op === "starters") console.log(starters());
     if (op === "starter") console.log(starter(input));
     if (op === "worksheetOptions") console.log(worksheetOptions(input));
+    if (op === "languageAdvice") console.log(languageAdvice(input));
     if (op === "worksheetSpec") console.log(worksheetSpec(input));
     if (op === "ruleExample") console.log(ruleExample());
     if (op === "repoStatus") console.log(repoStatus(input));
@@ -1056,6 +1057,17 @@ test(starter(sample("starter_preset=blasto")).includes("main.blasto") === true);
 test(starter(sample("starter_preset=guardrail")).includes("Keep the existing") === true);
 test(starter("{}") === "{}");
 test(worksheetOptions(sample("existing_repo=true")).includes(`"default_value":"guardrail"`) === true);
+test(worksheetOptions(sample("platform=Web")).includes(`"default_value":"blasto"`) === true);
+test(worksheetOptions(sample("platform=Mobile")).includes(`"default_value":"guardrail"`) === true);
+test(languageAdvice("{}") === `{"recommended":"blasto","reason":"new_project"}`);
+test(languageAdvice(sample("platform=Web|rules=Orders need one item.")) === `{"recommended":"blasto","reason":"business_rules"}`);
+test(languageAdvice(sample("existing_repo=true|rules=Orders need one item.")) === `{"recommended":"guardrail","reason":"existing_stack"}`);
+test(languageAdvice(sample("stated_stack=true|platform=Web")) === `{"recommended":"guardrail","reason":"your_stack"}`);
+test(languageAdvice(sample("platform=iOS only")) === `{"recommended":"guardrail","reason":"native_screens"}`);
+test(languageAdvice(sample("existing_repo=true|blasto_status=present")) === `{"recommended":"blasto","reason":"already_blasto"}`);
+test(repoStatus(sample("complete=true|files=[1]|files/0=main.blasto")).includes(`"language_advice":{"recommended":"blasto","reason":"already_blasto"}`) === true);
+test(repoStatus(sample("complete=true|files=[1]|files/0=app.py")).includes(`"language_advice":{"recommended":"guardrail","reason":"existing_stack"}`) === true);
+test(repoStatus("{}").includes(`"language_advice":null`) === true);
 test(worksheetSpec(sample("title=Garden Club")).includes("garden-club") === true);
 test(ruleExample().includes("valid(1)") === true);
 test(repoStatus(sample("complete=true|files=[1]|files/0=a.blastospec")).includes("present") === true);

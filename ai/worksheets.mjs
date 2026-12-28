@@ -23,12 +23,20 @@ function create(generator, body, language) {
   }
   const topic = required(body.topic ?? idea.title ?? session?.profile.interests ??
     (session && "New project"), "topic, idea or session");
-  const questions = verdict("worksheetOptions", { existing_repo: body.existing_repo });
+  const questions = verdict("worksheetOptions", { existing_repo: body.existing_repo, platform: idea.platform });
   for (const q of questions) {
     q.prompt = t("idea.question." + q.id, language);
     for (const option of q.options ?? []) option.label = t("idea.choice." + option.value, language);
   }
-  return { worksheet: planning.create(randomUUID(), topic, idea, session?.profile, questions), linked };
+  return { worksheet: planning.create(randomUUID(), topic, idea, session?.profile, questions), linked,
+    existing: body.existing_repo === true };
+}
+
+// blasto/adoption.blasto decides which stack suits the answers so far.
+function advised({ worksheet, existing }) {
+  const { platform, rules } = worksheet.answers;
+  return { worksheet, language_advice: verdict("languageAdvice", { existing_repo: existing,
+    platform: [platform?.value, platform?.custom].filter(Boolean).join(" "), rules: rules?.value }) };
 }
 
 function update(sheet, changes = {}, submit) {
@@ -65,7 +73,7 @@ export function handleWorksheets(records, generator, store, method, url, body, l
   if (kind === "create") {
     const record = create(generator, body, language);
     records.set(record.worksheet.id, record);
-    return { worksheet: record.worksheet };
+    return advised(record);
   }
   if (kind === "list") return { worksheets: Array.from(records.values(), row => row.worksheet) };
   const record = records.get(id);
@@ -76,18 +84,18 @@ export function handleWorksheets(records, generator, store, method, url, body, l
   }
   if (kind === "read") {
     const { worksheet } = record;
-    return url.searchParams.get("format") === "markdown" ? { markdown: exportWorksheetMarkdown(worksheet) } : { worksheet };
+    return url.searchParams.get("format") === "markdown" ? { markdown: exportWorksheetMarkdown(worksheet) } : advised(record);
   }
   if (kind === "other") return;
   const submit = kind === "submit";
   const worksheet = update(record.worksheet, body.answers === undefined ? body.decisions : body.answers, submit);
   if (!submit) {
     record.worksheet = worksheet;
-    return { worksheet };
+    return advised(record);
   }
   const applied_decisions = planning.decisions(worksheet);
   const { learned, revision } = store.learn({ entries: planning.learning(worksheet) });
   if (record.linked) record.linked.planning_decisions = applied_decisions;
   record.worksheet = worksheet;
-  return { worksheet, applied_decisions, learned_entries: learned, revision };
+  return { ...advised(record), applied_decisions, learned_entries: learned, revision };
 }

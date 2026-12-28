@@ -27,6 +27,11 @@ function choiceLabel(label) {
   return translatedValue("idea.choice." + label, lang, label);
 }
 
+// Why Vibe suggests Blasto or the current stack. The server decides. This page only shows it.
+function adviceText(advice) {
+  return advice?.reason ? `<p class="advice">★ ${copy("idea.advice." + advice.reason)}</p>` : "";
+}
+
 function promptText(q) {
   if (q.id === "target_users" && session.profile.interests) {
     return copy("idea.audienceTopic", { topic: session.profile.interests });
@@ -44,7 +49,7 @@ const memory = { auto_learn: true, entries: [] };
 let offline = location.protocol === "file:";
 let serverIdeas = false;
 let previewId = 0;
-let session, starters = [];
+let session, starters = [], advice;
 let busy = false;
 
 function escapeText(value) {
@@ -154,6 +159,7 @@ function render() {
       card.innerHTML = `<small>${escapeText(choiceLabel(idea.platform))}</small><h2>${escapeText(idea.title)}</h2>
         <p>${escapeText(idea.pitch)}</p><ul>${idea.core_features.map(x => "<li>" + escapeText(x) + "</li>").join("")}</ul>
         <b>${copy("idea.first")}</b><p>${escapeText(idea.mvp_scope)}</p><p>${escapeText(idea.recommended_stack.join(" · "))}</p>
+        ${adviceText(idea.language_advice)}
         <b>${copy("idea.fit")}</b><p>${escapeText(idea.why_it_fits)}</p>
         <form><textarea required aria-label="${copy("idea.feedback")}" placeholder="${copy("idea.change")}"></textarea>
         <button>${copy("idea.refine")}</button></form><button class="plan">${copy("idea.planIdea")}</button><button class="primary">${copy("idea.create")}</button>`;
@@ -166,7 +172,8 @@ function render() {
       card.querySelector(".primary").onclick = event => run(() => step("create-project", { idea_id: idea.id }), event.currentTarget);
       for (const starter_preset of starters) {
         const button = document.createElement("button");
-        button.textContent = copy("idea.starter." + starter_preset);
+        button.textContent = copy("idea.starter." + starter_preset) +
+          (starter_preset === idea.language_advice?.recommended ? " ★ " + copy("idea.recommended") : "");
         button.onclick = () => run(() => step("create-project", { idea_id: idea.id, starter_preset }), button);
         card.append(button);
       }
@@ -774,10 +781,12 @@ find("#from-session").onclick = event => run(() => newSheet({ session_id: sessio
 async function newSheet(body) {
   if (!serverIdeas) {
     const source = body.session_id ? session : undefined;
+    advice = undefined;
     previewIdea = source?.ideas.find(item => item.id === (body.idea_id ?? source.selected));
     sheet = planning.create(String(++previewId), body.topic ?? previewIdea?.title ??
       source?.profile.interests ?? copy("idea.project"), previewIdea, source?.profile);
-  } else sheet = (await request("/api/worksheets", "POST", { ...body, existing_repo: find("#existing").checked })).worksheet;
+  } else ({ worksheet: sheet, language_advice: advice } =
+    await request("/api/worksheets", "POST", { ...body, existing_repo: find("#existing").checked }));
   showPlanner(true);
   renderSheet();
 }
@@ -794,7 +803,8 @@ async function saveSheet(submit) {
       if (submit) await learn(planning.learning(sheet));
     } else {
       const path = "/api/worksheets/" + sheet.id + (submit ? "/submit" : "");
-      sheet = (await request(path, submit ? "POST" : "PATCH", { answers: sheet.answers })).worksheet;
+      ({ worksheet: sheet, language_advice: advice } = await request(path, submit ? "POST" : "PATCH", { answers: sheet.answers }));
+      find("#advice").innerHTML = adviceText(advice);
     }
     const message = submit ? copy("idea.applied") : copy("idea.draft");
     BlastoUI.setFormDirty(form, "saved", message);
@@ -816,6 +826,7 @@ function renderSheet() {
       <h2>${escapeText(copy("idea.section." + section.id))}</h2>
       ${section.questions.map(q => `<fieldset id="field-${q.id}">
         <legend>${escapeText(promptText(q))}</legend>${controls(q, sheet.answers[q.id])}
+        ${q.id === "language" ? `<div id="advice">${adviceText(advice)}</div>` : ""}
         <label>${copy("idea.notes")}<textarea class="note">${escapeText(sheet.answers[q.id].note ?? "")}</textarea></label>
       </fieldset>`).join("")}</section>`).join("")}
     <p role="status" id="save-status" class="form-status">${copy("idea.review")}</p>
