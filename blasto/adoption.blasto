@@ -120,7 +120,8 @@ export function exampleNote(line: string): string {
 
 /// A spec name: a lowercase letter, then lowercase letters, digits, hyphens or underscores.
 export function specName(value: string, longest: i64): boolean {
-    return value.chars() <= longest && lower().includes(value.charAt(0)) && madeOf(value, lower() + digits() + "-_");
+    if (value === "" || value.chars() > longest) { return false; }
+    return lower().includes(value.charAt(0) ?? "0") && madeOf(value, lower() + digits() + "-_");
 }
 
 /// A whole number that a spec range can hold.

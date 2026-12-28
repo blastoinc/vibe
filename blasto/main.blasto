@@ -1075,6 +1075,11 @@ test(exampleName("seats: guests=3 -> 4") === "seats");
 test(exampleName("Late Fee: days=3 -> 40") === "late-fee");
 test(exampleName("guests=3 -> 4") === "");
 test(exampleName("3seats: guests=3 -> 4") === "");
+// A line without a name or without an input name is refused. It never stops the export.
+test(exampleName(": guests=3 -> 4") === "");
+test(exampleInputs("seats: =3 -> 4") === "");
+test(exampleInputs("seats: guests= -> 4") === "");
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=: guests=3 -> 4\nseats: =3 -> 4\nseats: guests= -> 4\n->\n:\n#")).endsWith(`"problems":[{"line":1,"code":"syntax"},{"line":2,"code":"syntax"},{"line":3,"code":"syntax"},{"line":4,"code":"syntax"},{"line":5,"code":"syntax"},{"line":6,"code":"syntax"}]}`) === true);
 test(exampleInputs("seats: guests=3, guides=01 -> 4") === "guests=3 guides=1");
 test(exampleInputs("seats: guests=3 guests=4 -> 4") === "");
 test(exampleInputs("seats: guests=-1 -> 4") === "");
