@@ -56,6 +56,7 @@ async function page(lang = "en") {
     location: { origin: "https://vibe.example.org", search: "?project=default", pathname: "/vibe/", hash: "" },
     localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, removeItem() {} },
     matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: poll => polls.push(poll), setTimeout() {}, clearTimeout() {},
+    performance: { mark() {}, measure() {}, getEntriesByName: () => [] },
     BlastoUI: { toast() {}, statusStrip: { update() {} } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
     openSessionRepos() {}, sessionPulls, sessionChoice, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",

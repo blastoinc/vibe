@@ -212,6 +212,10 @@ try {
   assert.equal(await cached("/api/auth/me"), "no-store");
   const signIn = await fetch(base + "/"), html = await signIn.text();
   assert.equal(signIn.headers.get("cache-control"), "no-store");
+  // Nobody learns how long a check took before the sign-in.
+  for (const path of ["/", "/vibe/", "/vibe/coding.js", "/api/auth/me", "/api/projects", "/api/capabilities"]) {
+    assert.equal((await fetch(base + path, { redirect: "manual" })).headers.get("server-timing"), null, path);
+  }
   const { imports } = JSON.parse(/<script type="importmap">(.*?)<\/script>/.exec(html)[1]);
   for (const path of [imports["/vibe/ui.mjs"], imports["/vibe/locales/en.json"]]) {
     assert.equal(await cached(path), "public, max-age=31536000, immutable", path);
@@ -362,6 +366,7 @@ try {
   await call("coding/jobs/a/stream", { status: 401 });
   const coding = await fetch(base + "/vibe/coding.html", { headers: { Authorization: "Bearer " + login.token } }), codingPage = await coding.text();
   assert.equal(coding.headers.get("cache-control"), "no-store");
+  assert.match(coding.headers.get("server-timing"), /^vibe;dur=\d+, worker;dur=\d+$/);
   assert.match(codingPage, new RegExp(`<link rel="modulepreload" href="/vibe/coding\\.js\\?v=${version}">`));
   assert.match(codingPage, new RegExp(`<script type="module" src="/vibe/coding\\.js\\?v=${version}">`));
   assert.deepEqual(codingPage.match(/rel="stylesheet" href="[^"]+"/g), [`rel="stylesheet" href="/vibe/coding-page.css?v=${stylesTag.slice(1, -1)}"`]);

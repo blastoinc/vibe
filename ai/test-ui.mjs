@@ -387,7 +387,7 @@ test("Live activity stays short and never shows raw technical details", () => {
   for (const lang of ["en", "es"]) {
     let shown = [];
     const activity = { querySelector: tag => shown.find(item => item.tag === tag), replaceChildren(...items) { shown = items; } };
-    const show = runInNewContext(source + "\nshowActivity", { renew: drawAll(() => activity), shownJob: {}, holdsPlace: true, activitySteps, taskFailure, node, markdown: text => text, $: () => activity,
+    const show = runInNewContext(source + "\nshowActivity", { renew: drawAll(() => activity), shownJob: {}, holdsPlace: true, endTime() {}, activitySteps, taskFailure, node, markdown: text => text, $: () => activity,
       c: (key, values) => t("coding." + key, lang, values) });
     const job = { status: "running", error: "SECRET stack", events: [
       { type: "thinking", summary: "SECRET thought" },
@@ -541,7 +541,7 @@ test("the focused UI always shows the resolved model of the selected task", asyn
   const context = { $, state: { jobs: [] }, page: "work", selected: "", inspection: 0, inspected: undefined, shownJob: {}, offline: false,
     minimal: true, blocked: new Set(), taskActions: {}, api: async path => jobs[path.slice(5)], c: label("en"), node: nothing, statusText: job => job.status,
     titleOf: job => job.task_id, workTypes: [], pick: nothing, showPull: nothing, taskButton: nothing, button: nothing, showActivity: nothing, showOutput: nothing,
-    showHistory: nothing, showQueue: nothing, updateComposer: nothing, selectionChanged: nothing, changed: () => true, uploads: undefined, places: new Map() };
+    showHistory: nothing, showQueue: nothing, updateComposer: nothing, selectionChanged: nothing, changed: () => true, uploads: undefined, places: new Map(), endTime: nothing };
   const part = pattern => js.match(pattern)[0];
   runInNewContext([part(/const join = .*\n/), part(/const routeText = .*\n/), part(/function modelText[\s\S]*?\n\}\n/), part(/function clearJob[\s\S]*?\n\}\n/),
     part(/async function inspect\(\)[\s\S]*?\n\}\n/)].join(""), context);
@@ -804,7 +804,7 @@ test("New session keeps the accepted task selected", async () => {
     state: { jobs: old }, chatPages: ["work"], document: { body: { dataset: {} } },
     CSS: { escape: String }, titleOf: item => item.task_id,
     sortJobs: jobs => jobs, node: nothing, c: String, statusText: nothing,
-    jobRow: nothing, inspect: nothing, selectionChanged: nothing, closeDrawer: nothing,
+    jobRow: nothing, inspect: nothing, selectionChanged: nothing, closeDrawer: nothing, began: {}, startTime: nothing,
     refresh: nothing, run: (control, task) => task() };
   runInNewContext(source, context);
   nodes.newSession.click();

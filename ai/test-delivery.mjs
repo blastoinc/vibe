@@ -13,6 +13,7 @@ import { allowInline, assetAnswer, contentHash, versionedPage } from "./assets.m
 import { compressed, encodingFor } from "./compress.mjs";
 import { createVibe } from "./server.mjs";
 import { createVibeServer } from "./vibe-server.mjs";
+import { limits, pageWeight, tooHeavy } from "../scripts/page-weight.mjs";
 
 const web = new URL("../website/public/vibe/", import.meta.url);
 const read = file => readFileSync(new URL(file, web), "utf8");
@@ -98,6 +99,27 @@ for (const [name, start, path, file] of [["workspace", workspace, "/vibe/coding.
     }
   });
 }
+
+test("the page weight counts every file that opening Coding loads, in one language", async t => {
+  const get = await workspace(t), html = await (await get("/vibe/")).text(), served = new Map();
+  for (const path of [...html.matchAll(/"(\/vibe\/[^"?]+\.(?:js|mjs|css|json|svg))\?/g)].map(match => match[1]).concat(["outfit", "geist", "geist-mono"].map(name => `/vibe/fonts/${name}.woff2`))) {
+    served.set(path, Buffer.from(await (await get(path)).arrayBuffer()));
+  }
+  for (const [lang, other] of [["en", "es"], ["es", "en"]]) {
+    const { sizes, first, later } = pageWeight(html, path => served.get(path), lang);
+    assert.ok(!sizes.has(`/vibe/locales/${other}.json`));
+    // Named by the page, by its styles, by a module, and only when the page has started.
+    for (const path of ["page", "/vibe/coding-page.css", "/vibe/fonts/geist-mono.woff2", "/vibe/coding.js", "/vibe/activity.mjs", "/vibe/help.mjs", `/vibe/locales/${lang}.json`]) {
+      assert.ok(sizes.get(path) > 0, path);
+    }
+    assert.ok(Math.abs([...sizes.values()].reduce((sum, size) => sum + size) - first) < 0.001);
+    assert.equal(later, sizes.get("page"));
+  }
+  assert.throws(() => pageWeight('<script src="/vibe/missing.js"></script>', path => served.get(path), "en"));
+  assert.deepEqual(tooHeavy(limits), []);
+  assert.deepEqual(tooHeavy({ ...limits, first: limits.first + 0.1 }), ["first"]);
+  assert.deepEqual(tooHeavy({ first: 1, later: NaN }), ["later"]);
+});
 
 // The bytes as they travel. fetch would decompress them.
 async function raw(t, server) {

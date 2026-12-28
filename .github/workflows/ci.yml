@@ -65,6 +65,8 @@ jobs:
       - run: npm ci
       - run: node ai/test-database.mjs
       - run: node worker/build.mjs
+      - name: Opening the Coding page stays light
+        run: node scripts/page-weight.mjs
       - name: The Workers ship only compiled output
         run: |
           npx wrangler deploy --dry-run --minify --config worker/wrangler.jsonc --outdir "$RUNNER_TEMP/worker"

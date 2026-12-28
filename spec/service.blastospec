@@ -159,6 +159,11 @@
       "severity": "must"
     },
     {
+      "id": "page-weight-and-times",
+      "rule": "scripts/page-weight.mjs fails in CI when the compressed size of what opening the Coding page loads, or of the page alone, passes the limit written there. Times are only for the browser's own developer tools and are never sent, stored or logged. The page measures blasto first screen, blasto session opened and blasto first word, without any session, name or text. On Cloudflare, answers of the workspace for signed-in people carry Server-Timing in whole milliseconds: vibe is the time in the Durable Object and worker is the same request seen from the Worker. The sign-in, refusals, public files and answers for services and Context peers never carry it, so nobody learns from it how long a credential check took.",
+      "severity": "must"
+    },
+    {
       "id": "self-hosted-compression",
       "rule": "The Node and Docker servers compress answers from 1 KB with brotli or gzip, as Accept-Encoding allows, and send Vary: Accept-Encoding. blasto/delivery.blasto decides which. Public files and pages are always compressed, once for each content, and their ETag is weak because it stands for the plain and the compressed file. Of the private answers only the session list and sessions (bootstrap, copy, state and jobs/{id}) are compressed, never kept, and only for a request with Sec-Fetch-Site: same-origin or an Authorization bearer. Another site cannot send either for a person, so it cannot learn private text from the size of answers that it causes (BREACH). Sign-in, settings, connections and every other API answer, event streams, fonts and errors stay uncompressed. Cloudflare compresses for the Worker.",
       "severity": "must"
