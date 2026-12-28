@@ -254,7 +254,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
 
   async function forgetJob(email, scope, id) {
     const key = "jobs/" + scope + "/" + id;
-    await saveAccount(email, previous => {
+    // The two copies are separate, so they are saved together.
+    await Promise.all([saveAccount(email, previous => {
       const records = { ...previous.records };
       const ledger = { ...previous.ledger };
       const archived = { ...previous.archived };
@@ -263,12 +264,11 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       delete archived[archiveKey(scope, id)];
       const { [archiveKey(scope, id)]: unsent, ...queue } = previous.queue ?? {};
       return { records, ledger, archived, queue };
-    });
-    await saveDetails(email, rows => {
+    }), saveDetails(email, rows => {
       const saved = Object.hasOwn(rows, key);
       delete rows[key];
       return forgetTurns(rows, scope, id) || saved;
-    });
+    })]);
   }
 
   function savedJob(email, scope, id) {
