@@ -86,9 +86,9 @@ function keepSession(path, data) {
   sessions.set(id, data);
   if (sessions.size > maxSessions) sessions.delete(sessions.keys().next().value);
 }
-// A session change waits for Core like any write. Only that session's cached reads are invalidated.
+// A change of one session, given as own, neither waits for the first answer nor drops what was read for other sessions.
 async function api(path, body, method = body ? "POST" : "GET", own) {
-  if (firstAnswer && method !== "GET") await firstAnswer;
+  if (firstAnswer && method !== "GET" && !own) await firstAnswer;
   if (method === "GET" && coming.has(path)) await coming.get(path);
   const ready = method === "GET" && known(path);
   if (ready) {
@@ -994,8 +994,7 @@ $("confirmDelete").onclick = () => {
   run($("confirmDelete"), async () => {
     $("deleteDialog").close();
     pendingDelete = "";
-    // Take the undo snapshot from Core's list, never from the saved copy.
-    if (firstAnswer) await firstAnswer;
+    // The row leaves the list at once. A refused delete brings it back with the next list.
     const jobs = state.jobs;
     state = { ...state, jobs: jobs.filter(job => job.task_id !== id) };
     sessions.delete(id);
