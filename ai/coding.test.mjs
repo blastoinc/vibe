@@ -548,6 +548,17 @@ test("a fix for a failed example is checked against the spec and the hidden vaul
   // A path too long to read cannot be cleared, so the fix is not confirmed.
   settle(good, "--- a/src/" + "d".repeat(80000) + "\n+++ b/src/" + "d".repeat(80000) + "\n+x");
   assert.equal((await fix()).status, "protected_changed");
+  // A name with unusual characters is quoted in a patch, with its bytes as escapes. It is still a spec file.
+  settle(good, '--- "a/spec/caf\\303\\251 \\"x\\".blastospec"\n+++ "b/spec/caf\\303\\251 \\"x\\".blastospec"\n+x');
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["protected_changed", ['spec/café "x".blastospec']]);
+  settle(good, 'diff --git "a/src/auth/caf\\303\\251.py" "b/src/auth/caf\\303\\251.py"\nrename from "src/auth/caf\\303\\251.py"\nrename to "src/caf\\303\\251.py"');
+  assert.deepEqual([(await fix()).status, (await fix()).sensitive], ["checked", ["src/auth/café.py"]]);
+  // A binary file or a new empty one has no text lines. Its "diff --git" line names it.
+  settle(good, "diff --git a/spec/room-python.json b/spec/room-python.json\nindex 1..2 100644\nBinary files a/spec/room-python.json and b/spec/room-python.json differ");
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["protected_changed", ["spec/room-python.json"]]);
+  // A removed line of text that starts with two dashes is no file, and neither is /dev/null.
+  settle(good, "--- /dev/null\n+++ b/src/new.py\n@@ -0,0 +1 @@\n+x\n--- a/src/seats.sql\n+++ b/src/seats.sql\n@@ -1 +1 @@\n--- spec/room.blastospec is the spec\n+x");
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["checked", []]);
   // A report with Windows line endings is read the same.
   settle(report(good).replaceAll("\n", "\r\n"));
   assert.deepEqual(counts(await fix()), ["checked", 3, 0, 2, 0, 0]);
@@ -573,6 +584,27 @@ test("a fix for a failed example is checked against the spec and the hidden vaul
   assert.deepEqual(await list(), ["running"]);
   settle(good);
   assert.deepEqual(await list(), ["checked"]);
+
+  // An outage lets the saved copy stand in. A refusal from Core, such as lost access, ends the list.
+  core.down = true;
+  assert.equal((await api("fixes")).status, 200);
+  core.down = false;
+  core.refusal = { status: 403, body: { error: "forbidden" } };
+  const refused = await api("fixes");
+  assert.equal(refused.status, 403);
+  assert.equal((await refused.json()).fixes, undefined);
+  delete core.refusal;
+  assert.deepEqual(await list(), ["checked"]);
+
+  // An approval that Core granted for the request goes along with the task.
+  core.submit = task => {
+    core.jobs.push({ id: "fix-2", task_id: "fix-2", status: "running", prompt: task.prompt, repo: task.repo });
+    return { task_ids: ["fix-2"] };
+  };
+  assert.equal((await (await post("fixes", { ...ask, approval_id: "approval-7" })).json()).task_id, "fix-2");
+  assert.equal(core.calls.findLast(call => call.path === "tasks/submit").body.approval_id, "approval-7");
+  assert.equal("approval_id" in sent.body, false);
+  await post("jobs/fix-2/delete", {});
 
   // What Vibe expects stays with the account, and goes when the job is deleted.
   const stored = () => JSON.parse(documents.document.text).accounts["owner@example.org"].fixes ?? {};
@@ -632,6 +664,10 @@ test("the board asks about boundary cases without an example, and an answer beco
   const { rule, ...plain } = answer;
   await post("examples", plain);
   assert.equal(core.calls.findLast(call => call.path === "tasks/submit").body.title, "room.seats.v1");
+  // An approval that Core granted for the request goes along with the task.
+  assert.equal("approval_id" in core.calls.findLast(call => call.path === "tasks/submit").body, false);
+  await post("examples", { ...plain, approval_id: "approval-9" });
+  assert.equal(core.calls.findLast(call => call.path === "tasks/submit").body.approval_id, "approval-9");
 });
 
 test("the board asks nothing and takes no spec answer for a rule whose examples or questions it left out", async () => {
@@ -667,6 +703,52 @@ test("the board asks nothing and takes no spec answer for a rule whose examples 
   core.projects[0].repos.push("team/twelve");
   const twelve = await board("team/twelve");
   assert.deepEqual([twelve.questions.length, twelve.more_questions, twelve.missing], [12, 0, [{ kind: "highest", inputs: { guests: 20 } }]]);
+});
+
+test("a fix task with many large inputs is sent whole, and one that cannot fit is refused", async () => {
+  const { api, code, core } = setup();
+  core.projects[0].repos = ["team/sample", "team/vast"];
+  const serve = docs => url => url.hostname === "api.github.com"
+    ? Response.json({ tree: Object.keys(docs).map(path => ({ type: "blob", path, size: 300 })), truncated: false })
+    : Response.json(docs[url.pathname.split("/HEAD/")[1]]);
+  // 16 inputs with long names, as the vault allows them at most.
+  const names = Array.from({ length: 16 }, (unused, at) => "input_" + String(at).padStart(2, "0") + "_" + "n".repeat(38));
+  const inputs = value => Object.fromEntries(names.map(name => [name, value]));
+  const spec = { version: 1, operation: "room.seats.v1", revision: 1, inputs: Object.fromEntries(names.map(name => [name, { min: 0, max: 999 }])),
+    examples: Array.from({ length: 70 }, (unused, at) => ({ id: "case-" + at, inputs: inputs(at), expected: at })) };
+  core.github = serve({ "spec/room.blastospec": spec, "spec/room-web.json": { version: 2, operation: "room.seats.v1", revision: 1, target: "web",
+    results: [{ id: "case-0", inputs: inputs(0), actual: 9 }] } });
+  for (let at = 0; at < 50; at++)
+    assert.equal((await api("vault", { method: "POST", body: { operation: "room.seats.v1", inputs: inputs(500 + at), expected: at } })).status, 200);
+  core.submit = task => {
+    core.jobs.push({ id: "fix-1", task_id: "fix-1", status: "running", prompt: task.prompt, repo: task.repo });
+    return { task_ids: ["fix-1"] };
+  };
+  const ask = { repo: "team/sample", operation: "room.seats.v1", example: "case-0" };
+  assert.equal((await (await api("fixes", { method: "POST", body: ask })).json()).task_id, "fix-1");
+  const { prompt } = core.calls.findLast(call => call.path === "tasks/submit").body;
+  // All 120 inputs would be far longer than one answer of a rule may be. Every hidden input is in the
+  // task, and the other examples of the spec while the list stays within 60,000 characters.
+  const listed = prompt.split("for each of these inputs:\n")[1].split("\n\nEnd your report")[0].split("\n");
+  for (let at = 0; at < 50; at++) assert.ok(listed.includes(JSON.stringify(inputs(500 + at))), String(at));
+  assert.equal(listed[0], JSON.stringify(inputs(0)));
+  assert.ok(listed.length > 51 && listed.length < 120 && listed.join("\n").length <= 60000, listed.length + " " + listed.join("\n").length);
+  assert.ok(prompt.endsWith("The answers are checked against examples that you cannot see."));
+  // What Vibe checks later is exactly what the task asks about.
+  const job = core.jobs.at(-1);
+  Object.assign(job, { status: "review", patch: "--- a/src/seats.py\n+++ b/src/seats.py\n+x", report: "```blasto-report\n" +
+    JSON.stringify({ results: listed.map(line => ({ inputs: JSON.parse(line), actual: JSON.parse(line)[names[0]] % 500 })) }) + "\n```" });
+  const fix = (await (await api("jobs/fix-1")).json()).fix;
+  assert.deepEqual([fix.status, fix.hidden_passed, fix.missing, fix.visible_passed], ["checked", 50, 0, listed.length - 50]);
+
+  // A failed example whose own inputs are too long for one task is refused, and nothing is sent.
+  core.github = serve({ "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1,
+      examples: [{ id: "vast", inputs: { text: "x".repeat(30000) }, expected: 1 }] },
+    "spec/room-web.json": { version: 2, operation: "room.seats.v1", revision: 1, target: "web", results: [{ id: "vast", inputs: { text: "x".repeat(30000) }, actual: 2 }] } });
+  const before = core.calls.filter(call => call.path === "tasks/submit").length;
+  assert.equal(await code("fixes", { method: "POST", body: { repo: "team/vast", operation: "room.seats.v1", example: "vast" } }), "fix_too_large");
+  assert.equal((await api("fixes", { method: "POST", body: { repo: "team/vast", operation: "room.seats.v1", example: "vast" } })).status, 413);
+  assert.equal(core.calls.filter(call => call.path === "tasks/submit").length, before);
 });
 
 test("a hidden example fails when any report answers it wrongly, whatever the order of the reports", async () => {

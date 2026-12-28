@@ -716,6 +716,7 @@
   "coding.error.nothing_to_fix": "This example is not failing now. Refresh the board.",
   "coding.error.example_exists": "The spec already has an example with these inputs.",
   "coding.error.examples_left_out": "This rule has more examples than the board reads, so Vibe cannot tell whether this case is new. Add it to the spec file yourself.",
+  "coding.error.fix_too_large": "This example is too large to send to an agent as one fix. Fix it in an ordinary task.",
   "coding.fix.running": "Fix for {operation}: Vibe checks the reported answers when the task ends.",
   "coding.fix.checked": "Fix checked: the reported answers match every example. Examples of the spec: {visible_passed}. Hidden examples: {hidden_passed}.",
   "coding.fix.hidden_regression": "Fix not confirmed: hidden examples give another answer than you expect. Hidden examples that differ: {hidden_failed}.",

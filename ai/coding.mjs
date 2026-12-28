@@ -691,9 +691,13 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   // The fixes of a project with how each did, newest first. A job that Vibe has not saved whole yet is read from Core.
   async function listFixes(user, token, scope) {
     // Core says how each job stands now. A stopped job can be resumed elsewhere, and its saved details are then out of date.
-    await refresh(user, token, "jobs", scope).catch(error => { if (error.license) throw error; });
+    // Only an outage lets the saved copy stand in. A refusal from Core, such as lost access, ends the list.
+    await refresh(user, token, "jobs", scope).catch(error => {
+      if (!["core_unavailable", "DATABASE_UNAVAILABLE"].includes(error.code)) throw error;
+    });
     const { records, ledger } = account(user.email), rows = saved.accounts[user.email] ?? {};
-    const found = await Promise.all(fixes.ids(user.email, scope).slice(0, 20).map(async id => {
+    const ids = fixes.ids(user.email, scope), { take } = verdict("fixListing", { count: ids.length });
+    const found = await Promise.all(ids.slice(0, take).map(async id => {
       const key = "jobs/" + scope + "/" + id;
       // Saved details stand in only for a job that has ended and has not changed since they were saved.
       const whole = records[key] && settled(records[key]) && copied(rows[key], ledger[key]?.source_version) && rows[key].data;
@@ -1007,7 +1011,9 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         target.searchParams.set("project", scope);
         const inner = new Headers(headers);
         inner.delete("content-length");
-        const sent = await serve(user, new Request(target, { method, headers: inner, body: JSON.stringify(task) }), held);
+        // An approval that Core granted for this request goes along, or Core would ask for it again.
+        const approved = body.approval_id === undefined ? {} : { approval_id: body.approval_id };
+        const sent = await serve(user, new Request(target, { method, headers: inner, body: JSON.stringify({ ...task, ...approved }) }), held);
         if (!sent?.task_ids?.[0]) throw new CodingError("unconfirmed");
         return sent.task_ids[0];
       };
