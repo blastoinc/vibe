@@ -193,7 +193,7 @@ export function createVault({ account, saveAccount, time }) {
       const id = path.split("/")[1];
       await saveAccount(email, previous => {
         const kept = list(previous.vault?.[scope]).filter(entry => entry.id !== id);
-        if (kept.length === list(previous.vault?.[scope]).length) code = "not_found";
+        ({ code } = verdict("vaultRemoval", { bot: !!bot, project, found: kept.length < list(previous.vault?.[scope]).length }));
         if (code) return {};
         const { [scope]: gone, ...rest } = previous.vault;
         return { vault: kept.length ? { ...rest, [scope]: kept } : rest };

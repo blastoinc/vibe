@@ -69,7 +69,7 @@ import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseC
 import { modelPick, reviewTopics } from "./models.blasto";
 
 import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer, inOrder } from "./adoption.blasto";
-import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under, fileAnswers } from "./rules.blasto";
+import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under, fileAnswers, vaultRemoval } from "./rules.blasto";
 
 function main(op: string, input: string): void {
     if (op === "starterBriefs") console.log(starterBriefs());
@@ -88,6 +88,7 @@ function main(op: string, input: string): void {
     if (op === "boardStatus") console.log(boardStatus(input));
     if (op === "vaultEntry") console.log(vaultEntry(input));
     if (op === "vaultOpen") console.log(vaultOpen(input));
+    if (op === "vaultRemoval") console.log(vaultRemoval(input));
     if (op === "hiddenGrades") console.log(hiddenGrades(input));
     if (op === "ruleExample") console.log(ruleExample());
     if (op === "repoStatus") console.log(repoStatus(input));
@@ -1396,3 +1397,8 @@ test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|ex
 test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/seen=passed passed|examples/0/answers=[1]|examples/0/answers/0={1}|examples/0/answers/0/actual=n2")) === `{"rows":[{"id":"a","status":"passed"}],"counts":{"passed":1,"failed":0,"unchecked":0}}`);
 test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/seen=passed|examples/0/answers=[0]")) === `{"rows":[{"id":"a","status":"passed"}],"counts":{"passed":1,"failed":0,"unchecked":0}}`);
 test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/seen=stale approved|examples/0/answers=[0]")) === `{"rows":[{"id":"a","status":"unchecked"}],"counts":{"passed":0,"failed":0,"unchecked":1}}`);
+test(vaultRemoval(sample("bot=false|project=true|found=true")) === `{"ok":true,"code":""}`);
+test(vaultRemoval(sample("bot=false|project=true|found=false")) === `{"ok":false,"code":"not_found"}`);
+test(vaultRemoval(sample("bot=false|project=false|found=true")) === `{"ok":false,"code":"not_found"}`);
+test(vaultRemoval(sample("bot=true|project=true|found=true")) === `{"ok":false,"code":"bot_account"}`);
+test(vaultRemoval("{}") === `{"ok":false,"code":"not_found"}`);

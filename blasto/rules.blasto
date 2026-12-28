@@ -264,6 +264,14 @@ export function vaultEntry(input: string): string {
     return `{"ok":${code === ""},"code":"${code}"}`;
 }
 
+/// Whether one hidden example may be removed. Only a person removes one, only in a project of the
+/// account, and only an example that is in the vault.
+export function vaultRemoval(input: string): string {
+    const m = parsed(input);
+    const code = yes(m, "/bot") ? "bot_account" : (yes(m, "/project") && yes(m, "/found") ? "" : "not_found");
+    return `{"ok":${code === ""},"code":"${code}"}`;
+}
+
 /// Only a person opens a vault. A bot account never reads hidden examples.
 export function vaultOpen(input: string): boolean { return !yes(parsed(input), "/bot"); }
 
