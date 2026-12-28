@@ -1,5 +1,6 @@
-// Delivery rules: which static files the Worker answers by itself and how long a browser may keep a file.
-import { parsed, yes, is, text } from "./facts.blasto";
+// Delivery rules: which static files the Worker answers by itself, how long a browser may keep a file
+// and which answers the self-hosted servers compress.
+import { parsed, yes, is, text, amount } from "./facts.blasto";
 
 /// Browser code, styles, brand fonts and copy below /vibe/ that hold no account data. Pages stay behind sign-in.
 export function assetNames(): string {
@@ -29,4 +30,21 @@ export function assetCache(input: string): string {
     const kinds = [".js", ".mjs", ".css", ".svg", ".json", ".woff2"];
     if (path.startsWith("/api/") || !kinds.some(kind => path.endsWith(kind))) { return "no-store"; }
     return yes(m, "/current") ? "public, max-age=31536000, immutable" : "public, max-age=300, stale-while-revalidate=86400";
+}
+
+/// How a self-hosted server compresses an answer: "keep" once for everyone, "once" for this answer only, or not at all.
+/// The size of a compressed answer tells something about its text. Someone who can read the size, choose a part of the
+/// text and make the browser ask again and again could guess the rest (BREACH). So public files and pages are always
+/// fine, but of the private answers only the sessions, and only for Vibe's own page or an app with its own token.
+/// Another site can neither send that header for a person nor claim to be the same origin.
+export function compression(input: string): string {
+    const m = parsed(input);
+    const kind = text(m, "/type").split(";")[0] ?? "";
+    const kinds = ["text/html", "text/css", "text/javascript", "application/json", "image/svg+xml"];
+    if (!is(m, "/method", "GET") || !kinds.includes(kind) || yes(m, "/encoded") || amount(m, "/size", 0.0) < 1024.0) { return ""; }
+    const path = text(m, "/path");
+    if (!path.startsWith("/api/")) { return kind === "text/html" || yes(m, "/public") ? "keep" : ""; }
+    const sessions = ["bootstrap", "copy", "state"];
+    const name = path.stripPrefix("/api/coding/");
+    return (sessions.includes(name) || name.startsWith("jobs/")) && (is(m, "/site", "same-origin") || yes(m, "/bearer")) ? "once" : "";
 }

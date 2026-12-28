@@ -3,6 +3,7 @@
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { compressed } from "./compress.mjs";
 import { protect } from "./licensing.mjs";
 import { createVibe } from "./server.mjs";
 import { accounts, createVibeServer, keepSending, publicOrigin, serviceTokenValid } from "./vibe-server.mjs";
@@ -63,7 +64,7 @@ async function workspaceOnly() {
   } : {
     coding: localCoding(file),
   });
-  protect(keepSending(server)).listen(Number(process.env.PORT || 3000), hostName());
+  compressed(protect(keepSending(server))).listen(Number(process.env.PORT || 3000), hostName());
 }
 
 async function withCoreSignIn() {
@@ -151,7 +152,7 @@ async function withCoreSignIn() {
       res.end(JSON.stringify({ ok: false, error: "Server error" }));
     }
   });
-  protect(outer).listen(port, hostName());
+  compressed(protect(outer)).listen(port, hostName());
 }
 
 if (process.argv[1]?.endsWith("docker-entry.mjs") && import.meta.url === pathToFileURL(process.argv[1]).href) {

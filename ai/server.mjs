@@ -1,5 +1,6 @@
 import { serveSwitcher, switcherAssets, uiAssets } from "./app-switcher.mjs";
 import { allowInline, sendAsset, versionedPage } from "./assets.mjs";
+import { compressed } from "./compress.mjs";
 import { protect } from "./licensing.mjs";
 
 import { coreRequest, coreUrl, discoveryWithTrust, serveTrust, TrustError, trustFailure } from "./trust.mjs";
@@ -478,14 +479,14 @@ if (/(^|\/)server\.mjs$/.test(process.argv[1] || "") && import.meta.url === path
     } : {
       coding: localCoding(file),
     });
-    protect(keepSending(server)).listen(Number(process.env.PORT || 3000), "127.0.0.1");
+    compressed(protect(keepSending(server))).listen(Number(process.env.PORT || 3000), "127.0.0.1");
   } else {
     const env = { VIBE_OWNER_KEY: secret(), ...process.env };
     const file = env.VIBE_DB || ".vibe.json";
     const database = await openDatabase(env);
     const document = await database?.document("accounts", existsSync(file) ? readFileSync(file, "utf8") : undefined);
     const { server, hasOwner } = createVibe({ env, file, document });
-    protect(server).listen(Number(env.PORT || 8787), "127.0.0.1", () => {
+    compressed(protect(server)).listen(Number(env.PORT || 8787), "127.0.0.1", () => {
       console.log("Blasto Vibe", env.VIBE_URL || "http://localhost:8787");
       if (!process.env.VIBE_OWNER_KEY && !hasOwner() && !ssoEnabled(env)) console.log("Initial owner key:", env.VIBE_OWNER_KEY);
     });

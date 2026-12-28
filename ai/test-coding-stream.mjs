@@ -4,7 +4,7 @@ import test from "node:test";
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -385,9 +385,14 @@ test("the Docker launcher starts the page in one request and passes a stream thr
   const visitor = new AbortController();
   const response = await fetch(base + "/api/coding/jobs/a/stream?project=default", { headers: { Authorization: "Bearer " + token }, signal: visitor.signal });
   assert.match(response.headers.get("content-type"), /^text\/event-stream/);
+  assert.equal(response.headers.get("content-encoding"), null);
   const { next } = follow(response);
   await next();
   assert.equal((await next()).data.status, "running");
+  // Files pass the launcher and the server behind it once compressed.
+  const file = await fetch(base + "/vibe/coding.js", { headers: { Authorization: "Bearer " + token, "Accept-Encoding": "br" } });
+  assert.deepEqual([file.headers.get("content-encoding"), file.headers.get("vary")], ["br", "Accept-Encoding"]);
+  assert.equal(await file.text(), readFileSync(new URL("../website/public/vibe/coding.js", import.meta.url), "utf8"));
   job.events = [{ type: "message", summary: "Adding the cart" }];
   assert.equal((await next()).data.events[0].summary, "Adding the cart");
   // Closing the page reaches the workspace server, which stops reading Core.

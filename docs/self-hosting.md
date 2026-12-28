@@ -86,6 +86,14 @@ docker run --name vibe -p 127.0.0.1:3000:3000 -v vibe-data:/data \
   -e BLASTO_LICENSE_KEY -e LICENSE_ED25519_PUBLIC_KEY -e BLASTO_ADMIN_URL blasto-vibe
 ```
 
+### Compression
+
+The Node and Docker servers send pages, scripts, styles and the session list
+with brotli or gzip. There is nothing to set. If your reverse proxy compresses
+too, turn that off for `/api/`. Vibe leaves sign-in, settings and other private
+answers uncompressed on purpose, because their compressed size could tell an
+attacker something about their content.
+
 ### MySQL
 
 Hyperdrive and D1 are Cloudflare bindings, so the recommended MySQL choice uses a

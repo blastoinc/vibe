@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate as tick } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { allowInline, assetAnswer, contentHash, versionedPage } from "./assets.mjs";
+import { compressed, encodingFor } from "./compress.mjs";
 import { createVibe } from "./server.mjs";
 import { createVibeServer } from "./vibe-server.mjs";
 
@@ -95,6 +98,94 @@ for (const [name, start, path, file] of [["workspace", workspace, "/vibe/coding.
     }
   });
 }
+
+// The bytes as they travel. fetch would decompress them.
+async function raw(t, server) {
+  await new Promise(resolve => compressed(server).listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  return (path, headers = {}, method = "GET") => new Promise((resolve, reject) => {
+    request({ port: server.address().port, path, headers, method }, response => {
+      const parts = [];
+      response.on("data", part => parts.push(part)).on("end", () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(parts), parts }));
+    }).on("error", reject).end();
+  });
+}
+const open = { br: brotliDecompressSync, gzip: gunzipSync };
+
+test("the browser's list of encodings picks the best one that it accepts", () => {
+  for (const [header, expected] of [["gzip, deflate, br", "br"], ["gzip, deflate, br, zstd", "br"], ["gzip", "gzip"], ["GZIP;q=0.5", "gzip"],
+    ["br;q=0, gzip", "gzip"], ["br; q=0, *", "gzip"], ["*", "br"], ["*;q=0", undefined], ["identity", undefined], ["deflate", undefined],
+    ["", undefined], [undefined, undefined]]) assert.equal(encodingFor(header), expected, String(header));
+});
+
+test("the self-hosted servers send public files and pages compressed, and the browser can still check them", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "vibe-compressed-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const get = await raw(t, createVibeServer(join(dir, "state.json"), {}));
+  const plain = await get("/vibe/coding.js"), hash = contentHash(plain.body);
+  assert.deepEqual([plain.headers["content-encoding"], plain.headers.vary, plain.headers.etag], [undefined, "Accept-Encoding", `W/"${hash}"`]);
+  for (const encoding of ["br", "gzip"]) {
+    const [first, again] = await Promise.all([1, 2].map(() => get("/vibe/coding.js?v=" + hash, { "Accept-Encoding": encoding })));
+    assert.deepEqual([first.status, first.headers["content-encoding"], first.headers.vary, first.headers.etag, first.headers["cache-control"]],
+      [200, encoding, "Accept-Encoding", `W/"${hash}"`, forever]);
+    assert.equal(first.headers["content-length"], String(first.body.length));
+    assert.ok(first.body.length < plain.body.length / 2.5, encoding);
+    assert.deepEqual(open[encoding](first.body), plain.body);
+    assert.deepEqual(again.body, first.body);
+    const same = await get("/vibe/coding.js", { "Accept-Encoding": encoding, "If-None-Match": first.headers.etag });
+    assert.deepEqual([same.status, same.body.length, same.headers["content-encoding"], same.headers.vary, same.headers.etag],
+      [304, 0, undefined, "Accept-Encoding", `W/"${hash}"`]);
+    const page = await get("/vibe/", { "Accept-Encoding": encoding });
+    assert.deepEqual([page.headers["content-encoding"], page.headers.vary, page.headers["cache-control"]], [encoding, "Accept-Encoding", "no-store"]);
+    assert.match(open[encoding](page.body).toString(), /<script type="importmap">/);
+  }
+  const font = await get("/vibe/fonts/geist.woff2", { "Accept-Encoding": "br" });
+  assert.equal(font.headers["content-encoding"], undefined);
+  assert.deepEqual(font.body, readFileSync(new URL("fonts/geist.woff2", web)));
+});
+
+test("a private answer is compressed only for Vibe's own page and apps, and a stream never", async t => {
+  const text = JSON.stringify({ jobs: "Add the cart. ".repeat(200) });
+  const get = await raw(t, createServer((req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (req.url === "/leave") {
+      res.writeHead(302, { Location: "/vibe/", "Set-Cookie": ["a=1", "b=2"] });
+      res.end();
+      return assert.ok(res.headersSent);
+    }
+    if (req.url.endsWith("/stream")) {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.flushHeaders();
+      res.write("data: " + text + "\n\n");
+      return setTimeout(() => res.end("data: 2\n\n"), 20);
+    }
+    // The Docker launcher passes the length of the workspace server's answer on.
+    res.writeHead(req.url.endsWith("/missing") ? 404 : 200, { "Content-Type": "application/json", "Content-Length": text.length });
+    res.end(Buffer.from(text));
+    assert.ok(res.headersSent);
+  }));
+  const own = { "Accept-Encoding": "gzip, br", "Sec-Fetch-Site": "same-origin" };
+  const app = { "Accept-Encoding": "gzip", Authorization: "Bearer abc" };
+  for (const path of ["/api/coding/state?project=a", "/api/coding/bootstrap", "/api/coding/copy", "/api/coding/jobs/a1"]) {
+    for (const [headers, encoding] of [[own, "br"], [app, "gzip"]]) {
+      const answer = await get(path, headers);
+      assert.deepEqual([answer.headers["content-encoding"], answer.headers.vary, answer.headers["cache-control"]], [encoding, "Accept-Encoding", "no-store"], path);
+      assert.equal(answer.headers["content-length"], String(answer.body.length));
+      assert.equal(open[encoding](answer.body).toString(), text);
+    }
+  }
+  for (const [path, headers] of [
+    ["/api/coding/state", { ...own, "Sec-Fetch-Site": "cross-site" }], ["/api/coding/state", { ...own, "Sec-Fetch-Site": "none" }],
+    ["/api/coding/state", { "Accept-Encoding": "br" }], ["/api/coding/state", { "Accept-Encoding": "br", Cookie: "vibe=abc" }],
+    ["/api/coding/connections", own], ["/api/auth/me", own], ["/api/settings", app], ["/api/coding/jobs/missing", own], ["/account.json", own]]) {
+    const answer = await get(path, headers);
+    assert.deepEqual([answer.headers["content-encoding"], answer.headers["content-length"], answer.body.toString()], [undefined, String(text.length), text], path);
+  }
+  const stream = await get("/api/coding/jobs/a1/stream", own);
+  assert.deepEqual([stream.headers["content-encoding"], stream.parts.length, stream.body.toString()], [undefined, 2, "data: " + text + "\n\ndata: 2\n\n"]);
+  const leave = await get("/leave", own);
+  assert.deepEqual([leave.status, leave.headers.location, leave.headers["set-cookie"], leave.headers["content-encoding"]], [302, "/vibe/", ["a=1", "b=2"], undefined]);
+});
 
 test("the coding page preloads every module it starts with", () => {
   const html = read("coding.html");

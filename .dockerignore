@@ -4,6 +4,7 @@
 !ai/docker-entry.mjs
 !ai/app-switcher.mjs
 !ai/assets.mjs
+!ai/compress.mjs
 !ai/session-pass.mjs
 !website/public/vibe/app-switcher.mjs
 !website/public/vibe/shared-fetch.mjs
