@@ -22,8 +22,16 @@ class Item {
   get textContent() { return this.own + this.children.map(child => child.textContent ?? child).join(""); }
   set textContent(value) { this.children = []; this.own = value; }
   get firstChild() { return this.children[0]; }
-  append(...items) { this.children.push(...items); }
-  replaceChildren(...items) { this.own = ""; this.children = items; }
+  append(...items) { for (const item of items) this.insertBefore(item, null); }
+  replaceChildren(...items) { this.own = ""; this.children = []; this.append(...items); }
+  insertBefore(item, next) {
+    if (item instanceof Item) {
+      item.remove();
+      item.box = this;
+    }
+    this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, item);
+  }
+  remove() { if (this.box) this.box.children = this.box.children.filter(item => item !== this); }
   setAttribute(name, value) { this.attributes[name] = value; }
   querySelector(selector) { return this.found[selector] ??= new Item(); }
   querySelectorAll() { return []; }
@@ -50,7 +58,7 @@ const project = { projects: [{ id: "default", name: "Default", repos: [] }], pro
 
 async function page({ lang = "en", uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project, accounts = [], prepare } = {}) {
   jobs ??= ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "running", prompt: "Prompt " + id }));
-  const items = {}, moves = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [], reloads = [], toasts = [];
+  const items = {}, moves = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [], reloads = [], toasts = [], timers = [];
   Source.all = [];
   const $ = id => items[id] ??= new Item();
   const respond = (status, body) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
@@ -65,7 +73,8 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
       assign: address => moves.push(address) },
     localStorage: { getItem: () => null, setItem(key, value) { kept[key] = value; } },
     sessionStorage: { getItem: key => kept[key] ?? null, setItem(key, value) { kept[key] = value; }, removeItem(key) { delete kept[key]; } },
-    matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: (poll, delay) => polls.push({ poll, delay }), setTimeout() {}, clearTimeout() {},
+    matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: (poll, delay) => polls.push({ poll, delay }),
+    setTimeout: (run, delay, ...values) => timers.push({ run: () => run(...values), delay }) - 1, clearTimeout: index => { delete timers[index]; },
     BlastoUI: { toast: text => toasts.push(text), statusStrip: { update() {} },
       confirmDialog: async (message, options) => { asked.push([message, options.confirmLabel]); return answers.shift(); } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
@@ -103,7 +112,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
     $("spec").value = text;
     $("submit").onsubmit({ preventDefault() {}, submitter: $("send") });
   };
-  return { $, moves, kept, jobs, state, calls, repoDialog: () => { $("repo").onclick(); return context.dialog; }, polls, early, replies, shared, asked, answers, reloads, toasts, respond, document, listeners, poll, choose, press,
+  return { $, moves, kept, jobs, state, calls, repoDialog: () => { $("repo").onclick(); return context.dialog; }, polls, early, replies, shared, asked, answers, reloads, toasts, timers, respond, document, listeners, poll, choose, press, row,
     count: call => calls.filter(item => item === call).length, sources: Source.all,
     open: async id => { choose(id); await settle(); } };
 }
@@ -649,4 +658,228 @@ test("a session that was already approved counts as approved", async () => {
   assert.equal($("error").textContent, "");
   assert.equal($("reviewActions").hidden, true);
   assert.deepEqual(toasts, [t("coding.cleared", "en")]);
+});
+
+test("a session is read while the pointer rests on it, and opening it joins that request", async () => {
+  const jobs = ["a", "b", "c", "d"].map(id => ({ task_id: id, title: "Job " + id, status: "review", prompt: "Prompt " + id }));
+  const { $, row, timers, count, replies, respond, choose, poll } = await page({ jobs });
+  const over = (id, name) => row(id).children[0]["onpointer" + name]();
+  // Passing over the list reads nothing.
+  over("b", "enter");
+  assert.equal(timers.at(-1).delay, 100);
+  over("b", "leave");
+  assert.equal(timers.at(-1), undefined);
+  // The answer is there before the click, which then needs no request.
+  over("b", "enter");
+  timers.at(-1).run();
+  await settle();
+  over("b", "down");
+  assert.equal(count("GET jobs/b"), 1);
+  choose("b");
+  assert.equal($("prompt").textContent, "Prompt b");
+  await settle();
+  assert.equal(count("GET jobs/b"), 1);
+
+  // A finger or a quick click opens the session while its request is on the way.
+  const c = gate(replies, "jobs/c");
+  over("c", "down");
+  choose("c");
+  assert.equal($("activity").children[0].className, "skeleton");
+  await settle();
+  c(respond(200, jobs[2]));
+  await settle();
+  assert.equal($("prompt").textContent, "Prompt c");
+  assert.equal(count("GET jobs/c"), 1);
+
+  // A failed early read stays silent, and opening the session asks again.
+  replies["jobs/d"] = () => respond(500, { error: "x" });
+  over("d", "down");
+  await settle();
+  assert.equal($("error").textContent, "");
+  delete replies["jobs/d"];
+  choose("d");
+  await settle();
+  assert.equal($("prompt").textContent, "Prompt d");
+  // Older than the next refresh, it is only shown until the current one arrives.
+  await poll(5);
+  jobs[1] = { ...jobs[1], prompt: "Prompt b, edited" };
+  choose("b");
+  assert.equal($("prompt").textContent, "Prompt b");
+  await settle();
+  assert.equal($("prompt").textContent, "Prompt b, edited");
+});
+
+test("each session keeps its unsent text, its files and the reading place", async () => {
+  const history = ["One", "Two"].map(text => ({ task_id: "a", status: "finished", messages: [text], report: "Done." }));
+  const jobs = [{ task_id: "a", title: "A", status: "running", prompt: "Three", chat_history: history }, { task_id: "b", title: "B", status: "running", prompt: "B" }];
+  const { $, open, replies, respond, press, choose } = await page({ jobs, uploads: true });
+  const chips = () => $("files").children.map(item => item.children[0].textContent);
+  $("spec").value = "For a";
+  $("fileInput").onchange({ target: { files: [new File(["a"], "a.txt")], value: "x" } });
+  await settle();
+  $("thread").scrollTop = -900;
+  $("history").children.forEach((turn, index) => { turn.offsetHeight = 500 + index; });
+  await open("b");
+  assert.deepEqual([$("spec").value, chips(), $("thread").scrollTop], ["", [], 0]);
+  $("spec").value = "For b";
+  $("newTask").onclick();
+  await settle();
+  assert.equal($("spec").value, "");
+  $("spec").value = "Something new";
+  await open("a");
+  assert.deepEqual([$("spec").value, chips(), $("thread").scrollTop], ["For a", ["a.txt"], -900]);
+  assert.deepEqual($("history").children.map(turn => turn.style.containIntrinsicBlockSize), ["auto 500px", "auto 501px"]);
+  await open("b");
+  assert.deepEqual([$("spec").value, chips()], ["For b", []]);
+  $("newTask").onclick();
+  assert.equal($("spec").value, "Something new");
+
+  // A refused message goes back to its own session, above what was typed there since.
+  await open("b");
+  const answer = gate(replies, "jobs/b/messages");
+  press("Add a footer");
+  $("spec").value = "And a header";
+  choose("a");
+  await settle();
+  answer(respond(502, { ok: false, code: "core_unavailable" }));
+  await settle();
+  assert.equal($("spec").value, "For a");
+  await open("b");
+  assert.equal($("spec").value, "Add a footer\n\nAnd a header");
+});
+
+test("unsent text goes along when the page itself moves on", async () => {
+  const { $, jobs, replies, respond, press, choose, poll } = await page({ jobs: [], streams: false });
+  // Typed before there was any session.
+  $("spec").value = "Hello";
+  jobs.push({ task_id: "one", title: "One", status: "running", prompt: "First" });
+  await poll(5);
+  assert.deepEqual([$("prompt").textContent, $("spec").value], ["First", "Hello"]);
+  // The queued message becomes the next turn.
+  jobs[0] = { ...jobs[0], status: "review", chat_next: "two" };
+  jobs.push({ task_id: "two", title: "Two", status: "running", prompt: "Second" });
+  await poll(5);
+  assert.deepEqual([$("prompt").textContent, $("spec").value], ["Second", "Hello"]);
+  // The first message of a new session is on its way while the person goes on typing.
+  $("newTask").onclick();
+  const answer = gate(replies, "tasks/submit");
+  press("Build a shop");
+  await settle();
+  $("spec").value = "Use blue";
+  jobs.push({ task_id: "new", title: "New", status: "running", prompt: "Build a shop" });
+  answer(respond(200, { ok: true, task_ids: ["new"] }));
+  await settle();
+  assert.deepEqual([$("prompt").textContent, $("spec").value], ["Build a shop", "Use blue"]);
+  // A finished session continues in a new one.
+  for (const job of jobs) job.status = "completed";
+  $("spec").value = "";
+  await poll(5);
+  const next = gate(replies, "tasks/submit");
+  press("Add a cart");
+  await settle();
+  $("spec").value = "With icons";
+  jobs.push({ task_id: "cart", title: "Cart", status: "completed", prompt: "Add a cart" });
+  next(respond(200, { ok: true, task_ids: ["cart"] }));
+  await settle();
+  assert.deepEqual([$("prompt").textContent, $("spec").value], ["Add a cart", "With icons"]);
+  // Text typed in a session that was opened meanwhile belongs there.
+  const last = gate(replies, "tasks/submit");
+  press("Add search");
+  choose("one");
+  $("spec").value = "For one";
+  await settle();
+  jobs.push({ task_id: "search", title: "Search", status: "completed", prompt: "Add search" });
+  last(respond(200, { ok: true, task_ids: ["search"] }));
+  await settle();
+  assert.deepEqual([$("prompt").textContent, $("spec").value], ["Add search", ""]);
+  choose("one");
+  await settle();
+  assert.equal($("spec").value, "For one");
+});
+
+test("only the parts of a session that changed are drawn again", async () => {
+  const message = text => ({ type: "message", summary: text });
+  const turn = text => ({ task_id: "a", status: "finished", messages: [text], report: "Done." });
+  const job = { task_id: "a", title: "A", status: "running", prompt: "Now", chat_history: [turn("One")], events: [message("First note."), message("Second note.")], report: "Early report." };
+  const { $, sources } = await page({ jobs: [job] });
+  const send = async changes => { sources[0].send("job", Object.assign(job, changes)); await settle(); };
+  const parts = id => [...$(id).children];
+  const [title, first, second, current] = parts("activity"), [one] = parts("history"), [report] = parts("output"), [prompt] = parts("prompt");
+  assert.deepEqual([first.textContent, second.textContent], ["First note.", "Second note."]);
+  await send({ events: [...job.events, message("Third note.")], chat_history: [turn("One"), turn("Two")] });
+  assert.deepEqual(parts("activity").map(item => item.textContent), [title, first, second].map(item => item.textContent).concat("Third note.", current.textContent));
+  [title, first, second].forEach((item, index) => assert.equal(parts("activity")[index], item));
+  assert.equal(parts("activity")[4], current);
+  assert.equal(parts("history")[0], one);
+  assert.deepEqual([parts("history").length, parts("output")[0], parts("prompt")[0]], [2, report, prompt]);
+  // Only the latest steps stay, and those that stay are not drawn again.
+  await send({ events: Array.from({ length: 20 }, (_, index) => message("Note " + index + ".")) });
+  const last = parts("activity").at(-2);
+  await send({ events: [...job.events, message("Note 20.")] });
+  assert.equal(parts("activity").at(-3), last);
+  assert.equal(parts("activity").at(-2).textContent, "Note 20.");
+  await send({ report: "Final report.", events: [], prompt: "Later" });
+  assert.deepEqual([$("output").textContent, $("prompt").textContent, parts("activity").length], ["Final report.", "Later", 2]);
+  await send({ chat_history: [turn("Two")] });
+  assert.deepEqual(parts("history").map(item => item.children[0].textContent), ["Two"]);
+});
+
+for (const lang of ["en", "es"]) {
+  test("archiving shows at once and comes back with the reason after a refusal (" + lang + ")", async () => {
+    const jobs = ["a", "b", "c"].map(id => ({ task_id: id, title: "Job " + id, status: "review", prompt: "Prompt " + id }));
+    const { $, replies, respond, row, open, poll, choose } = await page({ lang, jobs });
+    const list = () => $("jobs").children.map(item => item.dataset.id).join("");
+    const archive = id => row(id).children[1].children[1].children[0].onclick();
+    await open("a");
+    await open("b");
+    let answer = gate(replies, "jobs/b/archive");
+    archive("b");
+    assert.equal(list(), "ac");
+    assert.equal($("prompt").textContent, "Prompt a", "the next session opens without waiting");
+    // A refresh from before the answer does not bring it back.
+    await poll(5);
+    assert.equal(list(), "ac");
+    answer(respond(403, { code: "forbidden", error: "no" }));
+    await settle();
+    assert.equal(list(), "abc");
+    assert.deepEqual([$("prompt").textContent, $("error").textContent], ["Prompt b", t("coding.error.forbidden", lang)]);
+
+    // A session that the person opened meanwhile stays open.
+    answer = gate(replies, "jobs/b/archive");
+    archive("b");
+    choose("c");
+    answer(respond(403, { code: "forbidden", error: "no" }));
+    await settle();
+    assert.deepEqual([list(), $("prompt").textContent], ["abc", "Prompt c"]);
+
+    replies["jobs/b/archive"] = () => { jobs[1] = { ...jobs[1], archived_at: "2026-01-01" }; return respond(200, { ok: true }); };
+    archive("b");
+    await settle();
+    assert.deepEqual([list(), $("error").textContent], ["ac", ""]);
+    $("archivedToggle").onclick();
+    await settle();
+    assert.equal(list(), "b");
+    answer = gate(replies, "jobs/b/unarchive");
+    archive("b");
+    assert.equal($("jobs").textContent, t("coding.no_archived", lang));
+    jobs[1] = { ...jobs[1], archived_at: null };
+    answer(respond(200, { ok: true }));
+    await settle();
+    $("archivedToggle").onclick();
+    await settle();
+    assert.equal(list(), "abc");
+  });
+}
+
+test("Approve goes away at once and returns after a refusal, also when the refresh fails", async () => {
+  const approve = new Item("button");
+  const { $, replies, respond } = await page({ jobs: [{ task_id: "a", title: "Job a", status: "review", prompt: "Prompt a", review: { version: 3, cleared: false } }],
+    prepare: $ => $("reviewActions").append(approve) });
+  const answer = gate(replies, "review");
+  approve.onclick();
+  assert.equal($("reviewActions").hidden, true);
+  replies.state = () => respond(500, { error: "x" });
+  answer(respond(403, { error: "no", code: "forbidden" }));
+  await settle();
+  assert.deepEqual([$("reviewActions").hidden, $("error").textContent], [false, t("coding.error.forbidden", "en")]);
 });

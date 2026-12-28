@@ -31,6 +31,8 @@ const sessions = new Map(), maxSessions = 20;
 let state = { jobs: [], nodes: [], counts: {}, provider_metrics: {}, sessions };
 // Answers the page received before it asked for them. Each one is used once.
 const early = new Map();
+// The sessions that are being read because the pointer rests on them. Opening one joins its request.
+const coming = new Map();
 // The live stream of the open session and the message on its way to the server.
 let live, sending;
 let starters = [];
@@ -66,6 +68,7 @@ function keepSession(path, data) {
   if (sessions.size > maxSessions) sessions.delete(sessions.keys().next().value);
 }
 async function api(path, body, method = body ? "POST" : "GET") {
+  if (method === "GET" && coming.has(path)) await coming.get(path);
   const ready = method === "GET" && known(path);
   if (ready) {
     keepSession(path, ready);
@@ -83,9 +86,16 @@ async function api(path, body, method = body ? "POST" : "GET") {
     // Read everything again after a change, also after a refused one.
     if (method !== "GET") {
       early.clear();
+      coming.clear();
       if (live) live.job = undefined;
     }
   }
+}
+// Reads a session before it is opened, so it is often there when the click comes.
+function prefetch(id) {
+  const path = "jobs/" + id;
+  if (offline || sessions.has(id) || coming.has(path)) return;
+  coming.set(path, api(path).then(job => { if (coming.delete(path)) early.set(path, job); }, () => coming.delete(path)));
 }
 async function reach(url, options) {
   try { return await guardedFetch(url, options); }
@@ -279,6 +289,23 @@ function setFiles(items) {
   }));
   updateComposer();
 }
+// Each session keeps its unsent text and files and the place where the person was reading, while the page is open.
+const places = new Map();
+function write({ text = "", files = [] }) {
+  $("spec").value = text;
+  setFiles(files);
+}
+function changePlace(from, to) {
+  const top = $("thread").scrollTop;
+  places.set(from, { text: $("spec").value, files: attachments, top, heights: top ? Array.from($("history").children, turn => turn.offsetHeight) : [] });
+  write(places.get(to) ?? { text: to ? "" : current?.tasks_url ?? "" });
+}
+// The unsent text goes along when the page itself moves on, for example to the next turn of a session.
+function carry(to) {
+  if (!$("spec").value && !attachments.length) return;
+  places.set(to, { text: $("spec").value, files: attachments });
+  write({});
+}
 const addFiles = files => run(null, async () => {
   const next = [...attachments, ...[...files].map(file => ({ file }))];
   checkFiles(next.map(item => item.file));
@@ -378,8 +405,11 @@ async function sendMessage(text, task) {
     await task(message, uploaded);
   } catch (error) {
     if (!message.sent) {
-      box.value = [text, box.value].filter(part => part.trim()).join("\n\n");
-      setFiles([...files, ...attachments]);
+      const here = (shownJob.id ?? "") === message.id;
+      const since = here ? { text: box.value, files: attachments } : places.get(message.id) ?? { text: "", files: [] };
+      const back = { ...since, text: [text, since.text].filter(part => part.trim()).join("\n\n"), files: [...files, ...since.files] };
+      if (here) write(back);
+      else places.set(message.id, back);
     }
     throw error;
   } finally {
@@ -451,6 +481,7 @@ submit($("submit"), async () => {
     // Open the session that just started. The message stays on screen until the session shows it.
     const job = state.jobs.find(item => [item.task_id, item.id].includes(queued));
     if (!job) return;
+    if ((shownJob.id ?? "") === message.id) carry(job.task_id);
     message.id = job.task_id;
     await select(job.task_id);
   });
@@ -472,6 +503,25 @@ const titleOf = job => (job.title !== job.task_id && job.title) || job.prompt?.t
 const taskActions = { waiting: ["pause", "stop"], running: ["pause", "stop"], paused: ["resume", "stop"], stopped: ["resume"], needs_human: ["stop"] };
 
 let shown = [], listed = "", inspected;
+// Sessions on their way into or out of the archive. The list shows them there before the server answers.
+const moving = new Map();
+const isArchived = job => moving.get(job.task_id) ?? Boolean(job.archived_at);
+async function archive(id, archived) {
+  const opened = selected === id;
+  moving.set(id, archived);
+  if (opened && archived) selected = "";
+  renderJobs().catch(() => {});
+  const next = selected;
+  try { await api("jobs/" + id + "/" + (archived ? "archive" : "unarchive"), {}); }
+  catch (error) {
+    moving.delete(id);
+    // Back to where it was, unless the person has opened another session since.
+    if (opened && selected === next) selected = id;
+    renderJobs().catch(() => {});
+    throw error;
+  }
+  await refresh().finally(() => moving.delete(id));
+}
 function sortJobs(jobs) {
   const created = job => Date.parse(job.created_at) || 0, active = job => Date.parse(job.updated_at) || created(job);
   // Core lists new jobs last, which decides between equal or missing dates.
@@ -480,7 +530,7 @@ function sortJobs(jobs) {
 
 function renderJobs() {
   const previous = shown.findIndex(job => job.task_id === selected);
-  shown = sortJobs(state.jobs.filter(job => !job.review?.trashed && Boolean(job.archived_at) === showArchived));
+  shown = sortJobs(state.jobs.filter(job => !job.review?.trashed && isArchived(job) === showArchived));
   const rows = shown.map(job => ({ id: job.task_id, version: job.review?.version, title: titleOf(job), status: job.status, text: statusText(job) }));
   const key = JSON.stringify([showArchived, rows]);
   if (key !== listed) {
@@ -490,6 +540,7 @@ function renderJobs() {
   }
   if (!shown.some(job => job.task_id === selected)) {
     selected = drafting ? "" : shown[Math.min(Math.max(0, previous), shown.length - 1)]?.task_id ?? "";
+    if (selected && shownJob.id === "") carry(selected);
   }
   selectionChanged();
   return inspect();
@@ -497,20 +548,22 @@ function renderJobs() {
 function jobRow(item) {
   const open = node("button", { type: "button" }, node("b", {}, item.title), " ", badge(item.text, item.status));
   open.onclick = () => { select(item.id); closeDrawer(); };
+  let resting;
+  open.addEventListener("pointerenter", () => { resting = setTimeout(prefetch, 100, item.id); });
+  open.addEventListener("pointerleave", () => clearTimeout(resting));
+  open.addEventListener("pointerdown", () => prefetch(item.id));
   const line = node("div", { className: "job", dataset: { id: item.id } });
   line.append(open, jobMenu(item));
   return line;
 }
 function jobMenu(item) {
-  const archived = Boolean(state.jobs.find(job => job.task_id === item.id)?.archived_at);
+  const archived = isArchived(state.jobs.find(job => job.task_id === item.id));
   const menu = node("details", { className: "job-menu" });
   const summary = node("summary", { ariaLabel: c("session_actions") }, node("span", {}, "…"));
   const list = node("div", { className: "menu" });
-  list.append(button(c(archived ? "unarchive" : "archive"), async () => {
+  list.append(button(c(archived ? "unarchive" : "archive"), () => {
     menu.open = false;
-    await api("jobs/" + item.id + "/" + (archived ? "unarchive" : "archive"), {});
-    if (!archived && selected === item.id) selected = "";
-    await refresh();
+    return archive(item.id, !archived);
   }));
   list.append(button(c("delete"), () => { menu.open = false; confirmDelete(item.id, item.title); }, "bad"));
   menu.append(summary, list);
@@ -543,6 +596,7 @@ async function inspect() {
   const request = ++inspection, id = selected;
   let job;
   if (shownJob.id !== id) {
+    if (shownJob.id !== undefined) changePlace(shownJob.id, id);
     shownJob = { id };
     inspected = undefined;
     $("title").textContent = id ? titleOf(state.jobs.find(job => job.task_id === id) ?? { task_id: id })
@@ -558,15 +612,16 @@ async function inspect() {
   const kept = !!job;
   if (!kept) try { job = offline ? (await api("copy?job=" + encode(id))).job : await api("jobs/" + id); }
   catch (error) {
-    if (request === inspection && !shownJob.text) $("activity").replaceChildren();
+    if (request === inspection && shownJob.text === undefined) $("activity").replaceChildren();
     throw error;
   }
   if (request !== inspection || id !== selected) return;
   // A queued message became the next turn of the session on screen, so follow it. An older turn opened by hand stays.
   if (!job.chat_next) shownJob.latest = true;
-  else if (shownJob.latest && state.jobs.some(item => item.task_id === job.chat_next)) return select(job.chat_next);
+  else if (shownJob.latest && state.jobs.some(item => item.task_id === job.chat_next)) return carry(job.chat_next), select(job.chat_next);
   const text = JSON.stringify([page, job]);
   if (text === shownJob.text) return;
+  const first = shownJob.text === undefined;
   shownJob.text = text;
   inspected = job;
   $("title").textContent = titleOf(job);
@@ -576,24 +631,22 @@ async function inspect() {
   $("modelRoute").hidden = !used;
   showPull(job);
   $("actions").replaceChildren(...[...taskActions[job.status] ?? []].map(action => taskButton(job, action)),
-    button(c(job.archived_at ? "unarchive" : "archive"), async () => {
-      await api("jobs/" + job.task_id + "/" + (job.archived_at ? "unarchive" : "archive"), {});
-      if (!job.archived_at) selected = "";
-      await refresh();
-    }),
+    button(c(job.archived_at ? "unarchive" : "archive"), () => archive(job.task_id, !job.archived_at)),
     button(c("delete"), () => confirmDelete(job.task_id, titleOf(job)), "bad"));
   $("more").hidden = false;
   showHistory(job);
   showQueue(job);
   $("nextTurn").hidden = !job.chat_next;
   $("nextTurn").onclick = () => select(job.chat_next);
-  $("prompt").replaceChildren(...(job.chat_messages ?? [job.prompt, ...(job.additions ?? []).map(item => item.text)]).filter(Boolean)
-    .flatMap((text, index) => messageParts(text, job.chat_attachments?.[index])));
+  const messages = (job.chat_messages ?? [job.prompt, ...(job.additions ?? []).map(item => item.text)]).filter(Boolean);
+  if (changed("prompt", [messages, job.chat_attachments, !uploads])) {
+    $("prompt").replaceChildren(...messages.flatMap((text, index) => messageParts(text, job.chat_attachments?.[index])));
+  }
   $("state").hidden = !["waiting", "paused", "stopped", "blocked"].includes(job.status);
   const last = job.chat_history?.at(-1);
   $("state").textContent = job.status === "waiting" && last?.task_id === job.task_id && last.status === "interrupted" ? c("steering") : statusText(job);
   showActivity(job);
-  showOutput(job);
+  if (changed("output", [job.report, job.tasks, job.patch, job.pr_error])) showOutput(job);
   const question = job.human_question ?? {}, asked = JSON.stringify(question);
   $("answer").hidden = job.status !== "needs_human" || Boolean(job.archived_at);
   if (!$("answer").hidden && shownJob.asked !== asked) {
@@ -604,22 +657,49 @@ async function inspect() {
   }
   updateComposer();
   selectionChanged();
+  if (first) {
+    const { top = 0, heights = [] } = places.get(id) ?? {};
+    // The browser has not measured the turns that it skips, so they get the height they had.
+    Array.from($("history").children).slice(0, heights.length).forEach((turn, index) => { turn.style.containIntrinsicBlockSize = "auto " + heights[index] + "px"; });
+    $("thread").scrollTop = top;
+  }
   if (!kept) return;
   // The kept copy is on screen, so now read the current one. Only that one tells whether this is the latest turn.
   shownJob.latest = false;
   return inspect();
 }
+// Whether a part of the open session differs from what is on screen. A part that did not change is left alone,
+// so open details, selected text and the reading place stay.
+function changed(key, value) {
+  const text = JSON.stringify(value);
+  if (shownJob[key] === text) return false;
+  shownJob[key] = text;
+  return true;
+}
+// Draws a list with one element for each item and keeps the elements of the items that did not change.
+function renew(id, items, draw) {
+  const box = $(id), texts = items.map(item => JSON.stringify(item)), before = shownJob[id];
+  if (!before) box.replaceChildren();
+  shownJob[id] = texts;
+  const old = [...box.children];
+  let from = 0;
+  const elements = items.map((item, index) => {
+    const found = before?.indexOf(texts[index], from) ?? -1;
+    if (found < 0) return draw(item);
+    from = found + 1;
+    return old[found];
+  });
+  for (const element of old) if (!elements.includes(element)) element.remove();
+  elements.forEach((element, index) => { if (box.children[index] !== element) box.insertBefore(element, box.children[index] ?? null); });
+}
 // Earlier turns of the session, with what an interrupted turn had shown.
 function showHistory(job) {
-  const turns = job.chat_history ?? [], text = JSON.stringify(turns);
-  if (shownJob.history === text) return;
-  shownJob.history = text;
-  $("history").replaceChildren(...turns.map(turn => node("section", { className: "turn" },
+  renew("history", job.chat_history ?? [], turn => node("section", { className: "turn" },
     ...turn.messages.flatMap((message, index) => messageParts(message, turn.attachments?.[index])),
-    node("div", { className: "activity" }, ...activityParts(turn, false, Infinity), turn.question && node("div", { className: "message" }, markdown(turn.question))),
+    node("div", { className: "activity" }, ...activityItems(turn, Infinity).map(activityPart), turn.question && node("div", { className: "message" }, markdown(turn.question))),
     node("div", { className: "output" }, ...resultParts(turn)),
     turn.status === "finished" ? null : node("p", { className: "ended" }, c(turn.status === "interrupted" ? "interrupted" : "status.stopped")),
-    turn.status === "finished" && turn.trimmed ? button(c("open_full_output"), () => select(turn.task_id)) : null)));
+    turn.status === "finished" && turn.trimmed ? button(c("open_full_output"), () => select(turn.task_id)) : null));
 }
 function showQueue(job) {
   const items = job.chat_queue ?? [], path = "jobs/" + job.task_id + "/messages/";
@@ -640,14 +720,17 @@ function showQueue(job) {
       })]))));
 }
 function showActivity(job) {
-  $("activity").replaceChildren(...activityParts(job));
+  renew("activity", activityItems(job), activityPart);
 }
-function activityParts(job, _open, limit) {
-  const steps = activitySteps(job, limit).map(({ step, text, current }) => text ? node("div", { className: "message" }, markdown(text)) :
-    node("p", { className: current ? "good" : "step" }, c("activity." + step + (current || step === "writing" ? "" : "_done"))));
-  const { key, values } = taskFailure(job.error);
-  return [...(steps.length ? [node("h3", {}, c("live_activity"))] : []), ...steps,
-    ...(job.error ? [node("p", { className: "bad" }, c(key, values))] : [])];
+function activityItems(job, limit) {
+  const steps = activitySteps(job, limit);
+  return [...(steps.length ? [{ title: "live_activity" }] : []), ...steps, ...(job.error ? [{ failure: taskFailure(job.error) }] : [])];
+}
+function activityPart({ title, failure, step, text, current }) {
+  if (title) return node("h3", {}, c(title));
+  if (failure) return node("p", { className: "bad" }, c(failure.key, failure.values));
+  return text ? node("div", { className: "message" }, markdown(text)) :
+    node("p", { className: current ? "good" : "step" }, c("activity." + step + (current || step === "writing" ? "" : "_done")));
 }
 const counts = ({ added, removed }) => node("span", { className: "pm" }, node("span", { className: "plus" }, "+" + number(added)), " ",
   node("span", { className: "minus" }, "-" + number(removed)));
@@ -754,7 +837,7 @@ function selectionChanged() {
     line.querySelector("button").setAttribute("aria-current", line.dataset.id === selected);
   }
   const ready = inspected?.review && inspected.task_id === selected && !inspected.review.cleared && !inspected.review.trashed;
-  $("reviewActions").hidden = !ready;
+  $("reviewActions").hidden = !ready || saving;
   for (const item of $("reviewActions").children) item.disabled = saving;
   showSending();
   follow();
@@ -770,7 +853,7 @@ async function approveReview() {
   saving = false;
   if (refused) {
     // Read the session again, so the next try uses its current version. It may also be approved by now.
-    await refresh().catch(() => {});
+    await refresh().catch(selectionChanged);
     if (!state.jobs.find(job => job.task_id === task_id)?.review?.cleared) {
       throw refused.code === "conflict" ? Error(c("approve_conflict")) : refused;
     }
