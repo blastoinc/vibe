@@ -634,6 +634,41 @@ test("the board asks about boundary cases without an example, and an answer beco
   assert.equal(core.calls.findLast(call => call.path === "tasks/submit").body.title, "room.seats.v1");
 });
 
+test("the board asks nothing and takes no spec answer for a rule whose examples or questions it left out", async () => {
+  const { api, code, core } = setup();
+  core.projects[0].repos = ["team/many", "team/asked"];
+  const serve = docs => url => url.hostname === "api.github.com"
+    ? Response.json({ tree: Object.keys(docs).map(path => ({ type: "blob", path, size: 300 })), truncated: false })
+    : Response.json(docs[url.pathname.split("/HEAD/")[1]]);
+  const board = async repo => (await (await api("rules?repo=" + repo)).json()).operations[0];
+
+  // 201 examples are one more than the board reads. The last one has the highest value, and the board cannot know it.
+  core.github = serve({ "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, inputs: { guests: { min: 0, max: 200 } },
+    examples: Array.from({ length: 201 }, (unused, guests) => ({ id: "case-" + guests, inputs: { guests }, expected: 200 - guests })) } });
+  const many = await board("team/many");
+  assert.deepEqual([many.examples.length, many.more_examples, many.missing], [200, 1, []]);
+  const answer = { repo: "team/many", operation: "room.seats.v1", inputs: { guests: 200 }, expected: 7 };
+  assert.equal(await code("examples", { method: "POST", body: answer }), "examples_left_out");
+  assert.equal((await api("examples", { method: "POST", body: answer })).status, 409);
+  // An example that the board did read is still named as the reason.
+  assert.equal(await code("examples", { method: "POST", body: { ...answer, inputs: { guests: 0 } } }), "example_exists");
+  assert.equal(core.calls.some(call => call.path === "tasks/submit"), false);
+
+  // 13 open questions are one more than the board shows. The last one covers the highest value.
+  const asked = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, inputs: { guests: { min: 0, max: 20 } },
+    examples: [{ id: "start", inputs: { guests: 0 }, expected: 20 }] } };
+  for (let at = 1; at <= 13; at++) asked["spec/room-open-" + String(at).padStart(2, "0") + ".json"] = { version: 1, operation: "room.seats.v1", revision: 1,
+    scenario: "case-" + at, inputs: { guests: at === 13 ? 20 : at }, question: "What then?" };
+  core.github = serve(asked);
+  const open = await board("team/asked");
+  assert.deepEqual([open.questions.length, open.more_questions, open.missing], [12, 1, []]);
+  // With 12 questions nothing is left out, and the highest value is asked about.
+  delete asked["spec/room-open-13.json"];
+  core.projects[0].repos.push("team/twelve");
+  const twelve = await board("team/twelve");
+  assert.deepEqual([twelve.questions.length, twelve.more_questions, twelve.missing], [12, 0, [{ kind: "highest", inputs: { guests: 20 } }]]);
+});
+
 test("a hidden example fails when any report answers it wrongly, whatever the order of the reports", async () => {
   for (const order of [["python", "web"], ["web", "python"]]) {
     const { api, core } = setup();
@@ -652,6 +687,24 @@ test("a hidden example fails when any report answers it wrongly, whatever the or
     // The hidden example agrees with the public one with the same inputs.
     assert.equal(operation.examples[0].status, "failed", order.join());
     assert.deepEqual(operation.hidden.map(row => [row.inputs.guests, row.status]), [[3, "failed"], [4, "passed"], [5, "unchecked"]], order.join());
+  }
+});
+
+test("a hidden example counts every answer of a report that repeats its inputs", async () => {
+  // 700 results for the same inputs are more than one question holds. Where the one wrong answer stands must not matter.
+  for (const wrong of [0, 350, 699, -1]) {
+    const { api, core } = setup();
+    core.projects[0].repos = ["team/sample"];
+    const docs = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, inputs: { guests: { min: 0, max: 5 } },
+      examples: [{ id: "start", rule: "All five seats are free.", inputs: { guests: 0 }, expected: 5 }] },
+      "spec/room-web.json": { version: 2, operation: "room.seats.v1", revision: 1, target: "web",
+        results: Array.from({ length: 700 }, (unused, at) => ({ id: "run-" + at, inputs: { guests: 3 }, actual: at === wrong ? 9 : 2 })) } };
+    core.github = url => url.hostname === "api.github.com"
+      ? Response.json({ tree: Object.keys(docs).map(path => ({ type: "blob", path, size: 300 })), truncated: false })
+      : Response.json(docs[url.pathname.split("/HEAD/")[1]]);
+    assert.equal((await api("vault", { method: "POST", body: { operation: "room.seats.v1", inputs: { guests: 3 }, expected: 2 } })).status, 200);
+    const [operation] = (await (await api("rules?repo=team/sample")).json()).operations;
+    assert.deepEqual(operation.hidden.map(row => row.status), [wrong < 0 ? "passed" : "failed"], String(wrong));
   }
 });
 
@@ -688,6 +741,15 @@ test("the rules board counts every report however large, and keeps no board whos
   const one = await board("team/huge");
   assert.deepEqual(one.summary, { passed: 0, failed: 1, stale: 0, unchecked: 0, questions: 0, rules: 0, hidden: 0 });
   assert.deepEqual(one.operations[0].examples[0].targets.map(row => [row.target, row.status, row.actual]), [["a", "passed", 1], ["b", "failed", 2], ["c", "passed", 1]]);
+
+  // A report that repeats an example hundreds of times is still read. Its first result for the example counts.
+  const twice = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, examples: [{ id: "start", inputs: { guests: 0 }, expected: 5 }] },
+    "spec/room-a.json": { version: 2, operation: "room.seats.v1", revision: 1, target: "a",
+      results: Array.from({ length: 600 }, (unused, at) => ({ id: "start", inputs: { guests: 0 }, actual: at ? 5 : 4 })) } };
+  core.projects[0].repos.push("team/twice");
+  core.github = serve(twice);
+  const repeated = (await board("team/twice")).operations[0].examples[0];
+  assert.deepEqual([repeated.status, repeated.targets], ["failed", [{ target: "a", status: "failed", actual: 4 }]]);
 
   // A file request that fails says nothing about the file, so the board is not shown and not kept.
   const small = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, examples: [{ id: "start", inputs: { guests: 0 }, expected: 5 }] } };

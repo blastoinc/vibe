@@ -1,4 +1,4 @@
-import { parsed, text, yes, is, item, units, quoted, lower, digits, filled, madeOf, part, partCount } from "./facts.blasto";
+import { parsed, text, yes, is, item, units, kindOf, quoted, lower, digits, filled, madeOf, part, partCount } from "./facts.blasto";
 
 export function starters(): string { return `["blasto","guardrail"]`; }
 
@@ -206,8 +206,11 @@ export function inputsJson(inputs: string): string {
 /// version 1 BlastoSpec. Its ranges cover the numbers given. A line that cannot be used is reported
 /// with its number and never guessed. Past 8,000 characters only whole lines are read: the line that
 /// crosses the limit is reported and left out with every line after it, so no number is ever cut short.
+/// An answer too long to send at all is reported from its first line. The name service is kept for the
+/// service spec, which is exported as spec/service.blastospec.
 export function worksheetDecisions(input: string): string {
     const m = parsed(input);
+    if (kindOf(m, "/answers/examples/value") === "l") { return `{"decisions":[],"questions":[],"problems":[{"line":1,"code":"too_long"}]}`; }
     const project = slug(text(m, "/title")).slice(0, 36).stripSuffix("-");
     const purpose = text(m, "/answers/purpose/value").trim();
     const goal = (purpose === "" ? text(m, "/title").trim() : purpose).replaceAll("\n", " ").slice(0, 200);
@@ -226,6 +229,7 @@ export function worksheetDecisions(input: string): string {
         const name = exampleName(line);
         if (row > 64) { problems.push(`{"line":${row},"code":"too_many"}`); break; }
         if (name === "" || exampleInputs(line) === "" || exampleAnswer(line) === "") { problems.push(`{"line":${row},"code":"syntax"}`); continue; }
+        if (name === "service") { problems.push(`{"line":${row},"code":"reserved"}`); continue; }
         if (!names.includes(name) && names.length < 8) { names.push(name); }
         else if (!names.includes(name)) { problems.push(`{"line":${row},"code":"too_many"}`); }
     }

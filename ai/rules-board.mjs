@@ -18,10 +18,17 @@ export const unknownBoard = repo => ({ status: ask("boardStatus", {}), repo });
 function hiddenRows(examples) {
   const whole = fitting("hiddenGrades", { examples });
   if (whole) return whole.rows;
-  // One example that still does not fit is answered as it is: the rule calls what it cannot read unchecked.
-  if (examples.length < 2) return verdict("hiddenGrades", { examples }).rows;
-  const half = Math.ceil(examples.length / 2);
-  return [...hiddenRows(examples.slice(0, half)), ...hiddenRows(examples.slice(half))];
+  if (examples.length > 1) {
+    const half = Math.ceil(examples.length / 2);
+    return [...hiddenRows(examples.slice(0, half)), ...hiddenRows(examples.slice(half))];
+  }
+  // One example with more answers than a question holds is asked about in parts. The status of the
+  // parts before goes along, so the rule counts every answer.
+  const [example] = examples, half = Math.ceil(example.answers.length / 2);
+  // One answer that still does not fit is sent as it is: the rule calls what it cannot read unchecked.
+  if (half < 1 || example.answers.length < 2) return verdict("hiddenGrades", { examples }).rows;
+  const [first] = hiddenRows([{ ...example, answers: example.answers.slice(0, half) }]);
+  return hiddenRows([{ ...example, answers: example.answers.slice(half), seen: [example.seen, first?.status].filter(Boolean).join(" ") }]);
 }
 
 // The grades of some examples of one spec against its reports. A question that is too large for a
@@ -29,11 +36,16 @@ function hiddenRows(examples) {
 // statuses found so far sent along. No report is ever left out of a question unseen.
 function grades(revision, examples, reports, seen) {
   const ids = new Set(examples.map(example => example.id));
+  // The rule reads the first result that a report has for an example, so only that one is sent.
+  const firsts = report => {
+    const found = new Map();
+    for (const result of list(report.doc.results)) if (record(result) && ids.has(result.id) && !found.has(result.id)) found.set(result.id, result);
+    return [...found.values()];
+  };
   const question = { revision,
     examples: examples.map(example => ({ id: example.id, inputs: canon(example.inputs), expected: canon(example.expected), seen })),
     reports: reports.map(report => ({ target: report.target, revision: report.doc.revision,
-      results: list(report.doc.results).filter(result => record(result) && ids.has(result.id))
-        .map(result => ({ id: result.id, inputs: canon(result.inputs), actual: canon(result.actual) })) })) };
+      results: firsts(report).map(result => ({ id: result.id, inputs: canon(result.inputs), actual: canon(result.actual) })) })) };
   const whole = fitting("ruleGrades", question);
   if (whole) return whole;
   if (examples.length > 1) {
@@ -119,7 +131,7 @@ export async function readBoard(send, repo, blobs, truncated) {
     summary.questions += questions.length;
     return { operation: row.operation, file: row.spec, revision: row.revision, purpose: String(spec.purpose ?? ""),
       inputs: record(spec.inputs) ? spec.inputs : {}, output: record(spec.output) ? spec.output : {},
-      examples, more_examples: all.length - read.length, questions,
+      examples, more_examples: all.length - read.length, questions, more_questions: row.more_questions,
       reports: reports.map(({ path, target, current }) => ({ file: path, target, current })) };
   });
 
@@ -150,7 +162,8 @@ export function exampleTask(bot, body, { board }) {
   const given = record(body.inputs) ? canon(body.inputs) : undefined;
   const answer = verdict("exampleRequest", { bot: !!bot, found: !!operation, file: operation?.file, operation: operation?.operation,
     revision: operation?.revision, case: given, ranges: rangesOf(operation), inputs: body.inputs, expected: body.expected, rule: body.rule,
-    output: record(operation?.output) ? operation.output : undefined, exists: list(operation?.examples).some(row => canon(row.inputs) === given) });
+    output: record(operation?.output) ? operation.output : undefined, exists: list(operation?.examples).some(row => canon(row.inputs) === given),
+    more_examples: operation?.more_examples });
   return answer.code ? { code: answer.code }
     : { task: { prompt: answer.prompt, repo: board.repo, title: String(body.rule || operation.operation).slice(0, 80) } };
 }
@@ -177,9 +190,10 @@ export function createVault({ account, saveAccount, time }) {
         const graded = hiddenRows(rows.map(entry =>
           ({ id: entry.id, expected: canon(entry.expected), answers: given?.get(canon(entry.inputs)) ?? [] })));
         hidden += rows.length;
-        // With examples left out of the board, nobody can say that a case is missing.
-        // The same holds when the known cases are too many to read whole: then nothing is asked.
-        const missing = operation.more_examples > 0 ? [] : fitting("missingCases", { ranges: rangesOf(operation),
+        // The rule asks nothing when the board left examples or open questions of the operation out. The
+        // same holds when the known cases are too many to read whole.
+        const missing = fitting("missingCases", { ranges: rangesOf(operation), more_examples: operation.more_examples,
+          more_questions: operation.more_questions,
           known: [...operation.examples, ...rows, ...operation.questions].map(row => canon(row.inputs)) })?.cases ?? [];
         asked += missing.length;
         return { ...operation, hidden: rows.map(entry => ({ ...entry, status: graded.find(row => row.id === entry.id)?.status })), missing };

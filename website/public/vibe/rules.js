@@ -66,13 +66,20 @@ $("board").addEventListener("submit", async event => {
   const form = event.target.closest("form[data-operation], form[data-answer]");
   if (!form) return;
   event.preventDefault();
+  // One answer is sent once. While a request is under way the form takes no other.
+  if (form.dataset.busy) return;
+  form.dataset.busy = "1";
   const said = form.querySelector("[role=status]"), expected = Number(form.elements.expected.value);
+  const buttons = [...form.querySelectorAll("button")], toSpec = event.submitter?.value === "spec";
+  for (const button of buttons) button.disabled = true;
+  let started = false;
   try {
     if (form.dataset.answer) {
       const answer = { operation: form.dataset.answer, inputs: JSON.parse(form.dataset.inputs), expected }, rule = form.elements.rule.value.trim();
-      if (event.submitter?.value === "spec") {
+      if (toSpec) {
         await read("examples", { repo: $("repo").value, ...answer, ...(rule && { rule }) });
         said.textContent = copy("rules.answer.started");
+        started = true;
         return;
       }
       await read("vault", { ...answer, ...(rule && { note: rule }) });
@@ -84,6 +91,10 @@ $("board").addEventListener("submit", async event => {
     await open($("repo").value, true);
   } catch (error) {
     said.textContent = error.message;
+  } finally {
+    delete form.dataset.busy;
+    // After a task has started, the answer cannot be sent to the spec a second time.
+    for (const button of buttons) button.disabled = started && button.value === "spec";
   }
 });
 $("board").addEventListener("click", async event => {

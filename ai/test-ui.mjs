@@ -871,6 +871,8 @@ test("Idea Generator and Planning Worksheet stay reachable from Coding", () => {
   assert.match(read("../../../ai/idea-generator.mjs"), /staticDir = staticDirectory\(\)/);
   assert.match(read("../../../ai/idea-generator.mjs"), /endsWith\("idea-generator\.mjs"\)/);
   assert.match(read("idea-generator.js"), /has\("idea_generator"\)/);
+  // After a save the recommended mark of the stack choice follows the advice, and the selection is left alone.
+  assert.match(read("idea-generator.js"), /for \(const item of form\.querySelectorAll\("#field-language option"\)\) \{[\s\S]{0,160}item\.textContent = choiceText\(option\);/);
   const preview = JSON.parse(read("idea-preview.js").match(/const catalogs = (\{[\s\S]*?\n\});/)[1]);
   assert.equal(preview.en["coding.title"], "Coding");
   assert.equal(preview.es["coding.title"], "Programación");
@@ -1004,6 +1006,11 @@ test("the board asks about cases without an example and takes the answer", async
   assert.match(read("rules.js"), /event\.submitter\?\.value === "spec"/);
   assert.match(read("rules.js"), /read\("examples", \{ repo: \$\("repo"\)\.value, \.\.\.answer, /);
   assert.match(read("rules.js"), /read\("vault", \{ \.\.\.answer, /);
+  // One answer is sent once: the form takes no second request while one is under way, and the spec
+  // button stays off after a task has started.
+  assert.match(read("rules.js"), /if \(form\.dataset\.busy\) return;\s*form\.dataset\.busy = "1";/);
+  assert.match(read("rules.js"), /for \(const button of buttons\) button\.disabled = true;/);
+  assert.match(read("rules.js"), /finally \{\s*delete form\.dataset\.busy;[^}]*button\.disabled = started && button\.value === "spec";\s*\}/);
 });
 
 test("a failed rule can be sent to an agent, and the board and the session say how the fix did", async () => {

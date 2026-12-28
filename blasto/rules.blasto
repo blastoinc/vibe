@@ -92,6 +92,7 @@ export function specRank(m: Map<string,string>, file: string): i64 {
 
 /// How the files of a repository belong together. Each operation has one spec: the best file by
 /// specRank, and the first of those. It gets up to 6 reports and 12 open questions.
+/// more_questions counts the open questions beyond those 12.
 export function ruleBoard(input: string): string {
     const m = parsed(input);
     const seen: string[] = [];
@@ -110,7 +111,11 @@ export function ruleBoard(input: string): string {
             if (text(m, other + "/kind") === "decision" && text(m, other + "/operation") === operation && specRank(m, other) > specRank(m, best)) { best = other; }
         }
         const revision = revisionOf(m, best + "/revision");
-        operations.push(`{"operation":"${operation}","spec":${quoted(text(m, best + "/path"))},"revision":${revision},"reports":[${boardRows(m, "report", operation, revision, 6)}],"questions":[${boardRows(m, "proposal", operation, revision, 12)}]}`);
+        let proposals: i64 = 0;
+        for (let j: i64 = 0; j < units(m, "/files"); j++) {
+            if (text(m, item("/files", j) + "/kind") === "proposal" && text(m, item("/files", j) + "/operation") === operation) { proposals++; }
+        }
+        operations.push(`{"operation":"${operation}","spec":${quoted(text(m, best + "/path"))},"revision":${revision},"reports":[${boardRows(m, "report", operation, revision, 6)}],"questions":[${boardRows(m, "proposal", operation, revision, 12)}],"more_questions":${proposals > 12 ? proposals - 12 : 0}}`);
     }
     return `{"operations":[${operations.join(",")}],"services":[${services.join(",")}],"examples":${ruleExampleLimit()},"batch":25}`;
 }
@@ -277,6 +282,8 @@ export function vaultOpen(input: string): boolean { return !yes(parsed(input), "
 /// that a report of the present revision gave for the same inputs, one entry for each result.
 /// failed: any report gave another answer or none. passed: at least one answer and all are the same
 /// as expected. unchecked: no report has these inputs, or an answer was too long to send.
+/// An example with more answers than one question holds is asked about in parts. seen carries the
+/// statuses of its earlier parts, so every answer counts.
 export function hiddenGrades(input: string): string {
     const m = parsed(input);
     const rows: string[] = [];
@@ -286,6 +293,9 @@ export function hiddenGrades(input: string): string {
         const id = text(m, example + "/id");
         if (id === "" || !m.has(example + "/expected")) { continue; }
         let statuses = "";
+        for (const word of text(m, example + "/seen").split(" ")) {
+            if (["failed", "passed", "unchecked"].includes(word)) { statuses += " " + word; }
+        }
         for (let j: i64 = 0; j < units(m, example + "/answers"); j++) {
             const actual = item(example + "/answers", j) + "/actual";
             if (unread(m, actual) || unread(m, example + "/expected")) { statuses += " unchecked"; }
@@ -449,14 +459,21 @@ export function corner(m: Map<string,string>, low: boolean, other: i64): string 
     return `{${parts.join(",")}}`;
 }
 
-/// Up to 6 boundary cases that no known example covers. The host sends the ranges sorted by name
+/// Whether the board left some of an operation's examples or open questions out. Then nobody can say
+/// which cases are covered. A count that is no whole number counts as left out.
+export function leftOut(m: Map<string,string>, key: string): boolean {
+    return m.has(key) && (!isWhole(m, key) || i64(bodyOf(m, key)) > 0);
+}
+
+/// Up to 6 boundary cases that no known example covers. Nothing is asked when the board left
+/// examples or open questions of the operation out, since one of those may cover the case. The host sends the ranges sorted by name
 /// and the inputs of the known examples as canonical JSON. First every input at its lowest value,
 /// then every input at its highest, then each mix with one input at the other end.
 export function missingCases(input: string): string {
     const m = parsed(input);
     const rows: string[] = [];
     const seen: string[] = [];
-    if (!askable(m)) { return `{"cases":[]}`; }
+    if (!askable(m) || leftOut(m, "/more_examples") || leftOut(m, "/more_questions")) { return `{"cases":[]}`; }
     const names = units(m, "/ranges");
     for (let step: i64 = 0; step < 2 + (names > 1 ? names * 2 : 0); step++) {
         const low = step === 0 || (step > 1 && step % 2 === 0);
@@ -471,7 +488,8 @@ export function missingCases(input: string): string {
 }
 
 /// Why an answer may not become an example of the spec, or nothing. The inputs name exactly the
-/// inputs of the spec, and every number is inside its range.
+/// inputs of the spec, and every number is inside its range. When the board left examples of the
+/// spec out, nobody can say that the case is new, so it is refused.
 export function exampleRefusal(m: Map<string,string>): string {
     if (yes(m, "/bot")) { return "bot_account"; }
     if (!yes(m, "/found")) { return "not_found"; }
@@ -486,7 +504,8 @@ export function exampleRefusal(m: Map<string,string>): string {
     if (specWhole(m, "/output/min") && i64(bodyOf(m, "/expected")) < i64(bodyOf(m, "/output/min"))) { return "invalid_request"; }
     if (specWhole(m, "/output/max") && i64(bodyOf(m, "/expected")) > i64(bodyOf(m, "/output/max"))) { return "invalid_request"; }
     if (m.has("/rule") && (!isText(m, "/rule") || units(m, "/rule") > 200 || hasControl(text(m, "/rule"), false))) { return "invalid_request"; }
-    return yes(m, "/exists") ? "example_exists" : "";
+    if (yes(m, "/exists")) { return "example_exists"; }
+    return leftOut(m, "/more_examples") ? "examples_left_out" : "";
 }
 
 /// The task that adds the owner's answer to the spec, as plain text.
