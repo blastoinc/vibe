@@ -7,6 +7,7 @@ import { Readable } from "node:stream";
 import test from "node:test";
 import { checkId, exact } from "./context.mjs";
 import { createVibeServer } from "./idea-generator.mjs";
+import interview from "../website/public/vibe/interview.js";
 import { SystemContextStore } from "./system-context.mjs";
 
 const context = "/api/context/system";
@@ -178,6 +179,32 @@ test("adaptive interview, refinement, project inventory and learning", async () 
   }
   const disabled = await call("POST", path + "/create-project", { idea_id: ideas[0].id });
   assert.deepEqual(disabled.learned_entries, []);
+});
+
+test("a platform limit is not a stack the person named", () => {
+  const ideas = profile => interview.generate({ known_context: [], profile: { interests: "Urban gardening", background: "Horticulture",
+    skills: "UX research", target_users: "Renters", goals: "Learn", constraints: "Two weekends", ...profile } });
+  const sources = profile => [...new Set(ideas(profile).map(idea => idea.stack_source))];
+  assert.deepEqual(sources({}), ["default"]);
+  // "Web only" and "Offline first" choose a platform. Vibe picks the stack, so it stays Vibe's default.
+  assert.deepEqual(sources({ constraints: "Web only" }), ["default"]);
+  assert.deepEqual(sources({ constraints: "Offline first" }), ["default"]);
+  assert.deepEqual(sources({ constraints: "Mobile first" }), ["default"]);
+  assert.ok(ideas({ constraints: "Offline first" })[0].recommended_stack.includes("Service worker"));
+  // A tool named in any answer is the person's choice.
+  assert.deepEqual(sources({ constraints: "Web only, in Vue" }), ["stated"]);
+  assert.deepEqual(sources({ skills: "Python" }), ["stated"]);
+  assert.deepEqual(sources({ skills: "Swift" }), ["stated"]);
+  // The limit comes first: it picks the stack, and the tool named elsewhere did not.
+  assert.deepEqual(sources({ constraints: "Web only", skills: "Python" }), ["default"]);
+  // Feedback that names a tool makes the stack the person's. Feedback that names a platform does not.
+  const session = { known_context: [], refinements: [], profile: { interests: "Urban gardening", background: "Horticulture", skills: "UX research",
+    target_users: "Renters", goals: "Learn", constraints: "Two weekends" } };
+  const [idea] = interview.generate(session);
+  interview.refine(session, idea, "Use Flutter");
+  assert.equal(idea.stack_source, "stated");
+  interview.refine(session, idea, "Make it work offline");
+  assert.equal(idea.stack_source, "default");
 });
 
 test("live Blasto Vibe server serves static files, capabilities and both APIs", async t => {
