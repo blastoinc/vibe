@@ -86,8 +86,9 @@ function keepSession(path, data) {
   sessions.set(id, data);
   if (sessions.size > maxSessions) sessions.delete(sessions.keys().next().value);
 }
-async function api(path, body, method = body ? "POST" : "GET") {
-  if (firstAnswer && method !== "GET") await firstAnswer;
+// A change of one session, given as own, neither waits for the first answer nor drops what was read for other sessions.
+async function api(path, body, method = body ? "POST" : "GET", own) {
+  if (firstAnswer && method !== "GET" && !own) await firstAnswer;
   if (method === "GET" && coming.has(path)) await coming.get(path);
   const ready = method === "GET" && known(path);
   if (ready) {
@@ -105,9 +106,10 @@ async function api(path, body, method = body ? "POST" : "GET") {
   } finally {
     // Read everything again after a change, also after a refused one.
     if (method !== "GET") {
-      early.clear();
-      coming.clear();
-      if (live) live.job = undefined;
+      for (const key of own ? ["state", "jobs/" + own] : [...early.keys()]) early.delete(key);
+      if (own) coming.delete("jobs/" + own);
+      else coming.clear();
+      if (live && (!own || live.id === own)) live.job = undefined;
     }
   }
 }
@@ -544,7 +546,7 @@ async function archive(id, archived) {
   if (opened && archived) selected = "";
   renderJobs().catch(() => {});
   const next = selected;
-  try { await api("jobs/" + id + "/" + (archived ? "archive" : "unarchive"), {}); }
+  try { await api("jobs/" + id + "/" + (archived ? "archive" : "unarchive"), {}, "POST", id); }
   catch (error) {
     moving.delete(id);
     // Back to where it was, unless the person has opened another session since.
@@ -552,7 +554,12 @@ async function archive(id, archived) {
     renderJobs().catch(() => {});
     throw error;
   }
-  await refresh().finally(() => moving.delete(id));
+  // The list already shows the move, so Core need not answer before the page goes on.
+  const job = state.jobs.find(item => item.task_id === id);
+  if (job) job.archived_at = archived ? new Date().toISOString() : null;
+  moving.delete(id);
+  refresh().catch(() => {});
+  return renderJobs();
 }
 function sortJobs(jobs) {
   const created = job => Date.parse(job.created_at) || 0, active = job => Date.parse(job.updated_at) || created(job);
@@ -861,9 +868,10 @@ function pullList(job) {
     node("a", { href: pull.url, target: "_blank", rel: "noopener noreferrer" }, pull.title || pull.repo + " #" + pull.number))));
 }
 function showPull(job) {
-  const url = job.pr || (job.pr_unlinked ? "" : job.pr_url), [own] = sessionPulls({ ...job, prs: [] });
+  const url = job.pr || (job.pr_unlinked ? "" : job.pr_url), pulls = sessionPulls(job);
+  const own = sessionPulls({ ...job, prs: [] }).length ? pulls[0] : null;
   // After a follow-up message the latest pull request of the earlier turns stays in the top bar.
-  const pull = own ?? sessionPulls(job).at(-1);
+  const pull = own ?? pulls.at(-1);
   $("prLink").hidden = !pull;
   if (pull) {
     $("prLink").href = pull.url;
@@ -986,10 +994,19 @@ $("confirmDelete").onclick = () => {
   run($("confirmDelete"), async () => {
     $("deleteDialog").close();
     pendingDelete = "";
-    await api("jobs/" + id + "/delete", {});
+    // The row leaves the list at once. A refused delete brings it back with the next list.
+    const jobs = state.jobs;
+    state = { ...state, jobs: jobs.filter(job => job.task_id !== id) };
     sessions.delete(id);
     if (selected === id) selected = "";
-    await refresh();
+    renderJobs().catch(() => {});
+    try { await api("jobs/" + id + "/delete", {}, "POST", id); }
+    catch (error) {
+      state = { ...state, jobs };
+      renderJobs().catch(() => {});
+      throw error;
+    }
+    refresh().catch(() => {});
   });
 };
 
