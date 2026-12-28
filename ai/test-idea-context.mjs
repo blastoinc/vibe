@@ -341,6 +341,13 @@ test("worksheets recommend Blasto for new rule-driven work and the guardrail els
   const mobile = await create({ idea: { title: "Garden Club", platform: "iOS only" } });
   assert.equal(mobile.worksheet.answers.language.value, "guardrail");
   assert.equal(mobile.language_advice.reason, "native_screens");
+  // Tools the person named in the interview stay the advice, also after later answers.
+  const named = await create({ idea: { title: "Garden Club", platform: "Web", stack_source: "stated" } });
+  assert.equal(named.worksheet.answers.language.value, "guardrail");
+  assert.deepEqual(named.language_advice, { recommended: "guardrail", reason: "your_stack" });
+  const later = await call("PATCH", "/api/worksheets/" + named.worksheet.id, { answers: { rules: "Members only" } });
+  assert.deepEqual(later.language_advice, named.language_advice);
+  assert.equal((await create({ idea: { title: "Garden Club", platform: "Web", stack_source: "default" } })).language_advice.recommended, "blasto");
 });
 
 test("worksheet examples export as decision files and open questions", async () => {

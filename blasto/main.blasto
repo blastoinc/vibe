@@ -1060,6 +1060,7 @@ test(starter("{}") === "{}");
 test(worksheetOptions(sample("existing_repo=true")).includes(`"default_value":"guardrail"`) === true);
 test(worksheetOptions(sample("platform=Web")).includes(`"default_value":"blasto"`) === true);
 test(worksheetOptions(sample("platform=Mobile")).includes(`"default_value":"guardrail"`) === true);
+test(worksheetOptions(sample("stated_stack=true|platform=Web")).includes(`"default_value":"guardrail"`) === true);
 test(languageAdvice("{}") === `{"recommended":"blasto","reason":"new_project"}`);
 test(languageAdvice(sample("platform=Web|rules=Orders need one item.")) === `{"recommended":"blasto","reason":"business_rules"}`);
 test(languageAdvice(sample("existing_repo=true|rules=Orders need one item.")) === `{"recommended":"guardrail","reason":"existing_stack"}`);
