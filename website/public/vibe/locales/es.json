@@ -506,7 +506,7 @@
   "help.git.title": "Control de versiones (Git / VCS) y entrega de código",
   "help.git.category": "Desarrollo",
   "help.git.summary": "Prepare una rama para revisión y compruebe si se puede fusionar.",
-  "help.git.body": "Cuando termine una tarea de programación, abra la solicitud de cambios desde la sesión. Revise el resumen breve y fusione con un solo botón Fusionar. El servidor vuelve a comprobar que la solicitud esté abierta, sin conflictos y lista para fusionarse.",
+  "help.git.body": "Cuando termine una tarea de programación, abra la solicitud de cambios desde la sesión. Después de otro mensaje, las solicitudes de cambios anteriores siguen enlazadas en la sesión. Revise el resumen breve y fusione con un solo botón Fusionar. El servidor vuelve a comprobar que la solicitud esté abierta, sin conflictos y lista para fusionarse.",
   "help.git.keywords": "git, vcs, github, bitbucket, fusionar, integración, rama, pull request",
   "help.apps.title": "Blasto Vibe Mobile y Desktop",
   "help.apps.category": "Aplicaciones",

@@ -18,6 +18,7 @@ test("lists the linked and extra pull requests once", () => {
   const job = { pr_url: url(1), merge_status: "merged", prs: [{ url: url(2), mergeable: false }, url(1), { url: "https://example.com/x" }] };
   assert.deepEqual(sessionPulls(job).map(p => [p.number, p.status]), [[1, "merged"], [2, "conflict"]]);
   assert.deepEqual(sessionPulls({ pr_url: url(3), pr_unlinked: true }), []);
+  assert.deepEqual(sessionPulls({ pr_url: url(1) + "/", prs: [{ url: url(1) }] }).map(p => p.url), [url(1)]);
   assert.equal(pullsChange(job), true);
   assert.equal(pullsChange({ pr_url: url(1), merge_status: "merged" }), false);
 });

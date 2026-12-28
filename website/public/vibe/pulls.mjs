@@ -22,9 +22,10 @@ export function sessionPulls(job) {
   const seen = new Set();
   return list.flatMap(item => {
     const match = link.exec(String(item?.url ?? ""));
-    if (!match || seen.has(match[0].toLowerCase())) return [];
-    seen.add(match[0].toLowerCase());
-    return [{ url: match[0], repo: match[1], number: Number(match[2]), title: item.title ?? "", status: pullStatus(item, job) }];
+    const url = match && "https://github.com/" + match[1] + "/pull/" + match[2];
+    if (!url || seen.has(url.toLowerCase())) return [];
+    seen.add(url.toLowerCase());
+    return [{ url, repo: match[1], number: Number(match[2]), title: item.title ?? "", status: pullStatus(item, job) }];
   });
 }
 

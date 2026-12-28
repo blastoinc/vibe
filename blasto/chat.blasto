@@ -1,6 +1,6 @@
 // Chat rules for a coding session: the message queue and steering a running turn.
 // A turn is one Core job. ai/chat.mjs gathers the facts and carries out the answers.
-import { parsed, given, yes, text, units, is, isText, filled, choice, part, partCount, plainId, quoted } from "./facts.blasto";
+import { parsed, given, yes, truthy, text, units, is, isText, filled, choice, part, partCount, plainId, wordy, madeOf, digits, quoted } from "./facts.blasto";
 import { requirementFields } from "./coding.blasto";
 
 export function sendModes(): string { return "queue steer"; }
@@ -87,4 +87,23 @@ export function chatContext(input: string): string {
     if (filled(m, "/branch")) { lines.push("Branch with the earlier work: " + text(m, "/branch")); }
     if (filled(m, "/pull")) { lines.push("Pull request with the earlier work: " + text(m, "/pull")); }
     return `{"context":${quoted(lines.join("\n\n"))}}`;
+}
+
+/// The pull request of one turn, or nothing. Only a link to a pull request on GitHub counts, and not one that the user removed.
+/// Without a merge status, the status of the turn tells it. An unknown one stays empty.
+export function chatPull(input: string): string {
+    const m = parsed(input);
+    const linked = truthy(m, "/pr_unlinked") ? "" : text(m, "/pr_url");
+    const url = filled(m, "/pr") ? text(m, "/pr") : linked;
+    const owner = part(url, "/", 3);
+    const name = part(url, "/", 4);
+    const number = part(url, "/", 6);
+    const place = part(url, "/", 0).toLowerCase() + "//" + part(url, "/", 2).toLowerCase() + "/" + part(url, "/", 5).toLowerCase();
+    const ends = partCount(url, "/") === 7 || partCount(url, "/") === 8 && part(url, "/", 7) === "";
+    if (!ends || part(url, "/", 1) !== "" || place !== "https://github.com/pull" || !wordy(owner) || !wordy(name)
+        || !madeOf(number, digits()) || number.charAt(0) === "0") { return `{"url":"","merge_status":""}`; }
+    let status = text(m, "/merge_status");
+    if (status === "" && is(m, "/status", "pr")) { status = "open"; }
+    if (status === "" && choice(m, "/status", "merged closed")) { status = text(m, "/status"); }
+    return `{"url":"https://github.com/${owner}/${name}/pull/${number}","merge_status":${quoted(status)}}`;
 }

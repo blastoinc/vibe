@@ -81,6 +81,7 @@ test("access rules refuse without evidence", () => {
   assert.equal(JSON.parse(invoke("jobLifecycle", JSON.stringify(shapes.jobLifecycle))).allow, false);
   assert.equal(JSON.parse(invoke("jobRoute", JSON.stringify(shapes.jobRoute))).found, false);
   assert.equal(verdict("chatRoute", {}).action, "");
+  assert.equal(verdict("chatPull", {}).url, "");
   for (const op of ["licenseManifest", "ssoAccess", "trustOutcome", "codingRoute", "workspaceRoute"]) {
     const { valid, allowed, found, status } = verdict(op, {});
     assert.ok(valid === false || allowed === false || found === false || status >= 400, op);
