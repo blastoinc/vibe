@@ -26,7 +26,7 @@ function setup(texts = {}, options) {
     nodes: [],
   };
   async function send(url, init) {
-    if (url.hostname === "api.github.com") return core.github(url, init);
+    if (url.hostname === "api.github.com" || url.hostname === "raw.githubusercontent.com") return core.github(url, init);
     if (core.down) throw new Error("offline");
     if (core.suspended) return Response.json({ code: "LICENSE_SUSPENDED", renewUrl: "https://blasto.dev/renew" }, { status: 402 });
     if (core.refusal) return Response.json(core.refusal.body, { status: core.refusal.status });
@@ -309,6 +309,133 @@ test("Core outages and refusals keep their status and code", async () => {
   assert.deepEqual((await read("state")).map(item => item.code ?? item), [502, "core_unavailable"]);
   core.refusal = { status: 409, body: { ok: false, api_version: "v1", code: "paused" } };
   assert.deepEqual((await read("tasks/submit", submit)).map(item => item.code ?? item), [409, "paused"]);
+});
+
+test("the rules board grades every example of the selected repository", async () => {
+  const { api, core } = setup();
+  core.projects[0].repos = ["team/sample"];
+  const range = { guests: { min: 0, max: 5 } };
+  const docs = {
+    "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, purpose: "Seats left in a class.",
+      inputs: range, output: { min: 0, max: 5 }, examples: [
+        { id: "start", rule: "All five seats are free.", inputs: { guests: 0 }, expected: 5 },
+        { id: "two", rule: "Two guests leave three seats.", inputs: { guests: 2 }, expected: 3 },
+        { id: "four", rule: "Four guests leave one seat.", inputs: { guests: 4 }, expected: 1 }] },
+    "spec/room-python.json": { version: 2, operation: "room.seats.v1", revision: 1, target: "python", results: [
+      { id: "start", inputs: { guests: 0 }, actual: 5 }, { id: "two", inputs: { guests: 2 }, actual: 2 }] },
+    "spec/room-full.json": { version: 1, operation: "room.seats.v1", revision: 1, scenario: "full", inputs: { guests: 5 },
+      question: "What should the app show when all five seats are taken?" },
+    "spec/service.blastospec": { version: 5, kind: "service", service: "class-api",
+      invariants: [{ id: "private", rule: "Keep orders private.", severity: "must" }] },
+    "spec/broken.blastospec": "not a record",
+  };
+  const tree = [{ type: "blob", path: "src/main.blasto", size: 10 }, { type: "blob", path: "spec/huge.blastospec", size: 70000 },
+    ...Object.keys(docs).map(path => ({ type: "blob", path, size: 500 }))];
+  const reads = [];
+  core.github = (url, init) => {
+    reads.push(url.hostname + url.pathname);
+    // Repository files are read without the account's credentials.
+    assert.equal(init.headers.Authorization, undefined);
+    if (url.hostname === "api.github.com") return Response.json({ tree, truncated: false });
+    return Response.json(docs[url.pathname.split("/HEAD/")[1]]);
+  };
+  const board = async repo => (await api("rules?repo=" + repo)).json();
+  // A repository outside the project is never read.
+  const hidden = await board("other/hidden");
+  assert.deepEqual([hidden.status, hidden.repo, reads.length], ["unknown", "", 0]);
+  const shown = await board("team/sample");
+  assert.equal(shown.status, "ready");
+  assert.equal(shown.repo, "team/sample");
+  assert.deepEqual(shown.language_advice, { recommended: "blasto", reason: "already_blasto" });
+  assert.deepEqual(shown.summary, { passed: 1, failed: 1, stale: 0, unchecked: 1, questions: 1, rules: 1 });
+  const [operation] = shown.operations;
+  assert.deepEqual([operation.operation, operation.file, operation.revision], ["room.seats.v1", "spec/room.blastospec", 1]);
+  assert.deepEqual(operation.examples.map(row => [row.id, row.status]), [["start", "passed"], ["two", "failed"], ["four", "unchecked"]]);
+  assert.deepEqual(operation.examples[1].targets, [{ target: "python", status: "failed", actual: 2 }]);
+  assert.deepEqual(operation.examples[1].inputs, { guests: 2 });
+  assert.deepEqual(operation.questions, [{ file: "spec/room-full.json", current: true, scenario: "full", inputs: { guests: 5 },
+    question: "What should the app show when all five seats are taken?" }]);
+  assert.deepEqual(operation.reports, [{ file: "spec/room-python.json", target: "python", current: true }]);
+  assert.deepEqual(shown.services, [{ file: "spec/service.blastospec", service: "class-api", left_out: 0,
+    invariants: [{ id: "private", severity: "must", rule: "Keep orders private." }] }]);
+  // The file that is too large is not requested. The one that is not a spec is named.
+  assert.deepEqual([shown.skipped, shown.unreadable, shown.partial], [1, ["spec/broken.blastospec"], true]);
+  assert.equal(reads.some(path => path.includes("huge")), false);
+  assert.equal(reads.filter(path => path.startsWith("raw.githubusercontent.com/team/sample/HEAD/spec/")).length, 5);
+  // A read that worked is reused for a short time. A failed read is never kept.
+  const before = reads.length;
+  await board("team/sample");
+  assert.equal(reads.length, before);
+  core.projects[0].repos = ["team/sample", "team/other"];
+  core.github = () => Response.error();
+  assert.deepEqual((await board("team/other")).status, "unknown");
+  core.github = url => url.hostname === "api.github.com" ? Response.json({ tree: [], truncated: false }) : Response.error();
+  const empty = await board("team/other");
+  assert.deepEqual([empty.status, empty.operations, empty.language_advice.reason], ["empty", [], "existing_stack"]);
+  // A viewer may open the board. Nothing here writes.
+  assert.equal((await api("rules?repo=team/sample&extra=1")).status, 400);
+});
+
+test("the rules board counts every report however large, and keeps no board whose files could not be requested", async () => {
+  const { api, core } = setup();
+  core.projects[0].repos = ["team/large", "team/flaky", "team/huge"];
+  const board = async repo => (await api("rules?repo=" + repo)).json();
+  const serve = (docs, raw = path => Response.json(docs[path])) => url => url.hostname === "api.github.com"
+    ? Response.json({ tree: Object.keys(docs).map(path => ({ type: "blob", path, size: 500 })), truncated: false })
+    : raw(url.pathname.split("/HEAD/")[1]);
+
+  // 25 examples with long inputs and six reports are more than one question holds. The sixth report
+  // answers every example wrongly, and none of that may go unseen.
+  const examples = Array.from({ length: 25 }, (unused, at) => ({ id: "case-" + at, rule: "Case " + at, inputs: { note: String(at).padEnd(1000, "x") }, expected: at }));
+  const report = (target, wrong) => ({ version: 2, operation: "room.seats.v1", revision: 1, target,
+    results: examples.map(({ id, inputs, expected }) => ({ id, inputs, actual: wrong ? expected + 1 : expected })) });
+  const large = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, examples } };
+  for (const target of ["a", "b", "c", "d", "e"]) large["spec/room-" + target + ".json"] = report(target);
+  large["spec/room-f.json"] = report("f", true);
+  core.github = serve(large);
+  const graded = await board("team/large");
+  assert.deepEqual(graded.summary, { passed: 0, failed: 25, stale: 0, unchecked: 0, questions: 0, rules: 0 });
+  assert.deepEqual(graded.operations[0].examples.map(row => row.id), examples.map(row => row.id));
+  assert.deepEqual(graded.operations[0].examples[7].targets.map(row => [row.target, row.status, row.actual]),
+    [["a", "passed", 7], ["b", "passed", 7], ["c", "passed", 7], ["d", "passed", 7], ["e", "passed", 7], ["f", "failed", 8]]);
+
+  // One example too large to go with all of its reports is asked about one report at a time.
+  const wide = { id: "wide", rule: "Wide", inputs: { note: "y".repeat(60000) }, expected: 1 };
+  const huge = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, examples: [wide] } };
+  for (const [target, actual] of [["a", 1], ["b", 2], ["c", 1]]) {
+    huge["spec/room-" + target + ".json"] = { version: 2, operation: "room.seats.v1", revision: 1, target, results: [{ id: "wide", inputs: wide.inputs, actual }] };
+  }
+  core.github = serve(huge);
+  const one = await board("team/huge");
+  assert.deepEqual(one.summary, { passed: 0, failed: 1, stale: 0, unchecked: 0, questions: 0, rules: 0 });
+  assert.deepEqual(one.operations[0].examples[0].targets.map(row => [row.target, row.status, row.actual]), [["a", "passed", 1], ["b", "failed", 2], ["c", "passed", 1]]);
+
+  // A report that repeats an example hundreds of times is still read. Its first result for the example counts.
+  const twice = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, examples: [{ id: "start", inputs: { guests: 0 }, expected: 5 }] },
+    "spec/room-a.json": { version: 2, operation: "room.seats.v1", revision: 1, target: "a",
+      results: Array.from({ length: 600 }, (unused, at) => ({ id: "start", inputs: { guests: 0 }, actual: at ? 5 : 4 })) } };
+  core.projects[0].repos.push("team/twice");
+  core.github = serve(twice);
+  const repeated = (await board("team/twice")).operations[0].examples[0];
+  assert.deepEqual([repeated.status, repeated.targets], ["failed", [{ target: "a", status: "failed", actual: 4 }]]);
+
+  // A file request that fails says nothing about the file, so the board is not shown and not kept.
+  const small = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, examples: [{ id: "start", inputs: { guests: 0 }, expected: 5 }] } };
+  for (const failed of [() => new Response("busy", { status: 503 }), () => new Response("slow down", { status: 429 }), () => Response.error()]) {
+    core.github = serve(small, failed);
+    assert.equal((await board("team/flaky")).status, "unknown");
+  }
+  let reads = 0;
+  core.github = serve(small, path => { reads++; return Response.json(small[path]); });
+  const back = await board("team/flaky");
+  assert.deepEqual([back.status, back.summary.unchecked, back.unreadable, reads], ["ready", 1, [], 1]);
+  // A file that is gone is named and the board is kept, because asking again would not change it.
+  core.projects[0].repos.push("team/gone");
+  core.github = serve(small, () => { reads++; return new Response("Not Found", { status: 404 }); });
+  const gone = await board("team/gone");
+  assert.deepEqual([gone.status, gone.unreadable, reads], ["ready", ["spec/room.blastospec"], 2]);
+  await board("team/gone");
+  assert.equal(reads, 2);
 });
 
 test("project starters stay local and repository contracts follow the selected repo", async () => {

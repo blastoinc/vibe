@@ -516,7 +516,7 @@ test("the focused UI is the only UI and removed controls stay gone", () => {
   const tag = id => html.match(new RegExp(`<[^>]*\\sid="${id}"[^>]*>`))?.[0];
   for (const id of ["search", "filters", "counts", "tabs", "kind", "workType", "dependsOn", "serial", "sendMode", "sort", "pauseAll", "workPick"])
     assert.equal(tag(id), undefined, id);
-  for (const id of ["railToggle", "projects", "newTask", "newSession", "archivedToggle", "ideas", "jobs", "account", "spec", "repo", "send", "stop", "changes", "prLink", "modelRoute"])
+  for (const id of ["railToggle", "projects", "newTask", "newSession", "archivedToggle", "ideas", "rules", "jobs", "account", "spec", "repo", "send", "stop", "changes", "prLink", "modelRoute"])
     assert.ok(tag(id), id);
   const js = read("coding.js");
   for (const [, id] of js.matchAll(/(?:\$|click|openForm)\("([\w-]+)"/g)) assert.ok(tag(id), id);
@@ -878,10 +878,82 @@ test("Idea Generator and Planning Worksheet stay reachable from Coding", () => {
   assert.equal(preview.es["coding.title"], "Programación");
 });
 
+test("the rules board opens from the coding rail and shows only what the server decided", async () => {
+  const rail = read("coding.html").match(/<aside class="rail"[\s\S]*?<\/aside>/)[0];
+  assert.match(rail, /id="rules" href="\/vibe\/rules\.html"[\s\S]*?data-copy="rules\.title"/);
+  const page = read("rules.html");
+  assert.match(page, /<html data-module="vibe" data-vibe-minimal lang="en"[ >]/);
+  assert.match(page, /rel="icon" type="image\/svg\+xml" href="\/vibe\/repo-icons\/vibe\.svg"/);
+  assert.match(page.match(/<header[\s\S]*?<\/header>/)[0], /href="\/vibe\/" data-copy="coding\.title"/);
+  // Both pages hand the project of the page to each other, so the board never falls back to a stored one.
+  assert.match(read("coding.js"), /\$\("rules"\)\.href \+= "\?project=" \+ encodeURIComponent\(project\);/);
+  assert.match(page, /<a id="back"[^>]*href="\/vibe\/"/);
+  assert.match(read("rules.js"), /\$\("back"\)\.href \+= "\?project=" \+ encodeURIComponent\(project\);/);
+  assert.match(read("rules.js"), /const project = params\.get\("project"\) \|\| stored\(\) \|\| "default";/);
+  for (const file of ["rules.html", "rules.css", "rules.js", "rules-view.mjs"])
+    assert.match(read("../../../ai/vibe-server.mjs"), new RegExp('"/vibe/' + file.replace(".", "\\.") + '"'), file);
+  // An answer for a repository that is no longer the chosen one is dropped, and so is its error.
+  assert.match(read("rules.js"), /const turn = \+\+asked;[\s\S]*?await read\("rules\?project="[^\n]*\n\s*if \(turn !== asked\) return;/);
+  // The board of one repository never stays under the name of another. It goes when another
+  // repository is chosen and when the chosen one cannot be read.
+  assert.match(read("rules.js"), /const turn = \+\+asked;\s*if \(repo !== shown\) show\(blank\(""\)\);/);
+  assert.match(read("rules.js"), /catch \(error\) \{\s*if \(turn !== asked\) return;\s*show\(blank\(error\.message\)\);\s*shown = undefined;/);
+  // Repository text reaches the page as text only.
+  for (const file of ["rules.js", "rules-view.mjs"]) assert.doesNotMatch(read(file), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, file);
+  // The page never compares an expected answer with an actual one. The server decides each status.
+  assert.doesNotMatch(read("rules-view.mjs"), /expected\)? [!=]==|actual\)? [!=]==|[!=]== (?:shown\()?(?:example\.expected|target\.actual)/);
+
+  const { boardView, inputsText } = await import("../website/public/vibe/rules-view.mjs");
+  assert.equal(inputsText({ guests: 3, note: "vip" }), "guests 3, note vip");
+  const create = (tag, text, className) => ({ tag, text, className, dataset: {}, children: [], append(...items) { this.children.push(...items); } });
+  const words = item => typeof item === "string" ? item : [item.text, ...item.children.map(words)].filter(Boolean).join(" | ");
+  const board = { status: "ready", repo: "team/sample", language_advice: { recommended: "blasto", reason: "already_blasto" },
+    summary: { passed: 1, failed: 1, stale: 0, unchecked: 0, questions: 1, rules: 1 }, skipped: 2, unreadable: ["spec/broken.blastospec"],
+    operations: [{ operation: "room.seats.v1", file: "spec/room.blastospec", revision: 1, purpose: "Seats left.", more_examples: 3,
+      reports: [{ file: "spec/room-python.json", target: "python", current: true }],
+      examples: [{ id: "start", rule: "<b>All five seats are free.</b>", inputs: { guests: 0 }, expected: 5, status: "passed", targets: [{ target: "python", status: "passed", actual: 5 }] },
+        { id: "two", rule: "", inputs: { guests: 2 }, expected: 3, status: "failed", targets: [{ target: "python", status: "failed", actual: 2 }, { target: "swift", status: "stale" }] }],
+      questions: [{ file: "spec/room-full.json", current: false, scenario: "full", inputs: { guests: 5 }, question: "What when it is full?" }] }],
+    services: [{ file: "spec/service.blastospec", service: "class-api", left_out: 4, invariants: [{ id: "private", severity: "should", rule: "Keep orders private." }] }] };
+  for (const language of ["en", "es"]) {
+    const copy = (key, values) => t(key, language, values);
+    const view = boardView(board, copy, create);
+    assert.equal(view.status, "");
+    assert.equal(view.advice, t("idea.advice.already_blasto", language));
+    assert.deepEqual(view.summary.map(words), ["passed", "failed", "stale", "unchecked"].map(name => board.summary[name] + " | " + t("rules.status." + name, language))
+      .concat(["1 | " + t("rules.questions", language), "1 | " + t("rules.rules", language)]));
+    const [operation, service] = view.cards.map(words);
+    // Markup in a rule stays plain text.
+    assert.ok(operation.includes(t("rules.status.passed", language) + " | <b>All five seats are free.</b>"), operation);
+    assert.ok(operation.includes(t("rules.case", language, { inputs: "guests 0", expected: "5" })));
+    // An example without rule text shows its ID. A failed target shows the answer it gave.
+    assert.ok(operation.includes(t("rules.status.failed", language) + " | two | "));
+    assert.ok(operation.includes(t("rules.answered", language, { target: "python", actual: "2" })));
+    assert.ok(operation.includes("swift: " + t("rules.status.stale", language)));
+    assert.ok(operation.includes(t("rules.more", language, { count: 3 })));
+    assert.ok(operation.includes(t("rules.status.question", language) + " | What when it is full? | " + t("rules.for", language, { inputs: "guests 5" }) + " | " + t("rules.old_question", language)));
+    assert.equal(operation.includes(t("rules.no_report", language)), false);
+    assert.ok(service.includes(t("rules.severity.should", language) + " | Keep orders private. | private"));
+    assert.ok(service.includes(t("rules.left_out", language, { count: 4 })));
+    assert.deepEqual(view.notes.map(words), [t("rules.skipped", language, { count: 2 }), t("rules.unreadable", language, { files: "spec/broken.blastospec" })]);
+    // The three states without a board say what to do next.
+    assert.equal(boardView({ status: "unknown", repo: "team/sample" }, copy, create).status, t("rules.unknown", language));
+    assert.equal(boardView({ status: "unknown", repo: "" }, copy, create).status, t("rules.no_repo", language));
+    // A repository that could not be listed whole is never said to have no spec, and a board of it says that rules may be missing.
+    const cut = boardView({ status: "empty", repo: "team/sample", operations: [], services: [], partial: true }, copy, create);
+    assert.equal(cut.status, t("rules.partial", language));
+    assert.deepEqual(boardView({ ...board, partial: true, skipped: 0, unreadable: [] }, copy, create).notes.map(note => note.text), [t("rules.partial", language)]);
+    assert.deepEqual(boardView({ ...board, partial: false, skipped: 0, unreadable: [] }, copy, create).notes, []);
+    assert.equal(boardView({ ...board, partial: true, skipped: 2, unreadable: [] }, copy, create).notes.length, 1);
+    const empty = boardView({ status: "empty", repo: "team/sample", operations: [], services: [] }, copy, create);
+    assert.deepEqual([empty.status, empty.summary, empty.cards], [t("rules.empty", language), [], []]);
+  }
+});
+
 test("the image build can read every module and Idea Generator file that it needs", () => {
   const allowed = new Set(read("../../../.dockerignore").split("\n"));
   const modules = read("../../../Dockerfile").match(/\b(?:ai|blasto)\/[\w-]+\.mjs/g);
-  const pages = read("../../../ai/vibe-server.mjs").match(/\/vibe\/(?:idea-|interview|worksheet)[\w.-]+/g).map(path => "website/public" + path);
+  const pages = read("../../../ai/vibe-server.mjs").match(/\/vibe\/(?:idea-|interview|worksheet|rules)[\w.-]+/g).map(path => "website/public" + path);
   for (const path of [...modules, ...pages]) assert.ok(allowed.has("!" + path), path);
 });
 

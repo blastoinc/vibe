@@ -12,6 +12,7 @@ import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stam
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
 import { accountRows, detailRows, openCopy } from "./coding-copy.mjs";
+import { readBoard, unknownBoard } from "./rules-board.mjs";
 import { readRows } from "./database.mjs";
 import { FileError } from "./attachment-content.mjs";
 import { changeTexts, createFiles, fileRoute, filesBase, moreRepos, withoutContents, words } from "./attachments.mjs";
@@ -588,7 +589,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   // Reads the default branch of one repository. status keeps what was learned before a failure.
-  async function scanTree(value, context, status) {
+  async function scanTree(value, context, status, listing) {
     // Anonymous GitHub reads only. Never forward account credentials to a repository.
     const signal = AbortSignal.timeout(5000);
     async function read(path) {
@@ -599,6 +600,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
     const { tree, truncated } = await read("trees/HEAD?recursive=1");
     const blobs = tree.filter(row => row.type === "blob");
+    listing?.(blobs, truncated);
     // Keep each batch within the facts bridge's map limit.
     for (let index = 0; index <= blobs.length; index += 256) {
       Object.assign(status, verdict("repoStatus", { files: blobs.slice(index, index + 256).map(row => row.path),
@@ -628,6 +630,25 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       // Missing access, malformed files and network failures must not block ordinary work.
     }
     return status;
+  }
+
+  // The rules board of one repository of the project. A read that worked is reused like a scan, a failure never is.
+  async function board(user, token, scope, selected) {
+    const { projects } = await call(token, "projects?project=" + encodeURIComponent(scope));
+    const project = projects.find(row => row.id === scope);
+    const value = ask("scanRepo", { repo: selected, primary: project?.primary_repo, repos: project?.repos });
+    if (!holds("repositoryName", { value })) return unknownBoard("");
+    try {
+      return await remembered(user.email, "rules\n" + scope + "\n" + value, async () => {
+        const status = verdict("repoStatus", {});
+        let files;
+        await scanTree(value, false, status, (blobs, truncated) => { files = [blobs, truncated]; });
+        return { ...await readBoard(send, value, ...files), language_advice: status.language_advice };
+      });
+    } catch (error) {
+      if (error.license) throw error;
+      return unknownBoard(value);
+    }
   }
 
   // Text tasks carry a short summary of the contracts in their repository.
@@ -942,6 +963,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (!decision.allow) throw new CodingError(decision.reason);
     }
     if (path === "repository-status") return ok(await inspect(user, token, scope, url.searchParams.get("repo")));
+    if (path === "rules") return ok(await board(user, token, scope, url.searchParams.get("repo")));
     let starter;
     if (path === "projects" && method === "POST") {
       starter = verdict("starter", { starter_preset: body.starter_preset });

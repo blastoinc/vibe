@@ -1,0 +1,47 @@
+<!doctype html>
+<html data-module="vibe" data-vibe-minimal lang="en">
+<head>
+<meta charset="utf-8">
+<script src="/vibe/theme-head.js"></script>
+<link rel="stylesheet" href="/vibe/blasto-ui.css">
+<link rel="stylesheet" href="/vibe/ui.css">
+<script src="/vibe/blasto-ui.js"></script>
+<script type="module" src="/vibe/ui.mjs"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-copy="rules.title"></title>
+<link rel="icon" type="image/svg+xml" href="/vibe/repo-icons/vibe.svg">
+<link rel="stylesheet" href="/vibe/rules.css">
+<link rel="stylesheet" href="/vibe/app-switcher.css">
+<script type="module" src="/vibe/app-switcher.mjs"></script>
+</head>
+<body>
+<header class="app-bar blasto-topbar">
+  <button type="button" class="icon-btn blasto-topbar-menu" aria-controls="vibe-nav" aria-expanded="false" data-aria-label="ui.menu">☰</button>
+  <div id="app-switcher" class="blasto-app-switcher"><button type="button" class="blasto-app-switcher-btn" data-blasto-app-switcher aria-haspopup="menu" aria-expanded="false" data-aria-label="switcher_aria_label"></button></div>
+  <a class="blasto-topbar-brand" href="/vibe/"><img src="/vibe/repo-icons/vibe.svg" alt=""><span class="blasto-topbar-name">Blasto Vibe</span></a>
+  <span class="blasto-topbar-title" data-copy="rules.title"></span>
+  <span class="blasto-topbar-spacer"></span>
+  <nav class="blasto-topbar-nav blasto-topbar-actions" data-aria-label="ui.nav">
+    <div class="app-actions">
+      <a id="back" class="btn btn-secondary" href="/vibe/" data-copy="coding.title"></a>
+      <a href="/vibe/idea-generator.html" data-copy="idea.nav"></a>
+    </div>
+  </nav>
+  <div class="blasto-topbar-account"></div>
+</header>
+<main>
+  <h1 data-copy="rules.title"></h1>
+  <p data-copy="rules.intro"></p>
+  <form id="pick" class="row">
+    <label><span data-copy="rules.repository"></span> <select id="repo" name="repo"></select></label>
+    <button data-copy="rules.refresh"></button>
+  </form>
+  <p id="status" role="status" class="form-status"></p>
+  <p id="advice" class="advice" hidden></p>
+  <ul id="summary" class="summary" hidden></ul>
+  <div id="board"></div>
+  <ul id="notes" class="notes"></ul>
+</main>
+<script type="module" src="/vibe/rules.js"></script>
+</body>
+</html>

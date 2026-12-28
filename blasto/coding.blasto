@@ -110,6 +110,7 @@ export function codingRoutes(): string {
     return [
         "GET;projects;project;;",
         "GET;repository-status;project repo;;",
+        "GET;rules;project repo;;",
         `POST;projects;;id starter_preset ${project};projects`,
         `PUT;projects/*;;${project};projects`,
         "GET;state;project include_archived;;",

@@ -2,7 +2,7 @@ FROM node:22-alpine AS bundle
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY ai/app-switcher.mjs ai/assets.mjs ai/compress.mjs ai/session-pass.mjs ai/vibe-server.mjs ai/server.mjs ai/docker-entry.mjs ai/licensing.mjs ai/check-in.mjs ai/help.mjs ai/accounts.mjs ai/core-sso.mjs ai/trust.mjs ai/schedules.mjs ai/signup.mjs ai/turnstile.mjs ai/database.mjs ai/coding.mjs ai/coding-copy.mjs ai/chat.mjs ai/attachments.mjs ai/attachment-content.mjs ai/system-context.mjs ai/memory-import.mjs ai/context-redaction.mjs ai/context-prompt.mjs ai/idea-generator.mjs ai/worksheets.mjs ai/walkthrough.mjs ai/email.mjs ai/vibe.mjs ai/bridge.mjs ai/context.mjs ai/recovery.mjs ai/migrations.mjs ai/storage.mjs ai/
+COPY ai/app-switcher.mjs ai/assets.mjs ai/compress.mjs ai/session-pass.mjs ai/vibe-server.mjs ai/server.mjs ai/docker-entry.mjs ai/licensing.mjs ai/check-in.mjs ai/help.mjs ai/accounts.mjs ai/core-sso.mjs ai/trust.mjs ai/schedules.mjs ai/signup.mjs ai/turnstile.mjs ai/database.mjs ai/coding.mjs ai/rules-board.mjs ai/coding-copy.mjs ai/chat.mjs ai/attachments.mjs ai/attachment-content.mjs ai/system-context.mjs ai/memory-import.mjs ai/context-redaction.mjs ai/context-prompt.mjs ai/idea-generator.mjs ai/worksheets.mjs ai/walkthrough.mjs ai/email.mjs ai/vibe.mjs ai/bridge.mjs ai/context.mjs ai/recovery.mjs ai/migrations.mjs ai/storage.mjs ai/
 COPY blasto/blasto-runtime.mjs blasto/blasto-node.mjs blasto/coding-jobs.mjs blasto/facts.mjs blasto/policy.mjs blasto/projects.mjs blasto/
 COPY generated/blasto/program.wasm generated/blasto/program.wasm
 COPY website/ website/

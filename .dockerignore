@@ -56,6 +56,11 @@
 !ai/database.mjs
 !ai/coding.mjs
 !ai/coding-copy.mjs
+!ai/rules-board.mjs
+!website/public/vibe/rules.html
+!website/public/vibe/rules.js
+!website/public/vibe/rules.css
+!website/public/vibe/rules-view.mjs
 !ai/chat.mjs
 !ai/attachments.mjs
 !ai/attachment-content.mjs
