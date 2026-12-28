@@ -68,7 +68,7 @@ import {
 import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseChoice, databaseProblem } from "./storage.blasto";
 import { modelPick, reviewTopics } from "./models.blasto";
 
-import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice } from "./adoption.blasto";
+import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, stackSource } from "./adoption.blasto";
 
 function main(op: string, input: string): void {
     if (op === "starterBriefs") console.log(starterBriefs());
@@ -76,6 +76,7 @@ function main(op: string, input: string): void {
     if (op === "starter") console.log(starter(input));
     if (op === "worksheetOptions") console.log(worksheetOptions(input));
     if (op === "languageAdvice") console.log(languageAdvice(input));
+    if (op === "stackSource") console.log(stackSource(input));
     if (op === "worksheetSpec") console.log(worksheetSpec(input));
     if (op === "ruleExample") console.log(ruleExample());
     if (op === "repoStatus") console.log(repoStatus(input));
@@ -1210,3 +1211,13 @@ test(attachmentDisposition(sample("inline=true|content_type=text/plain")) === "a
 test(codingStatus("attachment_blocked") === 400);
 test(codingStatus("attachment_total") === 413);
 test(codingFailure(`{"/status":"s3:413","/write":"t"}`) === "too_large");
+test(stackSource(sample("text=Web only")) === "default");
+test(stackSource(sample("text=Offline first")) === "default");
+test(stackSource(sample("text=Mobile first, iOS and Android")) === "default");
+test(stackSource(sample("text=Two weekends")) === "default");
+test(stackSource(sample("text=Web only, in Vue")) === "stated");
+test(stackSource(sample("text=PYTHON and Django")) === "stated");
+test(stackSource(sample("text=Use Flutter and add watering reminders")) === "stated");
+test(stackSource(sample("text=React Native")) === "stated");
+test(stackSource(sample("text=(long)")) === "default");
+test(stackSource("{}") === "default");
