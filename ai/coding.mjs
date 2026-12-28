@@ -74,9 +74,8 @@ const canonical = value => JSON.stringify(value, (key, item) => key === "lease_e
 const changedFields = (before, after) => [...new Set([...Object.keys(before), ...Object.keys(after)])]
   .filter(name => canonical(before[name]) !== canonical(after[name]));
 
-// Lists of Core leave these fields out. In the summary, every switch between a list and an open job would look like a change.
-function split({ events, patch, report, tasks, attachments, ...summary }) {
-  return { summary, detail: { events, patch, report, tasks, attachments } };
+function split({ events, patch, report, tasks, ...summary }) {
+  return { summary, detail: { events, patch, report, tasks } };
 }
 // What people read of a job. The lines that name its files and its other repositories stay in Vibe.
 const shown = job => {
@@ -171,10 +170,13 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     let changed = false;
     for (const { prefix, items, order, partial } of lists) {
       const found = new Set();
-      for (const [name, data] of items) {
+      for (const [name, item] of items) {
         const key = prefix + name;
         found.add(key);
         if (!newest(email, key, order)) continue;
+        // Lists of Core leave out the files of a job, so the known ones stay. Otherwise each list would look like a change.
+        const files = !partial && !Object.hasOwn(item, "attachments") && records[key]?.attachments;
+        const data = files ? { ...item, attachments: files } : item;
         const source_version = digest(canonical(data));
         const entry = ledger[key];
         // Unchanged in Core since the import, so any later edit in Vibe stays.
@@ -280,6 +282,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     let added = 0;
     for (const [key, version, data] of entries) {
       const length = JSON.stringify(data).length;
+      // The row that this one replaces no longer counts.
+      if (rows[key]?.data) added -= JSON.stringify(rows[key].data).length;
       const fits = length <= maxDetail && saved.size + added + length <= maxDetails;
       if (fits) added += length;
       rows[key] = fits ? { version, data } : { version, omitted: true };

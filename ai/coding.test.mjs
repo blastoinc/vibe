@@ -55,7 +55,7 @@ function setup(texts = {}, options) {
     if (path.startsWith("jobs/") && init.method === "GET") {
       const id = path.slice(5).split("?")[0];
       const job = core.jobs.find(row => row.task_id === id || row.id === id);
-      return job ? Response.json({ ...job, patch: "+line" }) : Response.json({ error: "missing" }, { status: 404 });
+      return job ? Response.json({ patch: "+line", ...job }) : Response.json({ error: "missing" }, { status: 404 });
     }
     if (path.startsWith("jobs/") && path.endsWith("/delete") && init.method === "POST") {
       const id = path.slice(5, -7).split("?")[0];
@@ -638,6 +638,40 @@ test("opening a session with files is no change of its record", async () => {
   assert.equal(saves.texts.length, 0);
   core.down = true;
   assert.deepEqual((await (await api("copy?job=a")).json()).job.attachments, attachments);
+});
+
+test("the copy keeps the files of a session that is not finished", async () => {
+  const { api, core } = setup();
+  await migrate(api);
+  const attachments = [{ name: "plan.png" }], [job] = core.jobs;
+  for (const status of ["waiting", "running", "needs_human"]) {
+    core.jobs = [{ ...job, status, attachments }];
+    assert.equal((await api("jobs/a")).status, 200);
+    core.jobs = [{ ...job, status }];
+    assert.equal((await api("state")).status, 200);
+    core.down = true;
+    assert.deepEqual((await (await api("copy?job=a")).json()).job.attachments, attachments, status);
+    core.down = false;
+  }
+  // The answer for one job is complete, so without files it has none.
+  assert.equal((await api("jobs/a")).status, 200);
+  core.down = true;
+  assert.equal((await (await api("copy?job=a")).json()).job.attachments, undefined);
+});
+
+test("a result that changes before its save counts once towards the limit", async () => {
+  const { api, core, documents } = setup();
+  await migrate(api);
+  const { detail, details } = catalog("codingPolicy"), saves = slow(documents.details);
+  const patch = "x".repeat(detail - 1000);
+  for (let version = 2; version < 4 + details / detail; version++) {
+    core.jobs[0] = { ...core.jobs[0], review: { version }, patch };
+    assert.equal((await api("jobs/a")).status, 200);
+  }
+  assert.equal(saves.texts.length, 0, "all of it is still unsaved");
+  await sleep(later + 100);
+  assert.equal(saved(saves)["jobs/default/a"].data?.patch.length, patch.length);
+  saves.end();
 });
 
 test("a write is confirmed only after its save, which holds the earlier reads", async () => {
