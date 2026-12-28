@@ -855,9 +855,10 @@ function pullList(job) {
     node("a", { href: pull.url, target: "_blank", rel: "noopener noreferrer" }, pull.title || pull.repo + " #" + pull.number))));
 }
 function showPull(job) {
-  const url = job.pr || (job.pr_unlinked ? "" : job.pr_url), [own] = sessionPulls({ ...job, prs: [] });
+  const url = job.pr || (job.pr_unlinked ? "" : job.pr_url), pulls = sessionPulls(job);
+  const own = sessionPulls({ ...job, prs: [] }).length ? pulls[0] : null;
   // After a follow-up message the latest pull request of the earlier turns stays in the top bar.
-  const pull = own ?? sessionPulls(job).at(-1);
+  const pull = own ?? pulls.at(-1);
   $("prLink").hidden = !pull;
   if (pull) {
     $("prLink").href = pull.url;
