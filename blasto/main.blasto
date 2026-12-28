@@ -68,8 +68,8 @@ import {
 import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseChoice, databaseProblem } from "./storage.blasto";
 import { modelPick, reviewTopics } from "./models.blasto";
 
-import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer } from "./adoption.blasto";
-import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under } from "./rules.blasto";
+import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer, inOrder } from "./adoption.blasto";
+import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under, fileAnswers } from "./rules.blasto";
 
 function main(op: string, input: string): void {
     if (op === "starterBriefs") console.log(starterBriefs());
@@ -83,6 +83,7 @@ function main(op: string, input: string): void {
     if (op === "ruleFile") console.log(ruleFile(input));
     if (op === "ruleBoard") console.log(ruleBoard(input));
     if (op === "ruleGrades") console.log(ruleGrades(input));
+    if (op === "fileAnswers") console.log(fileAnswers(input));
     if (op === "ruleInvariants") console.log(ruleInvariants(input));
     if (op === "boardStatus") console.log(boardStatus(input));
     if (op === "vaultEntry") console.log(vaultEntry(input));
@@ -1070,6 +1071,7 @@ test(starter("{}") === "{}");
 test(worksheetOptions(sample("existing_repo=true")).includes(`"default_value":"guardrail"`) === true);
 test(worksheetOptions(sample("platform=Web")).includes(`"default_value":"blasto"`) === true);
 test(worksheetOptions(sample("platform=Mobile")).includes(`"default_value":"guardrail"`) === true);
+test(worksheetOptions(sample("stated_stack=true|platform=Web")).includes(`"default_value":"guardrail"`) === true);
 test(languageAdvice("{}") === `{"recommended":"blasto","reason":"new_project"}`);
 test(languageAdvice(sample("platform=Web|rules=Orders need one item.")) === `{"recommended":"blasto","reason":"business_rules"}`);
 test(languageAdvice(sample("existing_repo=true|rules=Orders need one item.")) === `{"recommended":"guardrail","reason":"existing_stack"}`);
@@ -1334,10 +1336,53 @@ test(vaultOpen("{}") === true);
 test(vaultOpen(sample("bot=false")) === true);
 test(vaultOpen(sample("bot=true")) === false);
 test(hiddenGrades("{}") === `{"rows":[],"counts":{"passed":0,"failed":0,"unchecked":0}}`);
-test(hiddenGrades(sample("examples=[5]|examples/0/id=a|examples/0/expected=n1|examples/0/answered=true|examples/0/actual=n1|examples/1/id=b|examples/1/expected=n2|examples/1/answered=true|examples/1/actual=n3|examples/2/id=c|examples/2/expected=n2|examples/2/answered=false|examples/3/id=d|examples/3/expected=n2|examples/3/answered=true|examples/4/id=|examples/4/expected=n2")) === `{"rows":[{"id":"a","status":"passed"},{"id":"b","status":"failed"},{"id":"c","status":"unchecked"},{"id":"d","status":"failed"}],"counts":{"passed":1,"failed":2,"unchecked":1}}`);
-test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/answered=true|examples/0/actual=n1")) === `{"rows":[],"counts":{"passed":0,"failed":0,"unchecked":0}}`);
 test(under("/inputs/guests", "/inputs") === "guests");
 test(under("/inputs/guests/deep", "/inputs") === "guests/deep");
 test(under("/inputs", "/inputs") === "");
 test(under("/inputs/", "/inputs") === "");
 test(under("/expected", "/inputs") === "");
+test(inOrder("guides=2 guests=12", "guests guides") === "guests=12 guides=2");
+test(inOrder("guests=12 guides=2", "guests guides") === "guests=12 guides=2");
+test(inOrder("guests=12", "guests guides") === "");
+test(inOrder("guests=12 riders=2", "guests guides") === "");
+test(inOrder("guests=12 guides=2 riders=1", "guests guides") === "");
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 guides=1 -> 4\nseats: guides=2 guests=12 -> 14")).includes(`"examples":2,`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 guides=1 -> 4\nseats: guides=2 guests=12 -> 14")).includes(`"inputs":{"guests":{"min":0,"max":12},"guides":{"min":0,"max":2}}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 guides=1 -> 4\nseats: guides=2 guests=12 -> 14")).includes(`"inputs":{"guests":12,"guides":2},"expected":14`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 guides=1 -> 4\nseats: guides=2 guests=12 -> 14")).endsWith(`"questions":[],"problems":[]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 guides=1 -> 4\nseats: guides=1 guests=3 -> 5")).endsWith(`"problems":[{"line":2,"code":"repeated"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 -> 4\nseats: guests=3 guides=1 -> 4")).endsWith(`"problems":[{"line":2,"code":"inputs_differ"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7964) + "\na: x=2 -> 12345")).endsWith(`"questions":[],"problems":[{"line":2,"code":"too_long"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7964) + "\na: x=2 -> 12345")).includes(`"expected":12`) === false);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7964) + "\na: x=2 -> 12345")).includes("spec/a.blastospec") === false);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7964) + "\na: x=2 -> 12345")).includes("spec/seats.blastospec") === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7961) + "\na: x=2 -> 12345")).includes(`"inputs":{"x":2},"expected":12345`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7961) + "\na: x=2 -> 12345")).endsWith(`"questions":[],"problems":[]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7961) + "\na: x=2 -> 12345\nb: y=1 -> 7")).endsWith(`"problems":[{"line":3,"code":"too_long"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> " + "9".repeat(8100))).endsWith(`{"decisions":[],"questions":[],"problems":[{"line":1,"code":"too_long"}]}`) === true);
+
+// Evidence that was too long to send is never a pass, and never a failure either.
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=(long)|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=(long)")).includes(`"counts":{"passed":0,"failed":0,"stale":0,"unchecked":1}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=(long)")).includes(`"counts":{"passed":0,"failed":0,"stale":0,"unchecked":1}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=(long)|examples/0/expected=5.0|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=(long)|reports/0/results/0/actual=5.0")).includes(`"counts":{"passed":0,"failed":0,"stale":0,"unchecked":1}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=(long)|reports/0/results/0/actual=5.0")).includes(`"counts":{"passed":0,"failed":0,"stale":0,"unchecked":1}`) === true);
+// Statuses found in earlier questions count toward the status of the example.
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/0/seen=failed passed|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=5.0")) === `{"rows":[{"id":"start","status":"failed","targets":[{"target":"python","status":"passed"}]}],"counts":{"passed":0,"failed":1,"stale":0,"unchecked":0}}`);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/0/seen=passed|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=4.0")).includes(`"counts":{"passed":0,"failed":1,"stale":0,"unchecked":0}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/0/seen=unchecked stale|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=5.0")).includes(`"counts":{"passed":1,"failed":0,"stale":0,"unchecked":0}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/0/seen=failed|reports=[0]")).includes(`"rows":[{"id":"start","status":"failed","targets":[]}]`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/0/seen=FAILED broken failedx|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=5.0")).includes(`"counts":{"passed":1,"failed":0,"stale":0,"unchecked":0}`) === true);
+test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/inputs=g:0|examples/0/expected=5.0|examples/0/seen=7|reports=[1]|reports/0/target=python|reports/0/revision=1|reports/0/results=[1]|reports/0/results/0/id=start|reports/0/results/0/inputs=g:0|reports/0/results/0/actual=5.0")).includes(`"counts":{"passed":1,"failed":0,"stale":0,"unchecked":0}`) === true);
+test(fileAnswers(sample("statuses=[9]|statuses/0=200|statuses/1=404|statuses/2=0|statuses/3=503|statuses/4=429|statuses/5=408|statuses/6=403|statuses/7=204|statuses/8=301")) === `["read","gone","retry","retry","retry","retry","gone","read","gone"]`);
+test(fileAnswers(sample("statuses=[2]|statuses/0=none|statuses/1=-1")) === `["retry","retry"]`);
+test(fileAnswers("{}") === `[]`);
+test(hiddenGrades(sample("examples=[5]|examples/0/id=a|examples/0/expected=n1|examples/0/answers=[1]|examples/0/answers/0={1}|examples/0/answers/0/actual=n1|examples/1/id=b|examples/1/expected=n2|examples/1/answers=[1]|examples/1/answers/0={1}|examples/1/answers/0/actual=n3|examples/2/id=c|examples/2/expected=n2|examples/2/answers=[0]|examples/3/id=d|examples/3/expected=n2|examples/3/answers=[1]|examples/3/answers/0={}|examples/4/id=|examples/4/expected=n2")) === `{"rows":[{"id":"a","status":"passed"},{"id":"b","status":"failed"},{"id":"c","status":"unchecked"},{"id":"d","status":"failed"}],"counts":{"passed":1,"failed":2,"unchecked":1}}`);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/answers=[1]|examples/0/answers/0={1}|examples/0/answers/0/actual=n1")) === `{"rows":[],"counts":{"passed":0,"failed":0,"unchecked":0}}`);
+// Every report counts. One wrong answer fails the example wherever it comes in the list.
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/answers=[2]|examples/0/answers/0={1}|examples/0/answers/0/actual=n9|examples/0/answers/1={1}|examples/0/answers/1/actual=n2")) === `{"rows":[{"id":"a","status":"failed"}],"counts":{"passed":0,"failed":1,"unchecked":0}}`);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/answers=[2]|examples/0/answers/0={1}|examples/0/answers/0/actual=n2|examples/0/answers/1={1}|examples/0/answers/1/actual=n9")) === `{"rows":[{"id":"a","status":"failed"}],"counts":{"passed":0,"failed":1,"unchecked":0}}`);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/answers=[2]|examples/0/answers/0={1}|examples/0/answers/0/actual=n2|examples/0/answers/1={1}|examples/0/answers/1/actual=n2")) === `{"rows":[{"id":"a","status":"passed"}],"counts":{"passed":1,"failed":0,"unchecked":0}}`);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/answers=[2]|examples/0/answers/0={1}|examples/0/answers/0/actual=n2|examples/0/answers/1={}")) === `{"rows":[{"id":"a","status":"failed"}],"counts":{"passed":0,"failed":1,"unchecked":0}}`);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/answers=[1]|examples/0/answers/0={1}|examples/0/answers/0/actual=(long)")) === `{"rows":[{"id":"a","status":"unchecked"}],"counts":{"passed":0,"failed":0,"unchecked":1}}`);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=(long)|examples/0/answers=[1]|examples/0/answers/0={1}|examples/0/answers/0/actual=(long)")) === `{"rows":[{"id":"a","status":"unchecked"}],"counts":{"passed":0,"failed":0,"unchecked":1}}`);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/answers=[2]|examples/0/answers/0={1}|examples/0/answers/0/actual=(long)|examples/0/answers/1={1}|examples/0/answers/1/actual=n9")) === `{"rows":[{"id":"a","status":"failed"}],"counts":{"passed":0,"failed":1,"unchecked":0}}`);

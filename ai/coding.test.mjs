@@ -451,6 +451,80 @@ test("the hidden vault keeps private examples in Vibe and grades them without se
   assert.equal(documents.details.text?.includes("marker-for-the-vault") ?? false, false);
 });
 
+test("a hidden example fails when any report answers it wrongly, whatever the order of the reports", async () => {
+  for (const order of [["python", "web"], ["web", "python"]]) {
+    const { api, core } = setup();
+    core.projects[0].repos = ["team/sample"];
+    const docs = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, inputs: { guests: { min: 0, max: 5 } },
+      examples: [{ id: "three", rule: "Three guests leave two seats.", inputs: { guests: 3 }, expected: 2 }] } };
+    // One target answers 9 and the other the expected 2, for the same inputs.
+    for (const target of order) docs["spec/room-" + target + ".json"] = { version: 2, operation: "room.seats.v1", revision: 1, target,
+      results: [{ id: "three", inputs: { guests: 3 }, actual: target === "python" ? 9 : 2 }, { id: "four", inputs: { guests: 4 }, actual: 1 }] };
+    core.github = url => url.hostname === "api.github.com"
+      ? Response.json({ tree: Object.keys(docs).map(path => ({ type: "blob", path, size: 300 })), truncated: false })
+      : Response.json(docs[url.pathname.split("/HEAD/")[1]]);
+    for (const [guests, expected] of [[3, 2], [4, 1], [5, 0]])
+      assert.equal((await api("vault", { method: "POST", body: { operation: "room.seats.v1", inputs: { guests }, expected } })).status, 200);
+    const [operation] = (await (await api("rules?repo=team/sample")).json()).operations;
+    // The hidden example agrees with the public one with the same inputs.
+    assert.equal(operation.examples[0].status, "failed", order.join());
+    assert.deepEqual(operation.hidden.map(row => [row.inputs.guests, row.status]), [[3, "failed"], [4, "passed"], [5, "unchecked"]], order.join());
+  }
+});
+
+test("the rules board counts every report however large, and keeps no board whose files could not be requested", async () => {
+  const { api, core } = setup();
+  core.projects[0].repos = ["team/large", "team/flaky", "team/huge"];
+  const board = async repo => (await api("rules?repo=" + repo)).json();
+  const serve = (docs, raw = path => Response.json(docs[path])) => url => url.hostname === "api.github.com"
+    ? Response.json({ tree: Object.keys(docs).map(path => ({ type: "blob", path, size: 500 })), truncated: false })
+    : raw(url.pathname.split("/HEAD/")[1]);
+
+  // 25 examples with long inputs and six reports are more than one question holds. The sixth report
+  // answers every example wrongly, and none of that may go unseen.
+  const examples = Array.from({ length: 25 }, (unused, at) => ({ id: "case-" + at, rule: "Case " + at, inputs: { note: String(at).padEnd(1000, "x") }, expected: at }));
+  const report = (target, wrong) => ({ version: 2, operation: "room.seats.v1", revision: 1, target,
+    results: examples.map(({ id, inputs, expected }) => ({ id, inputs, actual: wrong ? expected + 1 : expected })) });
+  const large = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, examples } };
+  for (const target of ["a", "b", "c", "d", "e"]) large["spec/room-" + target + ".json"] = report(target);
+  large["spec/room-f.json"] = report("f", true);
+  core.github = serve(large);
+  const graded = await board("team/large");
+  assert.deepEqual(graded.summary, { passed: 0, failed: 25, stale: 0, unchecked: 0, questions: 0, rules: 0, hidden: 0 });
+  assert.deepEqual(graded.operations[0].examples.map(row => row.id), examples.map(row => row.id));
+  assert.deepEqual(graded.operations[0].examples[7].targets.map(row => [row.target, row.status, row.actual]),
+    [["a", "passed", 7], ["b", "passed", 7], ["c", "passed", 7], ["d", "passed", 7], ["e", "passed", 7], ["f", "failed", 8]]);
+
+  // One example too large to go with all of its reports is asked about one report at a time.
+  const wide = { id: "wide", rule: "Wide", inputs: { note: "y".repeat(60000) }, expected: 1 };
+  const huge = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, examples: [wide] } };
+  for (const [target, actual] of [["a", 1], ["b", 2], ["c", 1]]) {
+    huge["spec/room-" + target + ".json"] = { version: 2, operation: "room.seats.v1", revision: 1, target, results: [{ id: "wide", inputs: wide.inputs, actual }] };
+  }
+  core.github = serve(huge);
+  const one = await board("team/huge");
+  assert.deepEqual(one.summary, { passed: 0, failed: 1, stale: 0, unchecked: 0, questions: 0, rules: 0, hidden: 0 });
+  assert.deepEqual(one.operations[0].examples[0].targets.map(row => [row.target, row.status, row.actual]), [["a", "passed", 1], ["b", "failed", 2], ["c", "passed", 1]]);
+
+  // A file request that fails says nothing about the file, so the board is not shown and not kept.
+  const small = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, examples: [{ id: "start", inputs: { guests: 0 }, expected: 5 }] } };
+  for (const failed of [() => new Response("busy", { status: 503 }), () => new Response("slow down", { status: 429 }), () => Response.error()]) {
+    core.github = serve(small, failed);
+    assert.equal((await board("team/flaky")).status, "unknown");
+  }
+  let reads = 0;
+  core.github = serve(small, path => { reads++; return Response.json(small[path]); });
+  const back = await board("team/flaky");
+  assert.deepEqual([back.status, back.summary.unchecked, back.unreadable, reads], ["ready", 1, [], 1]);
+  // A file that is gone is named and the board is kept, because asking again would not change it.
+  core.projects[0].repos.push("team/gone");
+  core.github = serve(small, () => { reads++; return new Response("Not Found", { status: 404 }); });
+  const gone = await board("team/gone");
+  assert.deepEqual([gone.status, gone.unreadable, reads], ["ready", ["spec/room.blastospec"], 2]);
+  await board("team/gone");
+  assert.equal(reads, 2);
+});
+
 test("project starters stay local and repository contracts follow the selected repo", async () => {
   const { api, core } = setup();
   const post = (path, body) => api(path, { method: "POST", body });

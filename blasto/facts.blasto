@@ -164,6 +164,7 @@ export function wordsJson(words: string): string {
 }
 
 /// Evidence for the examples in main.blasto, such as "method=GET|sso=true|now=5|list=[1]|list/0=a|none=null".
+/// "(long)" stands for a text that was too long to send.
 export function sample(line: string): string {
     const m = new Map<string,string>();
     const fields: string[] = line.split("|");
@@ -173,6 +174,7 @@ export function sample(line: string): string {
         const value = field.slice(at + 1, field.chars());
         if (value === "true") { m.set(key, "t"); }
         else if (value === "false") { m.set(key, "f"); }
+        else if (value === "(long)") { m.set(key, "l70001:"); }
         else if (value === "null") { m.set(key, "z"); }
         else if (value === "{}") { m.set(key, "o0"); }
         else if (value.startsWith("{")) { m.set(key, "o" + value.stripPrefix("{").stripSuffix("}")); }
