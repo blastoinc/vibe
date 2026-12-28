@@ -199,5 +199,5 @@ With [Core sign-in](../README.md#sign-in-with-blasto-core) the same request take
 
 Open the developer tools of the browser while you are signed in. The times stay there. Blasto Vibe never sends them anywhere.
 
-- **Performance panel.** `blasto first screen` lasts from opening the Coding page to the list of sessions, `blasto session opened` from choosing a session to its messages, and `blasto first word` from sending a new task to the first words of the reply.
+- **Performance panel.** `blasto first screen` lasts from opening the Coding page to the list of sessions, which first comes from the saved copy, `blasto session opened` from choosing a session to its messages, and `blasto first word` from sending a new task to the first words of the reply.
 - **Network panel, Timing tab of an `/api/` request, only on Cloudflare.** `vibe` is the time in the Durable Object, mostly waiting for Blasto Core. `worker` is the same request seen from the data center near the browser. If `worker` is often far above `vibe`, the installation is far from its users. Cloudflare creates the Durable Object near the first request and does not move it later, so make the first visit from where most people work.

@@ -47,6 +47,11 @@ const early = new Map();
 const coming = new Map();
 // The live stream of the open session and the message on its way to the server.
 let live, sending;
+// The page starts with Vibe's saved copy. Until the first answer of Blasto Core is on screen, every change waits for
+// firstAnswer. opening is the session that this answer brings, and copied is the saved copy of that session.
+// Buttons that depend on the state of a session are off while its copy is on screen.
+let firstAnswer, opening, copied;
+const isCopy = job => !!job && job === copied;
 let starters = [];
 // The accepted files, once the server offers uploads, and the files that wait in the composer.
 let uploads, attachments = [];
@@ -80,6 +85,7 @@ function keepSession(path, data) {
   if (sessions.size > maxSessions) sessions.delete(sessions.keys().next().value);
 }
 async function api(path, body, method = body ? "POST" : "GET") {
+  if (firstAnswer && method !== "GET") await firstAnswer;
   if (method === "GET" && coming.has(path)) await coming.get(path);
   const ready = method === "GET" && known(path);
   if (ready) {
@@ -106,7 +112,7 @@ async function api(path, body, method = body ? "POST" : "GET") {
 // Reads a session before it is opened, so it is often there when the click comes.
 function prefetch(id) {
   const path = "jobs/" + id;
-  if (offline || sessions.has(id) || coming.has(path)) return;
+  if (offline || id === opening || sessions.has(id) || coming.has(path)) return;
   coming.set(path, api(path).then(job => { if (coming.delete(path)) early.set(path, job); }, () => coming.delete(path)));
 }
 async function reach(url, options) {
@@ -177,21 +183,27 @@ function openProject(id, query = "") {
 }
 $("projects").onchange = event => openProject(event.target.value);
 
+let listedProjects;
+function showProjects(projects) {
+  const text = JSON.stringify(projects.map(({ id, name }) => [id, name]));
+  if (text === listedProjects) return;
+  listedProjects = text;
+  $("projects").replaceChildren(...projects.map(item => option(item.name, item.id)));
+  $("projects").value = project;
+}
+// The plan that starts the next session.
+const starterKey = "vibe.starter." + project;
+const waitingPlan = () => { try { return sessionStorage.getItem(starterKey); } catch { return null; } };
 async function loadProjects(data) {
   data ??= await api("projects");
   starters = data.starter_presets ?? [];
   providers = data.providers ?? providers;
   current = data.projects.find(item => item.id === project);
   if (!current && data.projects.length) return openProject(data.projects[0].id, handoff ? "&handoff=" + encode(handoff) : "");
-  $("projects").replaceChildren(...data.projects.map(item => option(item.name, item.id)));
-  $("projects").value = project;
-  const key = "vibe.starter." + project;
+  showProjects(data.projects);
   const spec = $("spec");
-  let starter;
-  try {
-    if (!spec.value) starter = sessionStorage.getItem(key);
-    sessionStorage.removeItem(key);
-  } catch { /* Storage disabled */ }
+  const starter = spec.value ? null : waitingPlan();
+  try { sessionStorage.removeItem(starterKey); } catch { /* Storage disabled */ }
   // A plan starts a new session, also in a project that already has some.
   if (starter) drafting = true;
   if (!spec.value) spec.value = starter ?? current?.tasks_url ?? "";
@@ -462,6 +474,11 @@ $("stop").onclick = event => {
 // One id for a draft until Core accepts it. A retry after a lost answer then finds the first task and never adds a second.
 let draftId;
 submit($("submit"), async () => {
+  if (firstAnswer) {
+    const id = selected;
+    await firstAnswer;
+    if (selected !== id) throw Error(c("not_sent_here"));
+  }
   const spec = $("spec").value.trim();
   if (!spec && !attachments.length || sending) return;
   const kind = replyTo();
@@ -553,9 +570,11 @@ function renderJobs() {
   }
   if (!shown.some(job => job.task_id === selected)) {
     selected = drafting ? "" : shown[Math.min(Math.max(0, previous), shown.length - 1)]?.task_id ?? "";
-    if (selected && shownJob.id === "") carry(selected);
+    if (selected && shownJob.id !== undefined && (!inspected || isCopy(inspected))) carry(selected);
   }
   selectionChanged();
+  const screen = "blasto first screen";
+  if (!performance.getEntriesByName(screen).length) performance.measure(screen);
   return inspect();
 }
 function jobRow(item) {
@@ -624,7 +643,7 @@ async function inspect() {
         node("i"), node("i"), node("i")));
     }
   }
-  if (!id) return;
+  if (!id || !job && id === opening) return;
   const kept = !!job;
   if (!kept) try { job = offline ? (await api("copy?job=" + encode(id))).job : await api("jobs/" + id); }
   catch (error) {
@@ -636,7 +655,7 @@ async function inspect() {
   if (!job.chat_next) shownJob.latest = true;
   else if (shownJob.latest && state.jobs.some(item => item.task_id === job.chat_next)) return carry(job.chat_next), select(job.chat_next);
   const text = JSON.stringify([page, job]);
-  if (text === shownJob.text) return;
+  if (text === shownJob.text && !isCopy(inspected)) return;
   const first = shownJob.text === undefined;
   shownJob.text = text;
   inspected = job;
@@ -649,6 +668,7 @@ async function inspect() {
   $("actions").replaceChildren(...[...taskActions[job.status] ?? []].map(action => taskButton(job, action)),
     button(c(job.archived_at ? "unarchive" : "archive"), () => archive(job.task_id, !job.archived_at)),
     button(c("delete"), () => confirmDelete(job.task_id, titleOf(job)), "bad"));
+  for (const item of $("actions").children) item.disabled = isCopy(job);
   $("more").hidden = false;
   showHistory(job);
   showQueue(job);
@@ -720,7 +740,7 @@ function showHistory(job) {
 }
 function showQueue(job) {
   const items = job.chat_queue ?? [], path = "jobs/" + job.task_id + "/messages/";
-  const control = (item, label, task) => Object.assign(button(c(label), task), { ariaLabel: c(label) + ": " + item.text });
+  const control = (item, label, task) => Object.assign(button(c(label), task), { ariaLabel: c(label) + ": " + item.text, disabled: isCopy(job) });
   $("queued").hidden = !items.length;
   $("queued").replaceChildren(...items.map((item, index) => node("li", {},
     badge(c(item.failed ? "not_sent" : index ? "queued" : "next_up"), item.failed && "blocked"),
@@ -851,7 +871,7 @@ function showPull(job) {
   $("pull").replaceChildren(card || "", pullList(job));
   const editable = job.id && (job.kind ?? "code") === "code" && ["review", "completed", "pr"].includes(job.status);
   if (!editable || own?.status !== "open" || !job.pr_head) return;
-  card.append(mergeButton(own.repo, own.number, job.pr_head));
+  card.append(Object.assign(mergeButton(own.repo, own.number, job.pr_head), { disabled: isCopy(job) }));
 }
 
 // Review
@@ -861,7 +881,7 @@ function selectionChanged() {
   }
   const ready = inspected?.review && inspected.task_id === selected && !inspected.review.cleared && !inspected.review.trashed;
   $("reviewActions").hidden = !ready || saving;
-  for (const item of $("reviewActions").children) item.disabled = saving;
+  for (const item of $("reviewActions").children) item.disabled = saving || isCopy(inspected);
   showSending();
   follow();
 }
@@ -923,9 +943,7 @@ async function refresh() {
   $("toggle").hidden = lost || !paused;
   // Keep the mutable toggle label intact while runAction temporarily replaces it.
   toggleLabel.textContent = c(paused ? "start" : "pause");
-  const drawn = renderJobs(), screen = "blasto first screen";
-  if (!performance.getEntriesByName(screen).length) performance.measure(screen);
-  return drawn;
+  return renderJobs();
 }
 
 function open() {
@@ -934,7 +952,7 @@ function open() {
   listed = "";
   shownJob = {};
   document.body.dataset.page = page;
-  run(null, refresh);
+  return run(null, refresh);
 }
 $("newTask").onclick = () => {
   if (showArchived) {
@@ -1026,7 +1044,7 @@ const following = status => ["waiting", "running", "needs_human"].includes(statu
 // A session with a pull request that can still change keeps streaming, so a merge or conflict shows at once.
 const listening = job => following(job?.status) || pullsChange(job ?? {});
 function follow() {
-  const id = !offline && !document.hidden && chatPages.includes(page) && inspected?.task_id === selected && listening(inspected) ? selected : "";
+  const id = !offline && !document.hidden && !isCopy(inspected) && chatPages.includes(page) && inspected?.task_id === selected && listening(inspected) ? selected : "";
   if ((live?.id ?? "") === id) return;
   live?.source.close();
   live = undefined;
@@ -1064,15 +1082,45 @@ async function loadFirst() {
   for (const key of ["projects", "state"]) if (first[key]) early.set(key, first[key]);
   if (first.job) early.set("jobs/" + first.job.task_id, first.job);
 }
+// Vibe's saved copy fills the screen while Core works on the first answer. Core has confirmed the account for it too.
+async function showCopy() {
+  const saved = await api("copy?opening=1");
+  // Once the page has asked for a current list, the copy would only bring back an older one.
+  if (sequence || !saved.online || !saved.projects.some(item => item.id === project)) return;
+  state = { ...state, jobs: saved.jobs };
+  opening = saved.job?.task_id;
+  if (saved.detail_saved) sessions.set(opening, copied = saved.job);
+  if (waitingPlan()) drafting = true;
+  showProjects(saved.projects);
+  document.body.dataset.page = page;
+  setTimeout(() => {
+    if (sequence) return;
+    $("notice").textContent = copy("ui.stillWorking");
+    $("notice").hidden = false;
+  }, 2000);
+  await renderJobs();
+}
 
 mountRepoPickers();
 import("./help.mjs");
 fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
 loadAccount().catch(() => {});
 run(null, async () => {
-  await loadFirst().catch(() => {});
-  try { await loadProjects(); } catch (error) { if (!coreLost(error)) throw error; }
-  open();
+  let drawn;
+  const start = async () => {
+    await loadFirst().catch(() => {});
+    try { await loadProjects(); } catch (error) { if (!coreLost(error)) throw error; }
+    opening = undefined;
+    // The list and the session of the copy stay, so an equal answer changes nothing on screen.
+    drawn = listed ? run(null, refresh) : open();
+  };
+  const started = start();
+  firstAnswer = started.then(() => drawn, () => {
+    sequence++;
+    $("notice").hidden = true;
+  }).then(() => { firstAnswer = undefined; });
+  showCopy().catch(() => {});
+  await started;
   const connections = loadGitHub().catch(() => {});
   if (handoff) run(null, () => loadHandoff(connections));
   loadUploads().catch(() => {});

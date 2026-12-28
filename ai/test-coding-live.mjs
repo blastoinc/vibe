@@ -43,6 +43,7 @@ class Item {
   focus() {}
   reset() {}
   showModal() { this.open = true; }
+  close() { this.open = false; }
 }
 class Source {
   static CLOSED = 2;
@@ -56,9 +57,9 @@ class Source {
 const settle = async () => { for (let turn = 0; turn < 40; turn++) await tick(); };
 const project = { projects: [{ id: "default", name: "Default", repos: [] }], providers: {} };
 
-async function page({ lang = "en", anchors = true, uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project, accounts = [], prepare } = {}) {
+async function page({ lang = "en", anchors = true, uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project, accounts = [], replies = {}, kept = {}, prepare } = {}) {
   jobs ??= ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "running", prompt: "Prompt " + id }));
-  const items = {}, moves = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [], reloads = [], toasts = [], timers = [], times = [], marks = new Set();
+  const items = {}, moves = [], calls = [], polls = [], shared = [], listeners = {}, asked = [], answers = [], reloads = [], toasts = [], timers = [], times = [], marks = new Set();
   Source.all = [];
   const $ = id => items[id] ??= new Item();
   const respond = (status, body) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
@@ -308,7 +309,7 @@ test("one request starts the page, and older servers still answer part by part",
   assert.equal(first.count("GET bootstrap"), 1);
   for (const path of ["projects", "state", "jobs/a"]) assert.equal(first.count("GET " + path), 0, path);
   assert.equal(first.$("prompt").textContent, "Prompt a");
-  assert.deepEqual(first.early, ["GET bootstrap"]);
+  assert.deepEqual(first.early, ["GET bootstrap", "GET copy"]);
   assert.deepEqual(first.shared, ["/api/auth/me"]);
   assert.equal(first.$("accountName").textContent, "");
   assert.equal(first.$("account").title, "ada.lovelace");
@@ -976,4 +977,193 @@ test("Approve goes away at once and returns after a refusal, also when the refre
   answer(respond(403, { error: "no", code: "forbidden" }));
   await settle();
   assert.deepEqual([$("reviewActions").hidden, $("error").textContent], [false, t("coding.error.forbidden", "en")]);
+});
+
+// The page while Core works on its first answer, with the saved copy of Vibe already there.
+const answer = (status, body) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
+const buttons = item => [...(item.tag === "button" ? [item] : []), ...(item.children ?? []).flatMap(buttons)];
+async function startSlowly({ saved, copy = {}, sameOrder, ...options }) {
+  const replies = {}, release = gate(replies, "bootstrap");
+  const [first] = saved, { events, report, patch, ...summary } = first ?? {};
+  replies.copy = () => answer(200, { ok: true, online: true, projects: project.projects, schedules: [], detail_saved: !!events,
+    jobs: [...saved].reverse().map(({ events, report, patch, ...job }) => ({ ...job, prompt: job.prompt.slice(0, 80) })),
+    // The copy has the same fields as Core, mostly in another order.
+    ...(first && { job: sameOrder ? first : { ...summary, ...(events && { events, patch, report }) } }), ...copy });
+  const found = await page({ ...options, jobs: saved, replies, prepare: $ => $("reviewActions").append(new Item("button")) });
+  return { ...found, async core(jobs = saved, job = jobs[0]) {
+    found.jobs.splice(0, Infinity, ...jobs);
+    release(answer(200, { ok: true, projects: project, state: { ...found.state, jobs: [...jobs].reverse() }, job }));
+    await settle();
+  }, async refuse(status, code) {
+    release(answer(status, { ok: false, code }));
+    await settle();
+  } };
+}
+const changes = calls => calls.filter(call => !call.startsWith("GET "));
+const pull = "https://github.com/team/shop/pull/1";
+const finished = (id, more) => ({ id, task_id: id, title: "Job " + id, status: "review", prompt: "Prompt " + id, events: [{ type: "message", summary: "I built " + id }],
+  report: "Done with " + id, patch: "", review: { version: 3, cleared: false }, ...more });
+
+for (const [lang, sameOrder] of [["en", false], ["es", true]]) {
+  test("the saved copy shows at once, and an equal answer of Core changes nothing on screen (" + lang + ")", async () => {
+    const saved = [finished("a", { pr_url: pull, merge_status: "open", pr_head: "0123456789" }), finished("b")];
+    const { $, core, calls, times, sources, timers } = await startSlowly({ lang, saved, sameOrder });
+    assert.deepEqual($("jobs").children.map(row => row.children[0].textContent), ["Job a " + t("coding.status.review", lang), "Job b " + t("coding.status.review", lang)]);
+    assert.deepEqual([$("title").textContent, $("prompt").textContent, $("output").textContent], ["Job a", "Prompt a", "Done with a"]);
+    assert.match($("activity").textContent, /I built a/);
+    assert.equal($("projects").children.map(item => item.textContent).join(), "Default");
+    assert.deepEqual(times, ["blasto first screen"]);
+
+    // Buttons that depend on the state of the session wait for Core's answer, and nothing follows the copy.
+    const off = () => ["pull", "actions", "reviewActions"].map(id => buttons($(id)).map(item => !!item.disabled));
+    assert.deepEqual([$("reviewActions").hidden, off()], [false, [[true], [true, true], [true]]]);
+    assert.deepEqual([sources.length, calls], [0, ["GET bootstrap", "GET copy"]]);
+
+    // Only a slow Core is worth a word.
+    assert.equal($("notice").hidden, false, "the page model starts without hidden parts");
+    $("notice").hidden = true;
+    timers.find(timer => timer?.delay === 2000).run();
+    assert.deepEqual([$("notice").hidden, $("notice").textContent], [false, t("ui.stillWorking", lang)]);
+
+    $("spec").value = "Then add";
+    $("thread").scrollTop = -40;
+    const parts = () => ["jobs", "projects", "history", "prompt", "activity", "output"].flatMap(id => $(id).children);
+    const before = parts();
+    await core();
+    parts().forEach((part, index) => assert.equal(part, before[index]));
+    assert.equal(parts().length, before.length);
+    assert.deepEqual([$("title").textContent, $("spec").value, $("thread").scrollTop, $("notice").hidden], ["Job a", "Then add", -40, true]);
+    assert.deepEqual([$("reviewActions").hidden, off()], [false, [[false], [false, false], [false]]]);
+    for (const path of ["projects", "state", "jobs/a"]) assert.ok(!calls.includes("GET " + path), path);
+    assert.deepEqual(times, ["blasto first screen"]);
+  });
+
+  test("a message sent on the saved copy waits, and stays unsent when another session opens (" + lang + ")", async () => {
+    const saved = [finished("a", { status: "stopped", review: undefined }), finished("b")];
+    const { $, core, press, calls } = await startSlowly({ lang, saved });
+    press("Add a footer");
+    await settle();
+    assert.deepEqual([changes(calls), $("spec").value], [[], "Add a footer"]);
+    await core([saved[1]]);
+    assert.deepEqual([$("title").textContent, $("spec").value, $("error").textContent], ["Job b", "Add a footer", t("coding.not_sent_here", lang)]);
+    assert.deepEqual(changes(calls), []);
+  });
+}
+
+test("a message sent on the saved copy follows the state that Core reports", async () => {
+  for (const [status, call] of [["stopped", "POST jobs/a/messages"], ["completed", "POST tasks/submit"]]) {
+    const saved = finished("a", { status: "stopped", review: undefined });
+    const { core, press, calls, replies } = await startSlowly({ saved: [saved] });
+    replies["tasks/submit"] = () => answer(200, { ok: true, task_ids: ["a"] });
+    press("Add a footer");
+    await settle();
+    assert.deepEqual(changes(calls), []);
+    await core([{ ...saved, status }]);
+    assert.deepEqual(changes(calls), [call]);
+  }
+});
+
+test("archiving and deleting on the saved copy wait for Core's answer", async () => {
+  const saved = ["a", "b", "c"].map(id => finished(id));
+  const { $, core, calls, row } = await startSlowly({ saved });
+  const menu = id => row(id).children[1].children[1].children;
+  menu("b")[0].onclick();
+  menu("c")[1].onclick();
+  await settle();
+  assert.equal($("deleteDialog").open, true);
+  $("confirmDelete").onclick();
+  await settle();
+  assert.deepEqual([$("jobs").children.map(item => item.dataset.id), changes(calls)], [["a", "c"], []]);
+  await core();
+  assert.deepEqual(changes(calls).sort(), ["POST jobs/b/archive", "POST jobs/c/delete"]);
+  assert.equal($("title").textContent, "Job a");
+});
+
+test("Core's answer brings what changed and leaves the open session and the unsent text", async () => {
+  const saved = [finished("a"), finished("b")];
+  const { $, core, count, row } = await startSlowly({ saved });
+  $("spec").value = "Then add";
+  row("a").children[1].children[1].children[1].onclick();
+  const [message] = $("activity").children.slice(-1);
+  await core([finished("c", { title: "Newer" }), { ...saved[0], report: "Done, with a footer", review: { version: 4, cleared: false }, chat_next: "c" }]);
+  assert.deepEqual($("jobs").children.map(item => item.dataset.id), ["c", "a"]);
+  assert.deepEqual([$("title").textContent, $("output").textContent, $("spec").value], ["Job a", "Done, with a footer", "Then add"]);
+  assert.equal($("activity").children.at(-1), message);
+  assert.equal($("nextTurn").hidden, false, "the next message is one press away");
+  assert.deepEqual([count("GET jobs/a"), $("reviewActions").children[0].disabled], [1, false]);
+  assert.deepEqual([$("deleteDialog").open, $("deleteMessage").textContent], [true, t("coding.confirm_delete_session", "en", { name: "Job a" })]);
+});
+
+test("a session whose details are not saved keeps its placeholder until Core answers", async () => {
+  const saved = [{ id: "a", task_id: "a", title: "Job a", status: "running", prompt: "Prompt a" }, finished("b")];
+  const { $, core, calls, open, choose, row, sources } = await startSlowly({ saved });
+  const waiting = () => [$("title").textContent, $("prompt").textContent, $("activity").children[0].className];
+  assert.deepEqual(waiting(), ["Job a", "", "skeleton"]);
+  row("a").children[0].onpointerdown();
+  choose("a");
+  await settle();
+  assert.deepEqual([waiting(), calls.filter(call => call !== "GET bootstrap")], [["Job a", "", "skeleton"], ["GET copy"]]);
+  // Any other session is read from Core at once, and stays open.
+  await open("b");
+  assert.deepEqual([$("output").textContent, calls.at(-1), sources.length], ["Done with b", "GET jobs/b", 0]);
+  await open("a");
+  assert.deepEqual(waiting(), ["Job a", "", "skeleton"]);
+  await core([{ ...saved[0], events: [{ type: "message", summary: "Half way" }] }, saved[1]]);
+  assert.match($("activity").textContent, /Half way/);
+  assert.deepEqual([calls.includes("GET jobs/a"), sources.length], [false, 1]);
+});
+
+test("a copy that comes late, belongs elsewhere or was not confirmed by Core is not shown", async () => {
+  const saved = [finished("a")], other = [finished("z")];
+  for (const copy of [{ projects: [{ id: "other", name: "Other" }] }, { online: false }]) {
+    const { $, core } = await startSlowly({ saved, copy });
+    assert.deepEqual([$("jobs").children.length, $("title").textContent, $("output").textContent], [0, "", ""]);
+    await core();
+    assert.equal($("output").textContent, "Done with a");
+  }
+  // Late: after the answer, after another list was asked for, and after a refusal.
+  const late = async (options, step) => {
+    const replies = {}, release = gate(replies, "copy");
+    const found = await page({ bootstrap: true, jobs: saved, replies, ...options });
+    await step?.(found);
+    const before = [found.$("title").textContent, found.$("output").textContent];
+    release(answer(200, { ok: true, online: true, projects: project.projects, jobs: other, job: other[0], detail_saved: true }));
+    await settle();
+    assert.deepEqual([found.$("title").textContent, found.$("output").textContent], before);
+    return found;
+  };
+  assert.equal((await late()).$("output").textContent, "Done with a");
+  const held = {};
+  gate(held, "bootstrap");
+  const release = gate(held, "copy"), toggled = await page({ jobs: saved, replies: held });
+  toggled.$("archivedToggle").onclick();
+  await settle();
+  release(answer(200, { ok: true, online: true, projects: project.projects, jobs: other, job: other[0], detail_saved: true }));
+  await settle();
+  assert.deepEqual([toggled.$("jobs").textContent, toggled.$("output").textContent], [t("coding.no_archived", "en"), ""]);
+
+  const no = () => answer(403, { ok: false, code: "forbidden" }), refused = { bootstrap: no, projects: no }, end = gate(refused, "copy");
+  const { $ } = await page({ jobs: saved, replies: refused });
+  end(answer(200, { ok: true, online: true, projects: project.projects, jobs: other, job: other[0], detail_saved: true }));
+  await settle();
+  assert.deepEqual([$("jobs").children.length, $("output").textContent, $("error").textContent], [0, "", t("coding.error.forbidden", "en")]);
+});
+
+test("a plan opens a new session on the saved copy too", async () => {
+  const saved = [finished("a")], replies = {}, release = gate(replies, "bootstrap");
+  replies.copy = () => answer(200, { ok: true, online: true, projects: project.projects, jobs: saved, job: saved[0], detail_saved: true });
+  const { $, kept } = await page({ jobs: saved, replies, kept: { "vibe.starter.default": "Build the shop" } });
+  assert.deepEqual([$("jobs").children.length, $("title").textContent, $("output").textContent], [1, t("coding.new_session", "en"), ""]);
+  release(answer(200, { ok: true, projects: project, state: { counts: {}, nodes: [], jobs: saved }, job: saved[0] }));
+  await settle();
+  assert.deepEqual([$("title").textContent, $("spec").value, kept["vibe.starter.default"]], [t("coding.new_session", "en"), "Build the shop", undefined]);
+});
+
+test("without Core the page falls back to the saved copy as before", async () => {
+  const saved = [finished("a")], lost = () => answer(502, { ok: false, code: "core_unavailable" });
+  const { $, calls } = await page({ jobs: saved, replies: { bootstrap: lost, projects: lost, state: lost,
+    copy: () => answer(200, { ok: true, online: false, synced_at: "2026-12-28T10:00:00Z", projects: project.projects, jobs: saved, job: saved[0], detail_saved: true }) } });
+  assert.deepEqual([$("notice").hidden, $("notice").textContent], [false, t("coding.offline_since", "en", { time: "2026-12-28T10:00:00Z" })]);
+  assert.deepEqual([$("jobs").children.length, $("output").textContent], [1, "Done with a"]);
+  assert.equal(calls.filter(call => call === "GET copy").length, 3);
 });

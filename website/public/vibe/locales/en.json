@@ -788,6 +788,7 @@
   "coding.queued": "Queued",
   "coding.next_up": "Next up",
   "coding.not_sent": "Not sent",
+  "coding.not_sent_here": "Not sent, because another session opened first. Check the text and send it again.",
   "coding.send_now": "Send now",
   "coding.interrupted": "Interrupted",
   "coding.add_message": "Add a message",
