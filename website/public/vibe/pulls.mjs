@@ -18,15 +18,18 @@ export function pullStatus(pull, job = {}) {
 export function sessionPulls(job) {
   const list = Array.isArray(job.prs) ? job.prs.map(item => typeof item === "string" ? { url: item } : item) : [];
   const single = job.pr || (job.pr_unlinked ? "" : job.pr_url);
-  if (single) list.unshift({ url: single, title: job.pr_title, merge_status: job.merge_status ?? { pr: "open", merged: "merged", closed: "closed" }[job.status] });
-  const seen = new Set();
-  return list.flatMap(item => {
+  const known = job.merge_status ?? { pr: "open", merged: "merged", closed: "closed" }[job.status];
+  if (single) list.unshift({ url: single, title: job.pr_title, merge_status: known });
+  const found = new Map();
+  for (const item of list) {
     const match = link.exec(String(item?.url ?? ""));
-    const url = match && "https://github.com/" + match[1] + "/pull/" + match[2];
-    if (!url || seen.has(url.toLowerCase())) return [];
-    seen.add(url.toLowerCase());
-    return [{ url, repo: match[1], number: Number(match[2]), title: item.title ?? "", status: pullStatus(item, job) }];
-  });
+    if (!match) continue;
+    const url = "https://github.com/" + match[1] + "/pull/" + match[2], key = url.toLowerCase(), first = found.get(key);
+    const pull = { url, repo: match[1], number: Number(match[2]), title: item.title ?? "", status: pullStatus(item, job) };
+    // The newest turn may not know the status of its pull request. The list does.
+    found.set(key, first ? { ...first, title: first.title || pull.title, status: known ? first.status : pull.status } : pull);
+  }
+  return [...found.values()];
 }
 
 /** True while a pull request can still change on GitHub, so the session keeps listening. */
