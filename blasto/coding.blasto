@@ -111,6 +111,9 @@ export function codingRoutes(): string {
         "GET;projects;project;;",
         "GET;repository-status;project repo;;",
         "GET;rules;project repo;;",
+        "GET;vault;project;;",
+        "POST;vault;project;operation inputs expected note;",
+        "POST;vault/*/delete;project;;",
         `POST;projects;;id starter_preset ${project};projects`,
         `PUT;projects/*;;${project};projects`,
         "GET;state;project include_archived;;",
@@ -226,7 +229,7 @@ export function codingStatus(code: string): u32 {
     if (code === "sign_in") { return 401; }
     if (code === "LICENSE_SUSPENDED") { return 402; }
     if (code === "not_found") { return 404; }
-    if (code === "conflict" || code === "archived" || code === "queue_full") { return 409; }
+    if (code === "conflict" || code === "archived" || code === "queue_full" || code === "vault_full") { return 409; }
     if (["too_large", "attachment_too_large", "attachment_total"].includes(code)) { return 413; }
     if (code.startsWith("attachment_")) { return 400; }
     if (code === "rate_limited") { return 429; }

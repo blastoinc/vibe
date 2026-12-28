@@ -347,7 +347,7 @@ test("the rules board grades every example of the selected repository", async ()
   assert.equal(shown.status, "ready");
   assert.equal(shown.repo, "team/sample");
   assert.deepEqual(shown.language_advice, { recommended: "blasto", reason: "already_blasto" });
-  assert.deepEqual(shown.summary, { passed: 1, failed: 1, stale: 0, unchecked: 1, questions: 1, rules: 1 });
+  assert.deepEqual(shown.summary, { passed: 1, failed: 1, stale: 0, unchecked: 1, questions: 1, rules: 1, hidden: 0 });
   const [operation] = shown.operations;
   assert.deepEqual([operation.operation, operation.file, operation.revision], ["room.seats.v1", "spec/room.blastospec", 1]);
   assert.deepEqual(operation.examples.map(row => [row.id, row.status]), [["start", "passed"], ["two", "failed"], ["four", "unchecked"]]);
@@ -374,6 +374,81 @@ test("the rules board grades every example of the selected repository", async ()
   assert.deepEqual([empty.status, empty.operations, empty.language_advice.reason], ["empty", [], "existing_stack"]);
   // A viewer may open the board. Nothing here writes.
   assert.equal((await api("rules?repo=team/sample&extra=1")).status, 400);
+});
+
+test("the hidden vault keeps private examples in Vibe and grades them without sending them anywhere", async () => {
+  const { api, code, core, documents, env } = setup();
+  env.VIBE_CORE_USER_TOKENS = JSON.stringify({ "owner@example.org": "personal", "bot@example.org": "robot", "member@example.org": "second" });
+  core.projects[0].repos = ["team/sample"];
+  const docs = {
+    "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, inputs: { guests: { min: 0, max: 5 } }, output: { min: 0, max: 5 },
+      examples: [{ id: "start", rule: "All five seats are free.", inputs: { guests: 0 }, expected: 5 }] },
+    "spec/room-python.json": { version: 2, operation: "room.seats.v1", revision: 1, target: "python", results: [
+      { id: "start", inputs: { guests: 0 }, actual: 5 }, { id: "x1", inputs: { guests: 3 }, actual: 2 }, { id: "x2", inputs: { guests: 4 }, actual: 4 }] },
+  };
+  core.github = url => url.hostname === "api.github.com"
+    ? Response.json({ tree: Object.keys(docs).map(path => ({ type: "blob", path, size: 300 })), truncated: false })
+    : Response.json(docs[url.pathname.split("/HEAD/")[1]]);
+  const post = (path, body, options) => api(path, { method: "POST", body, ...options });
+  const add = async (body, options) => (await post("vault", body, options)).json();
+  const example = { operation: "room.seats.v1", inputs: { guests: 3 }, expected: 2, note: "marker-for-the-vault" };
+
+  assert.deepEqual((await (await api("vault")).json()).examples, []);
+  const [first] = (await add(example)).examples;
+  assert.deepEqual({ ...first, id: "", created_at: "" }, { id: "", ...example, created_at: "" });
+  assert.match(first.id, /^[0-9a-f-]{36}$/);
+  // The same operation and inputs replace the earlier example.
+  assert.deepEqual((await add({ ...example, expected: 1 })).examples.map(row => row.expected), [1]);
+  await add(example);
+  await add({ operation: "room.seats.v1", inputs: { guests: 4 }, expected: 1 });
+  const listed = (await add({ operation: "room.seats.v1", inputs: { guests: 5 }, expected: 0 })).examples;
+  assert.deepEqual(listed.map(row => [row.inputs.guests, row.expected]), [[3, 2], [4, 1], [5, 0]]);
+
+  // The board shows the owner how each one did: the report answered 2 for three guests and 4 for four.
+  const board = await (await api("rules?repo=team/sample")).json();
+  assert.equal(board.vault, true);
+  assert.equal(board.summary.hidden, 3);
+  assert.deepEqual(board.operations[0].hidden.map(row => [row.inputs.guests, row.expected, row.status]),
+    [[3, 2, "passed"], [4, 1, "failed"], [5, 0, "unchecked"]]);
+  // A change shows at once, although the repository read is reused.
+  assert.equal(await code("vault/" + listed[2].id + "/delete", { method: "POST", body: {} }), undefined);
+  assert.equal((await (await api("rules?repo=team/sample")).json()).summary.hidden, 2);
+  assert.equal(await code("vault/" + listed[2].id + "/delete", { method: "POST", body: {} }), "not_found");
+
+  // Every refusal leaves the vault as it was.
+  for (const [body, refusal] of [[{ ...example, operation: "Room" }, "invalid_request"], [{ ...example, inputs: {} }, "invalid_request"],
+    [{ ...example, inputs: { guests: "3" } }, "invalid_request"], [{ ...example, inputs: { guests: 1.5 } }, "invalid_request"],
+    [{ ...example, expected: -1 }, "invalid_request"], [{ operation: example.operation, inputs: example.inputs }, "invalid_request"],
+    [{ ...example, note: "two\nlines" }, "invalid_request"], [{ ...example, extra: 1 }, "invalid_request"]])
+    assert.equal(await code("vault", { method: "POST", body }), refusal, JSON.stringify(body));
+  assert.equal(await code("vault?project=missing", { method: "POST", body: example }), "not_found");
+  assert.equal(await code("vault", { method: "POST", body: example, headers: { origin: "https://elsewhere.example" } }), "cross_site");
+  assert.equal((await (await api("vault")).json()).examples.length, 2);
+
+  // Another account of the same project sees none of it. A bot account never opens a vault.
+  assert.deepEqual((await (await api("vault", { as: "member@example.org" })).json()).examples, []);
+  const other = await (await api("rules?repo=team/sample", { as: "member@example.org" })).json();
+  assert.deepEqual([other.summary.hidden, other.operations[0].hidden], [0, []]);
+  assert.equal(await code("vault", { as: "bot@example.org" }), "bot_account");
+  assert.equal(await code("vault", { method: "POST", body: example, as: "bot@example.org" }), "bot_account");
+  const robot = await (await api("rules?repo=team/sample", { as: "bot@example.org" })).json();
+  assert.deepEqual([robot.status, robot.vault, robot.summary.hidden, robot.operations[0].hidden], ["ready", undefined, undefined, undefined]);
+
+  // At most 50 hidden examples for one operation.
+  for (let guests = 10; guests < 58; guests++) await add({ operation: "room.seats.v1", inputs: { guests }, expected: 0 });
+  assert.equal(await code("vault", { method: "POST", body: { operation: "room.seats.v1", inputs: { guests: 99 }, expected: 0 } }), "vault_full");
+  assert.equal((await api("vault", { method: "POST", body: { operation: "room.seats.v1", inputs: { guests: 99 }, expected: 0 } })).status, 409);
+  // Replacing one that is already there still works when the vault is full.
+  assert.equal((await add({ ...example, expected: 3 })).examples.length, 50);
+
+  // The vault is saved with the account, one row for each project. Nothing of it ever reached Core.
+  await post("tasks/submit", { prompt: "Fix the seats rule." });
+  assert.equal(JSON.stringify(core.calls).includes("marker-for-the-vault"), false);
+  assert.equal(core.calls.some(call => /vault/.test(call.path)), false);
+  const saved = JSON.parse(documents.document.text).accounts;
+  assert.equal(saved["owner@example.org"].vault.default.length, 50);
+  assert.equal(saved["member@example.org"]?.vault?.default, undefined);
+  assert.equal(documents.details.text?.includes("marker-for-the-vault") ?? false, false);
 });
 
 test("project starters stay local and repository contracts follow the selected repo", async () => {

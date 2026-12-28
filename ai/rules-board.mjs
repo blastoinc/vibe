@@ -1,6 +1,7 @@
 // The rules board of one repository. blasto/rules.blasto decides which files are read, what each
 // one is, how they belong together and how every example did. This file only fetches and assembles.
-import { ask, verdict } from "../blasto/facts.mjs";
+import { randomUUID } from "node:crypto";
+import { ask, holds, verdict } from "../blasto/facts.mjs";
 
 const record = value => !!value && typeof value === "object" && !Array.isArray(value);
 const list = value => Array.isArray(value) ? value : [];
@@ -41,6 +42,7 @@ export async function readBoard(send, repo, blobs, truncated) {
   const files = paths.filter(path => docs.has(path)).map(path => ({ path, ...verdict("ruleFile", outline(docs.get(path))) }));
   const plan = verdict("ruleBoard", { files });
   const summary = { passed: 0, failed: 0, stale: 0, unchecked: 0, questions: 0, rules: 0 };
+  const answers = new Map();
 
   const operations = plan.operations.map(row => {
     const spec = docs.get(row.spec);
@@ -60,6 +62,9 @@ export async function readBoard(send, repo, blobs, truncated) {
           targets: grade.targets.map((target, at) => ({ ...target, actual: results(reports[at]).find(result => result.id === grade.id)?.actual })) });
       }
     }
+    // What each report of the present revision answered, by its inputs. It grades the hidden examples.
+    answers.set(row.operation, new Map(reports.filter(report => report.current).flatMap(report => list(report.doc.results))
+      .filter(record).map(result => [canon(result.inputs), result.actual])));
     const questions = row.questions.map(question => {
       const doc = docs.get(question.path);
       return { file: question.path, current: question.current, scenario: doc.scenario, inputs: doc.inputs, question: doc.question };
@@ -84,6 +89,59 @@ export async function readBoard(send, repo, blobs, truncated) {
     return { file: path, service: String(doc.service), invariants, left_out };
   });
 
-  return { status: ask("boardStatus", { files: paths }), repo, summary, operations, services,
-    skipped, unreadable: unreadable.sort(), partial: truncated !== false || skipped > 0 };
+  return { answers, board: { status: ask("boardStatus", { files: paths }), repo, summary, operations, services,
+    skipped, unreadable: unreadable.sort(), partial: truncated !== false || skipped > 0 } };
+}
+
+/**
+ * The hidden vault of each account: private examples for a project. Their expected answers stay in
+ * Vibe's own records. blasto/rules.blasto decides what may be stored and how each example did.
+ */
+export function createVault({ account, saveAccount, time }) {
+  const entries = (email, scope) => list(account(email).vault?.[scope]);
+  const same = (entry, operation, inputs) => entry.operation === operation && canon(entry.inputs) === canon(inputs);
+  return {
+    entries,
+    /** The board with the account's hidden examples under each operation. A bot gets the board alone. */
+    shown(email, scope, bot, { board, answers }) {
+      if (!holds("vaultOpen", { bot: !!bot }) || !board.operations) return board;
+      const mine = entries(email, scope);
+      let hidden = 0;
+      const operations = board.operations.map(operation => {
+        const rows = mine.filter(entry => entry.operation === operation.operation), given = answers.get(operation.operation);
+        const graded = verdict("hiddenGrades", { examples: rows.map(entry => {
+          const key = canon(entry.inputs), answered = !!given?.has(key);
+          return { id: entry.id, expected: canon(entry.expected), answered, actual: answered ? canon(given.get(key)) : undefined };
+        }) });
+        hidden += rows.length;
+        return { ...operation, hidden: rows.map(entry => ({ ...entry, status: graded.rows.find(row => row.id === entry.id)?.status })) };
+      });
+      return { ...board, operations, summary: { ...board.summary, hidden }, vault: true };
+    },
+    /** Adds or removes one hidden example. Answers a refusal as { code }. */
+    async change(email, scope, bot, path, body, project) {
+      let code = "";
+      if (path === "vault") {
+        const { operation, inputs, expected, note } = body;
+        await saveAccount(email, previous => {
+          const others = list(previous.vault?.[scope]).filter(entry => !same(entry, operation, inputs));
+          ({ code } = verdict("vaultEntry", { bot: !!bot, project, operation, inputs, expected, note, count: others.length,
+            operation_count: others.filter(entry => entry.operation === operation).length }));
+          if (code) return {};
+          const entry = { id: randomUUID(), operation, inputs, expected, ...(note ? { note } : {}), created_at: time() };
+          return { vault: { ...previous.vault, [scope]: [...others, entry] } };
+        });
+        return code ? { code } : { examples: entries(email, scope) };
+      }
+      const id = path.split("/")[1];
+      await saveAccount(email, previous => {
+        const kept = list(previous.vault?.[scope]).filter(entry => entry.id !== id);
+        if (kept.length === list(previous.vault?.[scope]).length) code = "not_found";
+        if (code) return {};
+        const { [scope]: gone, ...rest } = previous.vault;
+        return { vault: kept.length ? { ...rest, [scope]: kept } : rest };
+      });
+      return code ? { code } : { examples: entries(email, scope) };
+    },
+  };
 }

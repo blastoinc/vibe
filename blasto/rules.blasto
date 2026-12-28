@@ -1,7 +1,7 @@
 // The rules board. It shows every BlastoSpec example of a repository as passed, failed, stale or
 // unchecked, and every open question. The host reads the files. Every choice is made here.
-import { parsed, text, units, item, isWhole, isList, bodyOf, filled, quoted, lower, digits, madeOf, part, partCount } from "./facts.blasto";
-import { specName } from "./adoption.blasto";
+import { parsed, text, units, item, yes, isWhole, isList, isText, kindOf, bodyOf, filled, quoted, lower, digits, madeOf, hasControl } from "./facts.blasto";
+import { specName, specNumber } from "./adoption.blasto";
 
 /// The largest file the board reads. The Blasto CLI refuses larger spec files as well.
 export function ruleFileBytes(): i64 { return 65536; }
@@ -188,4 +188,73 @@ export function boardStatus(input: string): string {
     const m = parsed(input);
     if (!isList(m, "/files")) { return "unknown"; }
     return units(m, "/files") === 0 ? "empty" : "ready";
+}
+
+// The hidden vault. An account keeps private examples for a project. Their expected answers stay
+// in Vibe: no prompt, task or model ever receives them.
+
+/// The most hidden examples of one project, and of one operation in it.
+export function vaultLimit(): i64 { return 200; }
+export function vaultOperationLimit(): i64 { return 50; }
+
+/// What follows a record in the key of a fact below it, or nothing for any other key.
+export function under(key: string, record: string): string {
+    const prefix = record + "/";
+    return key.startsWith(prefix) ? key.slice(prefix.chars(), key.chars()) : "";
+}
+
+/// A whole number that a spec range can hold, as a fact.
+export function specWhole(m: Map<string,string>, key: string): boolean {
+    return isWhole(m, key) && specNumber(bodyOf(m, key));
+}
+
+/// Why a hidden example is refused, or nothing. It needs an operation name, 1 to 16 named whole
+/// numbers as inputs, a whole number as the expected answer and an optional note on one line.
+/// The host says whether the project is one of the account's, and counts the other examples of the
+/// project and of the operation, without one that this example replaces because it has the same
+/// operation and inputs.
+export function vaultRefusal(m: Map<string,string>): string {
+    if (yes(m, "/bot")) { return "bot_account"; }
+    if (!yes(m, "/project")) { return "not_found"; }
+    if (!operationName(text(m, "/operation")) || !specWhole(m, "/expected")) { return "invalid_request"; }
+    if (kindOf(m, "/inputs") !== "o" || bodyOf(m, "/inputs") === "" || !madeOf(bodyOf(m, "/inputs"), digits())) { return "invalid_request"; }
+    const wanted = i64(bodyOf(m, "/inputs"));
+    if (wanted < 1 || wanted > 16) { return "invalid_request"; }
+    let found: i64 = 0;
+    for (const key of m.keys()) {
+        const name = under(key, "/inputs");
+        if (name === "") { continue; }
+        if (!specName(name, 48) || !specWhole(m, key)) { return "invalid_request"; }
+        found++;
+    }
+    if (found !== wanted) { return "invalid_request"; }
+    if (m.has("/note") && (!isText(m, "/note") || units(m, "/note") > 240 || hasControl(text(m, "/note"), false))) { return "invalid_request"; }
+    if (!isWhole(m, "/count") || !isWhole(m, "/operation_count")) { return "invalid_request"; }
+    return i64(bodyOf(m, "/count")) >= vaultLimit() || i64(bodyOf(m, "/operation_count")) >= vaultOperationLimit() ? "vault_full" : "";
+}
+
+export function vaultEntry(input: string): string {
+    const code = vaultRefusal(parsed(input));
+    return `{"ok":${code === ""},"code":"${code}"}`;
+}
+
+/// Only a person opens a vault. A bot account never reads hidden examples.
+export function vaultOpen(input: string): boolean { return !yes(parsed(input), "/bot"); }
+
+/// How the hidden examples did, without their values. The host sends each example with the answer
+/// that a report gave for the same inputs, when there is one.
+/// passed: the same answer. failed: another answer. unchecked: no report has these inputs.
+export function hiddenGrades(input: string): string {
+    const m = parsed(input);
+    const rows: string[] = [];
+    const counts = new Map<string, i64>();
+    for (let i: i64 = 0; i < units(m, "/examples"); i++) {
+        const example = item("/examples", i);
+        const id = text(m, example + "/id");
+        if (id === "" || !m.has(example + "/expected")) { continue; }
+        const status = !yes(m, example + "/answered") ? "unchecked" : (m.has(example + "/actual") && text(m, example + "/actual") === text(m, example + "/expected") ? "passed" : "failed");
+        counts.set(status, (counts.get(status) ?? 0) + 1);
+        rows.push(`{"id":${quoted(id)},"status":"${status}"}`);
+    }
+    return `{"rows":[${rows.join(",")}],"counts":{"passed":${counts.get("passed") ?? 0},"failed":${counts.get("failed") ?? 0},"unchecked":${counts.get("unchecked") ?? 0}}}`;
 }

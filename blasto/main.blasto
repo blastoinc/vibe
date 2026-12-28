@@ -69,7 +69,7 @@ import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseC
 import { modelPick, reviewTopics } from "./models.blasto";
 
 import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer } from "./adoption.blasto";
-import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf } from "./rules.blasto";
+import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under } from "./rules.blasto";
 
 function main(op: string, input: string): void {
     if (op === "starterBriefs") console.log(starterBriefs());
@@ -85,6 +85,9 @@ function main(op: string, input: string): void {
     if (op === "ruleGrades") console.log(ruleGrades(input));
     if (op === "ruleInvariants") console.log(ruleInvariants(input));
     if (op === "boardStatus") console.log(boardStatus(input));
+    if (op === "vaultEntry") console.log(vaultEntry(input));
+    if (op === "vaultOpen") console.log(vaultOpen(input));
+    if (op === "hiddenGrades") console.log(hiddenGrades(input));
     if (op === "ruleExample") console.log(ruleExample());
     if (op === "repoStatus") console.log(repoStatus(input));
     if (op === "scanRepo") console.log(scanRepo(input));
@@ -1299,3 +1302,42 @@ test(ruleInvariants(sample("invariants=[1]|invariants/0/id=long|invariants/0/rul
 test(boardStatus("{}") === "unknown");
 test(boardStatus(sample("files=[0]")) === "empty");
 test(boardStatus(sample("files=[1]|files/0=spec/room.blastospec")) === "ready");
+test(codingRoute(sample("method=GET|path=vault")) === `{"found":true,"query":["project"],"fields":[],"sync":""}`);
+test(codingRoute(sample("method=POST|path=vault")) === `{"found":true,"query":["project"],"fields":["operation","inputs","expected","note"],"sync":""}`);
+test(codingRoute(sample("method=POST|path=vault/0b9d6a52-7c1e-4f43-9a55-2f1d3c4b5a69/delete")) === `{"found":true,"query":["project"],"fields":[],"sync":""}`);
+test(codingRoute(sample("method=DELETE|path=vault")) === `{"found":false,"query":[],"fields":[],"sync":""}`);
+test(codingStatus("vault_full") === 409);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={2}|inputs/guests=3|inputs/guides=1|expected=1|note=A guide takes a seat.|count=0|operation_count=0")) === `{"ok":true,"code":""}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/guests=3|expected=2|count=199|operation_count=49")) === `{"ok":true,"code":""}`);
+test(vaultEntry(sample("bot=true|project=true|operation=room.seats.v1|inputs={1}|inputs/guests=3|expected=2|count=0|operation_count=0")) === `{"ok":false,"code":"bot_account"}`);
+test(vaultEntry(sample("operation=room.seats.v1|inputs={1}|inputs/guests=3|expected=2|count=0|operation_count=0")) === `{"ok":false,"code":"not_found"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/guests=3|expected=2|count=200|operation_count=0")) === `{"ok":false,"code":"vault_full"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/guests=3|expected=2|count=50|operation_count=50")) === `{"ok":false,"code":"vault_full"}`);
+test(vaultEntry(sample("project=true|operation=|inputs={1}|inputs/guests=3|expected=2|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=Room Seats|inputs={1}|inputs/guests=3|expected=2|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={}|expected=2|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs=[1]|inputs/0=3|expected=2|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={17}|inputs/guests=3|expected=2|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={2}|inputs/guests=3|expected=2|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/Guests=3|expected=2|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/guests=three|expected=2|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/guests=-3|expected=2|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/guests=3|inputs/guests/deep=1|expected=2|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/guests=3|expected=4294967296|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/guests=3|expected=two|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/guests=3|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/guests=3|expected=2|note=7|count=0|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/guests=3|expected=2|count=0|operation_count=0|note=" + "long ".repeat(49))) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry(sample("project=true|operation=room.seats.v1|inputs={1}|inputs/guests=3|expected=2|operation_count=0")) === `{"ok":false,"code":"invalid_request"}`);
+test(vaultEntry("{}") === `{"ok":false,"code":"not_found"}`);
+test(vaultOpen("{}") === true);
+test(vaultOpen(sample("bot=false")) === true);
+test(vaultOpen(sample("bot=true")) === false);
+test(hiddenGrades("{}") === `{"rows":[],"counts":{"passed":0,"failed":0,"unchecked":0}}`);
+test(hiddenGrades(sample("examples=[5]|examples/0/id=a|examples/0/expected=n1|examples/0/answered=true|examples/0/actual=n1|examples/1/id=b|examples/1/expected=n2|examples/1/answered=true|examples/1/actual=n3|examples/2/id=c|examples/2/expected=n2|examples/2/answered=false|examples/3/id=d|examples/3/expected=n2|examples/3/answered=true|examples/4/id=|examples/4/expected=n2")) === `{"rows":[{"id":"a","status":"passed"},{"id":"b","status":"failed"},{"id":"c","status":"unchecked"},{"id":"d","status":"failed"}],"counts":{"passed":1,"failed":2,"unchecked":1}}`);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/answered=true|examples/0/actual=n1")) === `{"rows":[],"counts":{"passed":0,"failed":0,"unchecked":0}}`);
+test(under("/inputs/guests", "/inputs") === "guests");
+test(under("/inputs/guests/deep", "/inputs") === "guests/deep");
+test(under("/inputs", "/inputs") === "");
+test(under("/inputs/", "/inputs") === "");
+test(under("/expected", "/inputs") === "");

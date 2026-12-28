@@ -12,7 +12,7 @@ import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stam
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
 import { accountRows, detailRows, openCopy } from "./coding-copy.mjs";
-import { readBoard, unknownBoard } from "./rules-board.mjs";
+import { createVault, readBoard, unknownBoard } from "./rules-board.mjs";
 import { readRows } from "./database.mjs";
 import { FileError } from "./attachment-content.mjs";
 import { changeTexts, createFiles, fileRoute, filesBase, moreRepos, withoutContents, words } from "./attachments.mjs";
@@ -633,18 +633,21 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   // The rules board of one repository of the project. A read that worked is reused like a scan, a failure never is.
-  async function board(user, token, scope, selected) {
+  async function board(user, token, bot, scope, selected) {
     const { projects } = await call(token, "projects?project=" + encodeURIComponent(scope));
     const project = projects.find(row => row.id === scope);
     const value = ask("scanRepo", { repo: selected, primary: project?.primary_repo, repos: project?.repos });
     if (!holds("repositoryName", { value })) return unknownBoard("");
     try {
-      return await remembered(user.email, "rules\n" + scope + "\n" + value, async () => {
+      const read = await remembered(user.email, "rules\n" + scope + "\n" + value, async () => {
         const status = verdict("repoStatus", {});
         let files;
         await scanTree(value, false, status, (blobs, truncated) => { files = [blobs, truncated]; });
-        return { ...await readBoard(send, value, ...files), language_advice: status.language_advice };
+        const { board, answers } = await readBoard(send, value, ...files);
+        return { answers, board: { ...board, language_advice: status.language_advice } };
       });
+      // The hidden examples are added after the shared read, so a change to the vault shows at once.
+      return vault.shown(user.email, scope, bot, read);
     } catch (error) {
       if (error.license) throw error;
       return unknownBoard(value);
@@ -681,6 +684,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     for (const task of tasks) attachContext(task, scans.get(repoOf(task)).context);
     pickRoute(scope, body, listed, settings);
   }
+
+  const vault = createVault({ account, saveAccount, time });
 
   // Without a store there are no files, and a message that names some is refused.
   const files = stored && createFiles(stored, time, report, wait);
@@ -963,7 +968,17 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (!decision.allow) throw new CodingError(decision.reason);
     }
     if (path === "repository-status") return ok(await inspect(user, token, scope, url.searchParams.get("repo")));
-    if (path === "rules") return ok(await board(user, token, scope, url.searchParams.get("repo")));
+    if (path === "rules") return ok(await board(user, token, bot, scope, url.searchParams.get("repo")));
+    if (path === "vault" || path.startsWith("vault/")) {
+      if (!holds("vaultOpen", { bot: !!bot })) throw new CodingError("bot_account");
+      // A new example needs a project of the account, so nobody fills the store under made-up names.
+      const known = path !== "vault" || method === "GET" ||
+        (await call(token, "projects?project=" + encodeURIComponent(scope))).projects.some(row => row.id === scope);
+      const answer = method === "GET" ? { examples: vault.entries(user.email, scope) }
+        : await vault.change(user.email, scope, bot, path, body, known);
+      if (answer.code) throw new CodingError(answer.code);
+      return ok(answer);
+    }
     let starter;
     if (path === "projects" && method === "POST") {
       starter = verdict("starter", { starter_preset: body.starter_preset });
