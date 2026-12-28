@@ -49,10 +49,12 @@ const early = new Map();
 const coming = new Map();
 // The live stream of the open session and the message on its way to the server.
 let live, sending;
-// The page starts with Vibe's saved copy. Until the first answer of Blasto Core is on screen, every change waits for
-// firstAnswer. opening is the session that this answer brings, and copied is the saved copy of that session.
-// Buttons that depend on the state of a session are off while its copy is on screen.
+// The page starts with Vibe's saved copy. Until the first answer of Blasto Core is on screen, every change but an
+// archive or a delete waits for firstAnswer. opening is the session that this answer brings, and copied is the saved
+// copy of that session. Buttons that depend on the state of a session are off while its copy is on screen.
 let firstAnswer, opening, copied;
+// The sessions archived or deleted before that answer came. Core may have read it before them.
+const changedEarly = new Set();
 const isCopy = job => !!job && job === copied;
 let starters = [];
 // The accepted files, once the server offers uploads, and the files that wait in the composer.
@@ -89,6 +91,7 @@ function keepSession(path, data) {
 // A change of one session, given as own, neither waits for the first answer nor drops what was read for other sessions.
 async function api(path, body, method = body ? "POST" : "GET", own) {
   if (firstAnswer && method !== "GET" && !own) await firstAnswer;
+  if (firstAnswer && own) changedEarly.add(own);
   if (method === "GET" && coming.has(path)) await coming.get(path);
   const ready = method === "GET" && known(path);
   if (ready) {
@@ -1104,8 +1107,10 @@ const working = () => reached && chatPages.includes(page) &&
 // One request brings everything the first screen needs. Without it, each part loads on its own.
 async function loadFirst() {
   const first = await api("bootstrap");
-  for (const key of ["projects", "state"]) if (first[key]) early.set(key, first[key]);
-  if (first.job) early.set("jobs/" + first.job.task_id, first.job);
+  if (first.projects) early.set("projects", first.projects);
+  // An answer read before an archive or a delete would bring that session back, so the page reads again instead.
+  if (first.state && !changedEarly.size) early.set("state", first.state);
+  if (first.job && !changedEarly.has(first.job.task_id)) early.set("jobs/" + first.job.task_id, first.job);
 }
 // Vibe's saved copy fills the screen while Core works on the first answer. Core has confirmed the account for it too.
 async function showCopy() {
