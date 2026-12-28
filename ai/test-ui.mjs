@@ -196,7 +196,8 @@ test("every screen loads the synchronous theme script before styles, including r
     const html = read(file);
     assert.match(html, /<html data-module="vibe"/, file);
     assert.match(html, /<head>\s*<meta charset="utf-8">\s*<script src="[^"]*theme-head.js"><\/script>\s*<link rel="stylesheet" href="[^"]*blasto-ui.css">/, file);
-    assert.match(html, /<script src="[^"]*blasto-ui.js">/, file);
+    // Coding does not wait for it. The other pages start scripts of the old kind that need it at once.
+    assert.match(html, file === "coding.html" ? /<script defer src="[^"]*blasto-ui.js">/ : /<script src="[^"]*blasto-ui.js">/, file);
     assert.match(html, /<script type="module" src="[^"]*ui.mjs">/, file);
     assert.equal(html.match(/<main\b/g).length, 1, file);
   }

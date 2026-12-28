@@ -2,7 +2,7 @@ import { projectAccess, projectLifecycle } from "../blasto/projects.mjs";
 import { catalog, ask, holds, plain, verdict } from "../blasto/facts.mjs";
 import { decide } from "../blasto/policy.mjs";
 import { serveSwitcher, switcherAssets } from "./app-switcher.mjs";
-import { sendAsset, versionedPage } from "./assets.mjs";
+import { codingStyles, oneStyleFile, pageStyles, sendAsset, versionedPage } from "./assets.mjs";
 import { accounts, importCaller, serviceTokenValid, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
 import { compressed } from "./compress.mjs";
@@ -33,6 +33,7 @@ const files = new Map([
   ["/vibe/index.html", "text/html"],
   ["/vibe/coding.html", "text/html"],
   ["/vibe/coding.css", "text/css"],
+  [codingStyles, "text/css"],
   ["/vibe/coding.js", "text/javascript"],
   ["/vibe/activity.mjs", "text/javascript"],
   ["/vibe/settings.html", "text/html"],
@@ -51,7 +52,8 @@ const files = new Map([
   ...Array.from([...helpAssets, ...switcherAssets], ([name, type]) => ["/vibe/" + name, type]),
 ]);
 
-const readPublic = path => readFileSync(new URL("../website/public" + path, import.meta.url));
+const readPublic = path => path === codingStyles ? pageStyles(readPublic("/vibe/coding.html").toString(), readPublic)
+  : readFileSync(new URL("../website/public" + path, import.meta.url));
 const modules = [...files.keys()].filter(path => /\.(mjs|json)$/.test(path));
 
 function check(condition, message = "Invalid request", status = 400) {
@@ -332,7 +334,8 @@ export function createVibeHandler(file, options = {}) {
         response.setHeader("Content-Type", files.get(url.pathname) + "; charset=utf-8");
         const body = readPublic(url.pathname);
         if (files.get(url.pathname) !== "text/html") return sendAsset(request, response, url, body);
-        return response.end(versionedPage(body.toString(), modules, path => files.has(path) && readPublic(path)).page);
+        const html = url.pathname === "/vibe/coding.html" ? oneStyleFile(body.toString()) : body.toString();
+        return response.end(versionedPage(html, modules, path => files.has(path) && readPublic(path)).page);
       }
       check(url.pathname.startsWith("/api/"), "Not found", 404);
       const write = request.method !== "GET";

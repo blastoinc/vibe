@@ -154,6 +154,11 @@
       "severity": "must"
     },
     {
+      "id": "coding-first-paint",
+      "rule": "The Coding page draws its outline (top bar, session list placeholder and composer) from HTML and one stylesheet, before any script except theme-head.js has run, so the chosen theme never flashes. The stylesheet /vibe/coding-page.css joins the files that website/public/vibe/coding.html names, in that order. The Node servers make it when they answer and the Worker build makes it once. blasto-ui.js is deferred there and runs before the modules, and the font of the interface is preloaded at the address that ui.css uses. Text stays empty until the language of the person is known. Never add another script or stylesheet that holds back the first paint of this page.",
+      "severity": "must"
+    },
+    {
       "id": "self-hosted-compression",
       "rule": "The Node and Docker servers compress answers from 1 KB with brotli or gzip, as Accept-Encoding allows, and send Vary: Accept-Encoding. blasto/delivery.blasto decides which. Public files and pages are always compressed, once for each content, and their ETag is weak because it stands for the plain and the compressed file. Of the private answers only the session list and sessions (bootstrap, copy, state and jobs/{id}) are compressed, never kept, and only for a request with Sec-Fetch-Site: same-origin or an Authorization bearer. Another site cannot send either for a person, so it cannot learn private text from the size of answers that it causes (BREACH). Sign-in, settings, connections and every other API answer, event streams, fonts and errors stay uncompressed. Cloudflare compresses for the Worker.",
       "severity": "must"

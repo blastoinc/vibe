@@ -3,6 +3,7 @@
 import { build, transform } from "esbuild";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
+import { codingStyles, pageStyles } from "../ai/assets.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const W = join(root, "worker");
@@ -69,5 +70,7 @@ async function walk(dir) {
   }
 }
 await walk(join(root, "website/public/vibe"));
+const read = path => Buffer.from(assets[path], "base64");
+assets[codingStyles] = pageStyles(read("/vibe/coding.html").toString(), read).toString("base64");
 writeFileSync(join(W, "assets.mjs"), "export const assets = " + JSON.stringify(assets) + ";\n");
 console.log("built", Object.keys(assets).length, "assets");

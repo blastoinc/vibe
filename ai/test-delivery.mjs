@@ -187,6 +187,37 @@ test("a private answer is compressed only for Vibe's own page and apps, and a st
   assert.deepEqual([leave.status, leave.headers.location, leave.headers["set-cookie"], leave.headers["content-encoding"]], [302, "/vibe/", ["a=1", "b=2"], undefined]);
 });
 
+test("the first paint of Coding waits for one stylesheet and the theme, and the outline needs no script", async t => {
+  const get = await workspace(t), source = read("coding.html");
+  for (const path of ["/", "/vibe/", "/vibe/coding.html"]) {
+    const html = await (await get(path)).text(), head = html.slice(0, html.indexOf("</head>")), body = html.slice(html.indexOf("<body"));
+    const sheets = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(match => match[1]);
+    assert.equal(sheets.length, 1);
+    assert.match(sheets[0], /^\/vibe\/coding-page\.css\?v=[0-9a-f]{16}$/);
+    const styles = await get(sheets[0]);
+    assert.deepEqual([styles.status, styles.headers.get("content-type"), styles.headers.get("cache-control")], [200, "text/css; charset=utf-8", forever]);
+    const files = [...source.matchAll(/<link rel="stylesheet" href="\/vibe\/([^"]+)">/g)].map(match => match[1]);
+    assert.ok(files.length > 5);
+    assert.equal(await styles.text(), files.map(read).join("\n"), "the same styles in the same order");
+    // Without defer or a module type a script stops the page. Only the theme may, or the wrong colors would show first.
+    const blocking = [...html.matchAll(/<script(?![^>]*(?: defer|type="module"|type="importmap"))[^>]*>/g)].map(match => match[0]);
+    assert.equal(blocking.length, 1);
+    assert.match(blocking[0], /theme-head\.js/);
+    assert.ok(head.indexOf(blocking[0]) < head.indexOf(sheets[0]));
+    // Deferred scripts and modules run in the order of the page, and ui.mjs needs the shared one.
+    assert.ok(html.search(/<script defer src="\/vibe\/blasto-ui\.js/) < html.indexOf('<script type="module"'));
+    const [font] = /\/vibe\/fonts\/geist\.woff2\?v=\w+/.exec(head);
+    assert.ok(head.includes(`<link rel="preload" href="${font}" as="font" type="font/woff2" crossorigin>`));
+    assert.ok(read("ui.css").includes(`url("${font.replace("/vibe/", "")}")`), "the styles ask for the same address");
+    // The bar, the list with its placeholder and the composer are there. Text waits for the person's language.
+    const outline = body.slice(0, body.indexOf("<dialog"));
+    for (const part of ['<header class="app-bar', 'id="rail"', 'class="skeleton"', 'id="spec"', 'id="send"']) assert.ok(outline.includes(part), part);
+    assert.equal(outline.replace(/<[^>]*>/g, "").replace("☰", "").trim(), "Blasto Vibe");
+  }
+  // Other pages keep their own files.
+  assert.ok((await (await get("/vibe/settings.html")).text()).match(/rel="stylesheet"/g).length > 5);
+});
+
 test("the coding page preloads every module it starts with", () => {
   const html = read("coding.html");
   const preloaded = new Set([...html.matchAll(/<link rel="modulepreload" href="\/vibe\/([^"]+)">/g)].map(match => match[1]));
