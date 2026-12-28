@@ -893,7 +893,7 @@ test("the rules board opens from the coding rail and shows only what the server 
   for (const file of ["rules.html", "rules.css", "rules.js", "rules-view.mjs"])
     assert.match(read("../../../ai/vibe-server.mjs"), new RegExp('"/vibe/' + file.replace(".", "\\.") + '"'), file);
   // An answer for a repository that is no longer the chosen one is dropped, and so is its error.
-  assert.match(read("rules.js"), /const turn = \+\+asked;[\s\S]*?await read\("rules\?project="[^\n]*\n\s*if \(turn !== asked\) return;/);
+  assert.match(read("rules.js"), /const turn = \+\+asked;[\s\S]*?await read\("rules"[^\n]*\n\s*if \(turn !== asked\) return;/);
   // The board of one repository never stays under the name of another. It goes when another
   // repository is chosen and when the chosen one cannot be read.
   assert.match(read("rules.js"), /const turn = \+\+asked;\s*if \(repo !== shown\) show\(blank\(""\)\);/);
@@ -947,7 +947,39 @@ test("the rules board opens from the coding rail and shows only what the server 
     assert.equal(boardView({ ...board, partial: true, skipped: 2, unreadable: [] }, copy, create).notes.length, 1);
     const empty = boardView({ status: "empty", repo: "team/sample", operations: [], services: [] }, copy, create);
     assert.deepEqual([empty.status, empty.summary, empty.cards], [t("rules.empty", language), [], []]);
+
+    // The hidden vault shows only when the server opened it. Its controls show only to an account that may write.
+    assert.equal(operation.includes(t("rules.vault.title", language)), false);
+    const all = item => typeof item === "string" ? [] : [item, ...item.children.flatMap(all)];
+    const withVault = { ...board, vault: true, summary: { ...board.summary, hidden: 2 }, operations: [{ ...board.operations[0],
+      inputs: { guests: { min: 0, max: 5 }, note: { min: 1, max: 9 } }, output: { min: 0, max: 5 },
+      hidden: [{ id: "h1", operation: "room.seats.v1", inputs: { guests: 3, note: 1 }, expected: 2, note: "<i>A guide takes a seat.</i>", status: "failed" },
+        { id: "h2", operation: "room.seats.v1", inputs: { guests: 4, note: 1 }, expected: 1, status: "unchecked" }] }] };
+    const reader = boardView(withVault, copy, create);
+    assert.equal(words(reader.summary.at(-1)), "2 | " + t("rules.hidden", language));
+    const read = words(reader.cards[0]);
+    assert.ok(read.includes(t("rules.vault.title", language) + " | " + t("rules.vault.help", language)));
+    assert.ok(read.includes(t("rules.status.failed", language) + " | " + t("rules.case", language, { inputs: "guests 3, note 1", expected: "2" }) + " | <i>A guide takes a seat.</i>"));
+    assert.deepEqual(all(reader.cards[0]).filter(item => ["form", "button", "input"].includes(item.tag)), []);
+    const parts = all(boardView(withVault, copy, create, true).cards[0]);
+    assert.deepEqual(parts.filter(item => item.dataset.remove).map(item => [item.tag, item.type, item.text, item.dataset.remove]),
+      [["button", "button", t("rules.vault.remove", language), "h1"], ["button", "button", t("rules.vault.remove", language), "h2"]]);
+    const [form] = parts.filter(item => item.tag === "form");
+    assert.equal(form.dataset.operation, "room.seats.v1");
+    // One whole number for each input of the spec, within its range. An input may be named like another field.
+    assert.deepEqual(all(form).filter(item => item.tag === "input").map(item => [item.name, item.type, item.dataset.input, item.min, item.max, item.required]),
+      [["in.guests", "number", "guests", 0, 5, true], ["in.note", "number", "note", 1, 9, true], ["expected", "number", undefined, 0, 5, true],
+        ["note", "text", undefined, undefined, undefined, undefined]]);
+    assert.deepEqual(all(form).filter(item => item.tag === "button").map(item => [item.type, item.text]), [["submit", t("rules.vault.add", language)]]);
+    // Without hidden examples the section says so. An operation without named inputs has no form.
+    const bare = all(boardView({ ...withVault, operations: [{ ...withVault.operations[0], hidden: [], inputs: undefined }] }, copy, create, true).cards[0]);
+    assert.ok(bare.some(item => item.text === t("rules.vault.none", language)));
+    assert.deepEqual(bare.filter(item => item.tag === "form"), []);
   }
+  // The page asks the server for every change and for whether this account may write.
+  assert.match(read("rules.js"), /read\("status"\)/);
+  assert.match(read("rules.js"), /read\("vault", \{ operation: form\.dataset\.operation, inputs, expected:/);
+  assert.match(read("rules.js"), /read\("vault\/" \+ id \+ "\/delete", \{\}\)/);
 });
 
 test("the image build can read every module and Idea Generator file that it needs", () => {

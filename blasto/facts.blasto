@@ -177,6 +177,7 @@ export function sample(line: string): string {
         else if (value === "(long)") { m.set(key, "l70001:"); }
         else if (value === "null") { m.set(key, "z"); }
         else if (value === "{}") { m.set(key, "o0"); }
+        else if (value.startsWith("{")) { m.set(key, "o" + value.stripPrefix("{").stripSuffix("}")); }
         else if (value.startsWith("[")) { m.set(key, "a" + value.stripPrefix("[").stripSuffix("]")); }
         else if (madeOf(value.stripPrefix("-"), digits())) { m.set(key, "i" + value); }
         else { m.set(key, `s${value.chars()}:${value}`); }

@@ -6,7 +6,8 @@ const shown = value => typeof value === "string" ? value : JSON.stringify(value)
 export const inputsText = inputs => inputs && typeof inputs === "object"
   ? Object.entries(inputs).map(([name, value]) => name + " " + shown(value)).join(", ") : "";
 
-export function boardView(board, copy, create) {
+/** canWrite adds the controls that change the hidden vault. The server checks every change again. */
+export function boardView(board, copy, create, canWrite = false) {
   const c = (key, values) => copy("rules." + key, values);
   function row(status, label, title, ...lines) {
     const item = create("li"), badge = create("span", label, "badge");
@@ -29,6 +30,35 @@ export function boardView(board, copy, create) {
     item.append(create("h2", title), ...lines.filter(Boolean).map(text => create("p", text, "small")), list, ...after);
     return item;
   }
+  // A whole number. key names an input of the spec, which may be called like another field of the form.
+  function field(label, name, range, key) {
+    const item = create("label", label), input = create("input");
+    Object.assign(input, { type: "number", name, required: true, step: 1, min: range?.min ?? 0, ...(range?.max !== undefined && { max: range.max }) });
+    if (key) input.dataset.input = key;
+    item.append(input);
+    return item;
+  }
+  // The account's private examples of one operation, and a form with one number for each input of the spec.
+  function hiddenSection(operation) {
+    const list = create("ul", undefined, "rows");
+    list.append(...operation.hidden.map(entry => {
+      const item = row(entry.status, c("status." + entry.status), c("case", { inputs: inputsText(entry.inputs), expected: shown(entry.expected) }), entry.note);
+      if (!canWrite) return item;
+      const remove = create("button", c("vault.remove"), "btn btn-ghost");
+      Object.assign(remove, { type: "button" }).dataset.remove = entry.id;
+      item.append(remove);
+      return item;
+    }));
+    const parts = [create("h3", c("vault.title")), create("p", c(operation.hidden.length ? "vault.help" : "vault.none"), "small"), list];
+    const names = Object.keys(operation.inputs && typeof operation.inputs === "object" ? operation.inputs : {});
+    if (!canWrite || !names.length) return parts;
+    const form = create("form", undefined, "vault"), note = create("label", c("vault.note")), text = create("input");
+    form.dataset.operation = operation.operation;
+    note.append(Object.assign(text, { type: "text", name: "note", maxLength: 240 }));
+    form.append(...names.map(name => field(name, "in." + name, operation.inputs[name], name)), field(c("vault.expected"), "expected", operation.output), note,
+      Object.assign(create("button", c("vault.add"), "btn btn-secondary"), { type: "submit" }), Object.assign(create("p", "", "form-status"), { role: "status" }));
+    return [...parts, form];
+  }
   function operationCard(operation) {
     const after = [];
     if (operation.more_examples > 0) after.push(create("p", c("more", { count: operation.more_examples }), "small"));
@@ -37,6 +67,7 @@ export function boardView(board, copy, create) {
       list.append(...operation.questions.map(questionRow));
       after.push(create("h3", c("questions")), list);
     }
+    if (board.vault) after.push(...hiddenSection(operation));
     return card(operation.operation, [operation.purpose, c("file", { file: operation.file, revision: operation.revision }),
       !operation.reports.length && c("no_report")], operation.examples.map(exampleRow), after);
   }
@@ -49,9 +80,9 @@ export function boardView(board, copy, create) {
     // An empty board of a repository that could not be listed whole does not mean that it has no spec.
     status: ready ? "" : c(board.status === "empty" ? (board.partial ? "partial" : "empty") : board.repo ? "unknown" : "no_repo"),
     advice: board.language_advice ? copy("idea.advice." + board.language_advice.reason) : "",
-    summary: (ready ? ["passed", "failed", "stale", "unchecked", "questions", "rules"] : []).map(name => {
+    summary: (ready ? ["passed", "failed", "stale", "unchecked", "questions", "rules", ...(board.vault ? ["hidden"] : [])] : []).map(name => {
       const item = create("li");
-      item.append(create("b", String(board.summary[name])), c(name === "questions" || name === "rules" ? name : "status." + name));
+      item.append(create("b", String(board.summary[name])), c(["questions", "rules", "hidden"].includes(name) ? name : "status." + name));
       return item;
     }),
     cards: [...(board.operations ?? []).map(operationCard), ...(board.services ?? []).map(serviceCard)],
