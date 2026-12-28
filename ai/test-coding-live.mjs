@@ -48,9 +48,9 @@ class Source {
 const settle = async () => { for (let turn = 0; turn < 40; turn++) await tick(); };
 const project = { projects: [{ id: "default", name: "Default", repos: [] }], providers: {} };
 
-async function page({ lang = "en", uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project, accounts = [] } = {}) {
+async function page({ lang = "en", uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project, accounts = [], prepare } = {}) {
   jobs ??= ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "running", prompt: "Prompt " + id }));
-  const items = {}, moves = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [], reloads = [];
+  const items = {}, moves = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [], reloads = [], toasts = [];
   Source.all = [];
   const $ = id => items[id] ??= new Item();
   const respond = (status, body) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
@@ -66,7 +66,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
     localStorage: { getItem: () => null, setItem(key, value) { kept[key] = value; } },
     sessionStorage: { getItem: key => kept[key] ?? null, setItem(key, value) { kept[key] = value; }, removeItem(key) { delete kept[key]; } },
     matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: (poll, delay) => polls.push({ poll, delay }), setTimeout() {}, clearTimeout() {},
-    BlastoUI: { toast() {}, statusStrip: { update() {} },
+    BlastoUI: { toast: text => toasts.push(text), statusStrip: { update() {} },
       confirmDialog: async (message, options) => { asked.push([message, options.confirmLabel]); return answers.shift(); } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
     pullsChange, sessionPulls, openSessionRepos: options => { context.dialog = options; }, sessionChoice, enhanceRepoInput: (input, config) => ({ reload() { reloads.push(config.accountId()); } }), repoName, crypto: { randomUUID: () => "new-id" }, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
@@ -92,6 +92,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
     },
     ...(streams && { EventSource: Source }),
   };
+  prepare?.($);
   runInNewContext(source.replace(/^import .*$/gm, "").replace('import("./help.mjs");', ""), context);
   const early = [...calls];
   await settle();
@@ -102,7 +103,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
     $("spec").value = text;
     $("submit").onsubmit({ preventDefault() {}, submitter: $("send") });
   };
-  return { $, moves, kept, jobs, state, calls, repoDialog: () => { $("repo").onclick(); return context.dialog; }, polls, early, replies, shared, asked, answers, reloads, respond, document, listeners, poll, choose, press,
+  return { $, moves, kept, jobs, state, calls, repoDialog: () => { $("repo").onclick(); return context.dialog; }, polls, early, replies, shared, asked, answers, reloads, toasts, respond, document, listeners, poll, choose, press,
     count: call => calls.filter(item => item === call).length, sources: Source.all,
     open: async id => { choose(id); await settle(); } };
 }
@@ -574,4 +575,78 @@ test("a session sends all its repositories and shows them while it runs", async 
   assert.deepEqual([...repoDialog().own], []);
   dialog.onAdded(["team/docs"], dialog.project);
   assert.deepEqual([...repoDialog().chosen], ["team/docs"]);
+});
+
+for (const lang of ["en", "es"]) {
+  // A finished session with the Approve button, as the page shows it.
+  const finished = async () => {
+    const approve = new Item("button");
+    const view = await page({ lang, jobs: [{ task_id: "a", title: "Job a", status: "review", prompt: "Prompt a", review: { version: 3, cleared: false } }],
+      prepare: $ => $("reviewActions").append(approve) });
+    assert.equal(view.$("reviewActions").hidden, false);
+    return { ...view, approve: async () => { approve.onclick(); await settle(); } };
+  };
+
+  test("approving a session confirms it (" + lang + ")", async () => {
+    const { $, jobs, replies, respond, toasts, approve } = await finished();
+    let sent;
+    replies.review = body => {
+      sent = body;
+      jobs[0] = { ...jobs[0], review: { version: 4, cleared: true } };
+      return respond(200, { ok: true, items: [{ task_id: "a", version: 4 }] });
+    };
+    await approve();
+    assert.deepEqual(sent, { action: "approve", items: [{ task_id: "a", version: 3 }] });
+    assert.deepEqual(toasts, [t("coding.cleared", lang)]);
+    assert.equal($("reviewActions").hidden, true);
+    assert.equal($("state").textContent, t("coding.cleared", lang));
+    assert.equal($("error").textContent, "");
+  });
+
+  test("a refused approval says why (" + lang + ")", async () => {
+    const { $, replies, respond, toasts, approve, poll } = await finished();
+    replies.review = () => respond(403, { error: "no", code: "forbidden" });
+    await approve();
+    assert.equal($("error").textContent, t("coding.error.forbidden", lang));
+    await poll(5);
+    assert.equal($("error").textContent, t("coding.error.forbidden", lang), "the reason stays while the page refreshes");
+    assert.equal($("reviewActions").hidden, false);
+    assert.deepEqual(toasts, []);
+  });
+
+  test("an approval of a changed session works on the next try (" + lang + ")", async () => {
+    const { $, jobs, replies, respond, toasts, approve } = await finished();
+    const versions = [];
+    replies.review = ({ items: [{ version }] }) => {
+      versions.push(version);
+      if (version !== 5) {
+        jobs[0] = { ...jobs[0], review: { version: 5, cleared: false } };
+        return respond(409, { error: "no", code: "conflict" });
+      }
+      jobs[0] = { ...jobs[0], review: { version: 6, cleared: true } };
+      return respond(200, { ok: true, items: [{ task_id: "a", version: 6 }] });
+    };
+    await approve();
+    assert.equal($("error").textContent, t("coding.approve_conflict", lang));
+    assert.deepEqual(toasts, []);
+    await approve();
+    assert.deepEqual(versions, [3, 5]);
+    assert.equal($("error").textContent, "");
+    assert.deepEqual(toasts, [t("coding.cleared", lang)]);
+  });
+}
+
+test("a session that was already approved counts as approved", async () => {
+  const approve = new Item("button");
+  const { $, jobs, replies, respond, toasts } = await page({ jobs: [{ task_id: "a", title: "Job a", status: "review", prompt: "Prompt a", review: { version: 3, cleared: false } }],
+    prepare: $ => $("reviewActions").append(approve) });
+  replies.review = () => {
+    jobs[0] = { ...jobs[0], review: { version: 4, cleared: true } };
+    return respond(409, { error: "no", code: "conflict" });
+  };
+  approve.onclick();
+  await settle();
+  assert.equal($("error").textContent, "");
+  assert.equal($("reviewActions").hidden, true);
+  assert.deepEqual(toasts, [t("coding.cleared", "en")]);
 });
