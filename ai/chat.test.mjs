@@ -317,6 +317,41 @@ test("queued messages leave the running turn alone, then send in order", async (
   assert.deepEqual([last.chat_messages, texts(last.chat_queue)], [["Add a footer"], ["Add a blog"]]);
 });
 
+test("a session keeps the pull requests of its earlier turns", async () => {
+  const { call, post, poll, core, documents } = setup();
+  const url = number => "https://github.com/team/shop/pull/" + number;
+  const next = async (id, text) => {
+    await post("jobs/" + id + "/messages", { text });
+    await poll();
+    return core.jobs.at(-1).task_id;
+  };
+  assert.equal("prs" in await call("jobs/a"), false);
+  Object.assign(core.finish("a", "Done."), { pr_url: url(1), pr_title: "Build the shop", merge_status: "open" });
+  assert.deepEqual((await call("jobs/a")).prs, [{ url: url(1), title: "Build the shop", merge_status: "open" }]);
+
+  const second = await next("a", "Add a cart");
+  const job = await call("jobs/" + second);
+  assert.deepEqual([job.pr_url, job.prs], [undefined, [{ url: url(1), title: "Build the shop", merge_status: "open" }]]);
+  assert.equal("pr_url" in core.calls.find(row => row.path === "tasks/submit").body, false, "Core gets no link that is not from this turn");
+
+  // The turn has its own link, a removed one does not count and the earlier one follows its status in Core.
+  Object.assign(core.finish(second, "Done."), { pr_url: url(2) });
+  core.job("a").merge_status = "merged";
+  const third = await next(second, "Add a footer");
+  Object.assign(core.finish(third, "Done."), { pr_url: url(3), pr_unlinked: true });
+  const fourth = await next(third, "Add a blog");
+  Object.assign(core.finish(fourth, "Done."), { pr_url: url(2) + "/", pr_title: "Add a cart", merge_status: "closed" });
+  await call("state");
+  const all = [{ url: url(1), title: "Build the shop", merge_status: "merged" }, { url: url(2), title: "Add a cart", merge_status: "closed" }];
+  for (const id of ["a", second, third, fourth]) assert.deepEqual((await call("jobs/" + id)).prs, all, id);
+
+  // Also after a restart, and in the copy while Core is away.
+  const later = setup(documents, core.jobs);
+  assert.deepEqual((await later.call("jobs/" + fourth)).prs, all);
+  later.core.down = true;
+  assert.deepEqual((await later.call("copy?job=" + fourth)).job.prs, all);
+});
+
 test("the next turn keeps every repository of the session", async () => {
   const { call, post, poll, core } = setup();
   core.projects = [{ id: "default", name: "Default", repos: ["team/shop", "team/api"] }];

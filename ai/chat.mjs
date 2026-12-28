@@ -298,6 +298,18 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
     if (step("steer", job.status, false) === "resume") await saveTurn(context.user.email, context.scope, job, "stopped");
   }
 
+  // Every pull request of the session, oldest first. When two turns share one, the newer turn knows its status.
+  function pullsOf(turns) {
+    const pulls = new Map();
+    for (const { pr, pr_url, pr_unlinked, pr_title, merge_status, status } of turns) {
+      if (!pr && !pr_url) continue;
+      const pull = verdict("chatPull", { pr, pr_url, pr_unlinked, merge_status, status }), key = pull.url.toLowerCase();
+      if (key) pulls.set(key, { ...pulls.get(key), url: pull.url, ...(pr_title && { title: pr_title }),
+        ...(pull.merge_status && { merge_status: pull.merge_status }) });
+    }
+    return [...pulls.values()];
+  }
+
   /** What the page needs to show the whole session around one job. */
   function view(email, scope, job) {
     const id = job.task_id, rows = details(email), { records } = account(email);
@@ -313,6 +325,7 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
       const key = "jobs/" + keyOf(scope, turn.task_id), data = rows[key]?.data;
       return { ...turn, error: records[key]?.error ?? null, ...(data ?? { trimmed: true }) };
     };
+    const prs = pullsOf(row.jobs.map(name => name === id ? job : records["jobs/" + keyOf(scope, name)] ?? {}));
     return {
       chat_history: row.turns.filter(turn => earlier.includes(turn.task_id) || turn.task_id === id && turn.status !== "finished")
         .map(({ count, version, ...turn }) => people(turn.status === "finished" ? finished(turn) : turn)),
@@ -320,6 +333,7 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
       ...(attachments.some(list => list.length) && { chat_attachments: attachments }),
       chat_queue: shown(email, scope, id),
       chat_next: row.jobs[index + 1] ?? null,
+      ...(prs.length && { prs }),
     };
   }
 

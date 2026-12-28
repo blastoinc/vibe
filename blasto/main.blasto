@@ -24,7 +24,7 @@ import { assetRoute, assetCache } from "./delivery.blasto";
 import {
     attachmentPolicy, attachmentLimits, attachmentRoute, attachmentCheck, attachmentTotal, attachmentAccess, attachmentUse, attachmentDisposition,
 } from "./attachments.blasto";
-import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext } from "./chat.blasto";
+import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext, chatPull } from "./chat.blasto";
 import {
     accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
     setupSteps, notificationSubject, preferenceChanges, themeName, themeRefusal,
@@ -164,6 +164,7 @@ function main(op: string, input: string): void {
     if (op === "chatRetry") console.log(`${chatRetry(input)}`);
     if (op === "chatUncertain") console.log(`${chatUncertain(input)}`);
     if (op === "chatContext") console.log(chatContext(input));
+    if (op === "chatPull") console.log(chatPull(input));
     // Accounts and email
     if (op === "accountPolicy") console.log(accountPolicy());
     if (op === "accountRoute") console.log(accountRoute(input));
@@ -637,6 +638,19 @@ test(chatUncertain("rate_limited") === false);
 test(chatUncertain("") === false);
 test(chatContext(sample("request=Add a cart|result=Done|branch=fix/cart")).includes("Add a cart") === true);
 test(chatContext("{}").includes("Branch") === false);
+test(chatPull(sample("pr_url=https://github.com/team/shop/pull/12|merge_status=merged|status=review")) === `{"url":"https://github.com/team/shop/pull/12","merge_status":"merged"}`);
+test(chatPull(sample("pr=https://GitHub.com/team/my.shop/Pull/12/|pr_url=https://github.com/team/shop/pull/9|status=pr")) === `{"url":"https://github.com/team/my.shop/pull/12","merge_status":"open"}`);
+test(chatPull(sample("pr_url=https://github.com/team/shop/pull/12|status=closed")).includes(`"merge_status":"closed"`) === true);
+test(chatPull(sample("pr_url=https://github.com/team/shop/pull/12|status=review")).includes(`"merge_status":""`) === true);
+test(chatPull(sample("pr_url=https://github.com/team/shop/pull/12|pr_unlinked=true")).includes(`"url":""`) === true);
+test(chatPull(sample("pr=https://github.com/team/shop/pull/12|pr_unlinked=true")).includes("pull/12") === true);
+test(chatPull("{}") === `{"url":"","merge_status":""}`);
+test(chatPull(sample("pr_url=javascript:alert(1)")).includes(`"url":""`) === true);
+test(chatPull(sample("pr_url=http://github.com/team/shop/pull/12")).includes(`"url":""`) === true);
+test(chatPull(sample("pr_url=https://github.com.example.org/team/shop/pull/12")).includes(`"url":""`) === true);
+test(chatPull(sample("pr_url=https://github.com/team/shop/pull/12/files")).includes(`"url":""`) === true);
+test(chatPull(sample("pr_url=https://github.com/team/shop/pull/0")).includes(`"url":""`) === true);
+test(chatPull(sample("pr_url=https://github.com/team/shop/issues/12")).includes(`"url":""`) === true);
 test(codingStatus("queue_full") === 409);
 
 // Accounts and email

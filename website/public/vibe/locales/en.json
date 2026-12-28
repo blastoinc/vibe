@@ -506,7 +506,7 @@
   "help.git.title": "Version control (Git / VCS) and code handoffs",
   "help.git.category": "Development",
   "help.git.summary": "Prepare a branch for review and check whether it can merge.",
-  "help.git.body": "When a coding task finishes, open the pull request from the session. Review the short summary, then merge with one Merge button. The server rechecks that the pull request is open, free of conflicts and ready to merge.",
+  "help.git.body": "When a coding task finishes, open the pull request from the session. After a follow-up message, the earlier pull requests stay linked in the session. Review the short summary, then merge with one Merge button. The server rechecks that the pull request is open, free of conflicts and ready to merge.",
   "help.git.keywords": "git, vcs, github, bitbucket, merge, pipeline, branch, pull request",
   "help.apps.title": "Blasto Vibe Mobile and Desktop",
   "help.apps.category": "Apps",

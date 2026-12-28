@@ -711,10 +711,6 @@ function taskButton(job, action) {
   }, "", question && c(question, { id: job.task_id }));
 }
 // Pull requests
-const parsePull = value => /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(value);
-function pullState(job) {
-  return sessionPulls(job)[0]?.status ?? "";
-}
 function mergeButton(repo, pull, sha) {
   return button(c("merge"), async () => {
     const result = await api("github/pulls/merge", { repo, number: pull, sha, strategy: "squash", ...github() });
@@ -726,35 +722,30 @@ function mergeButton(repo, pull, sha) {
 function pullList(job) {
   const pulls = sessionPulls(job);
   if (!pulls.length) return "";
-  return node("ul", { className: "pulls", "aria-label": c("pull_requests") }, ...pulls.map(pull => node("li", {},
+  return node("ul", { className: "pulls", ariaLabel: c("pull_requests") }, ...pulls.map(pull => node("li", {},
     node("span", { className: "pull-status", "data-status": pull.status }, c("pr_" + (pull.status || "unknown"))),
     node("a", { href: pull.url, target: "_blank", rel: "noopener noreferrer" }, pull.title || pull.repo + " #" + pull.number))));
 }
 function showPull(job) {
-  const box = $("pull");
-  const url = job.pr || (job.pr_unlinked ? "" : job.pr_url);
-  $("prLink").hidden = true;
-  box.replaceChildren();
-  if (!url) return;
-  const match = parsePull(url), status = pullState(job);
-  const label = ["open", "merged", "closed", "conflict", "archived"].includes(status) ? c("pr_" + status) : c("pr_unknown");
-  const summary = job.pr_title || c("pr_ready");
-  if (match) {
-    $("prLink").hidden = false;
-    $("prLink").href = match[0];
+  const url = job.pr || (job.pr_unlinked ? "" : job.pr_url), [own] = sessionPulls({ ...job, prs: [] });
+  // After a follow-up message the latest pull request of the earlier turns stays in the top bar.
+  const pull = own ?? sessionPulls(job).at(-1);
+  $("prLink").hidden = !pull;
+  if (pull) {
+    $("prLink").href = pull.url;
     $("prLink").textContent = c("open_pr");
-    $("prLink").title = label;
-    $("prLink").dataset.status = status;
+    $("prLink").title = c("pr_" + (pull.status || "unknown"));
+    $("prLink").dataset.status = pull.status;
     $("prLink").setAttribute("aria-label", c("open_pr"));
   }
-  const card = node("div", { className: "prcard" },
-    node("p", {}, summary),
-    match ? node("a", { className: "btn btn-primary", href: match[0], target: "_blank", rel: "noopener noreferrer" }, c("open_pr")) : null);
-  box.replaceChildren(card, pullList(job));
+  // The card and its merge button are only about the pull request of this turn.
+  const card = url && node("div", { className: "prcard" },
+    node("p", {}, job.pr_title || c("pr_ready")),
+    own ? node("a", { className: "btn btn-primary", href: own.url, target: "_blank", rel: "noopener noreferrer" }, c("open_pr")) : null);
+  $("pull").replaceChildren(card || "", pullList(job));
   const editable = job.id && (job.kind ?? "code") === "code" && ["review", "completed", "pr"].includes(job.status);
-  if (!editable || !match || status !== "open" || !job.pr_head) return;
-  const [, repo] = match, pull = Number(match[2]);
-  card.append(mergeButton(repo, pull, job.pr_head));
+  if (!editable || own?.status !== "open" || !job.pr_head) return;
+  card.append(mergeButton(own.repo, own.number, job.pr_head));
 }
 
 // Review

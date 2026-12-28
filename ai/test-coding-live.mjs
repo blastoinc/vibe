@@ -116,6 +116,30 @@ function gate(replies, path) {
 }
 
 for (const lang of ["en", "es"]) {
+  test("every pull request of the session stays in reach after a follow-up message (" + lang + ")", async () => {
+    const url = number => "https://github.com/team/shop/pull/" + number;
+    const links = item => [...(item.tag === "a" ? [item] : []), ...(item.children ?? []).flatMap(links)];
+    const prs = [{ url: url(1), title: "Build the shop", merge_status: "merged" }, { url: url(2), merge_status: "open" }];
+    const job = { id: "b", task_id: "b", title: "Shop", status: "running", prompt: "Add a cart", prs };
+    const { $, jobs, open, poll } = await page({ lang, jobs: [job], streams: false });
+    await open("b");
+    assert.deepEqual([$("prLink").hidden, $("prLink").href, $("prLink").textContent, $("prLink").title],
+      [false, url(2), t("coding.open_pr", lang), t("coding.pr_open", lang)]);
+    assert.deepEqual(links($("pull")).map(({ href, textContent, target, rel }) => [href, textContent, target, rel]),
+      [[url(1), "Build the shop", "_blank", "noopener noreferrer"], [url(2), "team/shop #2", "_blank", "noopener noreferrer"]]);
+    assert.equal($("pull").children[0], "", "no card and no merge button for an earlier turn");
+
+    // The turn ends with a pull request of its own, which gets the card and the only merge button.
+    jobs[0] = { ...job, status: "review", pr_url: url(3), pr_title: "Add a cart", pr_head: "0123456789", merge_status: "open",
+      prs: [...prs, { url: url(3), title: "Add a cart", merge_status: "open" }] };
+    await poll(5);
+    const [card, list] = $("pull").children;
+    assert.equal($("prLink").href, url(3));
+    assert.deepEqual([card.children[0].textContent, card.children[1].href, card.children[2].textContent], ["Add a cart", url(3), t("coding.merge", lang)]);
+    assert.deepEqual(links(list).map(link => link.href), [url(3), url(1), url(2)]);
+    assert.equal(list.ariaLabel, t("coding.pull_requests", lang));
+  });
+
   test("a message shows at once and settles into the session (" + lang + ")", async () => {
     const { $, jobs, replies, respond, press, count } = await page({ lang });
     const answer = gate(replies, "jobs/a/messages");
