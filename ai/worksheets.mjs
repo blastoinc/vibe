@@ -23,19 +23,21 @@ function create(generator, body, language) {
   }
   const topic = required(body.topic ?? idea.title ?? session?.profile.interests ??
     (session && "New project"), "topic, idea or session");
-  const questions = verdict("worksheetOptions", { existing_repo: body.existing_repo, platform: idea.platform });
+  // Tools the person named in the interview stay the advice in planning.
+  const stated = idea.stack_source === "stated";
+  const questions = verdict("worksheetOptions", { existing_repo: body.existing_repo, stated_stack: stated, platform: idea.platform });
   for (const q of questions) {
     q.prompt = t("idea.question." + q.id, language);
     for (const option of q.options ?? []) option.label = t("idea.choice." + option.value, language);
   }
   return { worksheet: planning.create(randomUUID(), topic, idea, session?.profile, questions), linked,
-    existing: body.existing_repo === true };
+    existing: body.existing_repo === true, stated };
 }
 
 // blasto/adoption.blasto decides which stack suits the answers so far.
-function advised({ worksheet, existing }) {
+function advised({ worksheet, existing, stated }) {
   const { platform, rules } = worksheet.answers;
-  return { worksheet, language_advice: verdict("languageAdvice", { existing_repo: existing,
+  return { worksheet, language_advice: verdict("languageAdvice", { existing_repo: existing, stated_stack: stated,
     platform: [platform?.value, platform?.custom].filter(Boolean).join(" "), rules: rules?.value }) };
 }
 
