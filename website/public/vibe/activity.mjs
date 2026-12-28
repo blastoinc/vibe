@@ -64,10 +64,11 @@ export function activityStep(event) {
 
 const codeLine = /^(?:[{}\]<]|\[(?![^\]\n]+\]\()|\$ |\/\/|@@|diff --git|(?:---|\+\+\+) \S|at \S+ ?\(|(?:const|let|var) [\w${[, }\]]+=|(?:async )?function\b.*\(|import .*["']|def \w+\(|\[?\d{4}-\d\d-\d\d[T ]\d|(?:ERROR|WARN|INFO|DEBUG)\b|(?:\w+: )?\S+:\d+(?::\d+)?:)|[;{}]$|=>/;
 
+const json = /^(?:\{|\[(?![^\]\n]+\]\())/;
 // The AI's own progress note, trimmed for the feed. Empty when it is JSON, code or a log.
 export function messageText(summary, limit = 300) {
   const text = String(summary ?? "").trim();
-  if (/^(?:\{|\[(?![^\]\n]+\]\())/.test(text)) return "";
+  if (json.test(text)) return "";
   const prose = text.replace(/```[\s\S]*?(?:```|$)/g, "").split("\n")
     .filter(line => !codeLine.test(line.trim().replace(/`[^`]*`/g, "code"))).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   if (prose.length * 2 < text.length) return "";
@@ -91,17 +92,26 @@ export function taskFailure(error) {
 
 // The latest steps, oldest first. Readable messages keep their text, repeats share one line,
 // and only a running task has a current step. Status codes and output never replace that step.
-export function activitySteps(job, limit = 12) {
-  const lines = [];
+// written is what the page last showed of a message on its way. The finished message keeps that length until the next one starts.
+export function activitySteps(job, limit = 12, written = "") {
+  const lines = [], running = job.status === "running";
+  const partial = running && typeof job.partial === "string" && !json.test(job.partial.trim()) ? job.partial.trim() : "";
+  const newest = running && !partial && written && job.events?.findLast(event => activityStep(event) === "writing");
+  const finished = String(newest?.summary ?? "").trim();
+  const whole = finished.startsWith(written.trim().slice(0, 100)) && (finished.length < written.length ? written.trim() : finished);
   let last = "working";
   for (const event of job.events ?? []) {
     if (["status", "stdout"].includes(event.type)) continue;
-    const step = activityStep(event), text = step === "writing" ? messageText(event.summary) : "";
+    const step = activityStep(event), text = step === "writing" ? event === newest && whole || messageText(event.summary) : "";
     last = text ? "working" : step;
     const line = text ? { text, current: false } : { step, current: false }, previous = lines.at(-1);
     if (step !== "working" && (previous?.step !== line.step || previous?.text !== line.text)) lines.push(line);
   }
-  if (job.status === "running") {
+  if (partial) {
+    lines.push({ text: partial, current: false });
+    last = "writing";
+  }
+  if (running) {
     if (lines.at(-1)?.step === last) lines.pop();
     lines.push({ step: last, current: true });
   }

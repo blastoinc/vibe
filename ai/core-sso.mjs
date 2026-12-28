@@ -292,6 +292,10 @@ export async function ssoUser(store, { bearer, cookie }, env, send) {
   }
 }
 
+/** When Core answered last for a sign-in that ssoUser just accepted. */
+export const confirmedAt = ({ state, now, lookup }, token, env) =>
+  lookup(state.sessions, token)?.checked_at ?? lastAnswer(env, now, token)?.at;
+
 export async function handleBackchannelLogout(req, store, env, send) {
   let text = "";
   for await (const chunk of req) {

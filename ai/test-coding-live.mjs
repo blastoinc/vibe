@@ -56,7 +56,7 @@ class Source {
 const settle = async () => { for (let turn = 0; turn < 40; turn++) await tick(); };
 const project = { projects: [{ id: "default", name: "Default", repos: [] }], providers: {} };
 
-async function page({ lang = "en", uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project, accounts = [], prepare } = {}) {
+async function page({ lang = "en", anchors = true, uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project, accounts = [], prepare } = {}) {
   jobs ??= ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "running", prompt: "Prompt " + id }));
   const items = {}, moves = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [], reloads = [], toasts = [], timers = [];
   Source.all = [];
@@ -68,7 +68,7 @@ async function page({ lang = "en", uploads = false, bootstrap = false, streams =
   const copy = (key, values) => t(key, lang, values);
   const state = { counts: {}, nodes: [], paused: false };
   const context = {
-    document, Option: class extends Item { constructor(text, value) { super("option"); Object.assign(this, { own: text, value }); } }, URL, URLSearchParams, Intl, CSS: { escape: String, supports: () => true },
+    document, Option: class extends Item { constructor(text, value) { super("option"); Object.assign(this, { own: text, value }); } }, URL, URLSearchParams, Intl, CSS: { escape: String, supports: name => name !== "overflow-anchor" || anchors },
     location: { origin: "https://vibe.example.org", search: "?project=default" + (handoff ? "&handoff=" + handoff.id : ""), pathname: "/vibe/", hash,
       assign: address => moves.push(address) },
     localStorage: { getItem: () => null, setItem(key, value) { kept[key] = value; } },
@@ -800,6 +800,31 @@ test("only the parts of a session that changed are drawn again", async () => {
 });
 
 for (const lang of ["en", "es"]) {
+  test("a message shows while the agent writes it and stays whole until the next one (" + lang + ")", async () => {
+    const job = { task_id: "a", title: "A", status: "running", prompt: "Now", events: [] };
+    const { $, sources } = await page({ lang, jobs: [job] });
+    const send = async changes => { Object.assign(job, changes); sources[0].send("job", job); await settle(); };
+    const lines = () => $("activity").children.map(item => item.textContent), label = key => t("coding." + key, lang);
+    await send({ partial: "I'll check the" });
+    assert.deepEqual(lines(), [label("live_activity"), "I'll check the", label("activity.writing")]);
+    // Long text and code show too. The page only shortens notes that are finished.
+    const long = "I'll check the tests first.\n```js\nlet a;\n```\n" + "Then the cart. ".repeat(40);
+    await send({ partial: long });
+    assert.deepEqual(lines(), [label("live_activity"), long.trim(), label("activity.writing")]);
+    await send({ partial: undefined, events: [{ type: "message", summary: long + "Done." }] });
+    assert.deepEqual(lines(), [label("live_activity"), (long + "Done.").trim(), label("activity.working")]);
+    // Blasto Core shortens a long message once it is finished.
+    await send({ events: [{ type: "message", summary: long.slice(0, 200) + "…" }] });
+    assert.equal(lines()[1], long.trim());
+    await send({ partial: "Now the cart", events: [{ type: "message", summary: long + "Done." }] });
+    assert.ok(lines()[1].length <= 300, "an earlier message is short again");
+    assert.deepEqual(lines().slice(2), ["Now the cart", label("activity.writing")]);
+    // Records are not prose, and a turn that ended writes nothing.
+    await send({ partial: '{"secret":1' });
+    assert.doesNotMatch(lines().join(), /secret/);
+    await send({ partial: "Half a sent", status: "review" });
+    assert.doesNotMatch(lines().join(), /Half/);
+  });
   test("archiving shows at once and comes back with the reason after a refusal (" + lang + ")", async () => {
     const jobs = ["a", "b", "c"].map(id => ({ task_id: id, title: "Job " + id, status: "review", prompt: "Prompt " + id }));
     const { $, replies, respond, row, open, poll, choose } = await page({ lang, jobs });
@@ -846,6 +871,22 @@ for (const lang of ["en", "es"]) {
   });
 }
 
+test("text that grows below the reading place does not move it", async () => {
+  for (const anchors of [true, false]) {
+    const job = { task_id: "a", title: "A", status: "running", prompt: "Now", events: [] };
+    const { $, sources } = await page({ anchors, jobs: [job] }), thread = $("thread");
+    Object.defineProperty(thread, "scrollHeight", { get: () => 1000 + $("activity").textContent.length });
+    const send = async partial => { sources[0].send("job", { ...job, partial }); await settle(); };
+    await send("One");
+    thread.scrollTop = -300;
+    await send("One two");
+    assert.equal(thread.scrollTop, anchors ? -300 : -304, "browsers that hold the place do it themselves");
+    // At the end, the newest text stays in view.
+    thread.scrollTop = 0;
+    await send("One two three");
+    assert.equal(thread.scrollTop, 0);
+  }
+});
 test("Approve goes away at once and returns after a refusal, also when the refresh fails", async () => {
   const approve = new Item("button");
   const { $, replies, respond } = await page({ jobs: [{ task_id: "a", title: "Job a", status: "review", prompt: "Prompt a", review: { version: 3, cleared: false } }],

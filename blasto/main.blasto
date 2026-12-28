@@ -18,7 +18,7 @@ import {
     scanRepo, taskRepo, sessionRepos, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, recordDates, jobPick, codingAccount, githubRepoCreate, JobFact,
     jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
-    pageRoute, forgetsScans,
+    pageRoute, forgetsScans, streamHold,
 } from "./coding.blasto";
 import { assetRoute, assetCache, compression } from "./delivery.blasto";
 import {
@@ -142,6 +142,7 @@ function main(op: string, input: string): void {
     }
     if (op === "jobsListed") console.log(jobsListed(input));
     if (op === "openingJob") console.log(openingJob(input).toString());
+    if (op === "streamHold") console.log(streamHold(input).toString());
     if (op === "jobPath") console.log(jobPath(input));
     if (op === "jobRoute") console.log(jobRoute(input));
     if (op === "pageRoute") console.log(pageRoute(input));
@@ -1140,6 +1141,18 @@ test(forgetsScans(sample("method=POST|path=github/pulls/merge")) === true);
 test(forgetsScans(sample("method=GET|path=projects")) === false);
 test(forgetsScans(sample("method=POST|path=tasks/submit")) === false);
 test(codingPolicy().includes(`"stream":{"every":1000,`) === true);
+test(codingPolicy().includes(`"heartbeat":10000,"session":15000,"life":50000,`) === true);
+test(streamHold(sample("revision=r1|quiet=0|confirmed=0|open=0")) === 10);
+test(streamHold(sample("revision=r1|quiet=0|confirmed=9000|open=0")) === 6);
+test(streamHold(sample("revision=r1|quiet=0|confirmed=14001|open=0")) === 0);
+test(streamHold(sample("revision=r1|quiet=0|confirmed=16000|open=0")) === 0);
+test(streamHold(sample("revision=r1|quiet=2500|confirmed=0|open=0")) === 8);
+test(streamHold(sample("revision=r1|quiet=12000|confirmed=0|open=0")) === 0);
+test(streamHold(sample("revision=r1|quiet=0|confirmed=0|open=47000")) === 3);
+test(streamHold(sample("quiet=0|confirmed=0|open=0")) === 0);
+test(streamHold(sample("revision=|quiet=0|confirmed=0|open=0")) === 0);
+test(streamHold(sample("revision=r1|quiet=0|open=0")) === 0);
+test(streamHold(sample("revision=r1|quiet=0|confirmed=-5000|open=0")) === 0);
 test(openingJob("[]") === -1);
 test(openingJob(`[{"hidden":true,"active":9}]`) === -1);
 test(openingJob(`[{"hidden":false,"active":0},{"hidden":false,"active":0}]`) === 1);

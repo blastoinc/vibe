@@ -22,7 +22,7 @@ const owner = "owner@example.org";
 // A clock that only the test moves. Each wait of the stream ends when the test allows it.
 function clock() {
   const time = { now: 1_800_000_000_000, waits: [] };
-  time.wait = delay => new Promise(resolve => time.waits.push(() => { time.now += delay; resolve(); }));
+  time.wait = delay => new Promise(resolve => time.waits.push(() => { time.now += delay; time.last = delay; resolve(); }));
   time.pass = async (turns = 1) => {
     while (turns--) {
       for (let attempt = 0; !time.waits.length && attempt < 200; attempt++) await tick();
@@ -33,25 +33,31 @@ function clock() {
   return time;
 }
 
-async function setup({ passes } = {}) {
+async function setup({ passes, sso } = {}) {
   const time = clock(), database = accounts(null, () => time.now);
   for (const [email, role] of [[owner, "owner"], ["member@example.org", "member"]]) {
     database.state.users.push({ email, role, verified: true });
-    database.state.sessions.push({ email, hash: digest(email), expires: time.now + 3600000 });
+    database.state.sessions.push({ email, hash: digest(email), expires: time.now + 3600000, ...(sso && { core_sid: "s-" + role, checked_at: time.now }) });
   }
   const env = { CORE_URL: "https://core.example.org",
-    VIBE_CORE_USER_TOKENS: JSON.stringify({ [owner]: "personal", "member@example.org": "second" }) };
+    VIBE_CORE_USER_TOKENS: JSON.stringify({ [owner]: "personal", "member@example.org": "second" }),
+    ...(sso && { CORE_SSO_URL: "https://core.example.org", CORE_SSO_CLIENT_SECRET: "test-secret" }) };
   const core = { calls: [], github: [], failing: new Map(), projects: [{ id: "default", name: "Default", repos: ["team/sample"] }],
     jobs: [{ id: "t", task_id: "t", status: "review", prompt: "Old", review: { version: 1, folder: "", labels: [], trashed: true } },
       { id: "a", task_id: "a", status: "running", prompt: "Build", events: [] }] };
   async function send(url, init) {
+    if (String(url).endsWith("/introspect")) {
+      if (core.down) return Response.error();
+      return Response.json(core.ended ? { active: false } : { active: true, sid: "s-owner", sub: "owner", email: owner, username: "owner",
+        core_role: "owner", app_role: "admin", permissions: ["vibe:read", "vibe:chat", "vibe:code", "vibe:admin"] });
+    }
     if (url.hostname === "api.github.com") {
       core.github.push(url.pathname);
       if (core.githubDown) return Response.error();
       return Response.json({ tree: [{ type: "blob", path: "blasto/main.blasto" }], truncated: false });
     }
     const path = url.pathname.slice("/api/".length);
-    core.calls.push({ path, method: init.method, token: init.headers.Authorization });
+    core.calls.push({ path, method: init.method, token: init.headers.Authorization, query: Object.fromEntries(url.searchParams) });
     await core.gate?.(path);
     if (core.failing.has(path)) {
       const [status, body] = core.failing.get(path);
@@ -61,11 +67,33 @@ async function setup({ passes } = {}) {
     if (path === "ai/models") return Response.json({ auto_model_selection: true });
     if (path === "state") return Response.json({ jobs: core.jobs, counts: {}, nodes: [], paused: false });
     const job = init.method === "GET" && core.jobs.find(row => path === "jobs/" + row.id);
-    if (job) return Response.json(job);
+    if (job && !core.revision) return Response.json(job);
+    if (job) return core.held(job, url.searchParams);
     if (init.method !== "GET") return Response.json({ ok: true, task_ids: ["new"] });
     return Response.json({ error: "missing" }, { status: 404 });
   }
-  const { handle } = createCoding({ env, database, send, now: () => time.now, wait: time.wait, passes, coding: memoryCoding() });
+  // A newer Core names the revision of a job and holds a read that already has it. The test ends each hold.
+  const revision = job => digest(JSON.stringify({ ...job, lease_expires_at: 0 }));
+  core.holds = [];
+  core.held = async (job, query) => {
+    const wait = Number(query.get("wait"));
+    if (!core.full && wait && query.get("after") === revision(job)) {
+      await new Promise(resolve => core.holds.push({ wait, change: after => { time.now += after ?? 0; resolve(); },
+        expire: () => { time.now += wait * 1000; resolve(); } }));
+    }
+    const current = core.jobs.find(row => row.id === job.id);
+    return Response.json({ ...current, revision: revision(current) });
+  };
+  core.hold = async () => {
+    for (let attempt = 0; !core.holds.length && attempt < 400; attempt++) {
+      // The short rest after a change.
+      if (time.waits.length) time.waits.shift()();
+      await tick();
+    }
+    return core.holds.shift();
+  };
+  const coding = memoryCoding();
+  const { handle } = createCoding({ env, database, send, now: () => time.now, wait: time.wait, passes, coding });
   const api = (path, { method = "GET", body, as = owner, headers, signal } = {}) => handle(new Request("https://vibe.example.org/api/coding/" + path,
     { method, signal, body: body && JSON.stringify(body), headers: { host: "vibe.example.org", "content-type": "application/json",
       ...(as && { authorization: "Bearer " + as }), ...headers } }));
@@ -77,7 +105,7 @@ async function setup({ passes } = {}) {
     await tick();
   }
   core.calls.length = 0;
-  return { api, core, count, database, time, env, send, handle };
+  return { api, core, count, database, time, env, send, handle, coding };
 }
 
 // Reads whole events and comments from an open stream.
@@ -181,6 +209,21 @@ test("a stream sends each change once, comments while quiet and an end after the
   assert.equal(time.waits.length, 0, "nothing keeps reading Core");
 });
 
+test("a slow Core still gets a pause of a second after each answer", async () => {
+  for (const newer of [false, true]) {
+    const context = await setup(), { core, time } = context;
+    Object.assign(core, { revision: newer, full: true });
+    await opened(context);
+    await time.pass();
+    core.gate = path => { if (path === "jobs/a") time.now += 4000; };
+    await time.pass();
+    for (let turn = 0; turn < 3; turn++) {
+      await time.pass();
+      assert.equal(time.last, live.every);
+    }
+  }
+});
+
 test("a stream closes before a minute so the browser repeats every check", async () => {
   const context = await setup(), { next } = await opened(context);
   await next();
@@ -253,6 +296,137 @@ test("the Node server writes events as they happen and stops when the visitor le
   const reads = context.count("jobs/a");
   await Promise.race([context.time.pass(3), new Promise(resolve => setTimeout(resolve, 50))]);
   assert.equal(context.count("jobs/a"), reads);
+});
+
+const waiting = async options => {
+  const context = await setup();
+  context.core.revision = true;
+  return { ...context, ...await opened(context, options) };
+};
+
+test("a Core that can wait answers when the job changes, and hardly anything else is read", async () => {
+  const { api, core, count, next, cancel } = await waiting();
+  const first = await next();
+  assert.equal("revision" in first.data, false, "Vibe takes no wait itself, so it does not offer one");
+  const hold = await core.hold(), call = core.calls.at(-1);
+  assert.deepEqual([call.query.wait, call.query.project, typeof call.query.after], ["10", "default", "string"]);
+  core.jobs[1] = { ...core.jobs[1], events: [{ type: "message", summary: "I'll start." }] };
+  hold.change(400);
+  assert.equal((await next()).data.events.length, 1, "without another read or pause");
+  // Nothing changes for the rest of the stream, and only the lease moves.
+  const reads = count("jobs/a");
+  const quiet = [];
+  const comments = (async () => { for (let entry; (entry = await next());) quiet.push(entry); })();
+  for (let hold; (hold = await core.hold());) {
+    core.jobs[1] = { ...core.jobs[1], lease_expires_at: (core.jobs[1].lease_expires_at ?? 0) + 10 };
+    hold.expire();
+  }
+  await comments;
+  assert.ok(quiet.length >= 4 && quiet.every(entry => entry[""] === "waiting"), JSON.stringify(quiet));
+  assert.ok(count("jobs/a") - reads <= 7, "one read each second would be 50, this was " + (count("jobs/a") - reads));
+  await cancel();
+  for (const query of ["after=x&wait=5", "wait=5"]) assert.equal((await api("jobs/a?project=default&" + query)).status, 400);
+});
+
+test("a wait never outlasts the session check, and a session that ended gets nothing more", async () => {
+  const { core, database, next } = await waiting();
+  await next();
+  const hold = await core.hold();
+  assert.ok(hold.wait * 1000 <= live.session);
+  database.state.sessions = [];
+  hold.expire();
+  let entry;
+  const ended = (async () => { do entry = await next(); while (entry && entry.event !== "end"); })();
+  await Promise.race([ended, core.hold()]);
+  assert.deepEqual(entry, { event: "end", data: { reason: "session" } });
+  // Core answers late, with a change, after the check became too old.
+  const late = await waiting();
+  await late.next();
+  const slow = await late.core.hold();
+  late.database.state.sessions = [];
+  late.core.jobs[1] = { ...late.core.jobs[1], report: "Private" };
+  slow.change(live.session);
+  assert.deepEqual(await late.next(), { event: "end", data: { reason: "session" } });
+});
+
+test("with Core sign-in, every answer of a stream rests on a check of the last 15 seconds", async () => {
+  async function signedIn() {
+    const context = await setup({ sso: true });
+    context.core.revision = true;
+    context.time.now += 9000;
+    const stream = await opened(context);
+    assert.equal((await stream.next()).event, "job");
+    return { ...context, ...stream };
+  }
+  const { core, database, time, next, cancel } = await signedIn(), waits = [];
+  const comments = (async () => { while (await next()); })();
+  for (let hold; (hold = await core.hold());) {
+    const { checked_at } = database.state.sessions.find(row => row.email === owner);
+    assert.ok(time.now + hold.wait * 1000 - checked_at <= 15000, "the wait ends before the check is too old");
+    waits.push(hold.wait);
+    hold.expire();
+  }
+  await comments;
+  await cancel();
+  assert.ok(waits.length <= 12, "still far from one read each second: " + waits);
+  for (const [change, end] of [[{ ended: true }, { reason: "session" }], [{ down: true }, { reason: "error", code: "CORE_UNAVAILABLE" }]]) {
+    const { core, next } = await signedIn(), hold = await core.hold();
+    Object.assign(core, change);
+    core.jobs[1] = { ...core.jobs[1], report: "Private" };
+    // Core answers late, with a change.
+    hold.change(live.session);
+    assert.deepEqual(await next(), { event: "end", data: end });
+  }
+});
+
+test("a Core without room for another wait is read once a second", async () => {
+  const context = await waiting(), { core, time, count, next } = context;
+  core.full = true;
+  await next();
+  await time.pass();
+  const reads = count("jobs/a"), start = time.now;
+  await time.pass(5);
+  assert.ok(count("jobs/a") - reads <= 5 && time.now - start >= 5 * live.every - live.gap);
+});
+
+test("a change that only Vibe knows ends the wait", async () => {
+  const context = await waiting(), { api, core, next } = context;
+  await next();
+  await core.hold();
+  const answer = await api("jobs/a/messages?project=default", { method: "POST", body: { text: "Then the tests", mode: "queue" } });
+  assert.equal(answer.status, 200, await answer.clone().text());
+  const { event, data } = await next();
+  assert.deepEqual([event, data.chat_queue.map(item => item.text)], ["job", ["Then the tests"]]);
+});
+
+test("leaving during a wait frees the stream at once and reads nothing more", async () => {
+  const { api, core, count, next, cancel } = await waiting();
+  await next();
+  await core.hold();
+  await cancel();
+  const reads = count("jobs/a");
+  for (let turn = 0; turn < 50; turn++) await tick();
+  assert.equal(count("jobs/a"), reads);
+});
+
+test("text that is being written reaches the page and is never saved", async () => {
+  const { api, core, coding, next } = await waiting();
+  await next();
+  const hold = await core.hold();
+  core.jobs[1] = { ...core.jobs[1], partial: "I am writing th" };
+  hold.change();
+  assert.equal((await next()).data.partial, "I am writing th");
+  assert.equal((await (await api("jobs/a?project=default")).json()).partial, "I am writing th");
+  assert.equal((await (await api("bootstrap?project=default&job=a")).json()).job.partial, "I am writing th");
+  const again = await core.hold();
+  core.jobs[1] = { ...core.jobs[1], partial: undefined, status: "review", events: [{ type: "message", summary: "I am writing this." }] };
+  again.change();
+  const { data } = await next();
+  assert.deepEqual(["partial" in data, data.events.length], [false, 1]);
+  await sleep(live.every);
+  const kept = coding.document.text + coding.details.text;
+  assert.match(kept, /I am writing this\./, "the finished message is saved");
+  assert.doesNotMatch(kept, /I am writing th"|partial|revision/);
 });
 
 const submit = (api, options) => api("tasks/submit?project=default", { method: "POST", body: { spec: "Add a cart", repo: "team/sample" }, ...options });

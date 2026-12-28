@@ -1,7 +1,7 @@
 // Vibe owns projects and coding for users. Blasto Core runs the jobs, so this module forwards an
 // explicit list of Core routes and keeps Vibe's own copy of the records in a separate document.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { accounts, digest, sessionUser } from "./accounts.mjs";
+import { accounts, digest, sessionAccount, sessionUser } from "./accounts.mjs";
 import { codingContext, attachContext } from "./system-context.mjs";
 import { readOnly } from "./core-sso.mjs";
 import { denial, suspension } from "./check-in.mjs";
@@ -118,7 +118,8 @@ const canonical = value => JSON.stringify(value, (key, item) => key === "lease_e
 const changedFields = (before, after) => [...new Set([...Object.keys(before), ...Object.keys(after)])]
   .filter(name => canonical(before[name]) !== canonical(after[name]));
 
-function split({ events, patch, report, tasks, ...summary }) {
+// Text that is still being written is only passed on. Nothing stores it.
+function split({ events, patch, report, tasks, partial, ...summary }) {
   return { summary, detail: { events, patch, report, tasks } };
 }
 // What people read of a job. The lines that name its files and its other repositories stay in Vibe.
@@ -127,6 +128,8 @@ const shown = job => {
   return { ...changeTexts(job, words), ...(more.length && { repos: [job.repo, ...more] }) };
 };
 const settled = job => !open.includes(job.status);
+// What a stream compares. Each heartbeat renews the lease, which nobody sees.
+const visible = job => JSON.stringify(job, (key, item) => key === "lease_expires_at" ? undefined : item);
 const pause = delay => new Promise(resolve => setTimeout(resolve, delay));
 
 const paths = {
@@ -229,6 +232,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     await main.ready();
     const previous = account(email);
     await main.save(email, { ...previous, ...patch(previous) });
+    wake(email);
   }
 
   // Core does not date its jobs. The ledger knows when Vibe first saw a job and when it last changed.
@@ -283,7 +287,9 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   async function saveDetails(email, change) {
     await saved.ready();
     const rows = { ...saved.accounts[email] };
-    if (change(rows) !== false) await saved.save(email, rows);
+    if (change(rows) === false) return;
+    await saved.save(email, rows);
+    wake(email);
   }
 
   async function storeDetails(email, entries, save = saved.saveLater) {
@@ -314,7 +320,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return { token, bot };
   }
 
-  async function call(token, path, { method = "GET", body, surface, timeout } = {}) {
+  // held is one read of a job that Core may hold for some seconds until its revision changes. It gets the new revision.
+  async function call(token, path, { method = "GET", body, surface, held, timeout } = {}) {
+    if (held?.wait) {
+      path += "&" + new URLSearchParams({ after: held.revision, wait: held.wait });
+      timeout = held.wait * 1000 + 15000;
+    }
     const write = method !== "GET";
     const lost = () => new CodingError(write ? "unconfirmed" : "core_unavailable");
     const suspended = data => Object.assign(new CodingError("LICENSE_SUSPENDED"), { license: suspension(data) });
@@ -327,7 +338,11 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (data === null) throw lost();
       // The contents of files are only for the agent. Vibe keeps the files themselves.
       if (Array.isArray(data.jobs)) data.jobs = data.jobs.map(job => changeTexts(job, withoutContents));
-      return data.task_id ? changeTexts(data, withoutContents) : data;
+      if (!data.task_id) return data;
+      // The revision covers what Core knows about the job, not what Vibe adds. So clients of Vibe do not get it.
+      const { revision, ...job } = data;
+      if (held) held.revision = revision;
+      return changeTexts(job, withoutContents);
     }
     const code = ask("codingFailure", { status: String(response.status), write });
     if (code !== "core_token_rejected" && data?.api_version === "v1" && data.ok === false && data.code) {
@@ -692,10 +707,10 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const scope = url.searchParams.get("project") ?? "default";
     if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: page.query, scope })) throw new CodingError("invalid_request");
     // Every part goes through the same rules as its own request.
-    const read = (path, query) => serve(user, new Request(new URL(base + path + (query ? "?" + new URLSearchParams(query) : ""), url),
-      { headers: request.headers }));
+    const read = (path, query, held) => serve(user, new Request(new URL(base + path + (query ? "?" + new URLSearchParams(query) : ""), url),
+      { headers: request.headers }), held);
     if (page.action === "bootstrap") return bootstrap(read, scope, url.searchParams);
-    return streamJob(user, request.headers, () => read("jobs/" + page.id, { project: scope }));
+    return streamJob(user, request.headers, held => read("jobs/" + page.id, { project: scope }, held));
   }
 
   // What the coding page needs to start, in one answer. Without the projects there is no page, so only that failure counts.
@@ -716,32 +731,59 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return ok({ project: scope, projects, state, job });
   }
 
-  // One open job as server-sent events. Core has no push, so one reader here replaces the polls of the browser.
-  // It sends the job when it changes, a comment while nothing does, and the reason when the page should stop following.
+  // One open job as server-sent events. One reader here replaces the polls of the browser. Core holds each read until
+  // the job changes. An older Core cannot, and a full one does not, so that one is read once a second.
+  // The stream sends the job when it changes, a comment while nothing does, and the reason when the page should stop following.
   const watchers = new Map();
+  // Core does not know about a change in Vibe, such as a queued message, so that change ends the wait here.
+  const wake = email => watchers.get(email)?.forEach(changed => changed());
   async function streamJob(user, headers, read) {
-    const count = (watchers.get(user.email) ?? 0) + 1;
-    if (count > live.each) throw new CodingError("rate_limited");
-    watchers.set(user.email, count);
-    let open = true;
+    const streams = watchers.get(user.email) ?? new Set();
+    if (streams.size >= live.each) throw new CodingError("rate_limited");
+    let open = true, stale = false, tell;
+    const changed = () => { stale = true; tell?.(); };
+    watchers.set(user.email, streams.add(changed));
     function leave() {
       if (!open) return;
       open = false;
-      const left = watchers.get(user.email) - 1;
-      if (left) watchers.set(user.email, left);
-      else watchers.delete(user.email);
+      streams.delete(changed);
+      if (!streams.size) watchers.delete(user.email);
+      tell?.();
     }
     // The first read decides whether there is a stream at all, so a refusal keeps its usual status and message.
-    let job;
-    try { job = await read(); } catch (error) { leave(); throw error; }
+    let job, held = {};
+    try { job = await read(held); } catch (error) { leave(); throw error; }
+    // The pause after an answer. Core gets a second when it answered at once without a change. That is each time for an
+    // older Core, and also for one without room for another wait.
+    let rest = held.revision ? live.gap : live.every;
     const encoder = new TextEncoder();
     async function follow(put) {
       const event = (name, data) => put("event: " + name + "\ndata: " + JSON.stringify(data) + "\n\n");
       const started = now();
-      let shown, spoken = started, confirmed = started;
+      let shown, spoken = started, confirmed;
+      const refused = async () => {
+        const found = await sessionAccount(headers, database, env, send);
+        confirmed = found?.confirmed_at;
+        return refusalFor(found?.user, "GET");
+      };
+      // Reads the job again. Core holds the read, unless something is due or already changed.
+      async function next() {
+        const before = held.revision, asked = now();
+        held = { revision: before, wait: stale ? 0 : Number(ask("streamHold", { revision: before,
+          quiet: now() - spoken, confirmed: now() - confirmed, open: now() - started })) };
+        stale = false;
+        const reading = read(held);
+        const found = held.wait ? await Promise.race([reading, new Promise(resolve => { tell = resolve; })]) : await reading;
+        tell = undefined;
+        rest = !found || held.revision !== before ? live.gap : held.wait && now() - asked >= held.wait * 1000 ? 0 : live.every;
+        if (found || !open) return found ?? job;
+        reading.catch(() => {});
+        stale = false;
+        return read(held = {});
+      }
       put("retry: " + live.retry + "\n\n");
       while (open) {
-        const text = JSON.stringify(job);
+        const text = visible(job);
         if (text !== shown) {
           event("job", job);
           shown = text;
@@ -753,14 +795,14 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         if (settled(job)) return event("end", { reason: "settled" });
         // The browser connects again on its own, which repeats the license and session checks.
         if (now() - started >= live.life) return;
-        await wait(live.every);
+        if (rest) await wait(rest);
         if (!open) return;
         try {
-          if (now() - confirmed >= live.session) {
-            if (refusalFor(await sessionUser(headers, database, env, send), "GET")) return event("end", { reason: "session" });
-            confirmed = now();
-          }
-          job = await read();
+          // A check that is still new tells how long Core may hold the read.
+          if (!(now() - confirmed < live.heartbeat) && await refused()) return event("end", { reason: "session" });
+          job = await next();
+          // Nothing leaves on a check that became too old while Core answered.
+          if (!(now() - confirmed < live.session) && await refused()) return event("end", { reason: "session" });
         } catch (error) { return event("end", { reason: "error", code: error.code ?? "unavailable" }); }
       }
     }
@@ -778,7 +820,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       "X-Accel-Buffering": "no" } });
   }
 
-  async function serve(user, request) {
+  async function serve(user, request, held) {
     const url = new URL(request.url);
     const path = url.pathname.slice(base.length);
     const { method, headers } = request;
@@ -887,7 +929,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
     if (now() >= nextRun) migrate().catch(report);
     const order = ++clock;
-    const forward = () => call(token, path + url.search, { method, body, surface: requestSurface(headers, body) });
+    const forward = () => call(token, path + url.search, { method, body, held, surface: requestSurface(headers, body) });
     const data = await (attached.length && job.found
       ? files.deliver(attached, scope + "/" + job.id, forward, () => call(token, "jobs/" + job.id + "?project=" + encodeURIComponent(scope))) : forward())
       .finally(() => { if (holds("forgetsScans", { method, path })) forgetScans(user.email); });

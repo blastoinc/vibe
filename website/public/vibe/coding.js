@@ -719,11 +719,16 @@ function showQueue(job) {
         await refresh();
       })]))));
 }
+const holdsPlace = globalThis.CSS?.supports?.("overflow-anchor", "auto");
 function showActivity(job) {
-  renew("activity", activityItems(job), activityPart);
+  if (job.partial) shownJob.written = job.partial;
+  const thread = $("thread"), { scrollTop, scrollHeight } = thread;
+  renew("activity", activityItems(job, undefined, shownJob.written), activityPart);
+  // Text that grows below the reading place would move it in a browser that does not hold it.
+  if (!holdsPlace && scrollTop < 0) thread.scrollTop = scrollTop + scrollHeight - thread.scrollHeight;
 }
-function activityItems(job, limit) {
-  const steps = activitySteps(job, limit);
+function activityItems(job, limit, written) {
+  const steps = activitySteps(job, limit, written);
   return [...(steps.length ? [{ title: "live_activity" }] : []), ...steps, ...(job.error ? [{ failure: taskFailure(job.error) }] : [])];
 }
 function activityPart({ title, failure, step, text, current }) {

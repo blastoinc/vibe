@@ -387,7 +387,7 @@ test("Live activity stays short and never shows raw technical details", () => {
   for (const lang of ["en", "es"]) {
     let shown = [];
     const activity = { querySelector: tag => shown.find(item => item.tag === tag), replaceChildren(...items) { shown = items; } };
-    const show = runInNewContext(source + "\nshowActivity", { renew: drawAll(() => activity), activitySteps, taskFailure, node, markdown: text => text, $: () => activity,
+    const show = runInNewContext(source + "\nshowActivity", { renew: drawAll(() => activity), shownJob: {}, holdsPlace: true, activitySteps, taskFailure, node, markdown: text => text, $: () => activity,
       c: (key, values) => t("coding." + key, lang, values) });
     const job = { status: "running", error: "SECRET stack", events: [
       { type: "thinking", summary: "SECRET thought" },
