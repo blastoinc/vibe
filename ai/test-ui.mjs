@@ -871,6 +871,8 @@ test("Idea Generator and Planning Worksheet stay reachable from Coding", () => {
   assert.match(read("../../../ai/idea-generator.mjs"), /staticDir = staticDirectory\(\)/);
   assert.match(read("../../../ai/idea-generator.mjs"), /endsWith\("idea-generator\.mjs"\)/);
   assert.match(read("idea-generator.js"), /has\("idea_generator"\)/);
+  // After a save the recommended mark of the stack choice follows the advice, and the selection is left alone.
+  assert.match(read("idea-generator.js"), /for \(const item of form\.querySelectorAll\("#field-language option"\)\) \{[\s\S]{0,160}item\.textContent = choiceText\(option\);/);
   const preview = JSON.parse(read("idea-preview.js").match(/const catalogs = (\{[\s\S]*?\n\});/)[1]);
   assert.equal(preview.en["coding.title"], "Coding");
   assert.equal(preview.es["coding.title"], "Programación");

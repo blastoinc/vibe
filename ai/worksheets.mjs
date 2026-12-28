@@ -37,8 +37,13 @@ function create(generator, body, language) {
 // blasto/adoption.blasto decides which stack suits the answers so far.
 function advised({ worksheet, existing, stated }) {
   const { platform, rules } = worksheet.answers;
-  return { worksheet, language_advice: verdict("languageAdvice", { existing_repo: existing, stated_stack: stated,
-    platform: [platform?.value, platform?.custom].filter(Boolean).join(" "), rules: rules?.value }) };
+  const language_advice = verdict("languageAdvice", { existing_repo: existing, stated_stack: stated,
+    platform: [platform?.value, platform?.custom].filter(Boolean).join(" "), rules: rules?.value });
+  // The choice marked as recommended follows the advice. The answer already given stays as it is.
+  for (const q of worksheet.sections.flatMap(section => section.questions)) {
+    if (q.id === "language") for (const option of q.options) option.recommended = option.value === language_advice.recommended;
+  }
+  return { worksheet, language_advice };
 }
 
 function update(sheet, changes = {}, submit) {
