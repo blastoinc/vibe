@@ -47,6 +47,7 @@ async function setup({ passes, sso } = {}) {
       { id: "a", task_id: "a", status: "running", prompt: "Build", events: [] }] };
   async function send(url, init) {
     if (String(url).endsWith("/introspect")) {
+      core.checks = (core.checks ?? 0) + 1;
       if (core.down) return Response.error();
       return Response.json(core.ended ? { active: false } : { active: true, sid: "s-owner", sub: "owner", email: owner, username: "owner",
         core_role: "owner", app_role: "admin", permissions: ["vibe:read", "vibe:chat", "vibe:code", "vibe:admin"] });
@@ -183,6 +184,135 @@ test("a failed part is null, and a missing project list, sign-in or license refu
   assert.equal((await api("bootstrap", { as: null })).status, 401);
   assert.equal((await api("bootstrap?token=1")).status, 400);
   assert.notEqual((await api("bootstrap", { method: "POST", body: {} })).status, 200);
+});
+
+const read = async pending => (await pending).json();
+const done = (id, more) => ({ id, task_id: id, status: "completed", prompt: "Build " + id, updated_at: "2026-12-05T00:00:00Z", events: [], patch: "+line",
+  report: "Done with " + id, review: { version: 1, folder: "", labels: [] }, ...more });
+// Vibe saves the details of a finished session on its own.
+async function untilSaved({ api }) {
+  for (let attempt = 0; attempt < 200; attempt++) if (!(await read(api("status"))).migration.pending_details) return;
+  assert.fail("the details were not saved");
+}
+// Holds the reads of one path until the test lets them go.
+function hold(core, ...paths) {
+  const waiting = [];
+  core.gate = path => paths.includes(path) ? new Promise(resolve => waiting.push(resolve)) : undefined;
+  return () => { core.gate = undefined; waiting.forEach(resolve => resolve()); };
+}
+const turns = async () => { for (let turn = 0; turn < 60; turn++) await tick(); };
+
+test("the saved copy for the start needs no further read and does not wait for the list of sessions", async () => {
+  const context = await setup(), { api, core, count } = context, paths = ["bootstrap?project=default", "copy?opening=1&project=default"];
+  core.jobs = [done("old", { updated_at: "2026-12-01T00:00:00Z", prompt: "  " + "Long ".repeat(40) }), done("a", { prompt: "Build ".repeat(40) })];
+  await api("state");
+  await untilSaved(context);
+  for (const order of [paths, [...paths].reverse()]) {
+    core.calls.length = 0;
+    const release = hold(core, "state"), pending = Object.fromEntries(order.map(path => [path, read(api(path))]));
+    const copy = await pending[paths[1]];
+    release();
+    const first = await pending[paths[0]];
+    assert.deepEqual([core.calls[0].path, count("projects"), count("state"), count("jobs/a"), core.calls.length], ["projects", 1, 1, 1, 3]);
+    assert.deepEqual([copy.online, copy.detail_saved, copy.job], [true, true, first.job]);
+    assert.deepEqual(copy.projects, first.projects.projects);
+    // The list is the saved one. Only the prompts are as short as the name of a session.
+    const byId = jobs => jobs.toSorted((x, y) => x.id < y.id ? -1 : 1);
+    assert.deepEqual(byId(copy.jobs), byId(first.state.jobs).map(({ events, patch, report, ...job }) => ({ ...job, prompt: job.prompt.trim().slice(0, 80) })));
+    assert.ok(copy.jobs.every(job => job.prompt.length === 80) && copy.job.prompt.length > 80);
+  }
+  // Without opening the answer is the one that earlier clients know.
+  const plain = await read(api("copy"));
+  assert.deepEqual([Object.hasOwn(plain, "job"), Object.hasOwn(plain, "detail_saved"), plain.jobs.find(job => job.id === "a").prompt.length], [false, false, 240]);
+  core.jobs = [];
+  await api("state");
+  const empty = await read(api("copy?opening=1"));
+  assert.deepEqual([empty.jobs, Object.hasOwn(empty, "job")], [[], false]);
+});
+
+test("a refused list of projects refuses the start and the saved copy", async () => {
+  const context = await setup(), { api, core, count, coding } = context, both = () => Promise.all(["bootstrap", "copy?opening=1&project=default"].map(path => api(path)));
+  core.jobs = [done("a")];
+  await api("state");
+  await untilSaved(context);
+  // A database that cannot be read must not look like a Core that cannot be reached.
+  for (const ready of [coding.details.ready, () => Promise.reject(Object.assign(Error("Storage"), { code: "DATABASE_UNAVAILABLE" }))]) {
+    coding.details.ready = ready;
+    for (const [status, body, code] of [[401, {}, "core_token_rejected"], [403, {}, "forbidden"], [402, { code: "LICENSE_SUSPENDED" }, "LICENSE_SUSPENDED"]]) {
+      core.failing.set("projects", [status, body]);
+      core.calls.length = 0;
+      for (const response of await both()) {
+        const answer = await response.json();
+        assert.deepEqual([response.ok, answer.code, answer.jobs, answer.job, answer.projects], [false, code, undefined, undefined, undefined]);
+      }
+      assert.equal(count("projects"), 1);
+    }
+  }
+  core.failing.clear();
+  assert.equal((await api("copy?opening=1", { as: null })).status, 401);
+  assert.equal((await read(api("copy?opening=1", { as: "nobody@example.org" }))).jobs, undefined);
+});
+
+test("the saved copy shows only what Core lists for this account", async () => {
+  const context = await setup(), { api, core } = context, release = hold(core, "projects");
+  core.jobs = [done("a")];
+  const pending = [api("bootstrap"), api("copy?opening=1", { as: "member@example.org" }), api("copy?opening=1&project=other"), api("copy?opening=1")].map(read);
+  await turns();
+  const asked = core.calls.filter(call => call.path === "projects").map(call => call.token + " " + call.query.project);
+  assert.deepEqual(asked.sort(), ["Bearer personal default", "Bearer personal other", "Bearer second default"]);
+  release();
+  const [, , other] = await Promise.all(pending);
+  assert.deepEqual([other.jobs, other.job], [[], undefined]);
+  // A project that Core no longer lists.
+  await untilSaved(context);
+  core.projects = [];
+  const gone = await read(api("copy?opening=1"));
+  assert.deepEqual([gone.online, gone.projects, gone.jobs, gone.job], [true, [], [], undefined]);
+});
+
+test("a read that began before a change is not shared after it", async () => {
+  const { api, core } = await setup(), release = hold(core, "projects"), list = () => api("projects?project=default"), first = list();
+  await turns();
+  assert.equal((await api("projects/default", { method: "PUT", body: { name: "Shop" } })).ok, true);
+  const second = list();
+  await turns();
+  // The change itself also reads the list, for the saved copy.
+  assert.equal(core.calls.filter(call => call.path === "projects" && call.query.project).length, 2);
+  release();
+  assert.deepEqual((await Promise.all([first, second])).map(response => response.status), [200, 200]);
+});
+
+test("saved details of an earlier state are not shown with a later one", async () => {
+  const context = await setup(), { api, core } = context;
+  core.jobs = [done("a")];
+  await api("state");
+  await untilSaved(context);
+  core.jobs = [{ ...core.jobs[0], status: "running", report: "", events: [{ type: "message", summary: "Again" }] }];
+  await api("state");
+  const copy = await read(api("copy?opening=1"));
+  assert.deepEqual([copy.detail_saved, copy.job.status, copy.job.report, copy.job.patch], [false, "running", undefined, undefined]);
+});
+
+test("without Core the copy for the start says so, like every saved copy", async () => {
+  const context = await setup(), { api, core } = context;
+  core.jobs = [done("a")];
+  await api("state");
+  await untilSaved(context);
+  for (const path of ["projects", "state", "jobs/a"]) core.failing.set(path, [503, {}]);
+  const [plain, copy] = await Promise.all(["copy", "copy?opening=1"].map(path => read(api(path))));
+  assert.deepEqual([plain.online, copy.online, copy.job.report], [false, false, "Done with a"]);
+  assert.equal((await read(api("bootstrap"))).code, "core_unavailable");
+});
+
+test("the start and the saved copy share one sign-in check with Core", async () => {
+  const { api, core, time } = await setup({ sso: true });
+  time.now += 16000;
+  core.checks = 0;
+  assert.deepEqual((await Promise.all(["bootstrap", "copy?opening=1"].map(path => api(path)))).map(response => response.status), [200, 200]);
+  assert.equal(core.checks, 1);
+  time.now += 16000;
+  core.ended = true;
+  assert.deepEqual((await Promise.all(["bootstrap", "copy?opening=1"].map(path => api(path)))).map(response => response.status), [401, 401]);
 });
 
 test("a stream sends each change once, comments while quiet and an end after the job settles", async () => {

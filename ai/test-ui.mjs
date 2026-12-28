@@ -538,7 +538,7 @@ test("the focused UI always shows the resolved model of the selected task", asyn
   const nodes = {}, jobs = {};
   const $ = id => nodes[id] ??= { hidden: true, textContent: "", children: [], replaceChildren(...items) { if (!items.length) this.textContent = ""; }, reset() {} };
   const nothing = () => {}, label = lang => (key, values) => t("coding." + key, lang, values);
-  const context = { $, state: { jobs: [] }, page: "work", selected: "", inspection: 0, inspected: undefined, shownJob: {}, offline: false,
+  const context = { $, state: { jobs: [] }, page: "work", selected: "", inspection: 0, inspected: undefined, shownJob: {}, offline: false, opening: undefined, isCopy: () => false,
     minimal: true, blocked: new Set(), taskActions: {}, api: async path => jobs[path.slice(5)], c: label("en"), node: nothing, statusText: job => job.status,
     titleOf: job => job.task_id, workTypes: [], pick: nothing, showPull: nothing, taskButton: nothing, button: nothing, showActivity: nothing, showOutput: nothing,
     showHistory: nothing, showQueue: nothing, updateComposer: nothing, selectionChanged: nothing, changed: () => true, uploads: undefined, places: new Map(), endTime: nothing };
@@ -605,7 +605,7 @@ test("a session shows earlier turns, what an interrupted turn had shown and its 
     const context = { $, renew: drawAll($), node, c, lang, localeFor: () => lang, uploads: { inline_content_types: ["image/png"] },
       activitySteps, patchFiles, taskFailure, markdown: text => text, shownJob: {}, Infinity, badge: label => node("span", {}, label),
       number: String, diffCard: files => node("section", {}, ...files.map(file => file.name)), select() {}, refresh: async () => {},
-      button: (label, task) => ({ ...node("button", {}, label), task }), steering: task => task(),
+      button: (label, task) => ({ ...node("button", {}, label), task }), isCopy: () => false, steering: task => task(),
       api: async (path, body, method = "POST") => { calls.push(method + " " + path); } };
     runInNewContext(part(/const fileSize = [\s\S]*?;\n/) + part(/function fileLinks[\s\S]*?\n\}\n/) + part(/const messageParts = .*\n/) + part(/function showHistory\(job\)[\s\S]*?\n\}\n/) + part(/function showQueue\(job\)[\s\S]*?\n\}\n/) +
       part(/function activityItems[\s\S]*?\n\}\n/) + part(/function activityPart\([\s\S]*?\n\}\n/) + part(/function changeList[\s\S]*?\n\}\n/) +
@@ -805,6 +805,7 @@ test("New session keeps the accepted task selected", async () => {
     CSS: { escape: String }, titleOf: item => item.task_id,
     sortJobs: jobs => jobs, node: nothing, c: String, statusText: nothing,
     jobRow: nothing, inspect: nothing, selectionChanged: nothing, closeDrawer: nothing, began: {}, startTime: nothing,
+    performance: { getEntriesByName: () => [], measure: nothing },
     refresh: nothing, run: (control, task) => task() };
   runInNewContext(source, context);
   nodes.newSession.click();

@@ -21,7 +21,7 @@ export const migrationVersion = 1;
 const base = "/api/coding/";
 // blasto/coding.blasto owns the forwarded routes, access rules, limits and error codes.
 const { body: maxBody, detail: maxDetail, details: maxDetails, batch: detailBatch, retry: retryDelay, runs: maxRuns, open,
-  save: later, scan: scanLife, scans: maxScans, stream: live } = catalog("codingPolicy");
+  save: later, scan: scanLife, scans: maxScans, name: maxName, stream: live } = catalog("codingPolicy");
 const reserved = catalog("reservedFields");
 const { upload: maxUpload, file: maxFile } = catalog("attachmentLimits");
 
@@ -356,6 +356,18 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return { ...listings[kind](await call(token, paths[kind](scope)), scope), order };
   }
 
+  // Core's list of projects also tells what an account may see. The first answer for the coding page and the saved copy
+  // are asked for together, so they share one read. After any change the next reader asks again.
+  const projectReads = new Map();
+  function readProjects(user, token, query, surface) {
+    const key = JSON.stringify([user.email, token, query, surface]);
+    if (!projectReads.has(key)) {
+      const data = call(token, "projects" + query, { surface }).finally(() => projectReads.delete(key));
+      projectReads.set(key, { order: ++clock, data });
+    }
+    return projectReads.get(key);
+  }
+
   const failure = (path, error) => ({ path, code: error.code ?? "unavailable" });
 
   async function migrateAccount(user) {
@@ -450,8 +462,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     })().finally(() => { migrating = undefined; });
   }
 
-  async function refresh(user, token, kind, scope) {
-    await store(user.email, [await listing(token, kind, scope)]);
+  async function refresh(user, token, kind, scope, read = listing(token, kind, scope)) {
+    await store(user.email, [await read]);
     synced.set(user.email, now());
     if (kind === "jobs") void backfill(user);
   }
@@ -480,33 +492,47 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   // The saved copy never grants access. Core confirms it, unless Core cannot be reached.
-  async function copy(user, token, query) {
+  // With opening it also has the session that the coding page opens first.
+  async function copy(user, token, query, surface) {
     let online = true;
-    try { await refresh(user, token, "projects"); }
+    const scope = query.get("project") ?? "default", opening = query.has("opening");
+    const shared = async ({ order, data }) => ({ ...listings.projects(await data), order });
+    const details = opening && saved.ready().catch(report);
+    try { await refresh(user, token, "projects", scope, opening ?
+      shared(readProjects(user, token, "?" + new URLSearchParams({ project: scope }), surface)) : undefined); }
     catch (error) {
       if (!["core_unavailable", "DATABASE_UNAVAILABLE"].includes(error.code)) throw error;
       online = false;
     }
+    await details;
     const { records, ledger, runs } = account(user.email);
     const rows = prefix => Object.keys(records).filter(key => key.startsWith(prefix) && !ledger[key].missing_since)
       .map(key => records[key]);
     const projects = rows("projects/");
-    const scope = query.get("project") ?? "default";
     const visible = projects.some(row => row.id === scope);
     const last = synced.get(user.email);
     const result = { online, synced_at: last ? new Date(last).toISOString() : runs.at(-1)?.finished_at ?? null };
+    const one = (name, detail) => {
+      const job = { ...records["jobs/" + scope + "/" + name], ...detail?.data, archived_at: archivedAt(user.email, scope, name) };
+      return { job: { ...shown(job), ...chat.view(user.email, scope, job) }, detail_saved: !!detail?.data };
+    };
     const name = query.get("job");
     const showArchived = includeArchived(query.get("include_archived") ?? "");
     if (name === null) {
-      const jobs = visible ? stampJobs(codingJobs(rows("jobs/" + scope + "/")), account(user.email).archived, scope, showArchived) : [];
-      return { ...result, projects, jobs: dated(user.email, scope, jobs.map(shown)), schedules: rows("schedules/") };
+      const listed = visible ? stampJobs(codingJobs(rows("jobs/" + scope + "/")), account(user.email).archived, scope, showArchived) : [];
+      const jobs = dated(user.email, scope, listed.map(shown)), all = { ...result, projects, jobs, schedules: rows("schedules/") };
+      if (!opening) return all;
+      // The page gets the whole list again right after this one. Here it needs a prompt only as the name of a session.
+      all.jobs = jobs.map(job => ({ ...job, prompt: job.prompt?.trim().slice(0, maxName) }));
+      const first = openingJob(jobs)?.task_id;
+      if (!first) return all;
+      // Details of an earlier state do not belong to this one, for example after more work in the same session.
+      const key = "jobs/" + scope + "/" + first, detail = saved.accounts[user.email]?.[key];
+      return { ...all, ...one(first, copied(detail, ledger[key].source_version) ? detail : undefined) };
     }
     const key = "jobs/" + scope + "/" + name;
     if (!visible || !Object.hasOwn(records, key) || ledger[key].missing_since) throw new CodingError("not_found");
-    const detail = saved.accounts[user.email]?.[key];
-    const job = { ...records[key], ...detail?.data, archived_at: archivedAt(user.email, scope, name) };
-    return { ...result, job: { ...shown(job), ...chat.view(user.email, scope, job) },
-      detail_saved: !!detail?.data };
+    return { ...result, ...one(name, saved.accounts[user.email]?.[key]) };
   }
 
   function checkWrite(request, types = ["application/json"]) {
@@ -721,14 +747,15 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       return null;
     });
     const archived = query.get("include_archived");
+    // The projects go first, because the saved copy waits for them too.
+    const projects = read("projects", { project: scope });
     const listing = read("state", { project: scope, ...(archived !== null && { include_archived: archived }) });
     const openJob = async () => {
       const id = query.get("job") ?? openingJob((await listing).jobs)?.task_id;
       return id ? read("jobs/" + encodeURIComponent(id), { project: scope }) : null;
     };
-    const [projects, state, job] = await Promise.all([read("projects", { project: scope }),
-      ...[listing, openJob()].map(optional)]);
-    return ok({ project: scope, projects, state, job });
+    const [allowed, state, job] = await Promise.all([projects, ...[listing, openJob()].map(optional)]);
+    return ok({ project: scope, projects: allowed, state, job });
   }
 
   // One open job as server-sent events. One reader here replaces the polls of the browser. Core holds each read until
@@ -842,7 +869,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const asked = verdict("chatRoute", { method, path });
 
     const { token, bot } = credentials(user);
-    if (method === "GET" && path === "copy") return ok(await copy(user, token, url.searchParams));
+    if (method === "GET" && path === "copy") return ok(await copy(user, token, url.searchParams, requestSurface(headers, {})));
     const local = verdict("jobRoute", { method, path });
     const scope = url.searchParams.get("project") ?? "default";
     if (asked.action) {
@@ -928,11 +955,16 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (attached.length) body[field] += await files.contents(attached);
     if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
     if (now() >= nextRun) migrate().catch(report);
-    const order = ++clock;
-    const forward = () => call(token, path + url.search, { method, body, held, surface: requestSurface(headers, body) });
+    const surface = requestSurface(headers, body);
+    const list = path === "projects" && method === "GET" ? readProjects(user, token, url.search, surface) : undefined;
+    const order = list?.order ?? ++clock;
+    const forward = () => list?.data ?? call(token, path + url.search, { method, body, held, surface });
     const data = await (attached.length && job.found
       ? files.deliver(attached, scope + "/" + job.id, forward, () => call(token, "jobs/" + job.id + "?project=" + encodeURIComponent(scope))) : forward())
-      .finally(() => { if (holds("forgetsScans", { method, path })) forgetScans(user.email); });
+      .finally(() => {
+        if (method !== "GET") projectReads.clear();
+        if (holds("forgetsScans", { method, path })) forgetScans(user.email);
+      });
     if (attached.length && !job.found) await files.shareSent(attached, scope + "/" + data.task_ids?.[0]);
     if (path === "projects" && method === "GET") data.starter_presets = catalog("starters");
     if (starter) Object.assign(data, starter);

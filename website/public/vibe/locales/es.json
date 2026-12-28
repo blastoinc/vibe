@@ -788,6 +788,7 @@
   "coding.queued": "En cola",
   "coding.next_up": "Siguiente",
   "coding.not_sent": "No enviado",
+  "coding.not_sent_here": "No se envió porque antes se abrió otra sesión. Revise el texto y envíelo de nuevo.",
   "coding.send_now": "Enviar ahora",
   "coding.interrupted": "Interrumpido",
   "coding.add_message": "Añada un mensaje",

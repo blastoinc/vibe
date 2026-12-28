@@ -1140,7 +1140,7 @@ test(forgetsScans(sample("method=POST|path=projects")) === true);
 test(forgetsScans(sample("method=POST|path=github/pulls/merge")) === true);
 test(forgetsScans(sample("method=GET|path=projects")) === false);
 test(forgetsScans(sample("method=POST|path=tasks/submit")) === false);
-test(codingPolicy().includes(`"stream":{"every":1000,`) === true);
+test(codingPolicy().includes(`"scans":200,"name":80,"stream":{"every":1000,`) === true);
 test(codingPolicy().includes(`"heartbeat":10000,"session":15000,"life":50000,`) === true);
 test(streamHold(sample("revision=r1|quiet=0|confirmed=0|open=0")) === 10);
 test(streamHold(sample("revision=r1|quiet=0|confirmed=9000|open=0")) === 6);
