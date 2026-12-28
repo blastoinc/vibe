@@ -607,6 +607,7 @@
   "coding.cancel": "Cancelar",
   "coding.cleared": "Aprobado",
   "coding.approve": "Aprobar",
+  "coding.approve_conflict": "La sesión cambió y no se aprobó. Revísela y apruébela de nuevo.",
   "coding.your_answer": "Su respuesta",
   "coding.live_activity": "Actividad en directo",
   "coding.project": "Proyecto",
