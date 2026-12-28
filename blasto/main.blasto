@@ -1336,3 +1336,8 @@ test(ruleGrades(sample("revision=1|examples=[1]|examples/0/id=start|examples/0/i
 test(fileAnswers(sample("statuses=[9]|statuses/0=200|statuses/1=404|statuses/2=0|statuses/3=503|statuses/4=429|statuses/5=408|statuses/6=403|statuses/7=204|statuses/8=301")) === `["read","gone","retry","retry","retry","retry","gone","read","gone"]`);
 test(fileAnswers(sample("statuses=[2]|statuses/0=none|statuses/1=-1")) === `["retry","retry"]`);
 test(fileAnswers("{}") === `[]`);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=(long)")) === `{"decisions":[],"questions":[],"problems":[{"line":1,"code":"too_long"}]}`);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=service: users=1 -> 1\nseats: guests=1 -> 1\nService: users=2 -> ?")).endsWith(`"questions":[],"problems":[{"line":1,"code":"reserved"},{"line":3,"code":"reserved"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=service: users=1 -> 1\nseats: guests=1 -> 1")).includes("spec/service") === false);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=service: users=1 -> 1\nseats: guests=1 -> 1")).includes("spec/seats.blastospec") === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=services: users=1 -> 1")).includes("spec/services.blastospec") === true);

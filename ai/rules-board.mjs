@@ -18,11 +18,16 @@ export const unknownBoard = repo => ({ status: ask("boardStatus", {}), repo });
 // statuses found so far sent along. No report is ever left out of a question unseen.
 function grades(revision, examples, reports, seen) {
   const ids = new Set(examples.map(example => example.id));
+  // The rule reads the first result that a report has for an example, so only that one is sent.
+  const firsts = report => {
+    const found = new Map();
+    for (const result of list(report.doc.results)) if (record(result) && ids.has(result.id) && !found.has(result.id)) found.set(result.id, result);
+    return [...found.values()];
+  };
   const question = { revision,
     examples: examples.map(example => ({ id: example.id, inputs: canon(example.inputs), expected: canon(example.expected), seen })),
     reports: reports.map(report => ({ target: report.target, revision: report.doc.revision,
-      results: list(report.doc.results).filter(result => record(result) && ids.has(result.id))
-        .map(result => ({ id: result.id, inputs: canon(result.inputs), actual: canon(result.actual) })) })) };
+      results: firsts(report).map(result => ({ id: result.id, inputs: canon(result.inputs), actual: canon(result.actual) })) })) };
   const whole = fitting("ruleGrades", question);
   if (whole) return whole;
   if (examples.length > 1) {

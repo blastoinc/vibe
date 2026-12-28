@@ -410,6 +410,15 @@ test("the rules board counts every report however large, and keeps no board whos
   assert.deepEqual(one.summary, { passed: 0, failed: 1, stale: 0, unchecked: 0, questions: 0, rules: 0 });
   assert.deepEqual(one.operations[0].examples[0].targets.map(row => [row.target, row.status, row.actual]), [["a", "passed", 1], ["b", "failed", 2], ["c", "passed", 1]]);
 
+  // A report that repeats an example hundreds of times is still read. Its first result for the example counts.
+  const twice = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, examples: [{ id: "start", inputs: { guests: 0 }, expected: 5 }] },
+    "spec/room-a.json": { version: 2, operation: "room.seats.v1", revision: 1, target: "a",
+      results: Array.from({ length: 600 }, (unused, at) => ({ id: "start", inputs: { guests: 0 }, actual: at ? 5 : 4 })) } };
+  core.projects[0].repos.push("team/twice");
+  core.github = serve(twice);
+  const repeated = (await board("team/twice")).operations[0].examples[0];
+  assert.deepEqual([repeated.status, repeated.targets], ["failed", [{ target: "a", status: "failed", actual: 4 }]]);
+
   // A file request that fails says nothing about the file, so the board is not shown and not kept.
   const small = { "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, examples: [{ id: "start", inputs: { guests: 0 }, expected: 5 }] } };
   for (const failed of [() => new Response("busy", { status: 503 }), () => new Response("slow down", { status: 429 }), () => Response.error()]) {
