@@ -1439,3 +1439,13 @@ test(fixPaths(sample("paths=[2]|paths/0=src/seats.js|paths/1=(long)")) === `{"pr
 test(fixPaths(sample("paths=[2]|paths/0=7|paths/1=true")) === `{"protected":[],"sensitive":[]}`);
 test(fixPaths("{}") === `{"protected":[],"sensitive":[]}`);
 test(fixVerdict(sample("settled=true|report=true|paths=[1]|paths/0=(long)|checks=[1]|checks/0/hidden=false|checks/0/expected=n1|checks/0/answered=true|checks/0/actual=n1")).startsWith(`{"status":"protected_changed"`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=(long)")) === `{"decisions":[],"questions":[],"problems":[{"line":1,"code":"too_long"}]}`);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=service: users=1 -> 1\nseats: guests=1 -> 1\nService: users=2 -> ?")).endsWith(`"questions":[],"problems":[{"line":1,"code":"reserved"},{"line":3,"code":"reserved"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=service: users=1 -> 1\nseats: guests=1 -> 1")).includes("spec/service") === false);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=service: users=1 -> 1\nseats: guests=1 -> 1")).includes("spec/seats.blastospec") === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=services: users=1 -> 1")).includes("spec/services.blastospec") === true);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/seen=failed|examples/0/answers=[1]|examples/0/answers/0={1}|examples/0/answers/0/actual=n2")) === `{"rows":[{"id":"a","status":"failed"}],"counts":{"passed":0,"failed":1,"unchecked":0}}`);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/seen=passed|examples/0/answers=[1]|examples/0/answers/0={1}|examples/0/answers/0/actual=n9")) === `{"rows":[{"id":"a","status":"failed"}],"counts":{"passed":0,"failed":1,"unchecked":0}}`);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/seen=passed passed|examples/0/answers=[1]|examples/0/answers/0={1}|examples/0/answers/0/actual=n2")) === `{"rows":[{"id":"a","status":"passed"}],"counts":{"passed":1,"failed":0,"unchecked":0}}`);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/seen=passed|examples/0/answers=[0]")) === `{"rows":[{"id":"a","status":"passed"}],"counts":{"passed":1,"failed":0,"unchecked":0}}`);
+test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/seen=stale approved|examples/0/answers=[0]")) === `{"rows":[{"id":"a","status":"unchecked"}],"counts":{"passed":0,"failed":0,"unchecked":1}}`);

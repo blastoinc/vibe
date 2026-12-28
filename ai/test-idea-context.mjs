@@ -333,8 +333,17 @@ test("worksheets recommend Blasto for new rule-driven work and the guardrail els
   const ruled = await call("PATCH", path, { answers: { rules: "Orders need one item" } });
   assert.deepEqual(ruled.language_advice, { recommended: "blasto", reason: "business_rules" });
   // The advice follows the answers. A phone app keeps its own tools.
+  const marked = sheet => sheet.sections.flatMap(section => section.questions).find(q => q.id === "language").options
+    .filter(option => option.recommended).map(option => option.value);
+  assert.deepEqual(marked(ruled.worksheet), ["blasto"]);
   const phone = await call("PATCH", path, { answers: { platform: "Mobile" } });
   assert.deepEqual(phone.language_advice, { recommended: "guardrail", reason: "native_screens" });
+  // The choice marked as recommended follows the advice, and the answer already given stays.
+  assert.deepEqual(marked(phone.worksheet), ["guardrail"]);
+  assert.equal(phone.worksheet.answers.language.value, "blasto");
+  assert.deepEqual(marked((await call("GET", path)).worksheet), ["guardrail"]);
+  assert.deepEqual(marked((await call("PATCH", path, { answers: { platform: "Web" } })).worksheet), ["blasto"]);
+  await call("PATCH", path, { answers: { platform: "Mobile" } });
   assert.deepEqual((await call("GET", path)).language_advice, phone.language_advice);
   assert.equal((await call("POST", path + "/submit", {})).language_advice.reason, "native_screens");
   assert.deepEqual((await create({ existing_repo: true })).language_advice, { recommended: "guardrail", reason: "existing_stack" });
@@ -386,6 +395,12 @@ test("worksheet examples export as decision files and open questions", async () 
   const cut = await call("POST", path + "/export", { answers: { examples: long } });
   assert.deepEqual(cut.decisions.map(row => row.file), ["spec/seats.blastospec"]);
   assert.deepEqual(cut.problems, [{ line: 2, code: "too_long" }]);
+  // An answer too long to check at all says so. It is never taken for an empty one.
+  const vast = await call("POST", path + "/export", { answers: { examples: "seats: guests=3 -> 4\n" + "#".repeat(70001) } });
+  assert.deepEqual([vast.decisions, vast.problems], [[], [{ line: 1, code: "too_long" }]]);
+  // The name service is kept for the service spec, which is exported as spec/service.blastospec.
+  const kept = await call("POST", path + "/export", { answers: { examples: "service: users=1 -> 1\nseats: guests=1 -> 1" } });
+  assert.deepEqual([kept.decisions.map(row => row.file), kept.problems], [["spec/seats.blastospec"], [{ line: 1, code: "reserved" }]]);
 });
 
 test("worksheet export follows the project stack and preserves rules and routes", async () => {

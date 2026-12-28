@@ -722,6 +722,7 @@ async function startInterview() {
   }
 }
 
+const choiceText = option => choiceLabel(option.value) + (option.recommended ? " ★ " + copy("idea.recommended") : "");
 function controls(q, answer = {}) {
   const value = answer.value ?? q.default_value ?? "";
   const label = escapeText(promptText(q));
@@ -730,7 +731,7 @@ function controls(q, answer = {}) {
     const multiple = q.input_type === "multiselect";
     const choices = q.options.map(option => {
       const selected = [].concat(value).includes(option.value);
-      const text = escapeText(choiceLabel(option.value)) + (option.recommended ? " ★ " + copy("idea.recommended") : "");
+      const text = escapeText(choiceText(option));
       const attr = 'value="' + escapeText(option.value) + '"';
       return multiple
         ? `<label class="choice ${option.recommended ? "recommended" : ""}">
@@ -805,6 +806,12 @@ async function saveSheet(submit) {
       const path = "/api/worksheets/" + sheet.id + (submit ? "/submit" : "");
       ({ worksheet: sheet, language_advice: advice } = await request(path, submit ? "POST" : "PATCH", { answers: sheet.answers }));
       find("#advice").innerHTML = adviceText(advice);
+      // The choice marked as recommended follows the advice. What is selected stays selected.
+      const language = sheet.sections.flatMap(section => section.questions).find(q => q.id === "language");
+      for (const item of form.querySelectorAll("#field-language option")) {
+        const option = language.options.find(row => row.value === item.value);
+        if (option) item.textContent = choiceText(option);
+      }
     }
     const message = submit ? copy("idea.applied") : copy("idea.draft");
     BlastoUI.setFormDirty(form, "saved", message);
