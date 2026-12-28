@@ -260,12 +260,30 @@ export function createFixes({ account, saveAccount, time, settled }) {
   const side = text => /^[ab]\//.test(named(text)) ? named(text).slice(2) : "";
   // Every path that a patch changes. None is left out, however many there are. A change without
   // text lines, such as a binary file or a new empty one, is named by its "diff --git" line alone.
-  const changed = patch => [...new Set(String(patch ?? "").split("\n").flatMap(line => {
-    const whole = /^diff --git (?:a\/(.+) b\/\1|("a\/(?:[^"\\]|\\.)*") ("b\/(?:[^"\\]|\\.)*"))\r?$/.exec(line);
-    if (whole) return whole[1] !== undefined ? [whole[1]] : [side(whole[2]), side(whole[3])];
-    const one = /^(\+\+\+ |--- |rename (?:from|to) |copy (?:from|to) )(.+)$/.exec(line);
-    return one ? [/^[+-]/.test(one[1]) ? side(one[2]) : named(one[2])] : [];
-  }).filter(Boolean))];
+  function changed(patch) {
+    const paths = new Set();
+    // The lines of each side still to come in the hunk being read, as its "@@ -1,2 +1,3 @@" line counted them.
+    let before = 0, after = 0;
+    for (const line of String(patch ?? "").split("\n")) {
+      if (before > 0 || after > 0) {
+        // A line of a hunk is text of the file, never the name of one, even when it reads "--- a/spec/x".
+        const mark = line === "" || line === "\r" ? " " : line[0];
+        if (mark === "\\") continue;
+        const taken = mark === " " ? [1, 1] : mark === "-" ? [1, 0] : mark === "+" ? [0, 1] : null;
+        if (taken && before >= taken[0] && after >= taken[1]) { before -= taken[0]; after -= taken[1]; continue; }
+        // A line the count does not allow ends the hunk, so that a file named after it is never missed.
+        before = after = 0;
+      }
+      const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+      if (hunk) { before = Number(hunk[1] ?? 1); after = Number(hunk[2] ?? 1); continue; }
+      const whole = /^diff --git (?:a\/(.+) b\/\1|("a\/(?:[^"\\]|\\.)*") ("b\/(?:[^"\\]|\\.)*"))\r?$/.exec(line);
+      const one = whole ? null : /^(\+\+\+ |--- |rename (?:from|to) |copy (?:from|to) )(.+)$/.exec(line);
+      const found = whole ? (whole[1] !== undefined ? [whole[1]] : [side(whole[2]), side(whole[3])])
+        : one ? [/^[+-]/.test(one[1]) ? side(one[2]) : named(one[2])] : [];
+      for (const path of found) if (path) paths.add(path);
+    }
+    return [...paths];
+  }
   // The changed paths that matter to a fix, asked about in parts small enough for the rule to read whole.
   function marked(paths) {
     const whole = paths.length <= 400 ? fitting("fixPaths", { paths }) : undefined;

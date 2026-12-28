@@ -564,6 +564,16 @@ test("a fix for a failed example is checked against the spec and the hidden vaul
   // A removed line of text that starts with two dashes is no file, and neither is /dev/null.
   settle(good, "--- /dev/null\n+++ b/src/new.py\n@@ -0,0 +1 @@\n+x\n--- a/src/seats.sql\n+++ b/src/seats.sql\n@@ -1 +1 @@\n--- spec/room.blastospec is the spec\n+x");
   assert.deepEqual([(await fix()).status, (await fix()).protected], ["checked", []]);
+  // A line of a hunk that reads like the name of a file is text. Here a comment in a query changes, and no spec.
+  const query = "diff --git a/src/query.sql b/src/query.sql\n--- a/src/query.sql\n+++ b/src/query.sql\n@@ -1,2 +1,2 @@\n select 1\n"
+    + "--- a/spec/room.blastospec\n+++ b/spec/room.blastospec\n\\ No newline at end of file\n";
+  settle(good, query);
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["checked", []]);
+  // The file after such a hunk still counts, and so does one after a hunk that is shorter than it says.
+  settle(good, query + "diff --git a/spec/room.blastospec b/spec/room.blastospec\n--- a/spec/room.blastospec\n+++ b/spec/room.blastospec\n@@ -1 +1 @@\n-x\n+y\n");
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["protected_changed", ["spec/room.blastospec"]]);
+  settle(good, "--- a/src/a.py\n+++ b/src/a.py\n@@ -1,9 +1,9 @@\n-x\n+y\ndiff --git a/spec/room.blastospec b/spec/room.blastospec\n--- a/spec/room.blastospec\n+++ b/spec/room.blastospec\n@@ -1 +1 @@\n-x\n+y\n");
+  assert.deepEqual([(await fix()).status, (await fix()).protected], ["protected_changed", ["spec/room.blastospec"]]);
   // A report with Windows line endings is read the same.
   settle(report(good).replaceAll("\n", "\r\n"));
   assert.deepEqual(counts(await fix()), ["checked", 3, 0, 2, 0, 0]);
