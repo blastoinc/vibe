@@ -60,8 +60,15 @@ export function openCopy({ store, rows: { pack, unpack }, later, hold = () => {}
   function importEarlier({ id, text }) {
     accounts = { ...written };
     for (const [account, entry] of Object.entries(JSON.parse(text).accounts ?? {})) {
-      const rows = { ...pack(accounts[account] ?? {}) };
-      for (const [key, value] of Object.entries(pack(entry ?? {}))) {
+      const rows = { ...pack(accounts[account] ?? {}) }, given = pack(entry ?? {});
+      // An imported entry that is gone was deleted by the earlier release. One without a source is only known here.
+      for (const key of Object.keys(rows)) {
+        const name = nameOf(account, key), row = known.get(name);
+        if (!row?.source || Object.hasOwn(given, key)) continue;
+        known.set(name, { ...row, source: undefined });
+        delete rows[key];
+      }
+      for (const [key, value] of Object.entries(given)) {
         const name = nameOf(account, key), row = known.get(name), source = digest(JSON.stringify(value));
         if (row?.source === source) continue;
         known.set(name, { order: ++last, length: 0, ...row, source });

@@ -135,6 +135,35 @@ each("a later release continues after an earlier one ran in between", async (t, 
   assert.deepEqual(plain((await start(storage)).main.accounts), plain(accounts));
 });
 
+each("a session that an earlier release deleted does not come back", async (t, storage) => {
+  await withEarlier(storage);
+  const copies = await start(storage);
+  await change(copies.main, owner, "records", "jobs/default/new", session("new"));
+  await change(copies.main, owner, "queue", "default/new", [{ id: "q", text: "Next" }]);
+  await copies.saved.save(owner, { ...copies.saved.accounts[owner], "jobs/default/new": { version: "9", data: { events: [] } } });
+  // Back in the earlier release, someone deletes one session and leaves everything else.
+  const [older, details] = await Promise.all(["coding", "coding-details"].map(async name => JSON.parse(await storage.earlier(name))));
+  const { records, ledger, queue } = older.accounts[owner];
+  for (const [rows, key] of [[records, "jobs/default/a"], [ledger, "jobs/default/a"], [queue, "default/a"],
+    [details.accounts[owner], "jobs/default/a"], [details.accounts[owner], "chat/default/a"]]) delete rows[key];
+  delete older.accounts[member];
+  await withEarlier(storage, { coding: older, "coding-details": details });
+  for (let run = 0; run < 2; run++) {
+    const { main, saved } = await start(storage), entry = main.accounts[owner];
+    assert.deepEqual(Object.keys(entry.records), ["projects/default", "jobs/default/z", "jobs/default/new"]);
+    assert.deepEqual(Object.keys(entry.ledger), ["projects/default", "jobs/default/z"]);
+    assert.deepEqual([Object.keys(entry.archived), Object.keys(entry.queue)], [["default/z"], ["default/new"]]);
+    assert.deepEqual(Object.keys(saved.accounts[owner]), ["jobs/default/new"], "what only the later release has stays");
+    assert.deepEqual(plain(main.accounts[member]), before.coding.accounts[member], "an account that the earlier release did not load stays");
+  }
+  const { document, details: rows } = await storage.stores();
+  for (const { rows: texts } of [document.read(), rows.read()]) assert.ok(!texts.some(text => text.includes("default/a")), "nothing of it is left");
+  // Once it is gone, the same key counts as new.
+  records["jobs/default/a"] = session("a");
+  await storage.earlierSaves("coding", JSON.stringify(older));
+  assert.ok((await start(storage)).main.accounts[owner].records["jobs/default/a"]);
+});
+
 each("many changes read back the same", async (t, storage) => {
   await withEarlier(storage);
   let { main, saved } = await start(storage), seed = 7;

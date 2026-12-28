@@ -96,6 +96,6 @@ Until this change Vibe saved the coding copy of all accounts as one document, an
 
 **Rolling back.** An earlier version starts from its own document. Sessions, reviews and results come again from Core. Archive marks, queued messages and earlier turns that were saved only in rows are not there until you go back to the new version.
 
-**Going forward again.** The new version finds the changed document and takes over only the entries that the earlier version changed. Everything else stays as it is in the rows. For an entry that both versions changed, the later one, from the earlier version, counts.
+**Going forward again.** The new version finds the changed document and takes over only the entries that the earlier version changed. A session that you deleted in the earlier version is removed from the rows too. Everything else stays as it is in the rows. For an entry that both versions changed, the later one, from the earlier version, counts.
 
 **Check the result.** Open Coding. The session list, the archive and the earlier turns of a session are the same as before.
