@@ -157,7 +157,10 @@ export function exampleInputs(line: string): string {
     if (end < start) { return ""; }
     const pairs: string[] = [];
     const names: string[] = [];
-    for (const word of body.slice(start, end).replaceAll(",", " ").split(" ")) {
+    const words = body.slice(start, end).replaceAll(",", " ");
+    // A split holds 1,024 parts at most. More spaces than that are no list of inputs.
+    if (partCount(words, " ") === 0) { return ""; }
+    for (const word of words.split(" ")) {
         if (word.trim() === "") { continue; }
         const pair = word.trim().toLowerCase();
         if (partCount(pair, "=") !== 2) { return ""; }
@@ -227,22 +230,42 @@ export function worksheetDecisions(input: string): string {
     const goal = (purpose === "" ? text(m, "/title").trim() : purpose).replaceAll("\n", " ").slice(0, 200);
     const written = text(m, "/answers/examples/value");
     // One character past the limit shows whether the last line read ends there or crosses it.
-    const lines: string[] = written.slice(0, examplesLimit() + 1).split("\n");
-    const whole: i64 = written.chars() > examplesLimit() ? i64(lines.length) - 1 : i64(lines.length);
+    const read = written.slice(0, examplesLimit() + 1);
+    const crossed = written.chars() > examplesLimit();
     const problems: string[] = [];
     const names: string[] = [];
+    // The lines that are examples, with their line numbers. At most 64 are kept.
+    const kept: string[] = [];
+    const rows: i64[] = [];
     let row: i64 = 0;
-    for (const raw of lines) {
-        row++;
-        if (row > whole) { problems.push(`{"line":${row},"code":"too_long"}`); break; }
-        const line = raw.trim();
-        if (line === "") { continue; }
-        const name = exampleName(line);
-        if (row > 64) { problems.push(`{"line":${row},"code":"too_many"}`); break; }
-        if (name === "" || exampleInputs(line) === "" || exampleAnswer(line) === "") { problems.push(`{"line":${row},"code":"syntax"}`); continue; }
-        if (name === "service") { problems.push(`{"line":${row},"code":"reserved"}`); continue; }
-        if (!names.includes(name) && names.length < 8) { names.push(name); }
-        else if (!names.includes(name)) { problems.push(`{"line":${row},"code":"too_many"}`); }
+    let from: i64 = 0;
+    let carried = "";
+    let done = false;
+    // A split holds 1,024 parts at most, so the text is read 1,000 characters at a time. A line that
+    // is not finished in one piece is carried to the next, so an answer of line breaks alone is read too.
+    while (!done) {
+        const piece = read.slice(from, from + 1000);
+        from = from + 1000;
+        const last = from >= read.chars();
+        const parts: string[] = (carried + piece).split("\n");
+        let at: i64 = 0;
+        for (const raw of parts) {
+            at++;
+            if (at === i64(parts.length) && !last) { carried = raw; break; }
+            row++;
+            if (at === i64(parts.length) && crossed) { problems.push(`{"line":${row},"code":"too_long"}`); break; }
+            const line = raw.trim();
+            if (line === "") { continue; }
+            const name = exampleName(line);
+            if (row > 64) { problems.push(`{"line":${row},"code":"too_many"}`); done = true; break; }
+            if (name === "" || exampleInputs(line) === "" || exampleAnswer(line) === "") { problems.push(`{"line":${row},"code":"syntax"}`); continue; }
+            if (name === "service") { problems.push(`{"line":${row},"code":"reserved"}`); continue; }
+            if (!names.includes(name) && names.length < 8) { names.push(name); }
+            else if (!names.includes(name)) { problems.push(`{"line":${row},"code":"too_many"}`); continue; }
+            kept.push(line);
+            rows.push(row);
+        }
+        if (last) { done = true; }
     }
     const decisions: string[] = [];
     const questions: string[] = [];
@@ -255,15 +278,13 @@ export function worksheetDecisions(input: string): string {
         let keys = "";
         let top: i64 = 0;
         let first: i64 = 0;
-        row = 0;
-        for (const raw of lines) {
-            row++;
-            const line = raw.trim();
-            if (row > 64 || row > whole) { break; }
-            if (line === "" || exampleName(line) !== name) { continue; }
+        let next: u32 = 0;
+        for (const line of kept) {
+            row = rows[next] ?? 0;
+            next++;
+            if (exampleName(line) !== name) { continue; }
             const given = exampleInputs(line);
             const answer = exampleAnswer(line);
-            if (given === "" || answer === "") { continue; }
             if (first === 0) { first = row; }
             if (keys === "") { keys = inputNames(given); }
             const inputs = inOrder(given, keys);
