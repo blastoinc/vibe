@@ -698,6 +698,18 @@ test("the board asks nothing and takes no spec answer for a rule whose examples 
   core.github = serve(asked);
   const open = await board("team/asked");
   assert.deepEqual([open.questions.length, open.more_questions, open.missing], [12, 1, []]);
+  // 42 spec files are more than the board reads. An open question in a file it left out may cover the
+  // highest value, so nothing is asked.
+  const wide = { "spec/room.blastospec": asked["spec/room.blastospec"] };
+  for (let at = 0; at < 40; at++) wide["spec/other-" + String(at).padStart(2, "0") + ".json"] = { version: 1, operation: "other.v" + at, revision: 1, examples: [] };
+  wide["spec/z-open.json"] = { version: 1, operation: "room.seats.v1", revision: 1, scenario: "full", inputs: { guests: 20 }, question: "What then?" };
+  core.github = serve(wide);
+  core.projects[0].repos.push("team/wide");
+  const cut = await (await api("rules?repo=team/wide")).json();
+  const room = cut.operations.find(row => row.operation === "room.seats.v1");
+  assert.deepEqual([cut.partial, cut.skipped > 0, room.more_questions, room.missing], [true, true, 0, []]);
+  core.github = serve(asked);
+
   // With 12 questions nothing is left out, and the highest value is asked about.
   delete asked["spec/room-open-13.json"];
   core.projects[0].repos.push("team/twelve");

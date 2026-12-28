@@ -507,14 +507,15 @@ export function leftOut(m: Map<string,string>, key: string): boolean {
 }
 
 /// Up to 6 boundary cases that no known example covers. Nothing is asked when the board left
-/// examples or open questions of the operation out, since one of those may cover the case. The host sends the ranges sorted by name
+/// examples or open questions of the operation out, or could not read every spec file of the
+/// repository (partial), since what it did not read may cover the case. The host sends the ranges sorted by name
 /// and the inputs of the known examples as canonical JSON. First every input at its lowest value,
 /// then every input at its highest, then each mix with one input at the other end.
 export function missingCases(input: string): string {
     const m = parsed(input);
     const rows: string[] = [];
     const seen: string[] = [];
-    if (!askable(m) || leftOut(m, "/more_examples") || leftOut(m, "/more_questions")) { return `{"cases":[]}`; }
+    if (!askable(m) || yes(m, "/partial") || leftOut(m, "/more_examples") || leftOut(m, "/more_questions")) { return `{"cases":[]}`; }
     const names = units(m, "/ranges");
     for (let step: i64 = 0; step < 2 + (names > 1 ? names * 2 : 0); step++) {
         const low = step === 0 || (step > 1 && step % 2 === 0);

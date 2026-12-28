@@ -190,10 +190,10 @@ export function createVault({ account, saveAccount, time }) {
         const graded = hiddenRows(rows.map(entry =>
           ({ id: entry.id, expected: canon(entry.expected), answers: given?.get(canon(entry.inputs)) ?? [] })));
         hidden += rows.length;
-        // The rule asks nothing when the board left examples or open questions of the operation out. The
-        // same holds when the known cases are too many to read whole.
+        // The rule asks nothing when the board left examples or open questions of the operation out, or
+        // could not read every spec file. The same holds when the known cases are too many to read whole.
         const missing = fitting("missingCases", { ranges: rangesOf(operation), more_examples: operation.more_examples,
-          more_questions: operation.more_questions,
+          more_questions: operation.more_questions, partial: !!board.partial,
           known: [...operation.examples, ...rows, ...operation.questions].map(row => canon(row.inputs)) })?.cases ?? [];
         asked += missing.length;
         return { ...operation, hidden: rows.map(entry => ({ ...entry, status: graded.find(row => row.id === entry.id)?.status })), missing };

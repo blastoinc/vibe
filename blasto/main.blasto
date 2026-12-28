@@ -1536,3 +1536,5 @@ test(stackSource(sample("text=Use Flutter and add watering reminders")) === "sta
 test(stackSource(sample("text=React Native")) === "stated");
 test(stackSource(sample("text=(long)")) === "default");
 test(stackSource("{}") === "default");
+test(missingCases(sample("ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|known=[0]|partial=true")) === `{"cases":[]}`);
+test(missingCases(sample("ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|known=[0]|partial=false")) === `{"cases":[{"kind":"lowest","inputs":{"guests":0}},{"kind":"highest","inputs":{"guests":5}}]}`);
