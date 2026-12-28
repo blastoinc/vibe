@@ -93,6 +93,21 @@ export async function readBoard(send, repo, blobs, truncated) {
     skipped, unreadable: unreadable.sort(), partial: truncated !== false || skipped > 0 } };
 }
 
+// The input ranges of a spec, sorted by name as Blasto expects them.
+const rangesOf = operation => Object.keys(record(operation?.inputs) ? operation.inputs : {}).sort()
+  .map(name => ({ name, min: operation.inputs[name]?.min, max: operation.inputs[name]?.max }));
+
+/** The task that adds the owner's answer to a spec of the board as an example, or the code of a refusal. */
+export function exampleTask(bot, body, { board }) {
+  const operation = list(board.operations).find(row => row.operation === body.operation);
+  const given = record(body.inputs) ? canon(body.inputs) : undefined;
+  const answer = verdict("exampleRequest", { bot: !!bot, found: !!operation, file: operation?.file, operation: operation?.operation,
+    revision: operation?.revision, case: given, ranges: rangesOf(operation), inputs: body.inputs, expected: body.expected, rule: body.rule,
+    output: record(operation?.output) ? operation.output : undefined, exists: list(operation?.examples).some(row => canon(row.inputs) === given) });
+  return answer.code ? { code: answer.code }
+    : { task: { prompt: answer.prompt, repo: board.repo, title: String(body.rule || operation.operation).slice(0, 80) } };
+}
+
 /**
  * The hidden vault of each account: private examples for a project. Their expected answers stay in
  * Vibe's own records. blasto/rules.blasto decides what may be stored and how each example did.
@@ -102,11 +117,14 @@ export function createVault({ account, saveAccount, time }) {
   const same = (entry, operation, inputs) => entry.operation === operation && canon(entry.inputs) === canon(inputs);
   return {
     entries,
-    /** The board with the account's hidden examples under each operation. A bot gets the board alone. */
+    /**
+     * The board with the account's hidden examples under each operation, and the boundary cases that neither the
+     * spec, the vault nor an open question covers. A bot gets the board alone.
+     */
     shown(email, scope, bot, { board, answers }) {
       if (!holds("vaultOpen", { bot: !!bot }) || !board.operations) return board;
       const mine = entries(email, scope);
-      let hidden = 0;
+      let hidden = 0, asked = 0;
       const operations = board.operations.map(operation => {
         const rows = mine.filter(entry => entry.operation === operation.operation), given = answers.get(operation.operation);
         const graded = verdict("hiddenGrades", { examples: rows.map(entry => {
@@ -114,9 +132,13 @@ export function createVault({ account, saveAccount, time }) {
           return { id: entry.id, expected: canon(entry.expected), answered, actual: answered ? canon(given.get(key)) : undefined };
         }) });
         hidden += rows.length;
-        return { ...operation, hidden: rows.map(entry => ({ ...entry, status: graded.rows.find(row => row.id === entry.id)?.status })) };
+        // With examples left out of the board, nobody can say that a case is missing.
+        const missing = operation.more_examples > 0 ? [] : verdict("missingCases", { ranges: rangesOf(operation),
+          known: [...operation.examples, ...rows, ...operation.questions].map(row => canon(row.inputs)) }).cases;
+        asked += missing.length;
+        return { ...operation, hidden: rows.map(entry => ({ ...entry, status: graded.rows.find(row => row.id === entry.id)?.status })), missing };
       });
-      return { ...board, operations, summary: { ...board.summary, hidden }, vault: true };
+      return { ...board, operations, summary: { ...board.summary, questions: board.summary.questions + asked, hidden }, vault: true };
     },
     /** Adds or removes one hidden example. Answers a refusal as { code }. */
     async change(email, scope, bot, path, body, project) {

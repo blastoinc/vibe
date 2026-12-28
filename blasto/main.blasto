@@ -69,7 +69,7 @@ import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseC
 import { modelPick, reviewTopics } from "./models.blasto";
 
 import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer } from "./adoption.blasto";
-import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under, fixRequest, fixBrief, fixTask, fixVerdict, sensitivePath } from "./rules.blasto";
+import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under, fixRequest, fixBrief, fixTask, fixVerdict, sensitivePath, missingCases, exampleRequest, exampleTask } from "./rules.blasto";
 
 function main(op: string, input: string): void {
     if (op === "starterBriefs") console.log(starterBriefs());
@@ -91,6 +91,8 @@ function main(op: string, input: string): void {
     if (op === "fixRequest") console.log(fixRequest(input));
     if (op === "fixBrief") console.log(fixBrief(input));
     if (op === "fixVerdict") console.log(fixVerdict(input));
+    if (op === "missingCases") console.log(missingCases(input));
+    if (op === "exampleRequest") console.log(exampleRequest(input));
     if (op === "ruleExample") console.log(ruleExample());
     if (op === "repoStatus") console.log(repoStatus(input));
     if (op === "scanRepo") console.log(scanRepo(input));
@@ -1386,3 +1388,40 @@ test(fixVerdict(sample("settled=true|report=true|paths=[1]|paths/0=src/billing/p
 test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3|cases=[0]")) === `{"prompt":${quoted(fixTask(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3|cases=[0]")))}}`);
 test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3|cases=[0]")).includes("\n") === false);
 test(fixBrief("{}").startsWith(`{"prompt":"Fix one failing rule`) === true);
+test(codingRoute(sample("method=POST|path=examples")) === `{"found":true,"query":["project"],"fields":["repo","operation","inputs","expected","rule"],"sync":""}`);
+test(codingRoute(sample("method=GET|path=examples")) === `{"found":false,"query":[],"fields":[],"sync":""}`);
+test(codingStatus("example_exists") === 409);
+test(missingCases(sample("ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|known=[0]")) === `{"cases":[{"kind":"lowest","inputs":{"guests":0}},{"kind":"highest","inputs":{"guests":5}}]}`);
+test(missingCases(sample(`ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|known=[2]|known/0={"guests":0}|known/1={"guests":3}`)) === `{"cases":[{"kind":"highest","inputs":{"guests":5}}]}`);
+test(missingCases(sample(`ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|known=[2]|known/0={"guests":0}|known/1={"guests":5}`)) === `{"cases":[]}`);
+test(missingCases(sample("ranges=[1]|ranges/0/name=guests|ranges/0/min=4|ranges/0/max=4")) === `{"cases":[{"kind":"lowest","inputs":{"guests":4}}]}`);
+test(missingCases(sample("ranges=[2]|ranges/0/name=a|ranges/0/min=0|ranges/0/max=2|ranges/1/name=b|ranges/1/min=1|ranges/1/max=3")) === `{"cases":[{"kind":"lowest","inputs":{"a":0,"b":1}},{"kind":"highest","inputs":{"a":2,"b":3}},{"kind":"edge","inputs":{"a":2,"b":1}},{"kind":"edge","inputs":{"a":0,"b":3}}]}`);
+test(missingCases(sample(`ranges=[2]|ranges/0/name=a|ranges/0/min=0|ranges/0/max=2|ranges/1/name=b|ranges/1/min=1|ranges/1/max=3|known=[2]|known/0={"a":0,"b":1}|known/1={"a":2,"b":1}`)) === `{"cases":[{"kind":"highest","inputs":{"a":2,"b":3}},{"kind":"edge","inputs":{"a":0,"b":3}}]}`);
+test(missingCases(sample("ranges=[4]|ranges/0/name=a|ranges/0/min=0|ranges/0/max=1|ranges/1/name=b|ranges/1/min=0|ranges/1/max=1|ranges/2/name=c|ranges/2/min=0|ranges/2/max=1|ranges/3/name=d|ranges/3/min=0|ranges/3/max=1")) === `{"cases":[{"kind":"lowest","inputs":{"a":0,"b":0,"c":0,"d":0}},{"kind":"highest","inputs":{"a":1,"b":1,"c":1,"d":1}},{"kind":"edge","inputs":{"a":1,"b":0,"c":0,"d":0}},{"kind":"edge","inputs":{"a":0,"b":1,"c":1,"d":1}},{"kind":"edge","inputs":{"a":0,"b":1,"c":0,"d":0}},{"kind":"edge","inputs":{"a":1,"b":0,"c":1,"d":1}}]}`);
+test(missingCases("{}") === `{"cases":[]}`);
+test(missingCases(sample("ranges=[0]")) === `{"cases":[]}`);
+test(missingCases(sample("ranges=[1]|ranges/0/name=Guests|ranges/0/min=0|ranges/0/max=5")) === `{"cases":[]}`);
+test(missingCases(sample("ranges=[1]|ranges/0/name=guests|ranges/0/min=5|ranges/0/max=0")) === `{"cases":[]}`);
+test(missingCases(sample("ranges=[1]|ranges/0/name=guests|ranges/0/min=-1|ranges/0/max=5")) === `{"cases":[]}`);
+test(missingCases(sample("ranges=[1]|ranges/0/name=guests|ranges/0/min=low|ranges/0/max=5")) === `{"cases":[]}`);
+test(missingCases(sample("ranges=[17]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5")) === `{"cases":[]}`);
+test(exampleTask(sample(`file=spec/room.blastospec|operation=room.seats.v1|revision=2|case={"guests":5}|expected=0|rule=A full class has no seat left.`)) === "Add one example to a BlastoSpec file of this repository.\n\nFile: spec/room.blastospec\nOperation: room.seats.v1, revision 2\nInputs: {\"guests\":5}\nExpected answer: 0\nRule: A full class has no seat left.\n\nAdd this example to the examples of spec/room.blastospec with a new id and a rule of one short sentence, using the rule above. Raise the revision of the file by one. Change no other example.\nDo not change any code in this task. Reports for the old revision count as out of date until they are made again.\nIn your report, say whether the code already gives this answer for these inputs.");
+test(exampleTask(sample(`file=spec/room.blastospec|operation=room.seats.v1|revision=2|case={"guests":5}|expected=0`)).includes("Rule:") === false);
+test(exampleTask(sample(`file=spec/room.blastospec|operation=room.seats.v1|revision=2|case={"guests":5}|expected=0`)).includes("one short sentence. Raise the revision") === true);
+test(exampleRequest(sample(`found=true|file=spec/room.blastospec|operation=room.seats.v1|revision=2|case={"guests":5}|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={1}|inputs/guests=5|expected=0|output/min=0|output/max=5`)) === `{"ok":true,"code":"","prompt":${quoted(exampleTask(sample(`file=spec/room.blastospec|operation=room.seats.v1|revision=2|case={"guests":5}|expected=0`)))}}`);
+test(exampleRequest(sample(`found=true|file=spec/room.blastospec|operation=room.seats.v1|revision=2|case={"guests":5}|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={1}|inputs/guests=5|expected=0`)).startsWith(`{"ok":true,"code":"","prompt":"Add one example`) === true);
+test(exampleRequest(sample("bot=true|found=true|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={1}|inputs/guests=5|expected=0")) === `{"ok":false,"code":"bot_account","prompt":""}`);
+test(exampleRequest(sample("found=false|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={1}|inputs/guests=5|expected=0")) === `{"ok":false,"code":"not_found","prompt":""}`);
+test(exampleRequest(sample("found=true|exists=true|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={1}|inputs/guests=5|expected=0")) === `{"ok":false,"code":"example_exists","prompt":""}`);
+test(exampleRequest(sample("found=true|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={1}|inputs/guests=6|expected=0")) === `{"ok":false,"code":"invalid_request","prompt":""}`);
+test(exampleRequest(sample("found=true|ranges=[1]|ranges/0/name=guests|ranges/0/min=2|ranges/0/max=5|inputs={1}|inputs/guests=1|expected=0")) === `{"ok":false,"code":"invalid_request","prompt":""}`);
+test(exampleRequest(sample("found=true|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={1}|inputs/people=5|expected=0")) === `{"ok":false,"code":"invalid_request","prompt":""}`);
+test(exampleRequest(sample("found=true|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={2}|inputs/guests=5|inputs/guides=1|expected=0")) === `{"ok":false,"code":"invalid_request","prompt":""}`);
+test(exampleRequest(sample("found=true|ranges=[2]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|ranges/1/name=guides|ranges/1/min=0|ranges/1/max=2|inputs={1}|inputs/guests=5|expected=0")) === `{"ok":false,"code":"invalid_request","prompt":""}`);
+test(exampleRequest(sample("found=true|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={1}|inputs/guests=5|expected=6|output/min=0|output/max=5")) === `{"ok":false,"code":"invalid_request","prompt":""}`);
+test(exampleRequest(sample("found=true|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={1}|inputs/guests=5|expected=1|output/min=2|output/max=5")) === `{"ok":false,"code":"invalid_request","prompt":""}`);
+test(exampleRequest(sample("found=true|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={1}|inputs/guests=5|expected=none")) === `{"ok":false,"code":"invalid_request","prompt":""}`);
+test(exampleRequest(sample("found=true|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={1}|inputs/guests=5|expected=0|rule=7")) === `{"ok":false,"code":"invalid_request","prompt":""}`);
+test(exampleRequest(sample("found=true|ranges=[1]|ranges/0/name=guests|ranges/0/min=0|ranges/0/max=5|inputs={1}|inputs/guests=5|expected=0|rule=" + "long ".repeat(41))) === `{"ok":false,"code":"invalid_request","prompt":""}`);
+test(exampleRequest(sample("found=true|inputs={1}|inputs/guests=5|expected=0")) === `{"ok":false,"code":"invalid_request","prompt":""}`);
+test(exampleRequest("{}") === `{"ok":false,"code":"not_found","prompt":""}`);

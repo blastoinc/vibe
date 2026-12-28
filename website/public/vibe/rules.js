@@ -55,18 +55,29 @@ $("pick").onsubmit = event => {
 };
 $("repo").onchange = () => open($("repo").value);
 
-// The hidden vault: add an example with the form of an operation, or remove one.
+// A form of an operation adds a hidden example. A form of a question answers it: kept hidden, or added to the spec by a task.
 $("board").addEventListener("submit", async event => {
-  const form = event.target.closest("form[data-operation]");
+  const form = event.target.closest("form[data-operation], form[data-answer]");
   if (!form) return;
   event.preventDefault();
-  const inputs = Object.fromEntries([...form.querySelectorAll("[data-input]")].map(field => [field.dataset.input, Number(field.value)]));
-  const note = form.elements.note.value.trim();
+  const said = form.querySelector("[role=status]"), expected = Number(form.elements.expected.value);
   try {
-    await read("vault", { operation: form.dataset.operation, inputs, expected: Number(form.elements.expected.value), ...(note && { note }) });
+    if (form.dataset.answer) {
+      const answer = { operation: form.dataset.answer, inputs: JSON.parse(form.dataset.inputs), expected }, rule = form.elements.rule.value.trim();
+      if (event.submitter?.value === "spec") {
+        await read("examples", { repo: $("repo").value, ...answer, ...(rule && { rule }) });
+        said.textContent = copy("rules.answer.started");
+        return;
+      }
+      await read("vault", { ...answer, ...(rule && { note: rule }) });
+    } else {
+      const inputs = Object.fromEntries([...form.querySelectorAll("[data-input]")].map(field => [field.dataset.input, Number(field.value)]));
+      const note = form.elements.note.value.trim();
+      await read("vault", { operation: form.dataset.operation, inputs, expected, ...(note && { note }) });
+    }
     await open($("repo").value, true);
   } catch (error) {
-    form.querySelector("[role=status]").textContent = error.message;
+    said.textContent = error.message;
   }
 });
 $("board").addEventListener("click", async event => {

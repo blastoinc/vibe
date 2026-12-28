@@ -12,7 +12,7 @@ import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stam
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
 import { accountRows, detailRows, openCopy } from "./coding-copy.mjs";
-import { createFixes, createVault, readBoard, unknownBoard } from "./rules-board.mjs";
+import { createFixes, createVault, exampleTask, readBoard, unknownBoard } from "./rules-board.mjs";
 import { readRows } from "./database.mjs";
 import { FileError } from "./attachment-content.mjs";
 import { changeTexts, createFiles, fileRoute, filesBase, moreRepos, withoutContents, words } from "./attachments.mjs";
@@ -995,8 +995,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (answer.code) throw new CodingError(answer.code);
       return ok(answer);
     }
-    if (path === "fixes") {
-      if (method === "GET") return ok(await listFixes(user, token, scope));
+    if (path === "fixes" && method === "GET") return ok(await listFixes(user, token, scope));
+    if (path === "fixes" || path === "examples") {
       // The task goes the way of every other task, with the same checks, route and repository summary.
       const submit = async task => {
         const target = new URL(base + "tasks/submit", url);
@@ -1007,9 +1007,10 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         if (!sent?.task_ids?.[0]) throw new CodingError("unconfirmed");
         return sent.task_ids[0];
       };
-      const answer = await fixes.request(user.email, scope, bot, body, await readRules(user, token, scope, body.repo), submit);
+      const read = await readRules(user, token, scope, body.repo);
+      const answer = path === "fixes" ? await fixes.request(user.email, scope, bot, body, read, submit) : exampleTask(bot, body, read);
       if (answer.code) throw new CodingError(answer.code);
-      return ok(answer);
+      return ok(answer.task ? { task_id: await submit(answer.task) } : answer);
     }
     let starter;
     if (path === "projects" && method === "POST") {

@@ -945,7 +945,7 @@ test("the rules board opens from the coding rail and shows only what the server 
     const parts = all(boardView(withVault, copy, create, true).cards[0]);
     assert.deepEqual(parts.filter(item => item.dataset.remove).map(item => [item.tag, item.type, item.text, item.dataset.remove]),
       [["button", "button", t("rules.vault.remove", language), "h1"], ["button", "button", t("rules.vault.remove", language), "h2"]]);
-    const [form] = parts.filter(item => item.tag === "form");
+    const [form] = parts.filter(item => item.tag === "form" && item.dataset.operation);
     assert.equal(form.dataset.operation, "room.seats.v1");
     // One whole number for each input of the spec, within its range. An input may be named like another field.
     assert.deepEqual(all(form).filter(item => item.tag === "input").map(item => [item.name, item.type, item.dataset.input, item.min, item.max, item.required]),
@@ -955,12 +955,47 @@ test("the rules board opens from the coding rail and shows only what the server 
     // Without hidden examples the section says so. An operation without named inputs has no form.
     const bare = all(boardView({ ...withVault, operations: [{ ...withVault.operations[0], hidden: [], inputs: undefined }] }, copy, create, true).cards[0]);
     assert.ok(bare.some(item => item.text === t("rules.vault.none", language)));
-    assert.deepEqual(bare.filter(item => item.tag === "form"), []);
+    assert.deepEqual(bare.filter(item => item.tag === "form" && item.dataset.operation), []);
   }
   // The page asks the server for every change and for whether this account may write.
   assert.match(read("rules.js"), /read\("status"\)/);
-  assert.match(read("rules.js"), /read\("vault", \{ operation: form\.dataset\.operation, inputs, expected:/);
+  assert.match(read("rules.js"), /read\("vault", \{ operation: form\.dataset\.operation, inputs, expected, /);
   assert.match(read("rules.js"), /read\("vault\/" \+ remove \+ "\/delete", \{\}\)/);
+});
+
+test("the board asks about cases without an example and takes the answer", async () => {
+  const { boardView } = await import("../website/public/vibe/rules-view.mjs");
+  const create = (tag, text, className) => ({ tag, text, className, dataset: {}, children: [], append(...items) { this.children.push(...items); } });
+  const all = item => typeof item === "string" ? [] : [item, ...item.children.flatMap(all)];
+  const board = { status: "ready", repo: "team/sample", vault: true, services: [],
+    summary: { passed: 0, failed: 0, stale: 0, unchecked: 1, questions: 4, rules: 0, hidden: 0 },
+    operations: [{ operation: "room.seats.v1", file: "spec/room.blastospec", revision: 1, more_examples: 0, reports: [{}], examples: [], hidden: [],
+      inputs: { guests: { min: 0, max: 5 } }, output: { min: 0, max: 5 },
+      questions: [{ file: "spec/room-open.json", current: true, scenario: "full", inputs: { guests: 5 }, question: "What when it is full?" },
+        { file: "spec/room-odd.json", current: true, scenario: "odd", inputs: "many", question: "What about a crowd?" }],
+      missing: [{ kind: "lowest", inputs: { guests: 0 } }, { kind: "edge", inputs: { guests: 3 } }] }] };
+  for (const language of ["en", "es"]) {
+    const copy = (key, values) => t(key, language, values);
+    const reader = all(boardView(board, copy, create).cards[0]);
+    // Everybody sees the questions. Only an account that may write can answer them.
+    for (const kind of ["lowest", "edge"]) assert.ok(reader.some(item => item.text === t("rules.missing." + kind, language)), kind);
+    assert.ok(reader.some(item => item.text === t("rules.for", language, { inputs: "guests 0" })));
+    assert.deepEqual(reader.filter(item => item.tag === "form"), []);
+    const forms = all(boardView(board, copy, create, true).cards[0]).filter(item => item.dataset.answer);
+    // A question of the repository whose inputs are not a record cannot be answered here.
+    assert.deepEqual(forms.map(form => [form.tag, form.dataset.answer, form.dataset.inputs]),
+      [["form", "room.seats.v1", '{"guests":5}'], ["form", "room.seats.v1", '{"guests":0}'], ["form", "room.seats.v1", '{"guests":3}']]);
+    assert.deepEqual(all(forms[0]).filter(item => item.tag === "input").map(item => [item.name, item.type, item.min, item.max, item.required, item.maxLength]),
+      [["expected", "number", 0, 5, true, undefined], ["rule", "text", undefined, undefined, undefined, 200]]);
+    assert.deepEqual(all(forms[0]).filter(item => item.tag === "button").map(item => [item.type, item.name, item.value, item.text]),
+      [["submit", "to", "hidden", t("rules.answer.hidden", language)], ["submit", "to", "spec", t("rules.answer.spec", language)]]);
+    // A bot's board has no vault, so it has no answer forms either.
+    assert.deepEqual(all(boardView({ ...board, vault: undefined }, copy, create, true).cards[0]).filter(item => item.dataset.answer), []);
+  }
+  // The page sends the answer where the button says. The server decides whether it is valid.
+  assert.match(read("rules.js"), /event\.submitter\?\.value === "spec"/);
+  assert.match(read("rules.js"), /read\("examples", \{ repo: \$\("repo"\)\.value, \.\.\.answer, /);
+  assert.match(read("rules.js"), /read\("vault", \{ \.\.\.answer, /);
 });
 
 test("a failed rule can be sent to an agent, and the board and the session say how the fix did", async () => {

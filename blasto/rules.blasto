@@ -1,6 +1,6 @@
 // The rules board. It shows every BlastoSpec example of a repository as passed, failed, stale or
 // unchecked, and every open question. The host reads the files. Every choice is made here.
-import { parsed, text, units, item, yes, is, isWhole, isList, isText, kindOf, bodyOf, filled, quoted, lower, digits, madeOf, hasControl } from "./facts.blasto";
+import { parsed, text, units, item, yes, is, isWhole, isList, isText, kindOf, bodyOf, filled, quoted, lower, digits, madeOf, hasControl, listHas } from "./facts.blasto";
 import { specName, specNumber } from "./adoption.blasto";
 
 /// The largest file the board reads. The Blasto CLI refuses larger spec files as well.
@@ -208,6 +208,23 @@ export function specWhole(m: Map<string,string>, key: string): boolean {
     return isWhole(m, key) && specNumber(bodyOf(m, key));
 }
 
+/// An example that a decision spec can hold: 1 to 16 named whole numbers as inputs and a whole
+/// number as the expected answer.
+export function wholeExample(m: Map<string,string>): boolean {
+    if (!specWhole(m, "/expected")) { return false; }
+    if (kindOf(m, "/inputs") !== "o" || bodyOf(m, "/inputs") === "" || !madeOf(bodyOf(m, "/inputs"), digits())) { return false; }
+    const wanted = i64(bodyOf(m, "/inputs"));
+    if (wanted < 1 || wanted > 16) { return false; }
+    let found: i64 = 0;
+    for (const key of m.keys()) {
+        const name = under(key, "/inputs");
+        if (name === "") { continue; }
+        if (!specName(name, 48) || !specWhole(m, key)) { return false; }
+        found++;
+    }
+    return found === wanted;
+}
+
 /// Why a hidden example is refused, or nothing. It needs an operation name, 1 to 16 named whole
 /// numbers as inputs, a whole number as the expected answer and an optional note on one line.
 /// The host says whether the project is one of the account's, and counts the other examples of the
@@ -216,18 +233,7 @@ export function specWhole(m: Map<string,string>, key: string): boolean {
 export function vaultRefusal(m: Map<string,string>): string {
     if (yes(m, "/bot")) { return "bot_account"; }
     if (!yes(m, "/project")) { return "not_found"; }
-    if (!operationName(text(m, "/operation")) || !specWhole(m, "/expected")) { return "invalid_request"; }
-    if (kindOf(m, "/inputs") !== "o" || bodyOf(m, "/inputs") === "" || !madeOf(bodyOf(m, "/inputs"), digits())) { return "invalid_request"; }
-    const wanted = i64(bodyOf(m, "/inputs"));
-    if (wanted < 1 || wanted > 16) { return "invalid_request"; }
-    let found: i64 = 0;
-    for (const key of m.keys()) {
-        const name = under(key, "/inputs");
-        if (name === "") { continue; }
-        if (!specName(name, 48) || !specWhole(m, key)) { return "invalid_request"; }
-        found++;
-    }
-    if (found !== wanted) { return "invalid_request"; }
+    if (!operationName(text(m, "/operation")) || !wholeExample(m)) { return "invalid_request"; }
     if (m.has("/note") && (!isText(m, "/note") || units(m, "/note") > 240 || hasControl(text(m, "/note"), false))) { return "invalid_request"; }
     if (!isWhole(m, "/count") || !isWhole(m, "/operation_count")) { return "invalid_request"; }
     return i64(bodyOf(m, "/count")) >= vaultLimit() || i64(bodyOf(m, "/operation_count")) >= vaultOperationLimit() ? "vault_full" : "";
@@ -358,4 +364,97 @@ export function fixVerdict(input: string): string {
     else if ((counts.get("visible_failed") ?? 0) > 0) { status = "visible_failed"; }
     else if ((counts.get("hidden_failed") ?? 0) > 0) { status = "hidden_regression"; }
     return `{"status":"${status}","visible_passed":${counts.get("visible_passed") ?? 0},"visible_failed":${counts.get("visible_failed") ?? 0},"hidden_passed":${counts.get("hidden_passed") ?? 0},"hidden_failed":${counts.get("hidden_failed") ?? 0},"missing":${counts.get("missing") ?? 0},"protected":[${guarded.join(",")}],"sensitive":[${sensitive.join(",")}]}`;
+}
+
+// Questions for cases that no example covers. The owner's answer becomes a hidden example or a
+// task that adds an example to the spec.
+
+/// The most missing cases that are asked about for one operation.
+export function missingLimit(): i64 { return 6; }
+
+/// Whether the ranges of a spec can be asked about: 1 to 16 named ranges of whole numbers.
+export function askable(m: Map<string,string>): boolean {
+    const names = units(m, "/ranges");
+    if (!isList(m, "/ranges") || names < 1 || names > 16) { return false; }
+    for (let i: i64 = 0; i < names; i++) {
+        const range = item("/ranges", i);
+        if (!specName(text(m, range + "/name"), 48) || !specWhole(m, range + "/min") || !specWhole(m, range + "/max")) { return false; }
+        if (i64(bodyOf(m, range + "/min")) > i64(bodyOf(m, range + "/max"))) { return false; }
+    }
+    return true;
+}
+
+/// One corner of the ranges as canonical JSON. Every input takes its lowest value when low is set
+/// and its highest otherwise, except the input at index other, which takes the opposite end.
+export function corner(m: Map<string,string>, low: boolean, other: i64): string {
+    const parts: string[] = [];
+    for (let i: i64 = 0; i < units(m, "/ranges"); i++) {
+        const range = item("/ranges", i);
+        const end = (i === other) !== low ? "/min" : "/max";
+        parts.push(`${quoted(text(m, range + "/name"))}:${bodyOf(m, range + end)}`);
+    }
+    return `{${parts.join(",")}}`;
+}
+
+/// Up to 6 boundary cases that no known example covers. The host sends the ranges sorted by name
+/// and the inputs of the known examples as canonical JSON. First every input at its lowest value,
+/// then every input at its highest, then each mix with one input at the other end.
+export function missingCases(input: string): string {
+    const m = parsed(input);
+    const rows: string[] = [];
+    const seen: string[] = [];
+    if (!askable(m)) { return `{"cases":[]}`; }
+    const names = units(m, "/ranges");
+    for (let step: i64 = 0; step < 2 + (names > 1 ? names * 2 : 0); step++) {
+        const low = step === 0 || (step > 1 && step % 2 === 0);
+        const other = step < 2 ? -1 : (step - 2) / 2;
+        const inputs = corner(m, low, other);
+        if (seen.includes(inputs) || listHas(m, "/known", inputs)) { continue; }
+        seen.push(inputs);
+        if (i64(rows.length) >= missingLimit()) { break; }
+        rows.push(`{"kind":"${step === 0 ? "lowest" : (step === 1 ? "highest" : "edge")}","inputs":${inputs}}`);
+    }
+    return `{"cases":[${rows.join(",")}]}`;
+}
+
+/// Why an answer may not become an example of the spec, or nothing. The inputs name exactly the
+/// inputs of the spec, and every number is inside its range.
+export function exampleRefusal(m: Map<string,string>): string {
+    if (yes(m, "/bot")) { return "bot_account"; }
+    if (!yes(m, "/found")) { return "not_found"; }
+    if (!askable(m) || !wholeExample(m) || i64(bodyOf(m, "/inputs")) !== units(m, "/ranges")) { return "invalid_request"; }
+    for (let i: i64 = 0; i < units(m, "/ranges"); i++) {
+        const range = item("/ranges", i);
+        const key = "/inputs/" + text(m, range + "/name");
+        if (!isWhole(m, key)) { return "invalid_request"; }
+        const value = i64(bodyOf(m, key));
+        if (value < i64(bodyOf(m, range + "/min")) || value > i64(bodyOf(m, range + "/max"))) { return "invalid_request"; }
+    }
+    if (specWhole(m, "/output/min") && i64(bodyOf(m, "/expected")) < i64(bodyOf(m, "/output/min"))) { return "invalid_request"; }
+    if (specWhole(m, "/output/max") && i64(bodyOf(m, "/expected")) > i64(bodyOf(m, "/output/max"))) { return "invalid_request"; }
+    if (m.has("/rule") && (!isText(m, "/rule") || units(m, "/rule") > 200 || hasControl(text(m, "/rule"), false))) { return "invalid_request"; }
+    return yes(m, "/exists") ? "example_exists" : "";
+}
+
+/// The task that adds the owner's answer to the spec, as plain text.
+export function exampleTask(input: string): string {
+    const m = parsed(input);
+    const file = text(m, "/file");
+    const lines: string[] = ["Add one example to a BlastoSpec file of this repository.", ""];
+    lines.push("File: " + file);
+    lines.push(`Operation: ${text(m, "/operation")}, revision ${bodyOf(m, "/revision")}`);
+    lines.push("Inputs: " + text(m, "/case"));
+    lines.push("Expected answer: " + bodyOf(m, "/expected"));
+    if (filled(m, "/rule")) { lines.push("Rule: " + text(m, "/rule")); }
+    lines.push("");
+    lines.push(`Add this example to the examples of ${file} with a new id and a rule of one short sentence${filled(m, "/rule") ? ", using the rule above" : ""}. Raise the revision of the file by one. Change no other example.`);
+    lines.push("Do not change any code in this task. Reports for the old revision count as out of date until they are made again.");
+    lines.push("In your report, say whether the code already gives this answer for these inputs.");
+    return lines.join("\n");
+}
+
+/// Whether the answer may be added, and the task that adds it.
+export function exampleRequest(input: string): string {
+    const code = exampleRefusal(parsed(input));
+    return `{"ok":${code === ""},"code":"${code}","prompt":${code === "" ? quoted(exampleTask(input)) : "\"\""}}`;
 }
