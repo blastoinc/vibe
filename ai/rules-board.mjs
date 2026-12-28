@@ -1,7 +1,7 @@
 // The rules board of one repository. blasto/rules.blasto decides which files are read, what each
 // one is, how they belong together and how every example did. This file only fetches and assembles.
 import { randomUUID } from "node:crypto";
-import { ask, holds, verdict } from "../blasto/facts.mjs";
+import { ask, fitting, holds, verdict } from "../blasto/facts.mjs";
 
 const record = value => !!value && typeof value === "object" && !Array.isArray(value);
 const list = value => Array.isArray(value) ? value : [];
@@ -13,6 +13,44 @@ const outline = doc => Object.fromEntries(Object.entries(doc).map(([key, item]) 
   [key, Array.isArray(item) ? item.length : record(item) ? {} : item]));
 
 export const unknownBoard = repo => ({ status: ask("boardStatus", {}), repo });
+
+// The grades of some hidden examples, asked in parts small enough for the rule to read whole.
+function hiddenRows(examples) {
+  const whole = fitting("hiddenGrades", { examples });
+  if (whole) return whole.rows;
+  // One example that still does not fit is answered as it is: the rule calls what it cannot read unchecked.
+  if (examples.length < 2) return verdict("hiddenGrades", { examples }).rows;
+  const half = Math.ceil(examples.length / 2);
+  return [...hiddenRows(examples.slice(0, half)), ...hiddenRows(examples.slice(half))];
+}
+
+// The grades of some examples of one spec against its reports. A question that is too large for a
+// rule to read whole is split: first into fewer examples, then into one report at a time, with the
+// statuses found so far sent along. No report is ever left out of a question unseen.
+function grades(revision, examples, reports, seen) {
+  const ids = new Set(examples.map(example => example.id));
+  const question = { revision,
+    examples: examples.map(example => ({ id: example.id, inputs: canon(example.inputs), expected: canon(example.expected), seen })),
+    reports: reports.map(report => ({ target: report.target, revision: report.doc.revision,
+      results: list(report.doc.results).filter(result => record(result) && ids.has(result.id))
+        .map(result => ({ id: result.id, inputs: canon(result.inputs), actual: canon(result.actual) })) })) };
+  const whole = fitting("ruleGrades", question);
+  if (whole) return whole;
+  if (examples.length > 1) {
+    const half = Math.ceil(examples.length / 2), first = grades(revision, examples.slice(0, half), reports);
+    const rest = grades(revision, examples.slice(half), reports);
+    for (const name of Object.keys(rest.counts)) rest.counts[name] += first.counts[name];
+    return { rows: [...first.rows, ...rest.rows], counts: rest.counts };
+  }
+  // One example against one report that still does not fit is answered as it is: the rule calls what it cannot read unchecked.
+  if (reports.length < 2) return verdict("ruleGrades", question);
+  let last, targets = [];
+  for (const report of reports) {
+    last = grades(revision, examples, [report], targets.map(target => target.status).join(" ") || undefined);
+    targets.push(...last.rows.flatMap(row => row.targets));
+  }
+  return { rows: last.rows.map(row => ({ ...row, targets })), counts: last.counts };
+}
 
 /** Reads the spec files among blobs, the file listing of repo, with anonymous requests through send. */
 export async function readBoard(send, repo, blobs, truncated) {
@@ -27,18 +65,26 @@ export async function readBoard(send, repo, blobs, truncated) {
     skipped += picked.skipped;
   }
   const docs = new Map(), unreadable = [];
-  await Promise.all(paths.map(async path => {
+  const replies = await Promise.all(paths.map(async path => {
     try {
       // File contents do not count against GitHub's small hourly limit for anonymous API requests.
       const response = await send(new URL("https://raw.githubusercontent.com/" + repo + "/HEAD/" + path.split("/").map(encodeURIComponent).join("/")),
         { signal, redirect: "error", headers: { "User-Agent": "Blasto-Vibe" } });
-      const doc = response.ok ? JSON.parse(await response.text()) : undefined;
-      if (!record(doc)) throw Error("Not a spec file");
-      docs.set(path, doc);
+      return { status: response.status, text: await response.text() };
     } catch {
-      unreadable.push(path);
+      return { status: 0 };
     }
   }));
+  // A file that is not there or is no spec is listed as unreadable. A request that failed says nothing
+  // about its file, so the board fails as a whole and is read again next time.
+  const said = verdict("fileAnswers", { statuses: replies.map(answer => answer.status) });
+  if (said.includes("retry")) throw Error("A spec file could not be requested");
+  paths.forEach((path, at) => {
+    let doc;
+    try { if (said[at] === "read") doc = JSON.parse(replies[at].text); } catch {}
+    if (record(doc)) docs.set(path, doc);
+    else unreadable.push(path);
+  });
   const files = paths.filter(path => docs.has(path)).map(path => ({ path, ...verdict("ruleFile", outline(docs.get(path))) }));
   const plan = verdict("ruleBoard", { files });
   const summary = { passed: 0, failed: 0, stale: 0, unchecked: 0, questions: 0, rules: 0 };
@@ -49,22 +95,23 @@ export async function readBoard(send, repo, blobs, truncated) {
     const reports = row.reports.map(report => ({ ...report, doc: docs.get(report.path) }));
     const all = list(spec.examples).filter(record), read = all.slice(0, plan.examples), examples = [];
     for (let index = 0; index < read.length; index += plan.batch) {
-      const part = read.slice(index, index + plan.batch), ids = new Set(part.map(example => example.id));
-      const results = report => list(report.doc.results).filter(result => record(result) && ids.has(result.id));
-      const graded = verdict("ruleGrades", { revision: row.revision,
-        examples: part.map(example => ({ id: example.id, inputs: canon(example.inputs), expected: canon(example.expected) })),
-        reports: reports.map(report => ({ target: report.target, revision: report.doc.revision,
-          results: results(report).map(result => ({ id: result.id, inputs: canon(result.inputs), actual: canon(result.actual) })) })) });
+      const part = read.slice(index, index + plan.batch);
+      const graded = grades(row.revision, part, reports);
       for (const name of Object.keys(graded.counts)) summary[name] += graded.counts[name];
       for (const grade of graded.rows) {
         const example = part.find(item => item.id === grade.id);
         examples.push({ id: grade.id, rule: String(example.rule ?? ""), inputs: example.inputs, expected: example.expected, status: grade.status,
-          targets: grade.targets.map((target, at) => ({ ...target, actual: results(reports[at]).find(result => result.id === grade.id)?.actual })) });
+          targets: grade.targets.map((target, at) => ({ ...target,
+            actual: list(reports[at].doc.results).find(result => record(result) && result.id === grade.id)?.actual })) });
       }
     }
-    // What each report of the present revision answered, by its inputs. It grades the hidden examples.
-    answers.set(row.operation, new Map(reports.filter(report => report.current).flatMap(report => list(report.doc.results))
-      .filter(record).map(result => [canon(result.inputs), result.actual])));
+    // Every answer that a report of the present revision gave, by its inputs. They grade the hidden examples.
+    const given = new Map();
+    for (const result of reports.filter(report => report.current).flatMap(report => list(report.doc.results)).filter(record)) {
+      const key = canon(result.inputs);
+      given.set(key, [...given.get(key) ?? [], { actual: canon(result.actual) }]);
+    }
+    answers.set(row.operation, given);
     const questions = row.questions.map(question => {
       const doc = docs.get(question.path);
       return { file: question.path, current: question.current, scenario: doc.scenario, inputs: doc.inputs, question: doc.question };
@@ -109,12 +156,10 @@ export function createVault({ account, saveAccount, time }) {
       let hidden = 0;
       const operations = board.operations.map(operation => {
         const rows = mine.filter(entry => entry.operation === operation.operation), given = answers.get(operation.operation);
-        const graded = verdict("hiddenGrades", { examples: rows.map(entry => {
-          const key = canon(entry.inputs), answered = !!given?.has(key);
-          return { id: entry.id, expected: canon(entry.expected), answered, actual: answered ? canon(given.get(key)) : undefined };
-        }) });
+        const graded = hiddenRows(rows.map(entry =>
+          ({ id: entry.id, expected: canon(entry.expected), answers: given?.get(canon(entry.inputs)) ?? [] })));
         hidden += rows.length;
-        return { ...operation, hidden: rows.map(entry => ({ ...entry, status: graded.rows.find(row => row.id === entry.id)?.status })) };
+        return { ...operation, hidden: rows.map(entry => ({ ...entry, status: graded.find(row => row.id === entry.id)?.status })) };
       });
       return { ...board, operations, summary: { ...board.summary, hidden }, vault: true };
     },
@@ -155,14 +200,24 @@ export function createFixes({ account, saveAccount, time, settled }) {
   const keyOf = (scope, id) => scope + "/" + id;
   // The answers of the last blasto-report block of a report, by canonical inputs.
   function reported(report) {
-    const blocks = [...String(report ?? "").matchAll(/```blasto-report[ \t]*\n([\s\S]*?)```/g)];
+    const blocks = [...String(report ?? "").matchAll(/```blasto-report[ \t]*\r?\n([\s\S]*?)```/g)];
     try {
       const { results } = JSON.parse(blocks.at(-1)[1]);
       return Array.isArray(results) ? new Map(results.slice(0, 512).filter(record).map(result => [canon(result.inputs), result.actual])) : null;
     } catch { return null; }
   }
+  // Every path that a patch changes. None is left out, however many there are.
   const changed = patch => [...new Set([...String(patch ?? "").matchAll(/^(?:\+\+\+ b\/|--- a\/|rename (?:from|to) )(.+)$/gm)]
-    .map(match => match[1].trim()))].slice(0, 200);
+    .map(match => match[1].trim()))];
+  // The changed paths that matter to a fix, asked about in parts small enough for the rule to read whole.
+  function marked(paths) {
+    const whole = paths.length <= 400 ? fitting("fixPaths", { paths }) : undefined;
+    // One path too long to send is handed on as it is. The rule counts it as a spec file.
+    const said = whole ?? (paths.length < 2 && verdict("fixPaths", { paths }));
+    if (said) return { protected: said.protected.map(at => paths[at]), sensitive: said.sensitive.map(at => paths[at]) };
+    const half = Math.ceil(paths.length / 2), first = marked(paths.slice(0, half)), rest = marked(paths.slice(half));
+    return { protected: [...first.protected, ...rest.protected], sensitive: [...first.sensitive, ...rest.sensitive] };
+  }
   const known = new Map();
   return {
     /** What a job answer says about its fix, or nothing for any other job. Never a value of a hidden example. */
@@ -173,12 +228,16 @@ export function createFixes({ account, saveAccount, time, settled }) {
       const ended = settled(job), name = email + "\n" + key, of = { fix, status: job.status, report: job.report, patch: job.patch };
       let last = known.get(name);
       if (!last || Object.keys(of).some(part => last.of[part] !== of[part])) {
-        const answers = ended ? reported(job.report) : null;
-        last = { of, result: verdict("fixVerdict", { settled: ended, report: !!answers, paths: changed(job.patch),
-          checks: fix.checks.map(check => {
-            const answered = !!answers?.has(check.inputs);
-            return { hidden: check.hidden, expected: check.expected, answered, actual: answered ? canon(answers.get(check.inputs)) : undefined };
-          }) }) };
+        const answers = ended ? reported(job.report) : null, found = marked(changed(job.patch));
+        // The verdict needs a few of each kind. A spec file comes first, so it is never among those left out.
+        const paths = [...found.protected.slice(0, 10), ...found.sensitive.slice(0, 10)];
+        const checks = fix.checks.map(check => {
+          const answered = !!answers?.has(check.inputs);
+          return { hidden: check.hidden, expected: check.expected, answered, actual: answered ? canon(answers.get(check.inputs)) : undefined };
+        });
+        // Answers too large to read whole count as no report.
+        last = { of, result: fitting("fixVerdict", { settled: ended, report: !!answers, paths, checks })
+          ?? verdict("fixVerdict", { settled: ended, report: false, paths, checks: [] }) };
         known.delete(name);
         if (known.size >= 20) known.delete(known.keys().next().value);
         known.set(name, last);

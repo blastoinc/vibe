@@ -794,6 +794,7 @@
   "idea.exampleProblem.repeated": "Line {line} repeats the inputs of an earlier example.",
   "idea.exampleProblem.undecided": "Line {line} has no decided answer yet. Add one example with an answer to export its file.",
   "idea.exampleProblem.too_many": "Line {line} is over the limit of 64 lines and 8 names.",
+  "idea.exampleProblem.too_long": "Line {line} is past the limit of 8,000 characters. It and the lines after it were not read.",
   "coding.spec_present": "BlastoSpec found",
   "coding.spec_unknown": "BlastoSpec status unknown",
   "coding.spec_missing": "No BlastoSpec file",

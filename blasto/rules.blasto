@@ -115,15 +115,20 @@ export function ruleBoard(input: string): string {
     return `{"operations":[${operations.join(",")}],"services":[${services.join(",")}],"examples":${ruleExampleLimit()},"batch":25}`;
 }
 
+/// Whether a text was too long for the host to send. Nothing can be said about it.
+export function unread(m: Map<string,string>, key: string): boolean { return kindOf(m, key) === "l"; }
+
 /// How one target answered one example. The host sends inputs and answers as canonical JSON text.
 /// passed: same inputs, same answer. failed: same inputs, another answer.
-/// stale: the report is for an older revision or other inputs. unchecked: no answer.
+/// stale: the report is for an older revision or other inputs. unchecked: no answer, or one that
+/// was too long to send. What could not be read is never a pass.
 export function exampleGrade(m: Map<string,string>, example: string, report: string, revision: i64): string {
     const id = text(m, example + "/id");
-    if (!m.has(example + "/expected")) { return "unchecked"; }
+    if (!m.has(example + "/expected") || unread(m, example + "/expected") || unread(m, example + "/inputs")) { return "unchecked"; }
     for (let i: i64 = 0; i < units(m, report + "/results"); i++) {
         const result = item(report + "/results", i);
         if (text(m, result + "/id") !== id) { continue; }
+        if (unread(m, result + "/inputs") || unread(m, result + "/actual")) { return "unchecked"; }
         if (revisionOf(m, report + "/revision") !== revision || text(m, result + "/inputs") !== text(m, example + "/inputs")) { return "stale"; }
         return m.has(result + "/actual") && text(m, result + "/actual") === text(m, example + "/expected") ? "passed" : "failed";
     }
@@ -138,7 +143,25 @@ export function gradeOf(statuses: string): string {
     return "unchecked";
 }
 
+/// What the requests for the files of a board say, one word for each status. A request that got no
+/// response has status 0. read: the file answered. gone: it is missing or may not be read, which stays
+/// so until the repository changes. retry: the request itself failed, so nothing is known about the
+/// file and the board must not be kept.
+export function fileAnswers(input: string): string {
+    const m = parsed(input);
+    const words: string[] = [];
+    for (let i: i64 = 0; i < units(m, "/statuses"); i++) {
+        const status: i64 = isWhole(m, item("/statuses", i)) ? i64(bodyOf(m, item("/statuses", i))) : 0;
+        if (status >= 200 && status < 300) { words.push("\"read\""); }
+        else if (status < 100 || status === 408 || status === 429 || status >= 500) { words.push("\"retry\""); }
+        else { words.push("\"gone\""); }
+    }
+    return `[${words.join(",")}]`;
+}
+
 /// The status of each example of one spec against its reports, and how many have each status.
+/// When one example and its reports do not fit in one question, the host asks about one report at a
+/// time and sends the statuses found so far in seen, so the status of the example still counts them all.
 export function ruleGrades(input: string): string {
     const m = parsed(input);
     const revision = revisionOf(m, "/revision");
@@ -149,6 +172,9 @@ export function ruleGrades(input: string): string {
         if (text(m, example + "/id") === "") { continue; }
         const targets: string[] = [];
         let statuses = "";
+        for (const word of text(m, example + "/seen").split(" ")) {
+            if (["failed", "passed", "stale", "unchecked"].includes(word)) { statuses += " " + word; }
+        }
         for (let j: i64 = 0; j < units(m, "/reports"); j++) {
             const report = item("/reports", j);
             const status = exampleGrade(m, example, report, revision);
@@ -241,9 +267,10 @@ export function vaultEntry(input: string): string {
 /// Only a person opens a vault. A bot account never reads hidden examples.
 export function vaultOpen(input: string): boolean { return !yes(parsed(input), "/bot"); }
 
-/// How the hidden examples did, without their values. The host sends each example with the answer
-/// that a report gave for the same inputs, when there is one.
-/// passed: the same answer. failed: another answer. unchecked: no report has these inputs.
+/// How the hidden examples did, without their values. The host sends each example with every answer
+/// that a report of the present revision gave for the same inputs, one entry for each result.
+/// failed: any report gave another answer or none. passed: at least one answer and all are the same
+/// as expected. unchecked: no report has these inputs, or an answer was too long to send.
 export function hiddenGrades(input: string): string {
     const m = parsed(input);
     const rows: string[] = [];
@@ -252,7 +279,13 @@ export function hiddenGrades(input: string): string {
         const example = item("/examples", i);
         const id = text(m, example + "/id");
         if (id === "" || !m.has(example + "/expected")) { continue; }
-        const status = !yes(m, example + "/answered") ? "unchecked" : (m.has(example + "/actual") && text(m, example + "/actual") === text(m, example + "/expected") ? "passed" : "failed");
+        let statuses = "";
+        for (let j: i64 = 0; j < units(m, example + "/answers"); j++) {
+            const actual = item(example + "/answers", j) + "/actual";
+            if (unread(m, actual) || unread(m, example + "/expected")) { statuses += " unchecked"; }
+            else { statuses += m.has(actual) && text(m, actual) === text(m, example + "/expected") ? " passed" : " failed"; }
+        }
+        const status = gradeOf(statuses.trim());
         counts.set(status, (counts.get(status) ?? 0) + 1);
         rows.push(`{"id":${quoted(id)},"status":"${status}"}`);
     }
@@ -330,6 +363,24 @@ export function sensitivePath(path: string): boolean {
 /// The task as one line of JSON, which is how every operation answers.
 export function fixBrief(input: string): string { return `{"prompt":${quoted(fixTask(input))}}`; }
 
+/// The paths of one part of a change that matter to a fix: its spec and report files and its sensitive
+/// paths, up to 5 of each. The host asks about every changed path, part by part, and hands what is
+/// named here to fixVerdict. A path too long to send counts as a spec file, so it is never passed over.
+export function fixPaths(input: string): string {
+    const m = parsed(input);
+    const guarded: string[] = [];
+    const sensitive: string[] = [];
+    for (let i: i64 = 0; i < units(m, "/paths"); i++) {
+        const key = item("/paths", i);
+        const path = text(m, key);
+        if (unread(m, key) && guarded.length < 5) { guarded.push(`"${i}"`); }
+        if (path === "") { continue; }
+        if (rulePath(path) && guarded.length < 5) { guarded.push(`"${i}"`); }
+        if (sensitivePath(path) && sensitive.length < 5) { sensitive.push(`"${i}"`); }
+    }
+    return `{"protected":[${guarded.join(",")}],"sensitive":[${sensitive.join(",")}]}`;
+}
+
 /// How a fix did, without any value of a hidden example.
 /// running: the task has not ended. protected_changed: the change edits a spec or report file.
 /// no_report: an asked input has no answer. visible_failed: an example of the spec gives another
@@ -340,6 +391,8 @@ export function fixVerdict(input: string): string {
     const sensitive: string[] = [];
     for (let i: i64 = 0; i < units(m, "/paths"); i++) {
         const path = text(m, item("/paths", i));
+        // A path too long to send cannot be cleared, so it counts as a spec file.
+        if (unread(m, item("/paths", i)) && guarded.length < 5) { guarded.push(quoted("…")); }
         if (path === "") { continue; }
         if (rulePath(path) && guarded.length < 5) { guarded.push(quoted(path)); }
         if (sensitivePath(path) && sensitive.length < 5) { sensitive.push(quoted(path)); }

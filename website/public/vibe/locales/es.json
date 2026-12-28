@@ -794,6 +794,7 @@
   "idea.exampleProblem.repeated": "La línea {line} repite los datos de un ejemplo anterior.",
   "idea.exampleProblem.undecided": "La línea {line} aún no tiene una respuesta decidida. Agregue un ejemplo con respuesta para exportar su archivo.",
   "idea.exampleProblem.too_many": "La línea {line} supera el límite de 64 líneas y 8 nombres.",
+  "idea.exampleProblem.too_long": "La línea {line} supera el límite de 8000 caracteres. No se leyó esa línea ni las siguientes.",
   "coding.spec_present": "BlastoSpec detectado",
   "coding.spec_unknown": "Estado de BlastoSpec desconocido",
   "coding.spec_missing": "Sin archivo BlastoSpec",

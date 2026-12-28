@@ -690,10 +690,14 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   const fixes = createFixes({ account, saveAccount, time, settled });
   // The fixes of a project with how each did, newest first. A job that Vibe has not saved whole yet is read from Core.
   async function listFixes(user, token, scope) {
-    const { records } = account(user.email), rows = saved.accounts[user.email] ?? {};
+    // Core says how each job stands now. A stopped job can be resumed elsewhere, and its saved details are then out of date.
+    await refresh(user, token, "jobs", scope).catch(error => { if (error.license) throw error; });
+    const { records, ledger } = account(user.email), rows = saved.accounts[user.email] ?? {};
     const found = await Promise.all(fixes.ids(user.email, scope).slice(0, 20).map(async id => {
       const key = "jobs/" + scope + "/" + id;
-      const job = records[key] && rows[key]?.data ? { ...records[key], ...rows[key].data }
+      // Saved details stand in only for a job that has ended and has not changed since they were saved.
+      const whole = records[key] && settled(records[key]) && copied(rows[key], ledger[key]?.source_version) && rows[key].data;
+      const job = whole ? { ...records[key], ...rows[key].data }
         : await call(token, "jobs/" + id + "?project=" + encodeURIComponent(scope)).catch(error => {
           if (error.license) throw error;
           return null;

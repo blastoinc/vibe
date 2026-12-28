@@ -19,7 +19,7 @@ test("every operation has a bridge call and every bridge call has an operation",
   assert.equal(new Set(operations).size, operations.length);
   assert.equal(operations.length, main.match(/op === "/g).length);
   const calls = bridge.flatMap(path =>
-    [...read(path).matchAll(/\b(?:invoke|decide|ask|each|holds|verdict|plain|allows|catalog|accept)\(\s*"(\w+)"/g)].map(match => match[1]));
+    [...read(path).matchAll(/\b(?:invoke|decide|ask|each|holds|verdict|fitting|plain|allows|catalog|accept)\(\s*"(\w+)"/g)].map(match => match[1]));
   assert.deepEqual([...new Set(calls)].sort(), operations.toSorted());
 });
 
