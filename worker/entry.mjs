@@ -1,6 +1,7 @@
 import { httpServerHandler } from "cloudflare:node";
 import { DurableObject } from "cloudflare:workers";
 import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
 import { accounts, createVibeServer, databaseCoding, queueInterval, sendQueued, serviceTokenValid } from "./vibe-bundle.mjs";
 import { createVibe, candidates, switcherAssets } from "./account-bundle.mjs";
 import { bindSql, loadFiles, seed, existsSync, readFileSync, writeFileSync } from "./fs-shim.mjs";
@@ -9,7 +10,7 @@ import { invoke } from "../blasto/blasto-runtime.mjs";
 import { decide, denied, licensed, noStore } from "../blasto/policy.mjs";
 import { ask } from "../blasto/facts.mjs";
 import { assetAnswer } from "../ai/assets.mjs";
-import { openDatabase } from "../ai/database.mjs";
+import { openDatabase, readRows } from "../ai/database.mjs";
 import { passHeader, sessionPasses } from "../ai/session-pass.mjs";
 
 const STATE = "/data/vibe-state.json";
@@ -50,7 +51,7 @@ let storage, context;
 async function openDocuments(env) {
   const database = await openDatabase(env);
   if (!database) {
-    return { coding: { document: sqlDocument("coding"), details: sqlDocument("coding-details"),
+    return { coding: { document: sqlRows("coding"), details: sqlRows("coding-details"),
       files: { document: sqlDocument("attachments"), blobs: sqlBlobs } }, contextDocument: sqlDocument };
   }
   const stored = path => existsSync(path) ? readFileSync(path, "utf8") : undefined;
@@ -62,7 +63,7 @@ async function openDocuments(env) {
   };
 }
 
-// A Durable Object row holds at most 2 MB, so the coding copy spans several.
+// A Durable Object row holds at most 2 MB, so a document spans several.
 function sqlDocument(name) {
   const { sql } = storage;
   sql.exec("CREATE TABLE IF NOT EXISTS vibe_coding_parts (name TEXT, part INTEGER, data TEXT, PRIMARY KEY (name, part))");
@@ -76,6 +77,33 @@ function sqlDocument(name) {
         sql.exec("DELETE FROM vibe_coding_parts WHERE name = ?", name);
         for (const [part, data] of text.match(/[\s\S]{1,400000}/gu).entries()) {
           sql.exec("INSERT INTO vibe_coding_parts (name, part, data) VALUES (?, ?, ?)", name, part, data);
+        }
+      });
+    },
+  };
+}
+
+// The coding copy with one entry per account and session. It starts with what the document of the same name holds.
+function sqlRows(name) {
+  storage.sql.exec("CREATE TABLE IF NOT EXISTS vibe_coding_rows (name TEXT, id TEXT, part INTEGER, data TEXT, PRIMARY KEY (name, id, part))");
+  return {
+    read() {
+      const rows = new Map();
+      for (const { id, data } of storage.sql.exec("SELECT id, data FROM vibe_coding_rows WHERE name = ? ORDER BY id, part", name)) {
+        rows.set(id, (rows.get(id) ?? "") + data);
+      }
+      const { text } = sqlDocument(name);
+      return readRows(rows, text && createHash("sha256").update(text).digest("hex"), () => text);
+    },
+    onRestore() {}, async ready() {}, async flush() {},
+    write(changes) {
+      const { sql } = storage;
+      storage.transactionSync(() => {
+        for (const [id, text] of changes) {
+          sql.exec("DELETE FROM vibe_coding_rows WHERE name = ? AND id = ?", name, id);
+          for (const [part, data] of (text ?? "").match(/[\s\S]{1,400000}/gu)?.entries() ?? []) {
+            sql.exec("INSERT INTO vibe_coding_rows (name, id, part, data) VALUES (?, ?, ?, ?)", name, id, part, data);
+          }
         }
       });
     },

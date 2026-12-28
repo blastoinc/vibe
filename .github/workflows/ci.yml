@@ -27,6 +27,7 @@ jobs:
       - run: node --test ai/workspaces.test.mjs
       - run: node --test ai/test-licensing.mjs
       - run: node --test ai/coding.test.mjs
+      - run: node --test ai/coding-copy.test.mjs
       - run: node --test ai/test-coding-poll.mjs
       - run: node --test ai/test-coding-live.mjs
       - run: node --test ai/test-coding-stream.mjs

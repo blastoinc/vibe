@@ -79,3 +79,23 @@ Projects and coding are in Blasto Vibe for users. Core still runs the jobs and s
 **Rollback.** Core does not delete or rewrite these records for the copy, and its APIs are unchanged. Return Vibe to its previous version or restore its snapshot. Jobs, schedules and workers keep running in Core. The Core screens for this data are gone, so also return Core to its previous version if people need them.
 
 **Cleanup.** Do not remove these records from Core while Core is the job engine. If Vibe takes over the engine later, follow the steps in [Switching and cleaning up](#switching-and-cleaning-up).
+
+## One row per session in the coding copy
+
+Until this change Vibe saved the coding copy of all accounts as one document, and every change wrote all of it. Now each session of an account is a row, and a save writes only the rows that changed.
+
+| Storage | Before | Now |
+| --- | --- | --- |
+| Local files | `vibe-state-coding.json`, `vibe-state-coding-details.json` | `vibe-state-coding-rows.jsonl`, `vibe-state-coding-details-rows.jsonl` |
+| Durable Object | `vibe_coding_parts` | `vibe_coding_rows` |
+| D1, MySQL, MariaDB | `vibe_documents`, `vibe_document_parts` | `vibe_document_rows`, with its version in `vibe_documents` |
+
+**The copy.** The new version copies the document into rows when it starts, in one save. If that save fails or the server stops, nothing of it is kept and the next start does it again. No step by hand is needed. The document is not changed or deleted. A later release removes it.
+
+**The ledger.** Each row keeps a hash of the entry it was copied from, and one row names the document that was copied. A start with the same document skips it.
+
+**Rolling back.** An earlier version starts from its own document. Sessions, reviews and results come again from Core. Archive marks, queued messages and earlier turns that were saved only in rows are not there until you go back to the new version.
+
+**Going forward again.** The new version finds the changed document and takes over only the entries that the earlier version changed. A session that you deleted in the earlier version is removed from the rows too. Everything else stays as it is in the rows. For an entry that both versions changed, the later one, from the earlier version, counts.
+
+**Check the result.** Open Coding. The session list, the archive and the earlier turns of a session are the same as before.

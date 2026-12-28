@@ -1,6 +1,7 @@
 // Needs a disposable MySQL database in VIBE_TEST_MYSQL_URL. GitHub Actions provides one.
 import assert from "node:assert/strict";
 import { accounts } from "./accounts.mjs";
+import { accountRows, openCopy } from "./coding-copy.mjs";
 import { openDatabase } from "./database.mjs";
 import { createVibe } from "./server.mjs";
 import { createVibeServer } from "./vibe-server.mjs";
@@ -101,6 +102,30 @@ try {
   assert.equal(merged.worker_health, false);
 
   const database = await openDatabase(env);
+
+  // The coding copy: rows made from the document of an earlier release, a large one and two servers.
+  const owner = "owner@example.org", prompt = "O'Brien \\ \"é\" 😀\n".repeat(60000);
+  const jobs = Object.fromEntries(Array.from({ length: 60 }, (_, index) => ["jobs/default/" + index, { id: "" + index, prompt: index ? "" : prompt }]));
+  const earlier = JSON.stringify({ version: 1, accounts: { [owner]: { records: jobs } } });
+  await database.document("coding", earlier);
+  const copy = async () => {
+    const store = await (await openDatabase(env)).rows("coding");
+    const opened = openCopy({ store, rows: accountRows, later: 1, report: error => { throw error; } });
+    await store.flush();
+    return opened;
+  };
+  const archive = (from, archived) => from.save(owner, { ...from.accounts[owner], archived });
+  const [here, there] = [await copy(), await copy()];
+  assert.deepEqual(there.accounts[owner].records, jobs);
+  await archive(here, { "default/1": "now" });
+  await assert.rejects(archive(there, { "default/2": "now" }), { status: 503 });
+  await there.ready();
+  assert.deepEqual(there.accounts[owner].archived, { "default/1": "now" });
+  await there.save(owner, { ...there.accounts[owner], records: { ...jobs, "jobs/default/0": { id: "0", prompt: "short" } } });
+  const { records, archived } = (await copy()).accounts[owner];
+  assert.deepEqual([Object.keys(records), records["jobs/default/0"].prompt, archived], [Object.keys(jobs), "short", { "default/1": "now" }]);
+  assert.deepEqual(JSON.parse(await database.read("coding")), JSON.parse(earlier));
+
   const file = new Uint8Array(5000001).map((_, index) => index * 7);
   await Promise.all([["large", file], ["small", file.subarray(3, 9)], ["empty", new Uint8Array()]].map(([id, bytes]) => database.blobs.put(id, bytes)));
   const { blobs } = await openDatabase(env);
