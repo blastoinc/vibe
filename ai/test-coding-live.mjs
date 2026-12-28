@@ -996,8 +996,9 @@ async function startSlowly({ saved, copy = {}, sameOrder, ...options }) {
     // The copy has the same fields as Core, mostly in another order.
     ...(first && { job: sameOrder ? first : { ...summary, ...(events && { events, patch, report }) } }), ...copy });
   const found = await page({ ...options, jobs: saved, replies, prepare: $ => $("reviewActions").append(new Item("button")) });
-  return { ...found, async core(jobs = saved, job = jobs[0]) {
-    found.jobs.splice(0, Infinity, ...jobs);
+  // The first answer brings jobs. now is what Core holds once it has answered, when that differs.
+  return { ...found, async core(jobs = saved, job = jobs[0], now = jobs) {
+    found.jobs.splice(0, Infinity, ...now);
     release(answer(200, { ok: true, projects: project, state: { ...found.state, jobs: [...jobs].reverse() }, job }));
     await settle();
   }, async refuse(status, code) {
@@ -1088,20 +1089,24 @@ test("text for a session that is archived on the saved copy stays with it", asyn
   }
 });
 
-test("archiving and deleting on the saved copy wait for Core's answer", async () => {
-  const saved = ["a", "b", "c"].map(id => finished(id));
-  const { $, core, calls, row } = await startSlowly({ saved });
-  const menu = id => row(id).children[1].children[1].children;
+test("archiving and deleting on the saved copy go to Core at once, and an older first answer brings nothing back", async () => {
+  const saved = ["a", "b", "c"].map(id => finished(id)), before = structuredClone(saved);
+  const { $, core, calls, count, row, replies, jobs, respond } = await startSlowly({ saved });
+  // Core as it is: an archived session carries its date and a deleted one leaves the list.
+  replies["jobs/b/archive"] = () => { jobs.find(job => job.task_id === "b").archived_at = "2026-01-01T00:00:00Z"; return respond(200, { ok: true }); };
+  replies["jobs/c/delete"] = () => { jobs.splice(jobs.findIndex(job => job.task_id === "c"), 1); return respond(200, { ok: true }); };
+  const menu = id => row(id).children[1].children[1].children, list = () => $("jobs").children.map(item => item.dataset.id);
   menu("b")[0].onclick();
   menu("c")[1].onclick();
   await settle();
   assert.equal($("deleteDialog").open, true);
   $("confirmDelete").onclick();
   await settle();
-  assert.deepEqual([$("jobs").children.map(item => item.dataset.id), changes(calls)], [["a", "c"], []]);
-  await core();
-  assert.deepEqual(changes(calls).sort(), ["POST jobs/b/archive", "POST jobs/c/delete"]);
-  assert.equal($("title").textContent, "Job a");
+  assert.deepEqual([list(), changes(calls)], [["a"], ["POST jobs/b/archive", "POST jobs/c/delete"]]);
+  // Core read its first answer before both changes, so the page asks for the list again.
+  const asked = count("GET state");
+  await core(before, before[0], [...jobs]);
+  assert.deepEqual([list(), $("title").textContent, count("GET state") - asked, changes(calls).length], [["a"], "Job a", 1, 2]);
 });
 
 test("Core's answer brings what changed and leaves the open session and the unsent text", async () => {
