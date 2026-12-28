@@ -714,6 +714,7 @@
   "coding.error.invalid_request": "Some details are not valid. Check them and try again.",
   "coding.error.vault_full": "The hidden vault is full. It holds 50 examples for one rule and 200 for a project. Remove one first.",
   "coding.error.nothing_to_fix": "This example is not failing now. Refresh the board.",
+  "coding.error.fix_too_large": "This example is too large to send to an agent as one fix. Fix it in an ordinary task.",
   "coding.fix.running": "Fix for {operation}: Vibe checks the reported answers when the task ends.",
   "coding.fix.checked": "Fix checked: the reported answers match every example. Examples of the spec: {visible_passed}. Hidden examples: {hidden_passed}.",
   "coding.fix.hidden_regression": "Fix not confirmed: hidden examples give another answer than you expect. Hidden examples that differ: {hidden_failed}.",

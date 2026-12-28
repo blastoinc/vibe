@@ -193,7 +193,7 @@ export function createVault({ account, saveAccount, time }) {
       const id = path.split("/")[1];
       await saveAccount(email, previous => {
         const kept = list(previous.vault?.[scope]).filter(entry => entry.id !== id);
-        if (kept.length === list(previous.vault?.[scope]).length) code = "not_found";
+        ({ code } = verdict("vaultRemoval", { bot: !!bot, project, found: kept.length < list(previous.vault?.[scope]).length }));
         if (code) return {};
         const { [scope]: gone, ...rest } = previous.vault;
         return { vault: kept.length ? { ...rest, [scope]: kept } : rest };
@@ -218,9 +218,29 @@ export function createFixes({ account, saveAccount, time, settled }) {
       return Array.isArray(results) ? new Map(results.slice(0, 512).filter(record).map(result => [canon(result.inputs), result.actual])) : null;
     } catch { return null; }
   }
-  // Every path that a patch changes. None is left out, however many there are.
-  const changed = patch => [...new Set([...String(patch ?? "").matchAll(/^(?:\+\+\+ b\/|--- a\/|rename (?:from|to) )(.+)$/gm)]
-    .map(match => match[1].trim()))];
+  // A path as git writes it in a patch. A name with unusual characters is in quotes, with its bytes as escapes.
+  const marks = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 }, encoder = new TextEncoder();
+  function named(text) {
+    const raw = text.trim();
+    if (!raw.startsWith('"')) return raw;
+    const bytes = [];
+    for (const [, escaped, plain] of raw.slice(1, raw.endsWith('"') && raw.length > 1 ? -1 : undefined).matchAll(/\\([0-7]{1,3}|.)|([^\\]+)/gsu)) {
+      if (plain) bytes.push(...encoder.encode(plain));
+      else if (/^[0-7]/.test(escaped)) bytes.push(parseInt(escaped, 8) & 255);
+      else bytes.push(...(escaped in marks ? [marks[escaped]] : encoder.encode(escaped)));
+    }
+    return new TextDecoder().decode(Uint8Array.from(bytes));
+  }
+  // The file of a line that names one side of a change, such as "+++ b/src/app.py". /dev/null is no file.
+  const side = text => /^[ab]\//.test(named(text)) ? named(text).slice(2) : "";
+  // Every path that a patch changes. None is left out, however many there are. A change without
+  // text lines, such as a binary file or a new empty one, is named by its "diff --git" line alone.
+  const changed = patch => [...new Set(String(patch ?? "").split("\n").flatMap(line => {
+    const whole = /^diff --git (?:a\/(.+) b\/\1|("a\/(?:[^"\\]|\\.)*") ("b\/(?:[^"\\]|\\.)*"))\r?$/.exec(line);
+    if (whole) return whole[1] !== undefined ? [whole[1]] : [side(whole[2]), side(whole[3])];
+    const one = /^(\+\+\+ |--- |rename (?:from|to) |copy (?:from|to) )(.+)$/.exec(line);
+    return one ? [/^[+-]/.test(one[1]) ? side(one[2]) : named(one[2])] : [];
+  }).filter(Boolean))];
   // The changed paths that matter to a fix, asked about in parts small enough for the rule to read whole.
   function marked(paths) {
     const whole = paths.length <= 400 ? fitting("fixPaths", { paths }) : undefined;
@@ -267,15 +287,21 @@ export function createFixes({ account, saveAccount, time, settled }) {
       const example = operation?.examples.find(row => row.id === body.example);
       const rest = list(operation?.examples).filter(row => row !== example && row.expected !== undefined);
       const hidden = list(account(email).vault?.[scope]).filter(entry => entry.operation === body.operation);
-      const plan = verdict("fixRequest", { bot: !!bot, found: !!example, status: example?.status, hidden: hidden.length, others: rest.length });
+      // How long each input is, so the rule can keep the task within what one agent reads.
+      const size = row => canon(row.inputs).length;
+      const plan = verdict("fixRequest", { bot: !!bot, found: !!example, status: example?.status, hidden: hidden.length, others: rest.length,
+        size: example ? size(example) : 0, hidden_size: hidden.reduce((sum, row) => sum + size(row), 0), sizes: rest.map(size) });
       if (plan.code) return { code: plan.code };
       const checks = [example, ...rest.slice(0, plan.others), ...hidden].map((row, index) =>
         ({ inputs: canon(row.inputs), expected: canon(row.expected), hidden: index > plan.others }));
       // The inputs in one sorted list, so nothing tells the hidden ones from those of the spec.
       const cases = [...new Set(checks.map(check => check.inputs))].sort();
-      const { prompt } = verdict("fixBrief", { operation: operation.operation, file: operation.file, revision: operation.revision, rule: example.rule,
-        inputs: canon(example.inputs), expected: canon(example.expected), cases,
+      // The rule writes the task in two parts, and the inputs to work out go between them, one on a line.
+      const brief = verdict("fixBrief", { operation: operation.operation, file: operation.file, revision: operation.revision, rule: example.rule,
+        inputs: canon(example.inputs), expected: canon(example.expected),
         answers: example.targets.filter(target => target.status === "failed").map(target => ({ target: target.target, actual: canon(target.actual) })) });
+      if (brief.code) return { code: brief.code };
+      const prompt = [brief.head, ...cases, brief.tail].join("\n");
       const task_id = await submit({ prompt, repo: board.repo, title: String(example.rule || operation.operation + " " + example.id).slice(0, 80) });
       await saveAccount(email, previous => ({ fixes: { ...previous.fixes, [keyOf(scope, task_id)]:
         { repo: board.repo, operation: operation.operation, example: example.id, revision: operation.revision, checks, created_at: time() } } }));

@@ -69,7 +69,7 @@ import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseC
 import { modelPick, reviewTopics } from "./models.blasto";
 
 import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer, inOrder } from "./adoption.blasto";
-import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under, fixRequest, fixBrief, fixTask, fixVerdict, sensitivePath, fileAnswers, fixPaths } from "./rules.blasto";
+import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under, fixRequest, fixBrief, fixHead, fixTail, fixListing, fixVerdict, sensitivePath, fileAnswers, fixPaths, vaultRemoval } from "./rules.blasto";
 
 function main(op: string, input: string): void {
     if (op === "starterBriefs") console.log(starterBriefs());
@@ -88,9 +88,11 @@ function main(op: string, input: string): void {
     if (op === "boardStatus") console.log(boardStatus(input));
     if (op === "vaultEntry") console.log(vaultEntry(input));
     if (op === "vaultOpen") console.log(vaultOpen(input));
+    if (op === "vaultRemoval") console.log(vaultRemoval(input));
     if (op === "hiddenGrades") console.log(hiddenGrades(input));
     if (op === "fixRequest") console.log(fixRequest(input));
     if (op === "fixBrief") console.log(fixBrief(input));
+    if (op === "fixListing") console.log(fixListing(input));
     if (op === "fixVerdict") console.log(fixVerdict(input));
     if (op === "fixPaths") console.log(fixPaths(input));
     if (op === "ruleExample") console.log(ruleExample());
@@ -1359,9 +1361,9 @@ test(fixRequest(sample("found=true|status=passed|hidden=0|others=1")) === `{"ok"
 test(fixRequest(sample("found=true|status=stale|hidden=0|others=1")) === `{"ok":false,"code":"nothing_to_fix","others":1}`);
 test(fixRequest(sample("found=true|hidden=0|others=1")) === `{"ok":false,"code":"nothing_to_fix","others":1}`);
 test(fixRequest("{}") === `{"ok":false,"code":"not_found","others":0}`);
-test(fixTask(sample("operation=room.seats.v1|file=spec/room.blastospec|revision=2|rule=Two guests leave three seats.|inputs=g:2|expected=n3|answers=[2]|answers/0/target=python|answers/0/actual=n2|answers/1/target=swift|cases=[2]|cases/0=g:0|cases/1=g:2")) === "Fix one failing rule of this repository.\n\nRule: Two guests leave three seats.\nOperation: room.seats.v1, revision 2, in spec/room.blastospec\nInputs: g:2\nExpected answer: n3\nAnswer of python now: n2\nAnswer of swift now: none\n\nChange the code so that these inputs give the expected answer. Keep every other example of the spec passing.\nDo not edit spec/room.blastospec, any other .blastospec file or any report file in a spec folder. If the spec itself looks wrong, change nothing and say so.\n\nWhen you are done, work out what the changed code answers for each of these inputs:\ng:0\ng:2\n\nEnd your report with one fenced block in exactly this form, with one result for each input above:\n```blasto-report\n{\"operation\":\"room.seats.v1\",\"results\":[{\"inputs\":g:2,\"actual\":0}]}\n```\nReport what the code really answers, also when an answer looks wrong. The answers are checked against examples that you cannot see.");
-test(fixTask(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3|cases=[0]")).includes("Rule:") === false);
-test(fixTask(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3|cases=[0]|rule=" + "long ".repeat(100))).includes("Rule: " + "long ".repeat(80) + "\n") === true);
+test(fixHead(sample("operation=room.seats.v1|file=spec/room.blastospec|revision=2|rule=Two guests leave three seats.|inputs=g:2|expected=n3|answers=[2]|answers/0/target=python|answers/0/actual=n2|answers/1/target=swift")) + "\ng:0\ng:2\n" + fixTail(sample("operation=room.seats.v1|file=spec/room.blastospec|revision=2|rule=Two guests leave three seats.|inputs=g:2|expected=n3|answers=[2]|answers/0/target=python|answers/0/actual=n2|answers/1/target=swift")) === "Fix one failing rule of this repository.\n\nRule: Two guests leave three seats.\nOperation: room.seats.v1, revision 2, in spec/room.blastospec\nInputs: g:2\nExpected answer: n3\nAnswer of python now: n2\nAnswer of swift now: none\n\nChange the code so that these inputs give the expected answer. Keep every other example of the spec passing.\nDo not edit spec/room.blastospec, any other .blastospec file or any report file in a spec folder. If the spec itself looks wrong, change nothing and say so.\n\nWhen you are done, work out what the changed code answers for each of these inputs:\ng:0\ng:2\n\nEnd your report with one fenced block in exactly this form, with one result for each input above:\n```blasto-report\n{\"operation\":\"room.seats.v1\",\"results\":[{\"inputs\":g:2,\"actual\":0}]}\n```\nReport what the code really answers, also when an answer looks wrong. The answers are checked against examples that you cannot see.");
+test(fixHead(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")).includes("Rule:") === false);
+test(fixHead(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3|rule=" + "long ".repeat(100))).includes("Rule: " + "long ".repeat(80) + "\n") === true);
 test(sensitivePath("src/auth/session.ts") === true);
 test(sensitivePath("app/Login.swift") === true);
 test(sensitivePath("lib/payments_api.dart") === true);
@@ -1384,9 +1386,6 @@ test(fixVerdict(sample("settled=true|report=true|checks=[1]|checks/0/expected=n3
 test(fixVerdict(sample("settled=true|report=true|paths=[3]|paths/0=src/seats.py|paths/1=spec/room.blastospec|paths/2=src/auth/login.py|checks=[1]|checks/0/expected=n3|checks/0/answered=true|checks/0/actual=n3")) === `{"status":"protected_changed","visible_passed":1,"visible_failed":0,"hidden_passed":0,"hidden_failed":0,"missing":0,"protected":[${quoted("spec/room.blastospec")}],"sensitive":[${quoted("src/auth/login.py")}]}`);
 test(fixVerdict(sample("settled=true|report=true|paths=[1]|paths/0=spec/room-python.json|checks=[1]|checks/0/expected=n3|checks/0/answered=true|checks/0/actual=n3")) === `{"status":"protected_changed","visible_passed":1,"visible_failed":0,"hidden_passed":0,"hidden_failed":0,"missing":0,"protected":[${quoted("spec/room-python.json")}],"sensitive":[]}`);
 test(fixVerdict(sample("settled=true|report=true|paths=[1]|paths/0=src/billing/price.py|checks=[1]|checks/0/expected=n3|checks/0/answered=true|checks/0/actual=n3")) === `{"status":"checked","visible_passed":1,"visible_failed":0,"hidden_passed":0,"hidden_failed":0,"missing":0,"protected":[],"sensitive":[${quoted("src/billing/price.py")}]}`);
-test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3|cases=[0]")) === `{"prompt":${quoted(fixTask(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3|cases=[0]")))}}`);
-test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3|cases=[0]")).includes("\n") === false);
-test(fixBrief("{}").startsWith(`{"prompt":"Fix one failing rule`) === true);
 test(inOrder("guides=2 guests=12", "guests guides") === "guests=12 guides=2");
 test(inOrder("guests=12 guides=2", "guests guides") === "guests=12 guides=2");
 test(inOrder("guests=12", "guests guides") === "");
@@ -1449,3 +1448,29 @@ test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|ex
 test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/seen=passed passed|examples/0/answers=[1]|examples/0/answers/0={1}|examples/0/answers/0/actual=n2")) === `{"rows":[{"id":"a","status":"passed"}],"counts":{"passed":1,"failed":0,"unchecked":0}}`);
 test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/seen=passed|examples/0/answers=[0]")) === `{"rows":[{"id":"a","status":"passed"}],"counts":{"passed":1,"failed":0,"unchecked":0}}`);
 test(hiddenGrades(sample("examples=[1]|examples/0/id=a|examples/0/expected=n2|examples/0/seen=stale approved|examples/0/answers=[0]")) === `{"rows":[{"id":"a","status":"unchecked"}],"counts":{"passed":0,"failed":0,"unchecked":1}}`);
+test(vaultRemoval(sample("bot=false|project=true|found=true")) === `{"ok":true,"code":""}`);
+test(vaultRemoval(sample("bot=false|project=true|found=false")) === `{"ok":false,"code":"not_found"}`);
+test(vaultRemoval(sample("bot=false|project=false|found=true")) === `{"ok":false,"code":"not_found"}`);
+test(vaultRemoval(sample("bot=true|project=true|found=true")) === `{"ok":false,"code":"bot_account"}`);
+test(vaultRemoval("{}") === `{"ok":false,"code":"not_found"}`);
+test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")) === `{"ok":true,"code":"","head":${quoted(fixHead(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")))},"tail":${quoted(fixTail(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")))}}`);
+test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")).includes("\n") === false);
+test(fixBrief("{}").startsWith(`{"ok":true,"code":"","head":"Fix one failing rule`) === true);
+test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=(long)|expected=n3")) === `{"ok":false,"code":"fix_too_large","head":"","tail":""}`);
+test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=(long)")) === `{"ok":false,"code":"fix_too_large","head":"","tail":""}`);
+test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|expected=n3|inputs=" + "g".repeat(13000))).startsWith(`{"ok":true`) === true);
+test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|expected=n3|inputs=" + "g".repeat(21000))) === `{"ok":false,"code":"fix_too_large","head":"","tail":""}`);
+test(fixBrief(sample("operation=a.b|file=spec/a.blastospec|revision=1|expected=n3|inputs=" + "é".repeat(4000))) === `{"ok":false,"code":"fix_too_large","head":"","tail":""}`);
+test(fixHead(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3|answers=[2]|answers/0/target=web|answers/0/actual=" + "9".repeat(900) + "x|answers/1/target=ios|answers/1/actual=(long)")).includes("Answer of web now: " + "9".repeat(400) + "\nAnswer of ios now: too long to show\n") === true);
+test(fixTail(sample("operation=a.b|file=spec/a.blastospec|revision=1|inputs=g:2|expected=n3")).startsWith("\nEnd your report with one fenced block") === true);
+test(fixRequest(sample("found=true|status=failed|hidden=2|others=3|size=10|hidden_size=20|sizes=[3]|sizes/0=100|sizes/1=200|sizes/2=300")) === `{"ok":true,"code":"","others":3}`);
+test(fixRequest(sample("found=true|status=failed|hidden=2|others=3|size=10|hidden_size=20|sizes=[3]|sizes/0=100|sizes/1=59871|sizes/2=1")) === `{"ok":true,"code":"","others":1}`);
+test(fixRequest(sample("found=true|status=failed|hidden=2|others=3|size=10|hidden_size=20|sizes=[3]|sizes/0=100|sizes/1=59870|sizes/2=1")) === `{"ok":true,"code":"","others":2}`);
+test(fixRequest(sample("found=true|status=failed|hidden=2|others=3|size=30000|hidden_size=30000|sizes=[3]|sizes/0=1|sizes/1=1|sizes/2=1")) === `{"ok":true,"code":"","others":0}`);
+test(fixRequest(sample("found=true|status=failed|hidden=2|others=3|size=30000|hidden_size=30001|sizes=[3]|sizes/0=1|sizes/1=1|sizes/2=1")) === `{"ok":false,"code":"fix_too_large","others":0}`);
+test(fixRequest(sample("found=true|status=passed|hidden=2|others=3|size=30000|hidden_size=30001")) === `{"ok":false,"code":"nothing_to_fix","others":0}`);
+test(fixListing(sample("count=3")) === `{"take":3}`);
+test(fixListing(sample("count=20")) === `{"take":20}`);
+test(fixListing(sample("count=21")) === `{"take":20}`);
+test(fixListing("{}") === `{"take":0}`);
+test(codingStatus("fix_too_large") === 413);

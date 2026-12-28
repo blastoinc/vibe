@@ -714,6 +714,7 @@
   "coding.error.invalid_request": "Algunos datos no son válidos. Revíselos e inténtelo de nuevo.",
   "coding.error.vault_full": "La bóveda oculta está llena. Admite 50 ejemplos por regla y 200 por proyecto. Quite uno primero.",
   "coding.error.nothing_to_fix": "Este ejemplo ya no falla. Actualice el tablero.",
+  "coding.error.fix_too_large": "Este ejemplo es demasiado grande para enviarlo a un agente como una sola corrección. Corríjalo en una tarea normal.",
   "coding.fix.running": "Corrección de {operation}: Vibe comprobará las respuestas informadas cuando termine la tarea.",
   "coding.fix.checked": "Corrección comprobada: las respuestas informadas coinciden con todos los ejemplos. Ejemplos de la especificación: {visible_passed}. Ejemplos ocultos: {hidden_passed}.",
   "coding.fix.hidden_regression": "Corrección sin confirmar: hay ejemplos ocultos con una respuesta distinta de la que usted espera. Ejemplos ocultos que difieren: {hidden_failed}.",
