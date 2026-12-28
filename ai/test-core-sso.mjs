@@ -88,6 +88,7 @@ async function setup(extra) {
       return Response.json({ ok: true });
     }
     if (path === "/introspect") {
+      await idp.slow;
       assert.equal(data.app, "vibe");
       const sid = data.token.includes(".") ? JSON.parse(Buffer.from(data.token.split(".")[1], "base64url")).sid : data.token;
       const found = idp.users[idp.sessions[sid]];
@@ -442,6 +443,110 @@ test("Core is asked at most every 15 seconds and ends or keeps sessions", async 
   wait(15000);
   assert.equal(await me({ cookie }), null);
   assert.equal(state().sessions.length, 0);
+});
+
+// Holds Core's next answers about sessions until the test lets them go.
+function holdCore(idp) {
+  let release;
+  idp.slow = new Promise(resolve => { release = resolve; });
+  return async () => {
+    idp.slow = undefined;
+    release();
+    await sleep(20);
+  };
+}
+
+test("a session is confirmed in the background shortly before the limit, and nobody waits", async () => {
+  const { signIn, me, idp, wait, app, workspace, claims, open } = await setup();
+  const { cookie } = await signIn("dev");
+  const token = { authorization: "Bearer " + await sign(claims(open("viewer"), { token_use: "access" })) };
+  await me(token);
+  const checks = () => idp.calls.filter(call => call.path === "/introspect").length;
+  let before = checks();
+  wait(9999);
+  await me({ cookie });
+  await me(token);
+  assert.equal(checks(), before);
+
+  // Core takes its time, and every request is answered meanwhile. Each session has one check on its way.
+  wait(1);
+  let release = holdCore(idp);
+  for (const caller of [{ cookie }, { cookie }, token, token]) assert.ok(await me(caller));
+  await workspace("/api/projects", { cookie });
+  assert.equal(checks(), before + 2);
+  wait(4999);
+  assert.ok(await me({ cookie }));
+
+  // At the limit a request waits for that same check.
+  wait(1);
+  let answered = false;
+  const waiting = Promise.all([app("/api/auth/me", { cookie }), app("/api/auth/me", token), workspace("/api/projects", { cookie })])
+    .then(() => { answered = true; });
+  await sleep(50);
+  assert.equal(answered, false);
+  await release();
+  await waiting;
+  assert.equal(checks(), before + 2);
+
+  // The answer counts from the moment of the question, so the next check starts 10 seconds after that.
+  wait(4999);
+  await me({ cookie });
+  assert.equal(checks(), before + 2);
+  wait(1);
+  await workspace("/api/projects", { cookie });
+  await sleep(20);
+  assert.equal(checks(), before + 3);
+
+  // A session that nobody uses is not checked. Its next request waits.
+  before = checks();
+  wait(60000);
+  await sleep(20);
+  assert.equal(checks(), before);
+  release = holdCore(idp);
+  answered = false;
+  const back = app("/api/auth/me", { cookie }).then(() => { answered = true; });
+  await sleep(50);
+  assert.equal(answered, false);
+  await release();
+  await back;
+});
+
+test("a refusal in the background ends the session at once, an outage does not", async () => {
+  const { signIn, me, idp, state, wait, app, workspace, claims, open } = await setup();
+  const { cookie } = await signIn("dev"), other = await signIn("viewer");
+  const token = { authorization: "Bearer " + await sign(claims(open("viewer"), { token_use: "access" })) };
+  await me(token);
+
+  wait(10000);
+  idp.down = true;
+  for (const caller of [{ cookie }, token]) assert.ok(await me(caller));
+  await sleep(20);
+  await workspace("/api/projects", { cookie });
+  wait(5000);
+  for (const caller of [{ cookie }, token]) await app("/api/auth/me", { ...caller, status: 503 });
+  idp.down = false;
+  for (const caller of [{ cookie }, token]) assert.ok(await me(caller));
+
+  idp.users.dev = user("dev", "none");
+  idp.users.viewer = user("viewer", "none");
+  wait(10000);
+  for (const caller of [{ cookie }, token]) assert.ok(await me(caller));
+  await sleep(20);
+  await workspace("/api/projects", { cookie, status: 401 });
+  for (const caller of [{ cookie }, token]) assert.equal(await me(caller), null);
+  assert.deepEqual(state().sessions.map(row => row.core_sid), [other.sid]);
+});
+
+test("a changed role from a background check applies to the next request", async () => {
+  const { signIn, me, idp, wait, workspace } = await setup();
+  const { cookie } = await signIn("dev");
+  const create = status => workspace("/api/projects", { cookie, body: { name: "One" }, status });
+  Object.assign(idp.users.dev, { app_role: "viewer", permissions: roles.viewer });
+  wait(10000);
+  await create(200);
+  await sleep(20);
+  assert.equal((await create(403)).data.code, "READ_ONLY");
+  assert.equal((await me({ cookie })).role, "viewer");
 });
 
 test("back-channel logout ends the sessions of a verified token only", async () => {

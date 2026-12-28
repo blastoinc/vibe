@@ -551,7 +551,9 @@ Then configure the Vibe account server and workspace server.
 Core owners become Vibe owners. `vibe:admin` gives the admin role, `vibe:chat`
 or `vibe:code` the member role, and `vibe:read` alone a viewer who can read but
 not change workspaces or Coding. A changed role or ended session applies within
-15 seconds. While Core is unavailable, requests return 503 and sessions resume
+15 seconds. While someone works, Vibe asks Core again after 10 seconds in the
+background, so requests do not wait for that answer. While Core is unavailable,
+requests return 503 once the last answer is 15 seconds old, and sessions resume
 when it is back.
 
 The first sign-in links an existing Vibe account with the same email, so its

@@ -107,28 +107,33 @@ async function verify(env, send, now, token, typ) {
 
 const access = ({ core_role, app_role, permissions }) => verdict("ssoAccess", { core_role, app_role, permissions });
 
-// Core's answers by session ID or access token. Requests that arrive together share one check, and so do
-// callers that hold a read-only copy of the accounts.
+// Core's answers by session ID or access token, and the checks that still wait for one. Requests that arrive
+// together share one check, and so do callers that hold a read-only copy of the accounts.
 const answers = new WeakMap();
+function answersOf(env, now) {
+  if (!answers.has(env)) answers.set(env, { recent: new Map(), asking: new Map() });
+  const found = answers.get(env);
+  for (const [key, row] of found.recent) if (now() - row.at >= checkEvery) found.recent.delete(key);
+  return found;
+}
+const lastAnswer = (env, now, token) => answersOf(env, now).recent.get(digest(token));
+
+// Asks Core now, or joins the check that is on its way. An outage throws and is not an answer.
 function introspect(env, send, now, token) {
-  if (!answers.has(env)) answers.set(env, new Map());
-  const recent = answers.get(env);
-  for (const [key, row] of recent) if (now() - row.at >= checkEvery) recent.delete(key);
-  const key = digest(token);
-  if (recent.has(key)) return recent.get(key).claims;
+  const { recent, asking } = answersOf(env, now), key = digest(token);
+  if (asking.has(key)) return asking.get(key);
   const at = now();
-  const claims = (async () => {
+  const check = (async () => {
     const { ok, data } = await call(env, send, "/introspect", { token, app: "vibe" });
     if (!ok || typeof data.active !== "boolean") throw ssoError("CORE_UNAVAILABLE");
-    if (!data.active || !data.sub || !data.sid) return null;
     const permissions = Array.isArray(data.permissions) ? data.permissions.filter(name => typeof name === "string") : [];
     const found = { ...data, permissions, checked_at: at };
-    return access(found).allowed ? found : null;
-  })();
-  recent.set(key, { at, claims });
-  // An outage is not an answer.
-  claims.catch(() => recent.delete(key));
-  return claims;
+    const claims = data.active && data.sub && data.sid && access(found).allowed ? found : null;
+    recent.set(key, { at, claims });
+    return claims;
+  })().finally(() => asking.delete(key));
+  asking.set(key, check);
+  return check;
 }
 
 export const readOnly = (user, env) => holds("readOnly", { sso: ssoEnabled(env), role: user.role });
@@ -168,7 +173,7 @@ function endSessions(store, sid, remember) {
 
 async function startSession(store, env, send, sid, mobile) {
   const { state, now } = store;
-  const claims = await introspect(env, send, now, sid);
+  const last = lastAnswer(env, now, sid), claims = last ? last.claims : await introspect(env, send, now, sid);
   if (!claims) throw ssoError("ACCESS_DENIED");
   const { user } = provision(store, claims);
   const token = secret();
@@ -222,14 +227,9 @@ export async function passwordLogin(body, store, env, send) {
   return startSession(store, env, send, sid, body.mobile === true);
 }
 
-// Core confirms a session at most every 15 seconds. An outage throws and keeps the session.
-export async function validateSession(store, session, env, send) {
-  const { state, now } = store;
-  const sid = session.core_sid;
-  const known = ask("ssoSession", { sid: !!sid, revoked: !!sid && revoked(store, sid), age: now() - session.checked_at });
-  if (known === "ended") endSessions(store, sid);
-  if (known !== "check") return known === "current";
-  const claims = await introspect(env, send, now, sid);
+// Applies an answer of Core to a session. Tells whether the session goes on.
+function applyAnswer(store, session, claims) {
+  const { state } = store, sid = session.core_sid;
   if (!claims) {
     endSessions(store, sid);
     return false;
@@ -241,6 +241,22 @@ export async function validateSession(store, session, env, send) {
   Object.assign(current, { checked_at: claims.checked_at, app_role: user.app_role, permissions: user.permissions });
   if (changed) save(store);
   return true;
+}
+
+// No session goes on for more than 15 seconds without an answer of Core. A request shortly before that asks Core
+// in the background, so people who keep working do not wait. An outage throws once a request has to wait, and keeps the session.
+export async function validateSession(store, session, env, send) {
+  const { now } = store, sid = session.core_sid;
+  const last = sid && lastAnswer(env, now, sid);
+  // Another copy of the accounts can have a later answer than this one.
+  const later = last?.at > session.checked_at;
+  const known = ask("ssoSession", { sid: !!sid, revoked: !!sid && (last?.claims === null || revoked(store, sid)),
+    age: now() - (later ? last.at : session.checked_at) });
+  if (known === "ended") endSessions(store, sid);
+  if (known === "ended" || known === "none") return false;
+  if (known === "check") return applyAnswer(store, session, await introspect(env, send, now, sid));
+  if (known === "renew") introspect(env, send, now, sid).then(claims => applyAnswer(store, session, claims)).catch(() => {});
+  return !later || applyAnswer(store, session, last.claims);
 }
 
 // Only an access token that Core issued to a Vibe app is worth asking Core about.
@@ -261,7 +277,10 @@ export function tokenSession(bearer, env) {
 export async function ssoUser(store, { bearer, cookie }, env, send) {
   const { state, now, lookup } = store;
   if (accessToken(bearer, env)) {
-    const claims = await introspect(env, send, now, bearer);
+    const last = lastAnswer(env, now, bearer);
+    const known = ask("ssoSession", { sid: true, revoked: last?.claims === null, age: now() - last?.at });
+    if (known === "renew") introspect(env, send, now, bearer).catch(() => {});
+    const claims = known === "check" ? await introspect(env, send, now, bearer) : last.claims;
     if (!claims || revoked(store, claims.sid)) return;
     const { user, changed } = provision(store, claims);
     if (changed) save(store);

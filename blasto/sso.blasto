@@ -11,9 +11,14 @@ export function ssoStatus(code: string): u32 {
     };
 }
 
-/// Times in milliseconds. Core confirms a session at most every 15 seconds. A signed-out session is
-/// remembered until every local session of it has expired.
-export function ssoPolicy(): string { return `{"check":15000,"session":604800000,"remember":691200000}`; }
+/// How long an answer of Core about a session counts, in milliseconds. Never raise it.
+export function ssoLimit(): float { return 15000.0; }
+
+/// From this age on, a request also asks Core again without waiting, so the next ones need not wait at the limit.
+export function ssoRenewal(): float { return 10000.0; }
+
+/// Times in milliseconds. A signed-out session is remembered until every local session of it has expired.
+export function ssoPolicy(): string { return `{"check":${i64(ssoLimit())},"session":604800000,"remember":691200000}`; }
 
 export function ssoRoute(request: string): string {
     return match (request) {
@@ -156,12 +161,15 @@ export function ssoPassword(input: string): boolean {
     return filled(m, "/username") && units(m, "/username") <= 254 && yes(m, "/password");
 }
 
-/// How to treat a local session: none, ended, current, or check it with Core.
+/// How to treat a session by the age of Core's last answer: none, ended, current, renew (current, and ask Core
+/// in the background) or check (wait for Core). An unknown age always waits.
 export function ssoSession(input: string): string {
     const m = parsed(input);
     if (!yes(m, "/sid")) { return "none"; }
     if (yes(m, "/revoked")) { return "ended"; }
-    return amount(m, "/age", 15000.0) < 15000.0 ? "current" : "check";
+    const age = amount(m, "/age", ssoLimit());
+    if (age >= ssoLimit()) { return "check"; }
+    return age < ssoRenewal() ? "current" : "renew";
 }
 
 export function ssoLogoutToken(input: string): boolean {
