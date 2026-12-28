@@ -481,8 +481,8 @@ submit($("submit"), async () => {
     // Open the session that just started. The message stays on screen until the session shows it.
     const job = state.jobs.find(item => [item.task_id, item.id].includes(queued));
     if (!job) return;
+    if ((shownJob.id ?? "") === message.id) carry(job.task_id);
     message.id = job.task_id;
-    if (!shownJob.id) carry(job.task_id);
     await select(job.task_id);
   });
 });

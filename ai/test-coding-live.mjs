@@ -749,7 +749,7 @@ test("each session keeps its unsent text, its files and the reading place", asyn
 });
 
 test("unsent text goes along when the page itself moves on", async () => {
-  const { $, jobs, replies, respond, press, poll } = await page({ jobs: [], streams: false });
+  const { $, jobs, replies, respond, press, choose, poll } = await page({ jobs: [], streams: false });
   // Typed before there was any session.
   $("spec").value = "Hello";
   jobs.push({ task_id: "one", title: "One", status: "running", prompt: "First" });
@@ -770,6 +770,31 @@ test("unsent text goes along when the page itself moves on", async () => {
   answer(respond(200, { ok: true, task_ids: ["new"] }));
   await settle();
   assert.deepEqual([$("prompt").textContent, $("spec").value], ["Build a shop", "Use blue"]);
+  // A finished session continues in a new one.
+  for (const job of jobs) job.status = "completed";
+  $("spec").value = "";
+  await poll(5);
+  const next = gate(replies, "tasks/submit");
+  press("Add a cart");
+  await settle();
+  $("spec").value = "With icons";
+  jobs.push({ task_id: "cart", title: "Cart", status: "completed", prompt: "Add a cart" });
+  next(respond(200, { ok: true, task_ids: ["cart"] }));
+  await settle();
+  assert.deepEqual([$("prompt").textContent, $("spec").value], ["Add a cart", "With icons"]);
+  // Text typed in a session that was opened meanwhile belongs there.
+  const last = gate(replies, "tasks/submit");
+  press("Add search");
+  choose("one");
+  $("spec").value = "For one";
+  await settle();
+  jobs.push({ task_id: "search", title: "Search", status: "completed", prompt: "Add search" });
+  last(respond(200, { ok: true, task_ids: ["search"] }));
+  await settle();
+  assert.deepEqual([$("prompt").textContent, $("spec").value], ["Add search", ""]);
+  choose("one");
+  await settle();
+  assert.equal($("spec").value, "For one");
 });
 
 test("only the parts of a session that changed are drawn again", async () => {
