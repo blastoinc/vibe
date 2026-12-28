@@ -192,4 +192,12 @@ With [Core sign-in](../README.md#sign-in-with-blasto-core) the same request take
 - **Missing messages** - Check the displayed mode, sender verification, token scope, spam folder and preferences. Request a fresh link after fixing delivery. Background account mail failures emit a warning and have no automatic retry.
 - **Lost settings** - Check the working directory, file permissions and persistent volume. Avoid running a second process against the same file.
 - **Pending connections** - Check caller tokens and heartbeat timestamps. Older clients without mobile sessions cannot complete the pairing check.
+- **Slow pages** - See [Check the speed](#check-the-speed).
 - **Run tests** - Use `node ai/test-vibe.mjs` and `node ai/test-setup-email.mjs` from the checkout. The tests use local fixtures and simulated email transports.
+
+### Check the speed
+
+Open the developer tools of the browser while you are signed in. The times stay there. Blasto Vibe never sends them anywhere.
+
+- **Performance panel.** `blasto first screen` lasts from opening the Coding page to the list of sessions, `blasto session opened` from choosing a session to its messages, and `blasto first word` from sending a new task to the first words of the reply.
+- **Network panel, Timing tab of an `/api/` request, only on Cloudflare.** `vibe` is the time in the Durable Object, mostly waiting for Blasto Core. `worker` is the same request seen from the data center near the browser. If `worker` is often far above `vibe`, the installation is far from its users. Cloudflare creates the Durable Object near the first request and does not move it later, so make the first visit from where most people work.

@@ -29,6 +29,18 @@ let page = "work", sequence = 0, inspection = 0, saving = false;
 // The last answer of each opened session, so going back to one shows it at once.
 const sessions = new Map(), maxSessions = 20;
 let state = { jobs: [], nodes: [], counts: {}, provider_metrics: {}, sessions };
+// Times for the Performance panel of the browser. They are never sent anywhere and hold no session, name or text.
+// began has the session that each time waits for.
+const began = {};
+function startTime(name, id) {
+  began[name] = id;
+  performance.mark("blasto " + name);
+}
+function endTime(name, id) {
+  if (began[name] !== id) return;
+  delete began[name];
+  performance.measure("blasto " + name, "blasto " + name);
+}
 // Answers the page received before it asked for them. Each one is used once.
 const early = new Map();
 // The sessions that are being read because the pointer rests on them. Opening one joins its request.
@@ -454,6 +466,7 @@ submit($("submit"), async () => {
   if (!spec && !attachments.length || sending) return;
   const kind = replyTo();
   if (kind) return reply(kind);
+  startTime("first word");
   const id = draftId ??= "task-" + crypto.randomUUID();
   const body = { id, spec, kind: "code", work_type: "auto", repo: chosen[0] ?? "", ...(chosen.length > 1 && { repos: chosen }) };
   await sendMessage(spec, async (message, files) => {
@@ -482,7 +495,7 @@ submit($("submit"), async () => {
     const job = state.jobs.find(item => [item.task_id, item.id].includes(queued));
     if (!job) return;
     if ((shownJob.id ?? "") === message.id) carry(job.task_id);
-    message.id = job.task_id;
+    message.id = began["first word"] = job.task_id;
     await select(job.task_id);
   });
 });
@@ -582,6 +595,9 @@ function select(id) {
   if (!chatPages.includes(page)) open("work");
   drafting = !id;
   selected = id;
+  if (id !== shownJob.id) startTime("session opened", id);
+  // Someone who leaves the session no longer waits for its first word.
+  if (id !== began["first word"]) delete began["first word"];
   selectionChanged();
   $("jobs").querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
   return run(null, inspect);
@@ -658,6 +674,7 @@ async function inspect() {
   updateComposer();
   selectionChanged();
   if (first) {
+    endTime("session opened", id);
     const { top = 0, heights = [] } = places.get(id) ?? {};
     // The browser has not measured the turns that it skips, so they get the height they had.
     Array.from($("history").children).slice(0, heights.length).forEach((turn, index) => { turn.style.containIntrinsicBlockSize = "auto " + heights[index] + "px"; });
@@ -722,8 +739,9 @@ function showQueue(job) {
 const holdsPlace = globalThis.CSS?.supports?.("overflow-anchor", "auto");
 function showActivity(job) {
   if (job.partial) shownJob.written = job.partial;
-  const thread = $("thread"), { scrollTop, scrollHeight } = thread;
-  renew("activity", activityItems(job, undefined, shownJob.written), activityPart);
+  const thread = $("thread"), { scrollTop, scrollHeight } = thread, items = activityItems(job, undefined, shownJob.written);
+  renew("activity", items, activityPart);
+  if (job.report || items.some(item => item.text)) endTime("first word", job.task_id);
   // Text that grows below the reading place would move it in a browser that does not hold it.
   if (!holdsPlace && scrollTop < 0) thread.scrollTop = scrollTop + scrollHeight - thread.scrollHeight;
 }
@@ -905,7 +923,9 @@ async function refresh() {
   $("toggle").hidden = lost || !paused;
   // Keep the mutable toggle label intact while runAction temporarily replaces it.
   toggleLabel.textContent = c(paused ? "start" : "pause");
-  return renderJobs();
+  const drawn = renderJobs(), screen = "blasto first screen";
+  if (!performance.getEntriesByName(screen).length) performance.measure(screen);
+  return drawn;
 }
 
 function open() {

@@ -58,7 +58,7 @@ const project = { projects: [{ id: "default", name: "Default", repos: [] }], pro
 
 async function page({ lang = "en", anchors = true, uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project, accounts = [], prepare } = {}) {
   jobs ??= ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "running", prompt: "Prompt " + id }));
-  const items = {}, moves = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [], reloads = [], toasts = [], timers = [];
+  const items = {}, moves = [], kept = {}, calls = [], polls = [], replies = {}, shared = [], listeners = {}, asked = [], answers = [], reloads = [], toasts = [], timers = [], times = [], marks = new Set();
   Source.all = [];
   const $ = id => items[id] ??= new Item();
   const respond = (status, body) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
@@ -75,6 +75,8 @@ async function page({ lang = "en", anchors = true, uploads = false, bootstrap = 
     sessionStorage: { getItem: key => kept[key] ?? null, setItem(key, value) { kept[key] = value; }, removeItem(key) { delete kept[key]; } },
     matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: (poll, delay) => polls.push({ poll, delay }),
     setTimeout: (run, delay, ...values) => timers.push({ run: () => run(...values), delay }) - 1, clearTimeout: index => { delete timers[index]; },
+    performance: { mark: name => marks.add(name), getEntriesByName: name => times.filter(time => time === name),
+      measure(name, start) { assert.ok(!start || marks.has(start), start); times.push(name); } },
     BlastoUI: { toast: text => toasts.push(text), statusStrip: { update() {} },
       confirmDialog: async (message, options) => { asked.push([message, options.confirmLabel]); return answers.shift(); } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
@@ -112,7 +114,7 @@ async function page({ lang = "en", anchors = true, uploads = false, bootstrap = 
     $("spec").value = text;
     $("submit").onsubmit({ preventDefault() {}, submitter: $("send") });
   };
-  return { $, moves, kept, jobs, state, calls, repoDialog: () => { $("repo").onclick(); return context.dialog; }, polls, early, replies, shared, asked, answers, reloads, toasts, timers, respond, document, listeners, poll, choose, press, row,
+  return { $, moves, kept, jobs, state, calls, repoDialog: () => { $("repo").onclick(); return context.dialog; }, polls, early, replies, shared, asked, answers, reloads, toasts, timers, times, respond, document, listeners, poll, choose, press, row,
     count: call => calls.filter(item => item === call).length, sources: Source.all,
     open: async id => { choose(id); await settle(); } };
 }
@@ -911,6 +913,57 @@ test("text that grows below the reading place does not move it", async () => {
     await send("One two three");
     assert.equal(thread.scrollTop, 0);
   }
+});
+test("the browser's developer tools get each time once, and nothing else learns of it", async () => {
+  const task = (task_id, status, events = []) => ({ task_id, title: "Job " + task_id, status, prompt: "Prompt", events });
+  const { $, jobs, replies, respond, calls, press, open, poll, times } = await page({ streams: false,
+    jobs: [task("a", "completed", [{ type: "message", summary: "An earlier reply." }]), task("b", "completed")] });
+  let read = 0;
+  const since = () => times.slice(read, read = times.length).map(name => name.replace("blasto ", ""));
+  assert.deepEqual(since(), ["first screen"]);
+  const opening = $("title").textContent.at(-1), other = opening === "a" ? "b" : "a";
+  await open(other);
+  await open(opening);
+  await open(opening);
+  assert.deepEqual(since(), ["session opened", "session opened"]);
+  for (const list of ["archived", "active"]) {
+    $("archivedToggle").onclick();
+    await settle();
+  }
+  assert.deepEqual([$("title").textContent, since()], ["Job " + opening, []], "the page opened this session itself");
+  await open("a");
+  since();
+
+  const submit = async (id, status = 200) => {
+    replies["tasks/submit"] = () => respond(status, status === 200 ? { ok: true, task_ids: [id] } : { error: "no", code: "forbidden" });
+    if (status === 200) jobs.push(task(id, "running"));
+    press("Build a shop");
+    await settle();
+  };
+  const step = async (id, event) => {
+    jobs.find(job => job.task_id === id).events.push(event);
+    await poll(5);
+  };
+  await submit("refused", 403);
+  await step("a", { type: "message", summary: "One more line." });
+  assert.deepEqual(since(), [], "a refused message has no reply");
+  await submit("shop");
+  await step("shop", { type: "thinking", summary: "Hm" });
+  assert.deepEqual(since(), ["session opened"], "a step without words is not the reply");
+  await step("shop", { type: "message", summary: "I'll start with the cart." });
+  await step("shop", { type: "message", summary: "Now the footer." });
+  assert.deepEqual(since(), ["first word"]);
+
+  // Someone who looks at another session meanwhile does not wait for the first word.
+  jobs.find(job => job.task_id === "shop").status = "completed";
+  await poll(5);
+  await submit("next");
+  await open("a");
+  await step("next", { type: "message", summary: "Done already." });
+  await open("next");
+  assert.deepEqual(since(), ["session opened", "session opened", "session opened"]);
+  assert.match($("activity").textContent, /Done already/);
+  assert.deepEqual(calls.filter(call => /time|metric|perf/i.test(call)), []);
 });
 test("Approve goes away at once and returns after a refusal, also when the refresh fails", async () => {
   const approve = new Item("button");

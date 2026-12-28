@@ -260,6 +260,13 @@ function asUser(request, target, user, pass = "") {
   return new Request(url, { method: request.method, headers, body: request.body, redirect: policy.redirect });
 }
 
+// Shows a time in the browser's developer tools.
+function timed(answer, name, started) {
+  const response = new Response(answer.body, answer);
+  response.headers.append("Server-Timing", name + ";dur=" + Math.round(performance.now() - started));
+  return response;
+}
+
 export class VibeDO extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -291,6 +298,7 @@ export class VibeDO extends DurableObject {
     }
   }
   async fetch(request) {
+    const started = performance.now();
     try {
       await this.open();
     } catch (error) {
@@ -337,7 +345,8 @@ export class VibeDO extends DurableObject {
     try {
       const response = await workspace(this.env).fetch(asUser(request, target, user, pass.key));
       if (path.startsWith("/api/coding/")) await this.watchQueue().catch(error => console.error("Blasto Vibe queue:", error.message));
-      return response;
+      // Only signed-in people get the time, so it tells nobody else how long a check took.
+      return timed(response, "vibe", started);
     } finally { pass.end(); }
   }
 }
@@ -358,6 +367,9 @@ export default {
       }
       request = new Request(request, { headers });
     }
-    return env.VIBE.getByName("default").fetch(request);
+    const started = performance.now();
+    const answer = await env.VIBE.getByName("default").fetch(request);
+    // The same request seen from the data center near the browser. The difference shows how far away the installation is.
+    return answer.headers.has("Server-Timing") ? timed(answer, "worker", started) : answer;
   },
 };
