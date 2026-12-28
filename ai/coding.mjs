@@ -696,7 +696,9 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (!["core_unavailable", "DATABASE_UNAVAILABLE"].includes(error.code)) throw error;
     });
     const { records, ledger } = account(user.email), rows = saved.accounts[user.email] ?? {};
-    const ids = fixes.ids(user.email, scope), { take } = verdict("fixListing", { count: ids.length });
+    // A job that Core no longer has is gone from every list of Coding, and from this one before the newest are taken.
+    const ids = fixes.ids(user.email, scope).filter(id => !ledger["jobs/" + scope + "/" + id]?.missing_since);
+    const { take } = verdict("fixListing", { count: ids.length });
     const found = await Promise.all(ids.slice(0, take).map(async id => {
       const key = "jobs/" + scope + "/" + id;
       // Saved details stand in only for a job that has ended and has not changed since they were saved.

@@ -556,6 +556,11 @@ test("a fix for a failed example is checked against the spec and the hidden vaul
   // A binary file or a new empty one has no text lines. Its "diff --git" line names it.
   settle(good, "diff --git a/spec/room-python.json b/spec/room-python.json\nindex 1..2 100644\nBinary files a/spec/room-python.json and b/spec/room-python.json differ");
   assert.deepEqual([(await fix()).status, (await fix()).protected], ["protected_changed", ["spec/room-python.json"]]);
+  // A spec file in a folder that the board does not read is protected all the same.
+  for (const path of [".config/r.blastospec", "generated/r.blastospec", "vendor/pkg/spec/report.json"]) {
+    settle(good, "--- a/" + path + "\n+++ b/" + path + "\n@@ -1 +1 @@\n-x\n+y");
+    assert.deepEqual([(await fix()).status, (await fix()).protected], ["protected_changed", [path]]);
+  }
   // A removed line of text that starts with two dashes is no file, and neither is /dev/null.
   settle(good, "--- /dev/null\n+++ b/src/new.py\n@@ -0,0 +1 @@\n+x\n--- a/src/seats.sql\n+++ b/src/seats.sql\n@@ -1 +1 @@\n--- spec/room.blastospec is the spec\n+x");
   assert.deepEqual([(await fix()).status, (await fix()).protected], ["checked", []]);
@@ -594,6 +599,13 @@ test("a fix for a failed example is checked against the spec and the hidden vaul
   assert.equal(refused.status, 403);
   assert.equal((await refused.json()).fixes, undefined);
   delete core.refusal;
+  assert.deepEqual(await list(), ["checked"]);
+
+  // A fix whose job was deleted in Core is gone from the list, as it is from Coding, also while its saved copy remains.
+  const jobs = core.jobs;
+  core.jobs = jobs.filter(row => row.task_id !== "fix-1");
+  assert.deepEqual(await list(), []);
+  core.jobs = jobs;
   assert.deepEqual(await list(), ["checked"]);
 
   // An approval that Core granted for the request goes along with the task.
