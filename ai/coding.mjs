@@ -12,7 +12,7 @@ import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stam
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
 import { accountRows, detailRows, openCopy } from "./coding-copy.mjs";
-import { createVault, readBoard, unknownBoard } from "./rules-board.mjs";
+import { createFixes, createVault, readBoard, unknownBoard } from "./rules-board.mjs";
 import { readRows } from "./database.mjs";
 import { FileError } from "./attachment-content.mjs";
 import { changeTexts, createFiles, fileRoute, filesBase, moreRepos, withoutContents, words } from "./attachments.mjs";
@@ -262,7 +262,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       delete ledger[key];
       delete archived[archiveKey(scope, id)];
       const { [archiveKey(scope, id)]: unsent, ...queue } = previous.queue ?? {};
-      return { records, ledger, archived, queue };
+      return { records, ledger, archived, queue, fixes: fixes.without(previous.fixes, scope, id) };
     });
     await saveDetails(email, rows => {
       const saved = Object.hasOwn(rows, key);
@@ -515,7 +515,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const result = { online, synced_at: last ? new Date(last).toISOString() : runs.at(-1)?.finished_at ?? null };
     const one = (name, detail) => {
       const job = { ...records["jobs/" + scope + "/" + name], ...detail?.data, archived_at: archivedAt(user.email, scope, name) };
-      return { job: { ...shown(job), ...chat.view(user.email, scope, job) }, detail_saved: !!detail?.data };
+      return { job: { ...shown(job), ...chat.view(user.email, scope, job), ...fixes.view(user.email, scope, job) }, detail_saved: !!detail?.data };
     };
     const name = query.get("job");
     const showArchived = includeArchived(query.get("include_archived") ?? "");
@@ -633,26 +633,27 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   // The rules board of one repository of the project. A read that worked is reused like a scan, a failure never is.
-  async function board(user, token, bot, scope, selected) {
+  // The board of a repository of the project with the answers of its reports, or only the board when it cannot be read.
+  async function readRules(user, token, scope, selected) {
     const { projects } = await call(token, "projects?project=" + encodeURIComponent(scope));
     const project = projects.find(row => row.id === scope);
     const value = ask("scanRepo", { repo: selected, primary: project?.primary_repo, repos: project?.repos });
-    if (!holds("repositoryName", { value })) return unknownBoard("");
+    if (!holds("repositoryName", { value })) return { board: unknownBoard("") };
     try {
-      const read = await remembered(user.email, "rules\n" + scope + "\n" + value, async () => {
+      return await remembered(user.email, "rules\n" + scope + "\n" + value, async () => {
         const status = verdict("repoStatus", {});
         let files;
         await scanTree(value, false, status, (blobs, truncated) => { files = [blobs, truncated]; });
         const { board, answers } = await readBoard(send, value, ...files);
         return { answers, board: { ...board, language_advice: status.language_advice } };
       });
-      // The hidden examples are added after the shared read, so a change to the vault shows at once.
-      return vault.shown(user.email, scope, bot, read);
     } catch (error) {
       if (error.license) throw error;
-      return unknownBoard(value);
+      return { board: unknownBoard(value) };
     }
   }
+  // The hidden examples are added after the shared read, so a change to the vault shows at once.
+  const board = async (user, token, bot, scope, selected) => vault.shown(user.email, scope, bot, await readRules(user, token, scope, selected));
 
   // Text tasks carry a short summary of the contracts in their repository.
   async function prepare(user, token, scope, body) {
@@ -686,6 +687,21 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   const vault = createVault({ account, saveAccount, time });
+  const fixes = createFixes({ account, saveAccount, time, settled });
+  // The fixes of a project with how each did, newest first. A job that Vibe has not saved whole yet is read from Core.
+  async function listFixes(user, token, scope) {
+    const { records } = account(user.email), rows = saved.accounts[user.email] ?? {};
+    const found = await Promise.all(fixes.ids(user.email, scope).slice(0, 20).map(async id => {
+      const key = "jobs/" + scope + "/" + id;
+      const job = records[key] && rows[key]?.data ? { ...records[key], ...rows[key].data }
+        : await call(token, "jobs/" + id + "?project=" + encodeURIComponent(scope)).catch(error => {
+          if (error.license) throw error;
+          return null;
+        });
+      return job?.task_id ? { task_id: id, ...fixes.view(user.email, scope, job).fix } : null;
+    }));
+    return { fixes: found.filter(Boolean) };
+  }
 
   // Without a store there are no files, and a message that names some is refused.
   const files = stored && createFiles(stored, time, report, wait);
@@ -979,6 +995,22 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (answer.code) throw new CodingError(answer.code);
       return ok(answer);
     }
+    if (path === "fixes") {
+      if (method === "GET") return ok(await listFixes(user, token, scope));
+      // The task goes the way of every other task, with the same checks, route and repository summary.
+      const submit = async task => {
+        const target = new URL(base + "tasks/submit", url);
+        target.searchParams.set("project", scope);
+        const inner = new Headers(headers);
+        inner.delete("content-length");
+        const sent = await serve(user, new Request(target, { method, headers: inner, body: JSON.stringify(task) }), held);
+        if (!sent?.task_ids?.[0]) throw new CodingError("unconfirmed");
+        return sent.task_ids[0];
+      };
+      const answer = await fixes.request(user.email, scope, bot, body, await readRules(user, token, scope, body.repo), submit);
+      if (answer.code) throw new CodingError(answer.code);
+      return ok(answer);
+    }
     let starter;
     if (path === "projects" && method === "POST") {
       starter = verdict("starter", { starter_preset: body.starter_preset });
@@ -1017,7 +1049,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       }
       if (job.found && data && typeof data === "object") {
         data.archived_at = archivedAt(user.email, scope, job.id);
-        if (data.task_id) return { ...shown(data), ...chat.view(user.email, scope, data) };
+        if (data.task_id) return { ...shown(data), ...chat.view(user.email, scope, data), ...fixes.view(user.email, scope, data) };
       }
     } else if (route.sync) {
       if (job.found && job.section === "delete") await forgetJob(user.email, scope, job.id).catch(report);

@@ -1,6 +1,6 @@
 // The rules board page. rules-view.mjs builds what the server answered.
 import { localizePage, translatedValue } from "./i18n.mjs";
-import { boardView } from "./rules-view.mjs";
+import { boardView, fixesView } from "./rules-view.mjs";
 
 const { copy, lang } = localizePage();
 const $ = id => document.getElementById(id);
@@ -27,6 +27,11 @@ async function read(path, body, query = {}) {
 }
 
 let canWrite = false;
+// A fix is a task in Coding. Its line here says how it did.
+async function showFixes() {
+  const { fixes } = await read("fixes").catch(() => ({}));
+  $("fixes").replaceChildren(...fixesView(fixes, copy, create, project));
+}
 async function open(repo, quiet) {
   if (!quiet) $("status").textContent = copy("rules.loading");
   try {
@@ -65,13 +70,24 @@ $("board").addEventListener("submit", async event => {
   }
 });
 $("board").addEventListener("click", async event => {
-  const id = event.target.closest("[data-remove]")?.dataset.remove;
-  if (!id) return;
+  const button = event.target.closest("[data-remove], [data-fix]");
+  if (!button) return;
+  const { remove, fix, operation } = button.dataset;
+  button.disabled = true;
   try {
-    await read("vault/" + id + "/delete", {});
-    await open($("repo").value, true);
+    if (fix) {
+      await read("fixes", { repo: $("repo").value, operation, example: fix });
+      await showFixes();
+      $("status").textContent = copy("rules.fix.started");
+      $("status").scrollIntoView({ block: "nearest" });
+    } else {
+      await read("vault/" + remove + "/delete", {});
+      await open($("repo").value, true);
+    }
   } catch (error) {
     $("status").textContent = error.message;
+    $("status").scrollIntoView({ block: "nearest" });
+    button.disabled = false;
   }
 });
 
@@ -81,7 +97,7 @@ try {
   const repos = projects.find(row => row.id === project)?.repos ?? [];
   $("repo").replaceChildren(...repos.map(name => create("option", name)));
   if (repos.includes(params.get("repo"))) $("repo").value = params.get("repo");
-  await open($("repo").value);
+  await Promise.all([open($("repo").value), showFixes()]);
 } catch (error) {
   $("status").textContent = error.message;
 }

@@ -145,3 +145,75 @@ export function createVault({ account, saveAccount, time }) {
     },
   };
 }
+
+/**
+ * The checked fixes of each account. A failed example becomes a task whose agent reports what the
+ * changed code answers. Vibe keeps what it expects, the hidden answers included, with the account and
+ * compares when the task ends. blasto/rules.blasto decides who may ask, what the task says and how it did.
+ */
+export function createFixes({ account, saveAccount, time, settled }) {
+  const keyOf = (scope, id) => scope + "/" + id;
+  // The answers of the last blasto-report block of a report, by canonical inputs.
+  function reported(report) {
+    const blocks = [...String(report ?? "").matchAll(/```blasto-report[ \t]*\n([\s\S]*?)```/g)];
+    try {
+      const { results } = JSON.parse(blocks.at(-1)[1]);
+      return Array.isArray(results) ? new Map(results.slice(0, 512).filter(record).map(result => [canon(result.inputs), result.actual])) : null;
+    } catch { return null; }
+  }
+  const changed = patch => [...new Set([...String(patch ?? "").matchAll(/^(?:\+\+\+ b\/|--- a\/|rename (?:from|to) )(.+)$/gm)]
+    .map(match => match[1].trim()))].slice(0, 200);
+  const known = new Map();
+  return {
+    /** What a job answer says about its fix, or nothing for any other job. Never a value of a hidden example. */
+    view(email, scope, job) {
+      const key = keyOf(scope, job?.task_id), fix = account(email).fixes?.[key];
+      if (!fix) return {};
+      // A stream asks every second. The answer only changes with the job's status, report or patch.
+      const ended = settled(job), name = email + "\n" + key, of = { fix, status: job.status, report: job.report, patch: job.patch };
+      let last = known.get(name);
+      if (!last || Object.keys(of).some(part => last.of[part] !== of[part])) {
+        const answers = ended ? reported(job.report) : null;
+        last = { of, result: verdict("fixVerdict", { settled: ended, report: !!answers, paths: changed(job.patch),
+          checks: fix.checks.map(check => {
+            const answered = !!answers?.has(check.inputs);
+            return { hidden: check.hidden, expected: check.expected, answered, actual: answered ? canon(answers.get(check.inputs)) : undefined };
+          }) }) };
+        known.delete(name);
+        if (known.size >= 20) known.delete(known.keys().next().value);
+        known.set(name, last);
+      }
+      return { fix: { repo: fix.repo, operation: fix.operation, example: fix.example, created_at: fix.created_at, ...last.result } };
+    },
+    /** The task IDs of the account's fixes in a project, newest first. */
+    ids(email, scope) {
+      return Object.entries(account(email).fixes ?? {}).filter(([key]) => key.startsWith(scope + "/"))
+        .sort(([, a], [, b]) => String(b.created_at).localeCompare(String(a.created_at))).map(([key]) => key.slice(scope.length + 1));
+    },
+    /** Asks an agent to fix one failed example of the board. submit sends the task and answers its ID. */
+    async request(email, scope, bot, body, { board }, submit) {
+      const operation = list(board.operations).find(row => row.operation === body.operation);
+      const example = operation?.examples.find(row => row.id === body.example);
+      const rest = list(operation?.examples).filter(row => row !== example && row.expected !== undefined);
+      const hidden = list(account(email).vault?.[scope]).filter(entry => entry.operation === body.operation);
+      const plan = verdict("fixRequest", { bot: !!bot, found: !!example, status: example?.status, hidden: hidden.length, others: rest.length });
+      if (plan.code) return { code: plan.code };
+      const checks = [example, ...rest.slice(0, plan.others), ...hidden].map((row, index) =>
+        ({ inputs: canon(row.inputs), expected: canon(row.expected), hidden: index > plan.others }));
+      // The inputs in one sorted list, so nothing tells the hidden ones from those of the spec.
+      const cases = [...new Set(checks.map(check => check.inputs))].sort();
+      const { prompt } = verdict("fixBrief", { operation: operation.operation, file: operation.file, revision: operation.revision, rule: example.rule,
+        inputs: canon(example.inputs), expected: canon(example.expected), cases,
+        answers: example.targets.filter(target => target.status === "failed").map(target => ({ target: target.target, actual: canon(target.actual) })) });
+      const task_id = await submit({ prompt, repo: board.repo, title: String(example.rule || operation.operation + " " + example.id).slice(0, 80) });
+      await saveAccount(email, previous => ({ fixes: { ...previous.fixes, [keyOf(scope, task_id)]:
+        { repo: board.repo, operation: operation.operation, example: example.id, revision: operation.revision, checks, created_at: time() } } }));
+      return { task_id };
+    },
+    /** Forgets the fix of a job that is deleted. */
+    without(fixes, scope, id) {
+      const { [keyOf(scope, id)]: gone, ...rest } = fixes ?? {};
+      return rest;
+    },
+  };
+}

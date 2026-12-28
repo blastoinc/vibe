@@ -6,21 +6,49 @@ const shown = value => typeof value === "string" ? value : JSON.stringify(value)
 export const inputsText = inputs => inputs && typeof inputs === "object"
   ? Object.entries(inputs).map(([name, value]) => name + " " + shown(value)).join(", ") : "";
 
-/** canWrite adds the controls that change the hidden vault. The server checks every change again. */
+const badge = (create, status, label) => {
+  const item = create("span", label, "badge");
+  item.dataset.status = status;
+  return item;
+};
+// How a fix did, in the words of the Coding page.
+export const fixText = (fix, copy) => copy("coding.fix." + fix.status, fix) + (fix.sensitive?.length ? " " + copy("coding.fix.sensitive") : "");
+
+/** The account's fixes of the project as one card, or nothing when there is none. */
+export function fixesView(fixes, copy, create, project) {
+  if (!fixes?.length) return [];
+  const card = create("section", undefined, "card"), list = create("ul", undefined, "rows");
+  const mark = { checked: "passed", running: "unchecked" };
+  list.append(...fixes.map(fix => {
+    const item = create("li"), status = mark[fix.status] ?? "failed", open = create("a", copy("rules.fix.open"));
+    open.href = "/vibe/?project=" + encodeURIComponent(project);
+    item.append(badge(create, status, copy("rules.status." + status)), create("p", fix.operation + " · " + fix.example, "rule"),
+      create("p", fixText(fix, copy), "small"), open);
+    return item;
+  }));
+  card.append(create("h2", copy("rules.fix.title")), create("p", copy("rules.fix.help"), "small"), list);
+  return [card];
+}
+
+/** canWrite adds the controls that ask for a fix and change the hidden vault. The server checks every change again. */
 export function boardView(board, copy, create, canWrite = false) {
   const c = (key, values) => copy("rules." + key, values);
   function row(status, label, title, ...lines) {
-    const item = create("li"), badge = create("span", label, "badge");
-    badge.dataset.status = status;
-    item.append(badge, create("p", title, "rule"), ...lines.filter(Boolean).map(text => create("p", text, "small")));
+    const item = create("li");
+    item.append(badge(create, status, label), create("p", title, "rule"), ...lines.filter(Boolean).map(text => create("p", text, "small")));
     return item;
   }
-  function exampleRow(example) {
+  function exampleRow(example, operation) {
     const given = inputsText(example.inputs), expected = shown(example.expected);
-    return row(example.status, c("status." + example.status), example.rule || example.id,
+    const item = row(example.status, c("status." + example.status), example.rule || example.id,
       given ? c("case", { inputs: given, expected }) : c("expected", { expected }),
       ...example.targets.map(target => target.status === "failed" ? c("answered", { target: target.target, actual: shown(target.actual) })
         : target.status !== example.status && target.target + ": " + c("status." + target.status)));
+    if (!canWrite || example.status !== "failed") return item;
+    const fix = Object.assign(create("button", c("fix.start"), "btn btn-secondary"), { type: "button" });
+    Object.assign(fix.dataset, { fix: example.id, operation: operation.operation });
+    item.append(fix);
+    return item;
   }
   const questionRow = question => row("question", c("status.question"), question.question,
     inputsText(question.inputs) && c("for", { inputs: inputsText(question.inputs) }), !question.current && c("old_question"));
@@ -69,7 +97,7 @@ export function boardView(board, copy, create, canWrite = false) {
     }
     if (board.vault) after.push(...hiddenSection(operation));
     return card(operation.operation, [operation.purpose, c("file", { file: operation.file, revision: operation.revision }),
-      !operation.reports.length && c("no_report")], operation.examples.map(exampleRow), after);
+      !operation.reports.length && c("no_report")], operation.examples.map(example => exampleRow(example, operation)), after);
   }
   const serviceCard = service => card(service.service, [c("written_help", { file: service.file })],
     service.invariants.map(rule => row(rule.severity, c("severity." + rule.severity), rule.rule, rule.id)),

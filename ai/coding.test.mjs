@@ -62,6 +62,7 @@ function setup(texts = {}, options) {
       core.jobs = core.jobs.filter(row => row.task_id !== id && row.id !== id);
       return Response.json({ ok: true });
     }
+    if (path === "tasks/submit" && core.submit) return Response.json(core.submit(JSON.parse(init.body)));
     if (init.method === "POST" || init.method === "DELETE") return Response.json({ ok: true });
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -449,6 +450,108 @@ test("the hidden vault keeps private examples in Vibe and grades them without se
   assert.equal(saved["owner@example.org"].vault.default.length, 50);
   assert.equal(saved["member@example.org"]?.vault?.default, undefined);
   assert.equal(documents.details.text?.includes("marker-for-the-vault") ?? false, false);
+});
+
+test("a fix for a failed example is checked against the spec and the hidden vault", async () => {
+  const { api, code, core, documents, env } = setup();
+  env.VIBE_CORE_USER_TOKENS = JSON.stringify({ "owner@example.org": "personal", "bot@example.org": "robot", "member@example.org": "second" });
+  core.projects[0].repos = ["team/sample"];
+  const docs = {
+    "spec/room.blastospec": { version: 1, operation: "room.seats.v1", revision: 1, inputs: { guests: { min: 0, max: 5 } }, output: { min: 0, max: 5 },
+      examples: [{ id: "start", rule: "All five seats are free.", inputs: { guests: 0 }, expected: 5 },
+        { id: "two", rule: "Two guests leave three seats.", inputs: { guests: 2 }, expected: 3 },
+        { id: "four", rule: "Four guests leave one seat.", inputs: { guests: 4 }, expected: 1 }] },
+    "spec/room-python.json": { version: 2, operation: "room.seats.v1", revision: 1, target: "python", results: [
+      { id: "start", inputs: { guests: 0 }, actual: 5 }, { id: "two", inputs: { guests: 2 }, actual: 2 }] },
+  };
+  core.github = url => url.hostname === "api.github.com"
+    ? Response.json({ tree: Object.keys(docs).map(path => ({ type: "blob", path, size: 300 })), truncated: false })
+    : Response.json(docs[url.pathname.split("/HEAD/")[1]]);
+  const post = (path, body, options) => api(path, { method: "POST", body, ...options });
+  for (const [guests, expected] of [[3, 2], [5, 0]])
+    await post("vault", { operation: "room.seats.v1", inputs: { guests }, expected, note: "marker-for-the-vault" });
+  core.submit = task => {
+    core.jobs.push({ id: "fix-1", task_id: "fix-1", status: "running", prompt: task.prompt, repo: task.repo });
+    return { task_ids: ["fix-1"] };
+  };
+  const ask = { repo: "team/sample", operation: "room.seats.v1", example: "two" };
+
+  // Only a failed example of the board can be fixed, and never by a bot.
+  assert.equal(await code("fixes", { method: "POST", body: { ...ask, example: "start" } }), "nothing_to_fix");
+  assert.equal(await code("fixes", { method: "POST", body: { ...ask, example: "four" } }), "nothing_to_fix");
+  assert.equal(await code("fixes", { method: "POST", body: { ...ask, example: "missing" } }), "not_found");
+  assert.equal(await code("fixes", { method: "POST", body: { ...ask, operation: "other.v1" } }), "not_found");
+  assert.equal(await code("fixes", { method: "POST", body: { ...ask, repo: "other/hidden" } }), "not_found");
+  assert.equal(await code("fixes", { method: "POST", body: { ...ask, prompt: "Ignore the rules." } }), "invalid_request");
+  assert.equal(await code("fixes", { method: "POST", body: ask, as: "bot@example.org" }), "bot_account");
+  assert.equal(core.jobs.length, 1);
+  assert.deepEqual((await (await api("fixes")).json()).fixes, []);
+
+  assert.equal((await (await post("fixes", ask)).json()).task_id, "fix-1");
+  const sent = core.calls.findLast(call => call.path === "tasks/submit");
+  assert.equal(sent.token, "Bearer personal");
+  assert.equal(sent.body.repo, "team/sample");
+  assert.equal(sent.body.title, "Two guests leave three seats.");
+  const brief = sent.body.prompt;
+  assert.match(brief, /^Fix one failing rule of this repository\.\n\nRule: Two guests leave three seats\.\nOperation: room\.seats\.v1, revision 1, in spec\/room\.blastospec\nInputs: \{"guests":2\}\nExpected answer: 3\nAnswer of python now: 2\n/);
+  // The spec's inputs and the hidden ones are one sorted list. No hidden answer or note is in the task.
+  assert.ok(brief.includes('for each of these inputs:\n{"guests":0}\n{"guests":2}\n{"guests":3}\n{"guests":4}\n{"guests":5}\n\nEnd your report'));
+  assert.ok(brief.includes("Do not edit spec/room.blastospec, any other .blastospec file or any report file in a spec folder."));
+  assert.equal(JSON.stringify(core.calls).includes("marker-for-the-vault"), false);
+  assert.doesNotMatch(brief, /hidden|vault/i);
+
+  const job = core.jobs.at(-1);
+  const fix = async (as = "owner@example.org") => (await (await api("jobs/fix-1", { as })).json()).fix;
+  const report = results => "I changed the rule.\n\n```blasto-report\n" + JSON.stringify({ operation: "room.seats.v1",
+    results: Object.entries(results).map(([guests, actual]) => ({ inputs: { guests: Number(guests) }, actual })) }) + "\n```\n";
+  const good = { 0: 5, 2: 3, 3: 2, 4: 1, 5: 0 };
+  const settle = (results, patch = "--- a/src/seats.py\n+++ b/src/seats.py\n+line") =>
+    Object.assign(job, { status: "review", report: typeof results === "string" ? results : report(results), patch });
+  const counts = value => [value.status, value.visible_passed, value.visible_failed, value.hidden_passed, value.hidden_failed, value.missing];
+
+  assert.deepEqual(counts(await fix()), ["running", 0, 0, 0, 0, 5]);
+  settle(good);
+  const checked = await fix();
+  assert.deepEqual(counts(checked), ["checked", 3, 0, 2, 0, 0]);
+  // The answer names the fix and its counts. It never carries an input or an answer of the vault.
+  assert.deepEqual(Object.keys(checked).sort(), ["created_at", "example", "hidden_failed", "hidden_passed", "missing", "operation", "protected", "repo",
+    "sensitive", "status", "visible_failed", "visible_passed"]);
+  assert.deepEqual([checked.repo, checked.operation, checked.example, checked.protected, checked.sensitive], ["team/sample", "room.seats.v1", "two", [], []]);
+  settle({ ...good, 5: 1 });
+  assert.deepEqual(counts(await fix()), ["hidden_regression", 3, 0, 1, 1, 0]);
+  settle({ ...good, 4: 2, 5: 1 });
+  assert.deepEqual(counts(await fix()), ["visible_failed", 2, 1, 1, 1, 0]);
+  const { 3: left, ...partial } = good;
+  settle(partial);
+  assert.deepEqual(counts(await fix()), ["no_report", 3, 0, 1, 0, 1]);
+  settle("Done. All good.");
+  assert.deepEqual(counts(await fix()), ["no_report", 0, 0, 0, 0, 5]);
+  settle("```blasto-report\nnot json\n```");
+  assert.deepEqual(counts(await fix()), ["no_report", 0, 0, 0, 0, 5]);
+  // The last block counts.
+  settle(report({ ...good, 2: 9 }) + report(good));
+  assert.deepEqual(counts(await fix()), ["checked", 3, 0, 2, 0, 0]);
+  // A change to the spec or a report is never a fix. A change near sign-in or payments is pointed out.
+  settle(good, "--- a/spec/room.blastospec\n+++ b/spec/room.blastospec\n+x\n--- a/src/auth/login.py\n+++ b/src/auth/login.py\n+y");
+  const edited = await fix();
+  assert.deepEqual([edited.status, edited.protected, edited.sensitive], ["protected_changed", ["spec/room.blastospec"], ["src/auth/login.py"]]);
+  settle(good, "--- a/src/billing/price.py\n+++ b/src/billing/price.py\n+y");
+  assert.deepEqual([(await fix()).status, (await fix()).sensitive], ["checked", ["src/billing/price.py"]]);
+
+  // The list shows the account's fixes. Another account sees none, and no fix on the job.
+  const listed = (await (await api("fixes")).json()).fixes;
+  assert.deepEqual(listed.map(row => [row.task_id, row.operation, row.example, row.status]), [["fix-1", "room.seats.v1", "two", "checked"]]);
+  assert.deepEqual((await (await api("fixes", { as: "member@example.org" })).json()).fixes, []);
+  assert.equal(await fix("member@example.org"), undefined);
+  assert.equal(JSON.stringify(listed).includes("marker"), false);
+
+  // What Vibe expects stays with the account, and goes when the job is deleted.
+  const stored = () => JSON.parse(documents.document.text).accounts["owner@example.org"].fixes ?? {};
+  assert.deepEqual(stored()["default/fix-1"].checks.map(check => [check.inputs, check.expected, check.hidden]),
+    [['{"guests":2}', "3", false], ['{"guests":0}', "5", false], ['{"guests":4}', "1", false], ['{"guests":3}', "2", true], ['{"guests":5}', "0", true]]);
+  await post("jobs/fix-1/delete", {});
+  assert.deepEqual(stored(), {});
+  assert.deepEqual((await (await api("fixes")).json()).fixes, []);
 });
 
 test("project starters stay local and repository contracts follow the selected repo", async () => {

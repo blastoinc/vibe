@@ -624,8 +624,8 @@ function select(id) {
   return run(null, inspect);
 }
 function clearJob() {
-  for (const key of ["modelRoute", "pull", "actions", "history", "queued", "prompt", "activity", "output", "branch", "changes"]) $(key).replaceChildren();
-  for (const key of ["modelRoute", "answer", "state", "changes", "prLink", "more", "queued", "nextTurn"]) $(key).hidden = true;
+  for (const key of ["modelRoute", "fixCheck", "pull", "actions", "history", "queued", "prompt", "activity", "output", "branch", "changes"]) $(key).replaceChildren();
+  for (const key of ["modelRoute", "fixCheck", "answer", "state", "changes", "prLink", "more", "queued", "nextTurn"]) $(key).hidden = true;
   $("more").open = false;
   updateComposer();
 }
@@ -666,6 +666,10 @@ async function inspect() {
   const used = modelText(job);
   $("modelRoute").textContent = used && c("model_route", { route: used });
   $("modelRoute").hidden = !used;
+  // How a fix from the rules board did. The server decides it.
+  const { fix } = job;
+  $("fixCheck").textContent = fix ? c("fix." + fix.status, fix) + (fix.sensitive?.length ? " " + c("fix.sensitive") : "") : "";
+  $("fixCheck").hidden = !fix;
   showPull(job);
   $("actions").replaceChildren(...[...taskActions[job.status] ?? []].map(action => taskButton(job, action)),
     button(c(job.archived_at ? "unarchive" : "archive"), () => archive(job.task_id, !job.archived_at)),
