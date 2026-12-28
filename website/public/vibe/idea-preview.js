@@ -254,7 +254,8 @@ window.ideaPreview = (() => {
     "idea.exampleProblem.inputs_differ": "Line {line} uses different inputs from the first example with that name.",
     "idea.exampleProblem.repeated": "Line {line} repeats the inputs of an earlier example.",
     "idea.exampleProblem.undecided": "Line {line} has no decided answer yet. Add one example with an answer to export its file.",
-    "idea.exampleProblem.too_many": "Line {line} is over the limit of 64 lines and 8 names."
+    "idea.exampleProblem.too_many": "Line {line} is over the limit of 64 lines and 8 names.",
+    "idea.exampleProblem.too_long": "Line {line} is past the limit of 8,000 characters. It and the lines after it were not read."
   },
   "es": {
     "idea.private": "Lo que Blasto recuerda sobre usted.",
@@ -509,7 +510,8 @@ window.ideaPreview = (() => {
     "idea.exampleProblem.inputs_differ": "La línea {line} usa datos distintos a los del primer ejemplo con ese nombre.",
     "idea.exampleProblem.repeated": "La línea {line} repite los datos de un ejemplo anterior.",
     "idea.exampleProblem.undecided": "La línea {line} aún no tiene una respuesta decidida. Agregue un ejemplo con respuesta para exportar su archivo.",
-    "idea.exampleProblem.too_many": "La línea {line} supera el límite de 64 líneas y 8 nombres."
+    "idea.exampleProblem.too_many": "La línea {line} supera el límite de 64 líneas y 8 nombres.",
+    "idea.exampleProblem.too_long": "La línea {line} supera el límite de 8000 caracteres. No se leyó esa línea ni las siguientes."
   }
 };
   const params = new URLSearchParams(location.search);

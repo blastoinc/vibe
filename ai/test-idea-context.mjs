@@ -376,6 +376,16 @@ test("worksheet examples export as decision files and open questions", async () 
   assert.deepEqual(saved.problems, [{ line: 4, code: "syntax" }]);
   const empty = await call("POST", path + "/export", { answers: { examples: "" } });
   assert.deepEqual([empty.decisions, empty.questions, empty.problems], [[], [], []]);
+  // The inputs of one decision may come in any order.
+  const mixed = await call("POST", path + "/export", { answers: { examples: "seats: guests=3 guides=1 -> 4\nseats: guides=2 guests=12 -> 14" } });
+  assert.deepEqual(mixed.problems, []);
+  assert.deepEqual(mixed.decisions[0].spec.examples.map(row => [row.inputs, row.expected]), [[{ guests: 3, guides: 1 }, 4], [{ guests: 12, guides: 2 }, 14]]);
+  // Past the size limit no number is cut short: the line that crosses it is reported and left out.
+  const long = "seats: guests=1 -> 1 # " + "n".repeat(7964) + "\na: x=2 -> 12345";
+  assert.equal(long.length, 8003);
+  const cut = await call("POST", path + "/export", { answers: { examples: long } });
+  assert.deepEqual(cut.decisions.map(row => row.file), ["spec/seats.blastospec"]);
+  assert.deepEqual(cut.problems, [{ line: 2, code: "too_long" }]);
 });
 
 test("worksheet export follows the project stack and preserves rules and routes", async () => {
