@@ -150,6 +150,12 @@ for (const lang of ["en", "es"]) {
     assert.deepEqual([card.children[0].textContent, card.children[1].href, card.children[2].textContent], ["Add a cart", url(3), t("coding.merge", lang)]);
     assert.deepEqual(links(list).map(link => link.href), [url(3), url(1), url(2)]);
     assert.equal(list.ariaLabel, t("coding.pull_requests", lang));
+
+    // The newest turn names a merged one again and does not know its status. The list does.
+    jobs[0] = { ...jobs[0], pr_url: url(1), merge_status: undefined };
+    await poll(5);
+    assert.equal($("prLink").title, t("coding.pr_merged", lang));
+    assert.deepEqual([$("pull").children[0].children.length, $("pull").children[0].children[1].href], [2, url(1)], "no merge button");
   });
 
   test("a message shows at once and settles into the session (" + lang + ")", async () => {
