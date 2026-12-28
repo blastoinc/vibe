@@ -69,6 +69,7 @@ export function switcherOrigin(input: string): boolean {
 /// The Blasto domain that a public host belongs to, or nothing.
 export function siblingDomain(host: string): string {
     const name = part(host, ":", 0).toLowerCase();
+    if (name.endsWith(".vibe.blasto.dev")) { return ""; }
     if (name === "dev.blasto.dev" || name.endsWith(".dev.blasto.dev")) { return "dev.blasto.dev"; }
     return name === "blasto.dev" || name.endsWith(".blasto.dev") ? "blasto.dev" : "";
 }
@@ -82,7 +83,15 @@ export function licensedApps(input: string): string {
     }
     const all = listHas(m, "/products", "*");
     if (!all && !listHas(m, "/products", "vibe")) { return JSON.stringify(out); }
+    const host = part(text(m, "/host"), ":", 0).toLowerCase();
+    const home = text(m, "/urls/vibe").stripPrefix("https://");
+    const here = host.endsWith(".vibe.blasto.dev") ? host : home;
     for (const id of appIds().split(" ")) {
+        if (here.endsWith(".vibe.blasto.dev")) {
+            const label = here.stripSuffix(".vibe.blasto.dev");
+            const sub = id === "command-center" ? "command" : id;
+            if (id === "admin" || !hostLabel(label) || text(m, "/urls/" + id) !== "https://" + label + "." + sub + ".blasto.dev") { continue; }
+        }
         if (id === "admin" || all || listHas(m, "/products", id)) { out.push(id); }
     }
     return JSON.stringify(out);

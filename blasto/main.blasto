@@ -881,6 +881,8 @@ test(switcherOrigin(sample("value=http://localhost:3000|protocol=http:|hostname=
 test(switcherOrigin(sample("value=http://localhost:3000|protocol=http:|hostname=localhost|port=x|local=true")) === true);
 test(siblingDomain("vibe.dev.blasto.dev:443") === "dev.blasto.dev");
 test(siblingDomain("notblasto.dev") === "");
+test(siblingDomain("acme.vibe.blasto.dev") === "");
+test(licensedApps(sample("valid=true|status=active|products=[1]|products/0=*|host=acme.vibe.blasto.dev|urls/core=https://acme.core.blasto.dev|urls/bots=https://other.bots.blasto.dev")) === '["core"]');
 test(licensedApps(sample("valid=true|status=active|products=[2]|products/0=vibe|products/1=core")) === `["core","vibe","admin"]`);
 test(licensedApps(sample("valid=true|status=grace|mode=offline|products=[1]|products/0=vibe")) === `["vibe","admin"]`);
 test(entitledApps(sample("operator=false|user=[1]|user/0=vibe")) === `["vibe"]`);

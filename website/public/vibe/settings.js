@@ -235,6 +235,8 @@ async function loadCoding() {
 
 // The address of Core, when this installation names one.
 async function coreAddress() {
+  const managed = globalThis.BlastoUI?.workspaceApps(null);
+  if (managed) return managed.find(app => app.id === "core")?.web_url;
   try {
     const data = await fetch("/api/app-switcher", { cache: "no-store" }).then(response => response.json());
     const url = data.switcher?.entitled_apps?.find(app => app.id === "core")?.web_url;
