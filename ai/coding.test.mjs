@@ -531,6 +531,10 @@ test("a fix for a failed example is checked against the spec and the hidden vaul
   // The last block counts.
   settle(report({ ...good, 2: 9 }) + report(good));
   assert.deepEqual(counts(await fix()), ["checked", 3, 0, 2, 0, 0]);
+  // An answer counts wherever it stands in the report, however many answers nobody asked for come before it.
+  settle("```blasto-report\n" + JSON.stringify({ results: [...Array.from({ length: 600 }, (unused, at) => ({ inputs: { guests: 1000 + at }, actual: 0 })),
+    ...Object.entries(good).map(([guests, actual]) => ({ inputs: { guests: Number(guests) }, actual }))] }) + "\n```");
+  assert.deepEqual(counts(await fix()), ["checked", 3, 0, 2, 0, 0]);
   // A change to the spec or a report is never a fix. A change near sign-in or payments is pointed out.
   settle(good, "--- a/spec/room.blastospec\n+++ b/spec/room.blastospec\n+x\n--- a/src/auth/login.py\n+++ b/src/auth/login.py\n+y");
   const edited = await fix();

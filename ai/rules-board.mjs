@@ -236,11 +236,12 @@ export function createVault({ account, saveAccount, time }) {
 export function createFixes({ account, saveAccount, time, settled }) {
   const keyOf = (scope, id) => scope + "/" + id;
   // The answers of the last blasto-report block of a report, by canonical inputs.
+  // Every answer is read: which of them count is for blasto/rules.blasto, which is sent only the inputs asked for.
   function reported(report) {
     const blocks = [...String(report ?? "").matchAll(/```blasto-report[ \t]*\r?\n([\s\S]*?)```/g)];
     try {
       const { results } = JSON.parse(blocks.at(-1)[1]);
-      return Array.isArray(results) ? new Map(results.slice(0, 512).filter(record).map(result => [canon(result.inputs), result.actual])) : null;
+      return Array.isArray(results) ? new Map(results.filter(record).map(result => [canon(result.inputs), result.actual])) : null;
     } catch { return null; }
   }
   // A path as git writes it in a patch. A name with unusual characters is in quotes, with its bytes as escapes.
