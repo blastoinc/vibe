@@ -271,6 +271,8 @@ export function vaultOpen(input: string): boolean { return !yes(parsed(input), "
 /// that a report of the present revision gave for the same inputs, one entry for each result.
 /// failed: any report gave another answer or none. passed: at least one answer and all are the same
 /// as expected. unchecked: no report has these inputs, or an answer was too long to send.
+/// An example with more answers than one question holds is asked about in parts. seen carries the
+/// statuses of its earlier parts, so every answer counts.
 export function hiddenGrades(input: string): string {
     const m = parsed(input);
     const rows: string[] = [];
@@ -280,6 +282,9 @@ export function hiddenGrades(input: string): string {
         const id = text(m, example + "/id");
         if (id === "" || !m.has(example + "/expected")) { continue; }
         let statuses = "";
+        for (const word of text(m, example + "/seen").split(" ")) {
+            if (["failed", "passed", "unchecked"].includes(word)) { statuses += " " + word; }
+        }
         for (let j: i64 = 0; j < units(m, example + "/answers"); j++) {
             const actual = item(example + "/answers", j) + "/actual";
             if (unread(m, actual) || unread(m, example + "/expected")) { statuses += " unchecked"; }
