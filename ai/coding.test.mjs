@@ -328,11 +328,14 @@ test("project starters stay local and repository contracts follow the selected r
       ? { content: Buffer.from(JSON.stringify(spec)).toString("base64") } : { tree, truncated: false });
   };
   const status = async repo => (await api("repository-status?repo=" + repo)).json();
-  assert.equal((await status("other/hidden")).spec_status, "unknown");
+  const hidden = await status("other/hidden");
+  assert.equal(hidden.spec_status, "unknown");
+  assert.equal(hidden.language_advice, null);
   assert.equal(reads.length, 0);
   const absent = await status("team/sample");
   assert.equal(absent.spec_status, "missing");
   assert.equal(absent.blasto_status, "present");
+  assert.deepEqual(absent.language_advice, { recommended: "blasto", reason: "already_blasto" });
   tree.push({ type: "blob", path: "spec/service.blastospec", sha: "abc" });
   assert.equal((await status("team/sample")).spec_status, "present");
   await post("tasks/submit", { repo: "team/sample", spec: "Add checkout" });

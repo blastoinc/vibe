@@ -82,6 +82,7 @@ main > nav.row { justify-content: flex-start }
   background: var(--blasto-surface-alt); border-radius: 12px; border: 1px solid var(--blasto-line-strong);
 }
 .choice { border: 1px solid var(--blasto-line); border-radius: 12px; padding: 10px; cursor: pointer }
+.advice { color: var(--blasto-accent-text); margin: 6px 0 0 }
 .choice:has(:checked) { border-color: var(--blasto-accent-text); background: var(--blasto-accent-soft) }
 #decisions nav { justify-content: flex-start; gap: 20px; margin: 20px 0 }
 #decisions a { color: var(--blasto-accent-text) }

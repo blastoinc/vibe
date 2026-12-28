@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { checkId, exact } from "./context.mjs";
-import { createVibeServer } from "./idea-generator.mjs";
+import { createVibeServer, IdeaGenerator } from "./idea-generator.mjs";
 import { SystemContextStore } from "./system-context.mjs";
 
 const context = "/api/context/system";
@@ -142,6 +142,8 @@ test("adaptive interview, refinement, project inventory and learning", async () 
     assert.match(idea.pitch, /Urban gardening/);
     assert.equal(idea.target_user, "Apartment renters");
     assert.ok(idea.recommended_stack.includes("Python"));
+    // The person named Python, so Vibe keeps it and suggests the guardrail.
+    assert.deepEqual(idea.language_advice, { recommended: "guardrail", reason: "your_stack" });
     assert.match(idea.mvp_scope, /Two weekends/);
     assert.match(idea.why_it_fits, /Sell workshops/);
   }
@@ -149,6 +151,7 @@ test("adaptive interview, refinement, project inventory and learning", async () 
   const refined = await call("POST", path + "/refine", { idea_id: ideas[1].id, feedback });
   assert.equal(refined.session.refinements[0].feedback, feedback);
   assert.ok(refined.idea.recommended_stack.includes("Flutter"));
+  assert.equal(refined.idea.language_advice.recommended, "guardrail");
   assert.match(refined.idea.mvp_scope, /watering reminders/);
   assert.match(refined.idea.pitch, /watering reminders/);
   assert.ok(refined.idea.core_features.some(x => x.includes("watering reminders")));
@@ -175,6 +178,35 @@ test("adaptive interview, refinement, project inventory and learning", async () 
   }
   const disabled = await call("POST", path + "/create-project", { idea_id: ideas[0].id });
   assert.deepEqual(disabled.learned_entries, []);
+});
+
+test("a platform limit is not a stack the person named", () => {
+  const ideas = new IdeaGenerator();
+  const made = profile => {
+    const session = ideas.start();
+    Object.assign(session, { ready_to_generate: true, next_question: null, profile: { interests: "Urban gardening", background: "Horticulture",
+      skills: "UX research", target_users: "Renters", goals: "Learn", constraints: "Two weekends", ...profile } });
+    return { id: session.id, ideas: ideas.run(session.id, "generate", {}).ideas };
+  };
+  const advice = profile => [...new Set(made(profile).ideas.map(idea => idea.stack_source + " " + idea.language_advice.reason))];
+  assert.deepEqual(advice({}), ["default new_project"]);
+  // "Web only" and "Offline first" choose a platform. Vibe picks the tools, so the stack stays Vibe's default.
+  assert.deepEqual(advice({ constraints: "Web only" }), ["default new_project"]);
+  assert.deepEqual(advice({ constraints: "Offline first" }), ["default new_project"]);
+  assert.deepEqual(advice({ constraints: "Mobile first" }), ["default native_screens"]);
+  assert.ok(made({ constraints: "Offline first" }).ideas[0].recommended_stack.includes("Service worker"));
+  // A tool named in the answer that picks the stack is the person's choice.
+  assert.deepEqual(advice({ constraints: "Web only, in Vue" }), ["stated your_stack"]);
+  assert.deepEqual(advice({ skills: "Python" }), ["stated your_stack"]);
+  // The limit comes first: it picks the stack, and the tool named elsewhere did not.
+  assert.deepEqual(advice({ constraints: "Web only", skills: "Python" }), ["default new_project"]);
+  // Feedback that names a tool makes the stack the person's. Feedback that names a platform does not,
+  // and feedback that picks no stack changes nothing.
+  const { id, ideas: [idea] } = made({});
+  const refined = feedback => ideas.run(id, "refine", { idea_id: idea.id, feedback }).idea.stack_source;
+  assert.equal(refined("Use Svelte"), "stated");
+  assert.equal(refined("Add reminders"), "stated");
+  assert.equal(refined("Make it work offline"), "default");
 });
 
 test("live Blasto Vibe server serves static files, capabilities and both APIs", async t => {
@@ -319,6 +351,41 @@ test("worksheet applies to the selected idea even with automatic learning disabl
   const project = await call("POST", path + "/create-project", { idea_id: idea.id });
   assert.match(project.starter_brief, /blind drawing challenge/);
   assert.deepEqual((await call("GET", context)).entries, []);
+});
+
+test("worksheets recommend Blasto for new rule-driven work and the guardrail elsewhere", async () => {
+  const call = api();
+  const create = body => call("POST", "/api/worksheets", { topic: "Garden Club", ...body });
+  const fresh = await create({});
+  assert.deepEqual(fresh.language_advice, { recommended: "blasto", reason: "new_project" });
+  const path = "/api/worksheets/" + fresh.worksheet.id;
+  const ruled = await call("PATCH", path, { answers: { rules: "Orders need one item" } });
+  assert.deepEqual(ruled.language_advice, { recommended: "blasto", reason: "business_rules" });
+  // The advice follows the answers. A phone app keeps its own tools.
+  const marked = sheet => sheet.sections.flatMap(section => section.questions).find(q => q.id === "language").options
+    .filter(option => option.recommended).map(option => option.value);
+  assert.deepEqual(marked(ruled.worksheet), ["blasto"]);
+  const phone = await call("PATCH", path, { answers: { platform: "Mobile" } });
+  assert.deepEqual(phone.language_advice, { recommended: "guardrail", reason: "native_screens" });
+  // The choice marked as recommended follows the advice, and the answer already given stays.
+  assert.deepEqual(marked(phone.worksheet), ["guardrail"]);
+  assert.equal(phone.worksheet.answers.language.value, "blasto");
+  assert.deepEqual(marked((await call("GET", path)).worksheet), ["guardrail"]);
+  assert.deepEqual(marked((await call("PATCH", path, { answers: { platform: "Web" } })).worksheet), ["blasto"]);
+  await call("PATCH", path, { answers: { platform: "Mobile" } });
+  assert.deepEqual((await call("GET", path)).language_advice, phone.language_advice);
+  assert.equal((await call("POST", path + "/submit", {})).language_advice.reason, "native_screens");
+  assert.deepEqual((await create({ existing_repo: true })).language_advice, { recommended: "guardrail", reason: "existing_stack" });
+  const mobile = await create({ idea: { title: "Garden Club", platform: "iOS only" } });
+  assert.equal(mobile.worksheet.answers.language.value, "guardrail");
+  assert.equal(mobile.language_advice.reason, "native_screens");
+  // Tools the person named in the interview stay the advice, also after later answers.
+  const named = await create({ idea: { title: "Garden Club", platform: "Web", stack_source: "stated" } });
+  assert.equal(named.worksheet.answers.language.value, "guardrail");
+  assert.deepEqual(named.language_advice, { recommended: "guardrail", reason: "your_stack" });
+  const later = await call("PATCH", "/api/worksheets/" + named.worksheet.id, { answers: { rules: "Members only" } });
+  assert.deepEqual(later.language_advice, named.language_advice);
+  assert.equal((await create({ idea: { title: "Garden Club", platform: "Web", stack_source: "default" } })).language_advice.recommended, "blasto");
 });
 
 test("worksheet export follows the project stack and preserves rules and routes", async () => {

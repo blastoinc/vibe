@@ -19,6 +19,14 @@ import { api_version, check, contextCaller, readContextBody, required, SystemCon
 const capabilities = ["idea_generator", "system_context", "memory_import"];
 const staticDirectory = () => fileURLToPath(new URL("../website/public/vibe/", import.meta.url));
 
+// blasto/adoption.blasto decides whether the person named the tools of an idea's stack, and which
+// stack suits the idea. text is the answer that picked the stack. The idea keeps both answers.
+function advise(idea, text) {
+  if (text !== undefined) idea.stack_source = ask("stackSource", { text });
+  idea.language_advice = verdict("languageAdvice", { platform: idea.platform, stated_stack: idea.stack_source === "stated" });
+  return idea;
+}
+
 export class IdeaGenerator {
   constructor(contextStore = new SystemContextStore(), sessions = new Map()) {
     this.contextStore = contextStore;
@@ -47,11 +55,18 @@ export class IdeaGenerator {
     }
     const gate = ask("ideaGate", { action, ready: !!session.ready_to_generate });
     check(!gate, "Finish the interview first.", 409, gate);
-    if (action === "generate") return { session, ideas: interview.generate(session) };
+    if (action === "generate") {
+      const text = interview.stackText(session);
+      return { session, ideas: interview.generate(session).map(idea => advise(idea, text)) };
+    }
     const ideaId = action === "refine" ? required(body.idea_id, "idea_id") : body.idea_id ?? session.selected;
     const idea = session.ideas.find(item => item.id === ideaId);
     check(idea, "Idea not found.", 404, "not_found");
-    if (action === "refine") return { session, idea: interview.refine(session, idea, required(body.feedback, "feedback")) };
+    if (action === "refine") {
+      const feedback = required(body.feedback, "feedback");
+      // Feedback that picks another stack also says whose choice that stack is.
+      return { session, idea: advise(interview.refine(session, idea, feedback), interview.stackFor(feedback) ? feedback : undefined) };
+    }
     const name = body.project_name === undefined ? idea.title : required(body.project_name, "project name");
     const result = interview.project(session, idea, randomUUID(), name);
     const starter = verdict("starter", { starter_preset: body.starter_preset, brief: result.starter_brief });
