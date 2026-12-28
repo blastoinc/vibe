@@ -834,6 +834,7 @@ function renderSheet() {
       ${section.questions.map(q => `<fieldset id="field-${q.id}">
         <legend>${escapeText(promptText(q))}</legend>${controls(q, sheet.answers[q.id])}
         ${q.id === "language" ? `<div id="advice">${adviceText(advice)}</div>` : ""}
+        ${q.id === "examples" ? `<p class="hint">${copy("idea.examplesHint")}</p><div id="spec-files" role="status"></div>` : ""}
         <label>${copy("idea.notes")}<textarea class="note">${escapeText(sheet.answers[q.id].note ?? "")}</textarea></label>
       </fieldset>`).join("")}</section>`).join("")}
     <p role="status" id="save-status" class="form-status">${copy("idea.review")}</p>
@@ -863,10 +864,28 @@ function renderSheet() {
   };
   find("#save").onclick = event => run(() => saveSheet(false), event.currentTarget);
   if (serverIdeas) find("#exportSpec").onclick = event => run(async () => {
-    const { blastospec } = await request("/api/worksheets/" + sheet.id + "/export", "POST", { answers: sheet.answers });
+    const { blastospec, decisions = [], questions: open = [], problems = [] } =
+      await request("/api/worksheets/" + sheet.id + "/export", "POST", { answers: sheet.answers });
     download("service.blastospec", JSON.stringify(blastospec, null, 2) + "\n", "application/json");
+    showSpecFiles(decisions, open, problems);
   }, event.currentTarget);
   find("#export").onclick = () => download("blasto-vibe-plan.md", planning.markdown(sheet), "text/markdown");
+}
+
+// The decision files and open questions that the server made from the examples.
+// One button per file, because a browser may refuse several downloads from one click.
+function showSpecFiles(decisions, open, problems) {
+  const box = find("#spec-files");
+  const files = [...decisions.map(row => [row.file, row.spec, copy("idea.examplesCount", { count: row.examples })]),
+    ...open.map(row => [row.file, row.proposal, copy("idea.openQuestion")])];
+  box.innerHTML = files.map(([file, , note], index) =>
+    `<p><button type="button" data-file="${index}">${escapeText(file)}</button> ${escapeText(note)}</p>`).join("") +
+    problems.map(row => `<p class="form-status" data-state="error">${escapeText(
+      copy("idea.exampleProblem." + row.code, { line: row.line }))}</p>`).join("");
+  for (const button of box.querySelectorAll("button")) {
+    const [file, content] = files[button.dataset.file];
+    button.onclick = () => download(file.split("/").pop(), JSON.stringify(content, null, 2) + "\n", "application/json");
+  }
 }
 
 function download(name, text, type) {

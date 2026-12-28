@@ -245,7 +245,18 @@ window.ideaPreview = (() => {
     "idea.advice.existing_stack": "Keep your current stack and add BlastoSpec to protect its rules. You can write new business rules in Blasto later.",
     "idea.advice.your_stack": "Keep the tools you named and add BlastoSpec to protect the rules. Blasto stays an option for new business rules.",
     "idea.advice.native_screens": "Build the screens with the platform's own tools and protect the rules with BlastoSpec. Rules shared by several apps can move to Blasto later.",
-    "idea.advice.already_blasto": "This project already uses Blasto. Keep its rules and tests there."
+    "idea.advice.already_blasto": "This project already uses Blasto. Keep its rules and tests there.",
+    "idea.question.examples": "Worked examples with real numbers, one per line",
+    "idea.examplesHint": "Write each one as name: input=number -> answer. For example, seats: guests=3 guides=1 -> 4. Use ? for an answer you have not decided, and # to add a note.",
+    "idea.examplesCount": "Examples to check: {count}",
+    "idea.openQuestion": "Open question for the owner",
+    "idea.exampleProblem.syntax": "Line {line} is not an example. Use name: input=number -> answer.",
+    "idea.exampleProblem.inputs_differ": "Line {line} uses different inputs from the first example with that name.",
+    "idea.exampleProblem.repeated": "Line {line} repeats the inputs of an earlier example.",
+    "idea.exampleProblem.undecided": "Line {line} has no decided answer yet. Add one example with an answer to export its file.",
+    "idea.exampleProblem.too_many": "Line {line} is over the limit of 64 lines and 8 names.",
+    "idea.exampleProblem.too_long": "Line {line} is past the limit of 8,000 characters. It and the lines after it were not read.",
+    "idea.exampleProblem.reserved": "Line {line} uses the name service, which is kept for the service spec. Choose another name."
   },
   "es": {
     "idea.private": "Lo que Blasto recuerda sobre usted.",
@@ -491,7 +502,18 @@ window.ideaPreview = (() => {
     "idea.advice.existing_stack": "Conserve sus tecnologías actuales y agregue BlastoSpec para proteger sus reglas. Más adelante puede escribir reglas de negocio nuevas en Blasto.",
     "idea.advice.your_stack": "Conserve las herramientas que indicó y agregue BlastoSpec para proteger las reglas. Blasto sigue disponible para reglas de negocio nuevas.",
     "idea.advice.native_screens": "Cree las pantallas con las herramientas propias de la plataforma y proteja las reglas con BlastoSpec. Las reglas que comparten varias aplicaciones pueden pasar a Blasto más adelante.",
-    "idea.advice.already_blasto": "Este proyecto ya usa Blasto. Mantenga allí sus reglas y pruebas."
+    "idea.advice.already_blasto": "Este proyecto ya usa Blasto. Mantenga allí sus reglas y pruebas.",
+    "idea.question.examples": "Ejemplos resueltos con números reales, uno por línea",
+    "idea.examplesHint": "Escriba cada uno como nombre: dato=número -> respuesta. Por ejemplo, asientos: personas=3 guias=1 -> 4. Use ? si aún no ha decidido la respuesta y # para agregar una nota.",
+    "idea.examplesCount": "Ejemplos para comprobar: {count}",
+    "idea.openQuestion": "Pregunta abierta para el propietario",
+    "idea.exampleProblem.syntax": "La línea {line} no es un ejemplo. Use nombre: dato=número -> respuesta.",
+    "idea.exampleProblem.inputs_differ": "La línea {line} usa datos distintos a los del primer ejemplo con ese nombre.",
+    "idea.exampleProblem.repeated": "La línea {line} repite los datos de un ejemplo anterior.",
+    "idea.exampleProblem.undecided": "La línea {line} aún no tiene una respuesta decidida. Agregue un ejemplo con respuesta para exportar su archivo.",
+    "idea.exampleProblem.too_many": "La línea {line} supera el límite de 64 líneas y 8 nombres.",
+    "idea.exampleProblem.too_long": "La línea {line} supera el límite de 8000 caracteres. No se leyó esa línea ni las siguientes.",
+    "idea.exampleProblem.reserved": "La línea {line} usa el nombre service, que está reservado para la especificación del servicio. Elija otro nombre."
   }
 };
   const params = new URLSearchParams(location.search);

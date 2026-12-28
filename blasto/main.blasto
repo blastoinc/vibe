@@ -68,7 +68,7 @@ import {
 import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseChoice, databaseProblem } from "./storage.blasto";
 import { modelPick, reviewTopics } from "./models.blasto";
 
-import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, stackSource } from "./adoption.blasto";
+import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer, inOrder, stackSource } from "./adoption.blasto";
 
 function main(op: string, input: string): void {
     if (op === "starterBriefs") console.log(starterBriefs());
@@ -78,6 +78,7 @@ function main(op: string, input: string): void {
     if (op === "languageAdvice") console.log(languageAdvice(input));
     if (op === "stackSource") console.log(stackSource(input));
     if (op === "worksheetSpec") console.log(worksheetSpec(input));
+    if (op === "worksheetDecisions") console.log(worksheetDecisions(input));
     if (op === "ruleExample") console.log(ruleExample());
     if (op === "repoStatus") console.log(repoStatus(input));
     if (op === "scanRepo") console.log(scanRepo(input));
@@ -1071,6 +1072,42 @@ test(repoStatus(sample("complete=true|files=[1]|files/0=main.blasto")).includes(
 test(repoStatus(sample("complete=true|files=[1]|files/0=app.py")).includes(`"language_advice":{"recommended":"guardrail","reason":"existing_stack"}`) === true);
 test(repoStatus("{}").includes(`"language_advice":null`) === true);
 test(worksheetSpec(sample("title=Garden Club")).includes("garden-club") === true);
+test(worksheetOptions("{}").includes(`{"id":"examples","input_type":"text","default_value":""}`) === true);
+test(exampleName("seats: guests=3 -> 4") === "seats");
+test(exampleName("Late Fee: days=3 -> 40") === "late-fee");
+test(exampleName("guests=3 -> 4") === "");
+test(exampleName("3seats: guests=3 -> 4") === "");
+// A line without a name or without an input name is refused. It never stops the export.
+test(exampleName(": guests=3 -> 4") === "");
+test(exampleInputs("seats: =3 -> 4") === "");
+test(exampleInputs("seats: guests= -> 4") === "");
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=: guests=3 -> 4\nseats: =3 -> 4\nseats: guests= -> 4\n->\n:\n#")).endsWith(`"problems":[{"line":1,"code":"syntax"},{"line":2,"code":"syntax"},{"line":3,"code":"syntax"},{"line":4,"code":"syntax"},{"line":5,"code":"syntax"},{"line":6,"code":"syntax"}]}`) === true);
+test(exampleInputs("seats: guests=3, guides=01 -> 4") === "guests=3 guides=1");
+test(exampleInputs("seats: guests=3 guests=4 -> 4") === "");
+test(exampleInputs("seats: guests=-1 -> 4") === "");
+test(exampleInputs("seats: guests -> 4") === "");
+test(exampleInputs("seats: -> 4") === "");
+test(exampleInputs("seats:" + " ".repeat(1100) + "guests=1 -> 1") === "");
+test(exampleInputs("seats:" + " ".repeat(900) + "guests=1,   guides=2 -> 1") === "guests=1 guides=2");
+test(worksheetDecisions(sample("title=Tours|answers/examples/value=seats:" + " ".repeat(1100) + "guests=1 -> 1")) === `{"decisions":[],"questions":[],"problems":[{"line":1,"code":"syntax"}]}`);
+test(worksheetDecisions(sample("title=Tours|answers/examples/value=seats: guests=1 -> 1" + "\n".repeat(1100) + "seats: guests=2 -> 2")).endsWith(`"problems":[{"line":1101,"code":"too_many"}]}`) === true);
+test(worksheetDecisions(sample("title=Tours|answers/examples/value=seats: guests=1 -> 1" + "\n".repeat(1100) + "seats: guests=2 -> 2")).includes(`"file":"spec/seats.blastospec","examples":1,`) === true);
+test(worksheetDecisions(sample("title=Tours|answers/examples/value=" + "\n".repeat(3000))) === `{"decisions":[],"questions":[],"problems":[]}`);
+test(worksheetDecisions(sample("title=Tours|answers/examples/value=" + "\n".repeat(8001))) === `{"decisions":[],"questions":[],"problems":[{"line":8002,"code":"too_long"}]}`);
+test(worksheetDecisions(sample("title=Tours|answers/examples/value=" + "\n".repeat(40) + "seats: guests=1 -> 1 #" + "x".repeat(1990) + "\nseats: guests=2 -> 2")).includes(`"file":"spec/seats.blastospec","examples":2,`) === true);
+test(exampleAnswer("seats: guests=3 -> 4 # Everyone needs a seat") === "4");
+test(exampleAnswer("seats: guests=3 -> ? # Who decides?") === "?");
+test(exampleAnswer("seats: guests=3 -> 4294967296") === "");
+test(exampleAnswer("seats: guests=3 -> many") === "");
+test(worksheetDecisions("{}") === `{"decisions":[],"questions":[],"problems":[]}`);
+test(worksheetDecisions(sample("title=Garden Club|answers/purpose/value=Book tours|answers/examples/value=seats: guests=3 guides=1 -> 4 # Everyone needs a seat\nseats: guests=12 guides=2 -> ?")) === `{"decisions":[{"file":"spec/seats.blastospec","examples":1,"spec":{"version":1,"operation":"garden-club.seats.v1","revision":1,"purpose":"seats: Book tours","inputs":{"guests":{"min":0,"max":12},"guides":{"min":0,"max":2}},"output":{"min":0,"max":4},"examples":[{"id":"case-1","rule":"Everyone needs a seat","inputs":{"guests":3,"guides":1},"expected":4}]}}],"questions":[{"file":"spec/seats-open-1.json","proposal":{"version":1,"operation":"garden-club.seats.v1","revision":1,"scenario":"open-1","inputs":{"guests":12,"guides":2},"question":"guests=12 guides=2 -> ?"}}],"problems":[]}`);
+// A line that cannot be used is reported with its number. Nothing is guessed from it.
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 -> 4\nnot an example\nseats: riders=3 -> 4\nseats: guests=3 -> 5")).endsWith(`"questions":[],"problems":[{"line":2,"code":"syntax"},{"line":3,"code":"inputs_differ"},{"line":4,"code":"repeated"}]}`) === true);
+// A decision with only open questions has no file yet.
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=late: hours=2 -> ?")) === `{"decisions":[],"questions":[],"problems":[{"line":1,"code":"undecided"}]}`);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=a: x=1 -> 1\nb: x=1 -> 1\nc: x=1 -> 1\nd: x=1 -> 1\ne: x=1 -> 1\nf: x=1 -> 1\ng: x=1 -> 1\nh: x=1 -> 1\ni: x=1 -> 1")).endsWith(`"problems":[{"line":9,"code":"too_many"}]}`) === true);
+// Without a title the files still get a valid name.
+test(worksheetDecisions(sample("answers/examples/value=seats: guests=3 -> 4")).includes(`"operation":"project.seats.v1"`) === true);
 test(ruleExample().includes("valid(1)") === true);
 test(repoStatus(sample("complete=true|files=[1]|files/0=a.blastospec")).includes("present") === true);
 test(specContext("{}") === "");
@@ -1211,6 +1248,30 @@ test(attachmentDisposition(sample("inline=true|content_type=text/plain")) === "a
 test(codingStatus("attachment_blocked") === 400);
 test(codingStatus("attachment_total") === 413);
 test(codingFailure(`{"/status":"s3:413","/write":"t"}`) === "too_large");
+test(inOrder("guides=2 guests=12", "guests guides") === "guests=12 guides=2");
+test(inOrder("guests=12 guides=2", "guests guides") === "guests=12 guides=2");
+test(inOrder("guests=12", "guests guides") === "");
+test(inOrder("guests=12 riders=2", "guests guides") === "");
+test(inOrder("guests=12 guides=2 riders=1", "guests guides") === "");
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 guides=1 -> 4\nseats: guides=2 guests=12 -> 14")).includes(`"examples":2,`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 guides=1 -> 4\nseats: guides=2 guests=12 -> 14")).includes(`"inputs":{"guests":{"min":0,"max":12},"guides":{"min":0,"max":2}}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 guides=1 -> 4\nseats: guides=2 guests=12 -> 14")).includes(`"inputs":{"guests":12,"guides":2},"expected":14`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 guides=1 -> 4\nseats: guides=2 guests=12 -> 14")).endsWith(`"questions":[],"problems":[]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 guides=1 -> 4\nseats: guides=1 guests=3 -> 5")).endsWith(`"problems":[{"line":2,"code":"repeated"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=3 -> 4\nseats: guests=3 guides=1 -> 4")).endsWith(`"problems":[{"line":2,"code":"inputs_differ"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7964) + "\na: x=2 -> 12345")).endsWith(`"questions":[],"problems":[{"line":2,"code":"too_long"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7964) + "\na: x=2 -> 12345")).includes(`"expected":12`) === false);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7964) + "\na: x=2 -> 12345")).includes("spec/a.blastospec") === false);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7964) + "\na: x=2 -> 12345")).includes("spec/seats.blastospec") === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7961) + "\na: x=2 -> 12345")).includes(`"inputs":{"x":2},"expected":12345`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7961) + "\na: x=2 -> 12345")).endsWith(`"questions":[],"problems":[]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> 1 # " + "n".repeat(7961) + "\na: x=2 -> 12345\nb: y=1 -> 7")).endsWith(`"problems":[{"line":3,"code":"too_long"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=seats: guests=1 -> " + "9".repeat(8100))).endsWith(`{"decisions":[],"questions":[],"problems":[{"line":1,"code":"too_long"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=(long)")) === `{"decisions":[],"questions":[],"problems":[{"line":1,"code":"too_long"}]}`);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=service: users=1 -> 1\nseats: guests=1 -> 1\nService: users=2 -> ?")).endsWith(`"questions":[],"problems":[{"line":1,"code":"reserved"},{"line":3,"code":"reserved"}]}`) === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=service: users=1 -> 1\nseats: guests=1 -> 1")).includes("spec/service") === false);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=service: users=1 -> 1\nseats: guests=1 -> 1")).includes("spec/seats.blastospec") === true);
+test(worksheetDecisions(sample("title=Garden Club|answers/examples/value=services: users=1 -> 1")).includes("spec/services.blastospec") === true);
 test(stackSource(sample("text=Web only")) === "default");
 test(stackSource(sample("text=Offline first")) === "default");
 test(stackSource(sample("text=Mobile first, iOS and Android")) === "default");

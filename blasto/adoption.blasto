@@ -1,4 +1,4 @@
-import { parsed, text, yes, is, item, units, quoted, lower, digits, filled } from "./facts.blasto";
+import { parsed, text, yes, is, item, units, kindOf, quoted, lower, digits, filled, madeOf, part, partCount } from "./facts.blasto";
 
 export function starters(): string { return `["blasto","guardrail"]`; }
 
@@ -59,7 +59,7 @@ export function languageAdvice(input: string): string {
 export function worksheetOptions(input: string): string {
     const first = advisedStack(adviceReason(parsed(input)));
     const second = first === "blasto" ? "guardrail" : "blasto";
-    return `[{"id":"language","input_type":"select","default_value":"${first}","options":[{"value":"${first}","recommended":true},{"value":"${second}","recommended":false},{"value":"later","recommended":false}]},{"id":"purpose","input_type":"text","default_value":""},{"id":"rules","input_type":"text","default_value":""},{"id":"routes","input_type":"text","default_value":""}]`;
+    return `[{"id":"language","input_type":"select","default_value":"${first}","options":[{"value":"${first}","recommended":true},{"value":"${second}","recommended":false},{"value":"later","recommended":false}]},{"id":"purpose","input_type":"text","default_value":""},{"id":"rules","input_type":"text","default_value":""},{"id":"examples","input_type":"text","default_value":""},{"id":"routes","input_type":"text","default_value":""}]`;
 }
 
 export function slug(title: string): string {
@@ -113,6 +113,206 @@ export function worksheetSpec(input: string): string {
     }
     const goal = summary === "" ? id : summary.slice(0, 200);
     return `{"version":5,"kind":"service","service":"${id}","repo":"owner/${id}","revision":1,"purpose":${quoted(goal)},"runtime":["${runtime}"],"compatibility":{"policy":"additive-only","min_client_api_version":"v1","supports_unupdated_clients":true,"rules":["Keep existing routes and fields."]},"invariants":[${rules}],"provides":[{"id":"${id}.api","api_version":"v1","capabilities":${JSON.stringify(caps)},"envelope":{"success_fields":[],"error_fields":[],"content_type":"application/json"},"compatibility":{"additive_only":true,"defaults_for_missing_fields":true},"endpoints":[${routes}]}],"consumes":[]}`;
+}
+
+// A worksheet example is one line, such as "seats: guests=3 guides=1 -> 4 # Everyone who rides needs a seat".
+// The name before the colon groups lines into one decision. A question mark leaves the answer open.
+
+/// The part of an example line before its note.
+export function exampleBody(line: string): string {
+    return (line.includes("#") ? line.slice(0, i64(line.indexOf("#") ?? 0)) : line).trim();
+}
+
+/// The note after "#", on one line and within the length a spec allows.
+export function exampleNote(line: string): string {
+    if (!line.includes("#")) { return ""; }
+    return line.slice(i64(line.indexOf("#") ?? 0) + 1, line.chars()).trim().slice(0, 240);
+}
+
+/// A spec name: a lowercase letter, then lowercase letters, digits, hyphens or underscores.
+export function specName(value: string, longest: i64): boolean {
+    if (value === "" || value.chars() > longest) { return false; }
+    return lower().includes(value.charAt(0) ?? "0") && madeOf(value, lower() + digits() + "-_");
+}
+
+/// A whole number that a spec range can hold.
+export function specNumber(value: string): boolean {
+    return madeOf(value, digits()) && value.chars() <= 10 && i64(value) <= 4294967295;
+}
+
+/// The decision an example belongs to, or nothing when the line has no valid name.
+export function exampleName(line: string): string {
+    const body = exampleBody(line);
+    if (!body.includes(":")) { return ""; }
+    const name = body.slice(0, i64(body.indexOf(":") ?? 0)).trim().toLowerCase().replaceAll(" ", "-");
+    return specName(name, 20) ? name : "";
+}
+
+/// The inputs of an example as "guests=3 guides=1", or nothing when one is malformed or repeated.
+export function exampleInputs(line: string): string {
+    const body = exampleBody(line);
+    if (!body.includes(":") || !body.includes("->")) { return ""; }
+    const start = i64(body.indexOf(":") ?? 0) + 1;
+    const end = i64(body.indexOf("->") ?? 0);
+    if (end < start) { return ""; }
+    const pairs: string[] = [];
+    const names: string[] = [];
+    const words = body.slice(start, end).replaceAll(",", " ");
+    // A split holds 1,024 parts at most. More spaces than that are no list of inputs.
+    if (partCount(words, " ") === 0) { return ""; }
+    for (const word of words.split(" ")) {
+        if (word.trim() === "") { continue; }
+        const pair = word.trim().toLowerCase();
+        if (partCount(pair, "=") !== 2) { return ""; }
+        const name = part(pair, "=", 0);
+        if (!specName(name, 48) || !specNumber(part(pair, "=", 1)) || names.includes(name) || names.length >= 16) { return ""; }
+        names.push(name);
+        pairs.push(name + "=" + i64(part(pair, "=", 1)).toString());
+    }
+    return pairs.join(" ");
+}
+
+/// The expected answer of an example: a whole number, "?" for an open question, or nothing.
+export function exampleAnswer(line: string): string {
+    const body = exampleBody(line);
+    if (!body.includes("->")) { return ""; }
+    const answer = body.slice(i64(body.indexOf("->") ?? 0) + 2, body.chars()).trim();
+    if (answer === "?") { return "?"; }
+    return specNumber(answer) ? i64(answer).toString() : "";
+}
+
+/// The input names of "guests=3 guides=1", as "guests guides".
+export function inputNames(inputs: string): string {
+    const names: string[] = [];
+    for (const pair of inputs.split(" ")) { names.push(part(pair, "=", 0)); }
+    return names.join(" ");
+}
+
+/// The pairs of "guides=2 guests=12" in the order of the names "guests guides", or nothing when the
+/// names differ. Examples of one decision may list their inputs in any order.
+export function inOrder(inputs: string, names: string): string {
+    const pairs: string[] = inputs.split(" ");
+    const wanted: string[] = names.split(" ");
+    const ordered: string[] = [];
+    if (pairs.length !== wanted.length) { return ""; }
+    for (const name of wanted) {
+        let found = "";
+        for (const pair of pairs) {
+            if (part(pair, "=", 0) === name) { found = pair; }
+        }
+        if (found === "") { return ""; }
+        ordered.push(found);
+    }
+    return ordered.join(" ");
+}
+
+/// The most characters of examples that are read.
+export function examplesLimit(): i64 { return 8000; }
+
+/// "guests=3 guides=1" as the inputs object of a spec.
+export function inputsJson(inputs: string): string {
+    const fields: string[] = [];
+    for (const pair of inputs.split(" ")) { fields.push(`"${part(pair, "=", 0)}":${part(pair, "=", 1)}`); }
+    return "{" + fields.join(",") + "}";
+}
+
+/// Decision specs and open questions from the examples of a worksheet. Each named decision becomes one
+/// version 1 BlastoSpec. Its ranges cover the numbers given. A line that cannot be used is reported
+/// with its number and never guessed. Past 8,000 characters only whole lines are read: the line that
+/// crosses the limit is reported and left out with every line after it, so no number is ever cut short.
+/// An answer too long to send at all is reported from its first line. The name service is kept for the
+/// service spec, which is exported as spec/service.blastospec.
+export function worksheetDecisions(input: string): string {
+    const m = parsed(input);
+    if (kindOf(m, "/answers/examples/value") === "l") { return `{"decisions":[],"questions":[],"problems":[{"line":1,"code":"too_long"}]}`; }
+    const project = slug(text(m, "/title")).slice(0, 36).stripSuffix("-");
+    const purpose = text(m, "/answers/purpose/value").trim();
+    const goal = (purpose === "" ? text(m, "/title").trim() : purpose).replaceAll("\n", " ").slice(0, 200);
+    const written = text(m, "/answers/examples/value");
+    // One character past the limit shows whether the last line read ends there or crosses it.
+    const read = written.slice(0, examplesLimit() + 1);
+    const crossed = written.chars() > examplesLimit();
+    const problems: string[] = [];
+    const names: string[] = [];
+    // The lines that are examples, with their line numbers. At most 64 are kept.
+    const kept: string[] = [];
+    const rows: i64[] = [];
+    let row: i64 = 0;
+    let from: i64 = 0;
+    let carried = "";
+    let done = false;
+    // A split holds 1,024 parts at most, so the text is read 1,000 characters at a time. A line that
+    // is not finished in one piece is carried to the next, so an answer of line breaks alone is read too.
+    while (!done) {
+        const piece = read.slice(from, from + 1000);
+        from = from + 1000;
+        const last = from >= read.chars();
+        const parts: string[] = (carried + piece).split("\n");
+        let at: i64 = 0;
+        for (const raw of parts) {
+            at++;
+            if (at === i64(parts.length) && !last) { carried = raw; break; }
+            row++;
+            if (at === i64(parts.length) && crossed) { problems.push(`{"line":${row},"code":"too_long"}`); break; }
+            const line = raw.trim();
+            if (line === "") { continue; }
+            const name = exampleName(line);
+            if (row > 64) { problems.push(`{"line":${row},"code":"too_many"}`); done = true; break; }
+            if (name === "" || exampleInputs(line) === "" || exampleAnswer(line) === "") { problems.push(`{"line":${row},"code":"syntax"}`); continue; }
+            if (name === "service") { problems.push(`{"line":${row},"code":"reserved"}`); continue; }
+            if (!names.includes(name) && names.length < 8) { names.push(name); }
+            else if (!names.includes(name)) { problems.push(`{"line":${row},"code":"too_many"}`); continue; }
+            kept.push(line);
+            rows.push(row);
+        }
+        if (last) { done = true; }
+    }
+    const decisions: string[] = [];
+    const questions: string[] = [];
+    for (const name of names) {
+        const operation = `${project}.${name}.v1`;
+        const highest = new Map<string, i64>();
+        const seen: string[] = [];
+        const examples: string[] = [];
+        const open: string[] = [];
+        let keys = "";
+        let top: i64 = 0;
+        let first: i64 = 0;
+        let next: u32 = 0;
+        for (const line of kept) {
+            row = rows[next] ?? 0;
+            next++;
+            if (exampleName(line) !== name) { continue; }
+            const given = exampleInputs(line);
+            const answer = exampleAnswer(line);
+            if (first === 0) { first = row; }
+            if (keys === "") { keys = inputNames(given); }
+            const inputs = inOrder(given, keys);
+            if (inputs === "") { problems.push(`{"line":${row},"code":"inputs_differ"}`); continue; }
+            if (seen.includes(inputs)) { problems.push(`{"line":${row},"code":"repeated"}`); continue; }
+            seen.push(inputs);
+            for (const pair of inputs.split(" ")) {
+                const key = part(pair, "=", 0);
+                const value = i64(part(pair, "=", 1));
+                if (value > (highest.get(key) ?? 0)) { highest.set(key, value); }
+                else if (!highest.has(key)) { highest.set(key, 0); }
+            }
+            const note = exampleNote(line);
+            const said = note === "" ? `${inputs} -> ${answer}` : note;
+            if (answer === "?") {
+                open.push(`{"file":"spec/${name}-open-${open.length + 1}.json","proposal":{"version":1,"operation":"${operation}","revision":1,"scenario":"open-${open.length + 1}","inputs":${inputsJson(inputs)},"question":${quoted(said)}}}`);
+            } else {
+                if (i64(answer) > top) { top = i64(answer); }
+                examples.push(`{"id":"case-${examples.length + 1}","rule":${quoted(said)},"inputs":${inputsJson(inputs)},"expected":${answer}}`);
+            }
+        }
+        if (examples.length === 0) { problems.push(`{"line":${first},"code":"undecided"}`); continue; }
+        const ranges: string[] = [];
+        for (const key of keys.split(" ")) { ranges.push(`"${key}":{"min":0,"max":${highest.get(key) ?? 0}}`); }
+        decisions.push(`{"file":"spec/${name}.blastospec","examples":${examples.length},"spec":{"version":1,"operation":"${operation}","revision":1,"purpose":${quoted((name + ": " + goal).slice(0, 240))},"inputs":{${ranges.join(",")}},"output":{"min":0,"max":${top}},"examples":[${examples.join(",")}]}}`);
+        for (const question of open) { questions.push(question); }
+    }
+    return `{"decisions":[${decisions.join(",")}],"questions":[${questions.join(",")}],"problems":[${problems.join(",")}]}`;
 }
 
 export function ruleExample(): string {
