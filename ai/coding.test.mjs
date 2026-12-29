@@ -1107,15 +1107,13 @@ test("new jobs name the resolved provider and model in the body", async () => {
     ["auto without Claude", {}, { providers: { claude: { ...claude, connected: false }, codex } }, ["codex", "gpt-6.2-sol"]],
     ["auto never guesses", {}, { providers: { codex, ollama } }, [undefined, undefined]],
     ["the project decides auto", {}, { project: { provider: "ollama", model: "qwen3" } }, ["ollama", "qwen3"]],
-    ["a short Claude name", { provider: "claude", model: "opus" }, {}, ["claude", "claude-opus-5-6"]],
-    ["an explicit pick", { provider: "ollama", model: "qwen3" }, {}, ["ollama", "qwen3"]],
+    ["a caller's pick is ignored", { provider: "ollama", model: "qwen3" }, {}, ["claude", undefined]],
+    ["a short Claude name is ignored", { provider: "claude", model: "opus" }, {}, ["claude", undefined]],
   ]) {
     const { status, call } = await submit({ prompt: "x", ...pick }, options);
     assert.equal(status, 200, label);
     assert.deepEqual(names(call.body), expected, label);
   }
-
-  assert.equal((await submit({ prompt: "x", provider: ["claude"] })).status, 400);
 
   // Every task of a batch has its own names, and the batch has none.
   const same = await submit({ tasks: [{ prompt: "a" }, { prompt: "b", provider: "claude" }] });
@@ -1123,7 +1121,7 @@ test("new jobs name the resolved provider and model in the body", async () => {
     [[undefined, undefined], [["claude", undefined], ["claude", undefined]]]);
   const mixed = await submit({ provider: "claude", model: "opus", tasks: [{ prompt: "a" }, { prompt: "b", provider: "ollama", model: "qwen3" }] });
   assert.deepEqual([names(mixed.call.body), mixed.call.body.tasks.map(names)],
-    [[undefined, undefined], [["claude", "claude-opus-5-6"], ["ollama", "qwen3"]]]);
+    [[undefined, undefined], [["claude", undefined], ["claude", undefined]]]);
 });
 
 test("follow-ups send only their own text to Core", async () => {

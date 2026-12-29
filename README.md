@@ -48,7 +48,7 @@ for interactive runs and bindings.
 
 ## Seeded from blastoinc/blasto
 
-These files were copied from [`blastoinc/blasto`](https://github.com/blastoinc/blasto) `main` (commit `706ec8e`). `ai/vibe.mjs` and `ai/test-vibe.mjs` have since added model selection:
+These files were copied from [`blastoinc/blasto`](https://github.com/blastoinc/blasto) `main` (commit `706ec8e`). `ai/vibe.mjs` and `ai/test-vibe.mjs` have since added flow selection:
 
 - `ai/vibe.mjs` - offline Vibe reviewer for the develop, build and deploy samples
 - `ai/test-vibe.mjs` - checks for the Vibe reviewer
@@ -318,30 +318,22 @@ Checks validate structure and names offline. Provider settings are saved for
 integration. The local server uses memory or its snapshot file and does not
 connect to cloud services or migrate data.
 
-## Pick models
+## Flows and models
 
-Put optional flags after the sample and stage:
+Put the optional flag after the sample and stage:
 
 ```sh
 node ai/vibe.mjs shop build --flow code
-node ai/vibe.mjs shop build --flow code --model claude/opus
-node ai/vibe.mjs shop --flow voice --voice-model elevenlabs/eleven_v3
 ```
 
-In code, pass the same choices last: `rehearse("shop", "build", undefined, undefined, { flow, model, voiceModel })`.
+In code, pass the flow last: `rehearse("shop", "build", undefined, undefined, { flow })`.
 
-The flow is `chat` (default), `code` or `voice` (conversation mode). Both models default to `auto`; an explicit ID overrides it.
-Auto picks `claude/haiku` for chat and voice, `claude/sonnet` for code, and `openai/gpt-realtime-mini` as the voice model.
+The flow is `chat` (default), `code` or `voice` (conversation mode). Users never choose a model, and there are no model flags.
+Blasto picks `claude/haiku` for chat and voice, `claude/sonnet` for code, and `openai/gpt-realtime-mini` as the voice model.
 Every view shows the active `model` and `voice` with their selection, ID, family and speed, whatever the flow.
 
-| Speed | `--model` | `--voice-model` |
-| --- | --- | --- |
-| fast | `claude/haiku`, `codex/gpt-6-luna`, `gemini/flash-lite` | `openai/gpt-realtime-mini`, `gemini/gemini-live-2.5-flash-native-audio`, `elevenlabs/eleven_flash_v2_5` |
-| standard | `claude/sonnet`, `gemini/flash` | `openai/gpt-realtime`, `elevenlabs/eleven_multilingual_v2` |
-| deep | `claude/opus`, `codex/gpt-6.2-sol`, `gemini/pro` | `elevenlabs/eleven_v3` |
-
 Chat and coding models follow the presets in `blastoinc/core`, where the speeds are the low, medium and high tiers.
-Core currently has no voice model defaults, so the voice models are Vibe's own, kept in the `voiceModels` table in `ai/vibe.mjs`.
+Core currently has no voice model defaults, so the voice models are Vibe's own, kept in the `voiceModels` table in `blasto/models.blasto`.
 
 ## Sub-projects and assets
 

@@ -267,41 +267,33 @@ function checkDisconnectedTrials() {
 function checkPicks() {
   const base = rehearse("shop", "build");
   const auto = (flow, id, speed) => ({ selection: "auto", id, family: "claude", speed, flow });
-  const manual = (id, family, speed) => ({ selection: id, id, family, speed });
-  const opus = manual("claude/opus", "claude", "deep");
-  const luna = manual("codex/gpt-6-luna", "codex", "fast");
-  const eleven = manual("elevenlabs/eleven_v3", "elevenlabs", "deep");
   const { model, voice } = autoPicks;
   for (const [picks, expected] of [
     [{}, { model, voice }],
-    [{ flow: "chat", model: "auto", voiceModel: "auto" }, { model, voice }],
+    [{ flow: "chat" }, { model, voice }],
     [{ flow: "code" }, { model: auto("code", "claude/sonnet", "standard"), voice }],
     [{ flow: "voice" }, { model: auto("voice", "claude/haiku", "fast"), voice }],
-    [{ model: opus.id }, { model: { ...opus, flow: "chat" }, voice }],
-    [{ flow: "code", model: luna.id }, { model: { ...luna, flow: "code" }, voice }],
-    [{ flow: "voice", voiceModel: eleven.id }, { model: auto("voice", "claude/haiku", "fast"), voice: eleven }],
-    [{ flow: "voice", model: opus.id, voiceModel: eleven.id }, { model: { ...opus, flow: "voice" }, voice: eleven }],
   ]) {
     const { view, prompt } = rehearse("shop", "build", undefined, undefined, picks);
     assert.deepEqual(view, { ...base.view, ...expected });
     assert.equal(prompt, base.prompt);
-    const flags = Object.entries(picks).flatMap(([key, value]) =>
-      [key === "voiceModel" ? "--voice-model" : "--" + key, value]);
+    const flags = Object.entries(picks).flatMap(([key, value]) => ["--" + key, value]);
     const result = run("shop", "build", ...flags);
     assert.ok(result.status === 0 && !result.stderr && same(JSON.parse(result.stdout), view));
   }
   assert.equal(JSON.parse(run("shop", "--flow", "code").stdout).model.id, "claude/sonnet");
 
+  // Nobody can choose a model, only the flow.
   for (const picks of [
-    { flow: "PRIVATE" }, { flow: "__proto__" }, { flow: null }, { model: "PRIVATE" }, { model: "sonnet" },
-    { model: voice.id }, { voiceModel: "PRIVATE" }, { voiceModel: model.id }, { PRIVATE: "auto" },
+    { flow: "PRIVATE" }, { flow: "__proto__" }, { flow: null }, { PRIVATE: "auto" },
+    { model: "auto" }, { model: "claude/opus" }, { voiceModel: "auto" }, { voiceModel: "elevenlabs/eleven_v3" },
   ]) {
     assert.throws(() => rehearse("shop", "build", undefined, undefined, picks),
       { message: "Use a listed flow, model and voice model." });
   }
   for (const flags of [
-    ["--flow", "PRIVATE"], ["--model", "PRIVATE"], ["--voice-model", "PRIVATE"], ["--PRIVATE", "auto"],
-    ["--model", voice.id], ["--voice-model", model.id], ["--flow"], ["--flow", "chat", "--flow", "code"],
+    ["--flow", "PRIVATE"], ["--model", "auto"], ["--model", "claude/opus"], ["--voice-model", "auto"],
+    ["--PRIVATE", "auto"], ["--flow"], ["--flow", "chat", "--flow", "code"],
   ]) {
     const result = run("shop", "build", ...flags);
     assert.ok(result.status === 1 && result.stdout === "" && result.stderr.trim());
