@@ -1049,6 +1049,29 @@ $("newTask").onclick = () => {
   $("spec").focus();
 };
 $("newSession").onclick = () => $("newTask").click();
+// A browser tab keeps Command+N or Ctrl+N for a new window and never tells the page. An installed Vibe and the desktop
+// app pass it on. With Shift and O it works everywhere, so the page shows the keys that work in this window.
+const mac = /Mac|iP/.test(navigator.platform);
+const ownWindow = !!window.blastoDesktop || matchMedia("(display-mode: standalone), (display-mode: minimal-ui)").matches;
+const newKeys = mac ? ownWindow ? "⌘N" : "⇧⌘O" : ownWindow ? "Ctrl+N" : c("new_session_keys");
+$("newKeys").textContent = newKeys;
+$("newSession").title = c("new_session") + " (" + newKeys + ")";
+for (const id of ["newTask", "newSession"])
+  $(id).setAttribute("aria-keyshortcuts", mac ? "Meta+N Meta+Shift+O" : "Control+N Control+Shift+O");
+document.addEventListener("keydown", event => {
+  const [main, other] = mac ? [event.metaKey, event.ctrlKey] : [event.ctrlKey, event.metaKey];
+  if (!main || other || event.altKey || event.key.toLowerCase() !== (event.shiftKey ? "o" : "n")) return;
+  if (document.querySelector("dialog[open]")) return;
+  event.preventDefault();
+  if (!event.repeat) $("newTask").click();
+});
+// The desktop app opens a new session from any page with this address.
+function openNew() {
+  if (location.hash !== "#new") return;
+  history.replaceState(null, "", location.pathname + location.search);
+  if (!document.querySelector("dialog[open]")) $("newTask").click();
+}
+window.addEventListener("hashchange", openNew);
 $("archivedToggle").onclick = () => {
   showArchived = !showArchived;
   $("archivedToggle").setAttribute("aria-pressed", String(showArchived));
@@ -1230,6 +1253,7 @@ mountRepoPickers();
 import("./help.mjs");
 fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
 loadAccount().catch(() => {});
+openNew();
 run(null, async () => {
   let drawn;
   const start = async () => {

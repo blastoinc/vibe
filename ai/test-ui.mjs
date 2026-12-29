@@ -820,6 +820,64 @@ test("New session keeps the accepted task selected", async () => {
   assert.ok(context.shown.some(item => item.task_id === "queued"));
 });
 
+test("Command+N, Ctrl+N and the keys that also work in a tab start a new session", () => {
+  const source = read("coding.js").match(/const mac = \/Mac[\s\S]*?window\.addEventListener\("hashchange", openNew\);\n/)[0];
+  const page = ({ platform, installed = false, desktop = false, lang = "en", hash = "" }) => {
+    const nodes = {}, listeners = {}, replaced = [], seen = { started: 0, dialog: null };
+    const $ = id => nodes[id] ??= { setAttribute(name, value) { this[name] = value; }, click: () => seen.started++ };
+    const location = { hash, pathname: "/vibe/", search: "?project=demo" };
+    const context = { $, c: key => t("coding." + key, lang), navigator: { platform }, location,
+      matchMedia: query => { assert.match(query, /display-mode: standalone/); return { matches: installed }; },
+      history: { replaceState: (state, title, url) => { replaced.push(url); location.hash = ""; } },
+      window: { ...desktop && { blastoDesktop: {} }, addEventListener: (name, listen) => { listeners[name] = listen; } },
+      document: { querySelector: () => seen.dialog, addEventListener: (name, listen) => { listeners[name] = listen; } } };
+    runInNewContext(source, context);
+    const press = (key, more) => {
+      const event = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, prevented: false, preventDefault() { this.prevented = true; }, ...more };
+      const before = seen.started;
+      listeners.keydown(event);
+      return [event.prevented, seen.started - before];
+    };
+    return { nodes, listeners, location, replaced, seen, press, openNew: context.openNew };
+  };
+  const taken = [true, 1], left = [false, 0];
+  const apple = page({ platform: "MacIntel" }), pc = page({ platform: "Win32" });
+  assert.deepEqual([apple.press("n", { metaKey: true }), apple.press("O", { metaKey: true, shiftKey: true })], [taken, taken]);
+  assert.deepEqual([pc.press("n", { ctrlKey: true }), pc.press("N", { ctrlKey: true }), pc.press("O", { ctrlKey: true, shiftKey: true })], [taken, taken, taken]);
+  // Control+N moves the cursor on a Mac. Typing, a private window and other keys stay with the browser.
+  for (const keys of [{ ctrlKey: true }, {}, { metaKey: true, altKey: true }, { metaKey: true, ctrlKey: true }, { metaKey: true, shiftKey: true }]) assert.deepEqual(apple.press("n", keys), left);
+  for (const keys of [{ metaKey: true }, { ctrlKey: true, altKey: true }, { ctrlKey: true, shiftKey: true }]) assert.deepEqual(pc.press("n", keys), left);
+  assert.deepEqual(pc.press("o", { ctrlKey: true }), left);
+  assert.deepEqual(pc.press("n", { ctrlKey: true, repeat: true }), [true, 0], "A held key starts one session");
+  pc.seen.dialog = {};
+  assert.deepEqual(pc.press("n", { ctrlKey: true }), left, "An open dialog keeps its answers");
+
+  // The page shows the keys that reach it in this window.
+  for (const [options, keys] of [[{ platform: "MacIntel" }, "⇧⌘O"], [{ platform: "MacIntel", installed: true }, "⌘N"], [{ platform: "MacIntel", desktop: true }, "⌘N"],
+    [{ platform: "Win32" }, "Ctrl+Shift+O"], [{ platform: "Win32", lang: "es" }, "Ctrl+Mayús+O"], [{ platform: "Linux x86_64", installed: true }, "Ctrl+N"]]) {
+    const { nodes } = page(options);
+    assert.equal(nodes.newKeys.textContent, keys);
+    assert.equal(nodes.newSession.title, t("coding.new_session", options.lang ?? "en") + " (" + keys + ")");
+    assert.match(nodes.newTask["aria-keyshortcuts"], options.platform === "MacIntel" ? /^Meta\+N / : /^Control\+N /);
+  }
+  assert.match(read("coding.html"), /id="newTask"[^>]*>.*<kbd id="newKeys" aria-hidden="true"><\/kbd><\/button>/);
+
+  // The desktop app opens #new. The address loses it, so a reload does not start another session.
+  const linked = page({ platform: "MacIntel", hash: "#new" });
+  linked.openNew();
+  assert.deepEqual([linked.seen.started, linked.replaced], [1, ["/vibe/?project=demo"]]);
+  linked.location.hash = "#help/docs";
+  linked.listeners.hashchange();
+  assert.equal(linked.seen.started, 1);
+  linked.location.hash = "#new";
+  linked.listeners.hashchange();
+  assert.equal(linked.seen.started, 2);
+  linked.seen.dialog = {};
+  linked.location.hash = "#new";
+  linked.listeners.hashchange();
+  assert.deepEqual([linked.seen.started, linked.location.hash], [2, ""]);
+});
+
 test("sessions sort by recently active", () => {
   const js = read("coding.js"), html = read("coding.html");
   const source = js.match(/function sortJobs\(jobs\) \{[\s\S]*?\n\}\n/)[0];
