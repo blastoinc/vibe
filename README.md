@@ -244,7 +244,9 @@ itself lives in Blasto Core.
 
 The coding page opens as a focused chat: sessions on the left, the transcript
 in the middle and the composer at the bottom. Sessions slide over the chat on
-phones and tablets. **Settings** opens from your account at the bottom of the
+phones and tablets. Press Command+Shift+O, or Ctrl+Shift+O on Windows and
+Linux, for a new session. Command+N and Ctrl+N work too in Blasto Vibe Desktop
+and in an installed browser app. **Settings** opens from your account at the bottom of the
 session list. Settings holds projects and repos, members, setup,
 appearance and the license. Machines, AI keys and schedules open in Blasto
 Core.
