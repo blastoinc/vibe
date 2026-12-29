@@ -9,6 +9,7 @@ import { t } from "../website/public/vibe/i18n.mjs";
 import { repoName } from "../website/public/vibe/repo-picker.mjs";
 import { sessionChoice } from "../website/public/vibe/session-repos.mjs";
 import { pullsChange, sessionPulls } from "../website/public/vibe/pulls.mjs";
+import * as modelPicker from "../website/public/vibe/model-picker.mjs";
 import { catalog } from "../blasto/facts.mjs";
 
 const source = readFileSync(new URL("../website/public/vibe/coding.js", import.meta.url), "utf8");
@@ -22,6 +23,7 @@ class Item {
   get textContent() { return this.own + this.children.map(child => child.textContent ?? child).join(""); }
   set textContent(value) { this.children = []; this.own = value; }
   get firstChild() { return this.children[0]; }
+  get firstElementChild() { return this.children.find(child => child instanceof Item); }
   append(...items) { for (const item of items) this.insertBefore(item, null); }
   replaceChildren(...items) { this.own = ""; this.children = []; this.append(...items); }
   insertBefore(item, next) {
@@ -81,7 +83,7 @@ async function page({ lang = "en", anchors = true, uploads = false, bootstrap = 
     BlastoUI: { toast: text => toasts.push(text), statusStrip: { update() {} },
       confirmDialog: async (message, options) => { asked.push([message, options.confirmLabel]); return answers.shift(); } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
-    pullsChange, sessionPulls, openSessionRepos: options => { context.dialog = options; }, sessionChoice, enhanceRepoInput: (input, config) => ({ reload() { reloads.push(config.accountId()); } }), repoName, crypto: { randomUUID: () => "new-id" }, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
+    ...modelPicker, pullsChange, sessionPulls, openSessionRepos: options => { context.dialog = options; }, sessionChoice, enhanceRepoInput: (input, config) => ({ reload() { reloads.push(config.accountId()); } }), repoName, crypto: { randomUUID: () => "new-id" }, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
     sharedRead: async path => { shared.push(path); return { ok: true, status: 200, data: { user: { email: "ada.lovelace@example.org" } } }; },
     FormData, fetch: async url => respond(200, uploads && url === "/api/attachments/policy" ? { ok: true, policy: catalog("attachmentPolicy") } : {}),
@@ -136,7 +138,7 @@ for (const lang of ["en", "es"]) {
     const { $, jobs, open, poll } = await page({ lang, jobs: [job], streams: false });
     await open("b");
     assert.deepEqual([$("prLink").hidden, $("prLink").href, $("prLink").textContent, $("prLink").title],
-      [false, url(2), t("coding.open_pr", lang), t("coding.pr_open", lang)]);
+      [false, url(2), t("coding.open_pr", lang) + " · " + t("coding.pr_open", lang), t("coding.pr_open", lang)]);
     assert.deepEqual(links($("pull")).map(({ href, textContent, target, rel }) => [href, textContent, target, rel]),
       [[url(1), "Build the shop", "_blank", "noopener noreferrer"], [url(2), "team/shop #2", "_blank", "noopener noreferrer"]]);
     assert.equal($("pull").children[0], "", "no card and no merge button for an earlier turn");
@@ -147,7 +149,8 @@ for (const lang of ["en", "es"]) {
     await poll(5);
     const [card, list] = $("pull").children;
     assert.equal($("prLink").href, url(3));
-    assert.deepEqual([card.children[0].textContent, card.children[1].href, card.children[2].textContent], ["Add a cart", url(3), t("coding.merge", lang)]);
+    assert.deepEqual([card.children[0].textContent, card.children[1].textContent, card.children[2].href, card.children[3].textContent],
+      ["Add a cart", t("coding.pr_open", lang), url(3), t("coding.merge", lang)]);
     assert.deepEqual(links(list).map(link => link.href), [url(3), url(1), url(2)]);
     assert.equal(list.ariaLabel, t("coding.pull_requests", lang));
 
@@ -155,7 +158,7 @@ for (const lang of ["en", "es"]) {
     jobs[0] = { ...jobs[0], pr_url: url(1), merge_status: undefined };
     await poll(5);
     assert.equal($("prLink").title, t("coding.pr_merged", lang));
-    assert.deepEqual([$("pull").children[0].children.length, $("pull").children[0].children[1].href], [2, url(1)], "no merge button");
+    assert.deepEqual([$("pull").children[0].children.length, $("pull").children[0].children[2].href], [3, url(1)], "no merge button");
   });
 
   test("a message shows at once and settles into the session (" + lang + ")", async () => {

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -254,6 +254,30 @@ test("the coding page preloads every module it starts with", () => {
   const inHead = started.filter(file => html.indexOf(`src="/vibe/${file}"`) < html.indexOf("</head>"));
   for (const file of needed) assert.ok(preloaded.has(file) || inHead.includes(file), file);
   for (const file of preloaded) assert.doesNotThrow(() => read(file));
+});
+
+// One missing module stops the whole script of a page, so every list of files must name each one.
+test("every page gets each script and style that it loads, from the server and in the image", async t => {
+  const servers = { page: await workspace(t), setup: await setupPage(t) };
+  const image = new Set(readFileSync(new URL("../.dockerignore", import.meta.url), "utf8").split("\n"));
+  for (const page of readdirSync(web).filter(name => name.endsWith(".html"))) {
+    const files = new Set(), visit = file => {
+      if (files.has(file)) return;
+      files.add(file);
+      if (/\.m?js$/.test(file)) for (const [, next] of read(file).matchAll(/\b(?:from|import)\s*\(?\s*["']\.\/([^"']+)["']/g)) visit(next);
+    };
+    // The sign-in server owns the setup page and serves its two files at a shorter address.
+    const get = page === "setup.html" ? servers.setup : servers.page;
+    const html = read(page).replaceAll('"/settings.', '"/vibe/setup.');
+    for (const [, file] of html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="(?:\.\/|\/vibe\/)?([\w-]+\.(?:m?js|css))"/g)) visit(file);
+    assert.ok(files.size > 5, page);
+    await Promise.all([...files].map(async file => {
+      const response = await get("/vibe/" + file.replace(/^setup\./, "../settings."));
+      await response.arrayBuffer();
+      assert.equal(response.status, 200, page + " loads " + file);
+      assert.ok(image.has("!website/public/vibe/" + file), file + " is missing from .dockerignore");
+    }));
+  }
 });
 
 // A second copy of the module with a page around it. Node itself always reads both languages.

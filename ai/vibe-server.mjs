@@ -43,6 +43,7 @@ const files = new Map([
   ["/vibe/repo-picker.css", "text/css"],
   ["/vibe/session-repos.mjs", "text/javascript"],
   ["/vibe/pulls.mjs", "text/javascript"],
+  ["/vibe/model-picker.mjs", "text/javascript"],
   ["/vibe/rules.html", "text/html"],
   ["/vibe/rules.css", "text/css"],
   ["/vibe/rules.js", "text/javascript"],

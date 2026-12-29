@@ -619,7 +619,7 @@ test("the composer sends a message while a task runs and Core's setting decides 
   assert.doesNotMatch(html, /id="sendMode"/);
   const part = pattern => js.match(pattern)[0];
   const nodes = {}, $ = id => nodes[id] ??= { value: "", hidden: false, style: {} };
-  const context = { $, selected: "a", inspected: undefined, attachments: [], CSS: { supports: () => true }, c: key => key, showRepos() {} };
+  const context = { $, selected: "a", inspected: undefined, attachments: [], CSS: { supports: () => true }, c: key => key, showRepos() {}, showModel() {} };
   runInNewContext(part(/function replyTo\(\)[\s\S]*?\n\}\n/) + part(/function updateComposer\(\)[\s\S]*?\n\}\n/), context);
   const shown = (status, text = "", extra = {}) => {
     context.inspected = { task_id: "a", status, ...extra };
@@ -744,7 +744,7 @@ test("one responsive layout: a rail on wide screens, a drawer on phones and tabl
   assert.match(css, /--column: 800px;\s*--rail: 264px;/);
   assert.match(css, /height: 100dvh; min-height: 0; padding: 0; overflow: hidden;/);
   assert.match(css, /\n\.rail \{\s*position: fixed;[^}]*width: min\(304px, 84vw\)[^}]*visibility: hidden;/);
-  assert.match(css, /@media \(min-width: 1024px\) \{\s*\.rail \{[^}]*position: static; width: var\(--rail\)[^}]*z-index: auto;[^}]*visibility: visible/);
+  assert.match(css, /@media \(min-width: 1024px\) \{\s*\.rail \{[^}]*position: relative; width: var\(--rail\)[^}]*z-index: auto;[^}]*visibility: visible/);
   assert.match(css, /\.comp \.send \{[^}]*place-content: center;[^}]*margin-left: auto;/);
   assert.match(css, /\.compwrap \{[^}]*env\(safe-area-inset-bottom\)/);
   assert.match(css, /#spec \{[^}]*font-size: 16px;[^}]*field-sizing: content/);
@@ -754,7 +754,7 @@ test("one responsive layout: a rail on wide screens, a drawer on phones and tabl
   const source = read("coding.js").match(/const wide = matchMedia[\s\S]*?\nshowRail\(.*\n/)[0];
   for (const [matches, saved, open] of [[true, null, true], [true, "closed", false], [false, null, false], [false, "open", false]]) {
     const names = new Set(), store = { rail: saved }, focused = [], nodes = {};
-    const $ = id => nodes[id] ??= { setAttribute(key, value) { this[key] = value; }, focus() { focused.push(id); } };
+    const $ = id => nodes[id] ??= { setAttribute(key, value) { this[key] = value; }, focus() { focused.push(id); }, addEventListener() {} };
     const main = {}, pill = {}, wide = { matches, addEventListener(name, change) { this.change = change; } };
     const classList = { contains: name => names.has(name), toggle(name, on) { names[on ? "add" : "delete"](name); } };
     runInNewContext(source, { $, matchMedia: query => { assert.equal(query, "(min-width: 1024px)"); return wide; },
@@ -851,7 +851,7 @@ test("New session keeps the accepted task selected", async () => {
     state: { jobs: old }, chatPages: ["work"], document: { body: { dataset: {} } },
     CSS: { escape: String }, titleOf: item => item.task_id,
     sortJobs: jobs => jobs, node: nothing, c: String, statusText: nothing,
-    jobRow: nothing, inspect: nothing, selectionChanged: nothing, closeDrawer: nothing, began: {}, startTime: nothing,
+    jobRow: nothing, dotOf: nothing, inspect: nothing, selectionChanged: nothing, closeDrawer: nothing, began: {}, startTime: nothing,
     performance: { getEntriesByName: () => [], measure: nothing },
     refresh: nothing, run: (control, task) => task() };
   runInNewContext(source, context);
