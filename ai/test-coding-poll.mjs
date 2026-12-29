@@ -113,12 +113,14 @@ test("only work that a live worker can do spins in the session list", async () =
     await poll(5);
     return $("jobs").children[0].children[0].children.find(item => item.className === "badge").dataset.dot;
   };
-  // Finished sessions wait for a review, also while their pull request is open.
-  for (const job of [{ status: "review" }, { status: "review", pr_url: pr }, { status: "completed", pr_url: pr }, { status: "pr", pr_url: pr },
-    { status: "validated" }, { status: "pushed" }, { status: "needs_human" }])
+  // Yellow: an open pull request or a question. Green: all pull requests merged. No dot: nothing merged and nothing to answer.
+  for (const job of [{ status: "review", pr_url: pr }, { status: "completed", pr_url: pr }, { status: "pr", pr_url: pr }, { status: "needs_human" },
+    { status: "merged", pr_url: pr, prs: [{ url: pr, merge_status: "merged" }, { url: "https://github.com/team/web/pull/8", merge_status: "open" }], merge_status: "open" }])
     assert.equal(await dot(job, worker), "yellow", JSON.stringify(job));
-  assert.equal(await dot({ status: "completed" }, worker), "green");
+  for (const job of [{ status: "review" }, { status: "completed" }, { status: "validated" }, { status: "pushed" }])
+    assert.equal(await dot(job, worker), undefined, JSON.stringify(job));
   assert.equal(await dot({ status: "merged", pr_url: pr }, worker), "green");
+  assert.equal(await dot({ status: "review", pr_url: pr, merge_status: "merged" }, worker), "green");
   assert.equal(await dot({ status: "blocked" }, worker), "red");
   assert.equal(await dot({ status: "stopped" }, worker), undefined);
 

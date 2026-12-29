@@ -452,10 +452,11 @@ chatArea.addEventListener("drop", event => {
 // A session whose turn ended takes the message as its next turn, so an answer to the agent's last question stays in the session.
 // Only an empty composer, with no session open, starts a new one.
 function replyTo() {
-  const job = selected && inspected?.task_id === selected ? inspected : null;
+  if (!selected) return;
+  // A session that is open but not loaded yet, or in a state we do not know, still takes a message. Only an empty composer starts a session.
+  const job = inspected?.task_id === selected ? inspected : state.jobs.find(item => [item.task_id, item.id].includes(selected));
   if (job?.archived_at) return;
-  return { needs_human: "answer", waiting: "append", running: "message", paused: "message", stopped: "message",
-    review: "message", completed: "message", validated: "message", pr: "message", merged: "message", closed: "message", pushed: "message" }[job?.status];
+  return { needs_human: "answer", waiting: "append" }[job?.status] ?? "message";
 }
 function updateComposer() {
   const box = $("spec"), reply = replyTo();
@@ -605,15 +606,16 @@ function hasWorker(job) {
   if (job.status === "running") return workers.filter(item => item.node_id === job.node_id).every(live);
   return !workers.length || workers.some(live);
 }
-// The dot of a session in the list: blue works, yellow waits for the person, red has a conflict or error, green is merged or done.
+// The dot of a session in the list: blue works, red has a conflict or error, yellow has a pull request still to merge or waits for an answer,
+// green has all its pull requests merged. No dot when nothing was merged and nothing needs a reply.
 function dotOf(job) {
   const pulls = sessionPulls(job).map(pull => pull.status), status = job.status;
   if (["blocked", "failed", "error"].includes(status) || pulls.includes("conflict")) return "red";
   if (["running", "waiting"].includes(status)) return hasWorker(job) ? "blue" : "yellow";
-  if (status === "merged" || pulls.length && pulls.every(pull => pull === "merged")) return "green";
-  if (status === "completed" && !pulls.length) return "green";
-  // Everything else has ended and waits for an answer or a review. It must not look like work in progress.
-  return ["closed", "archived", "stopped", "paused"].includes(status) ? "" : "yellow";
+  if (status === "needs_human") return "yellow";
+  if (pulls.includes("open")) return "yellow";
+  if (status === "merged" || pulls.includes("merged") && pulls.every(pull => ["merged", "closed", "archived"].includes(pull))) return "green";
+  return "";
 }
 const routeText = route => route?.model ? join(route.model, route.family, route.speed) : "";
 // What ran the task, or what it resolved to before a result, with its family and speed.
