@@ -41,7 +41,7 @@ class Item {
   closest() { return null; }
   contains() { return false; }
   addEventListener(name, run) { this["on" + name] = run; }
-  click() { return this.onclick(); }
+  click() { return this.onclick({}); }
   scrollIntoView() {}
   focus() {}
   reset() {}
@@ -118,12 +118,12 @@ async function page({ lang = "en", anchors = true, uploads = false, bootstrap = 
   await settle();
   const poll = async (times = 1) => { while (times--) { polls[0].poll(); await settle(); } };
   const row = id => $("jobs").children.find(item => item.dataset.id === id) ?? $("jobs").children.flatMap(item => item.children).find(item => item.dataset?.id === id);
-  const choose = id => row(id).children[0].onclick();
+  const choose = id => row(id).children[0].onclick({});
   const press = async text => {
     $("spec").value = text;
     $("submit").onsubmit({ preventDefault() {}, submitter: $("send") });
   };
-  return { $, moves, kept, jobs, state, calls, repoDialog: () => { $("repo").onclick(); return context.dialog; }, polls, early, replies, shared, asked, answers, reloads, toasts, timers, times, respond, document, listeners, poll, choose, press, row,
+  return { $, moves, kept, jobs, state, calls, repoDialog: () => { $("repo").onclick({}); return context.dialog; }, polls, early, replies, shared, asked, answers, reloads, toasts, timers, times, respond, document, listeners, poll, choose, press, row,
     count: call => calls.filter(item => item === call).length, sources: Source.all,
     open: async id => { choose(id); await settle(); } };
 }
@@ -209,7 +209,7 @@ for (const lang of ["en", "es"]) {
 
 test("a new session shows its message until the session itself does", async () => {
   const { $, jobs, replies, respond, press, count } = await page({ jobs: [{ task_id: "old", title: "Old", status: "review", prompt: "Old work", review: { version: 1, folder: "", labels: [] } }] });
-  $("newTask").onclick();
+  $("newTask").onclick({});
   await settle();
   const answer = gate(replies, "tasks/submit");
   press("Build a shop");
@@ -228,7 +228,7 @@ test("a new session shows its message until the session itself does", async () =
   assert.equal(count("POST tasks/submit"), 1);
 
   // The words come back after a refusal, but never after the message was accepted.
-  $("newTask").onclick();
+  $("newTask").onclick({});
   replies["tasks/submit"] = () => respond(400, { ok: false, code: "invalid_request" });
   press("Build a blog");
   await settle();
@@ -521,7 +521,7 @@ for (const lang of ["en", "es"]) {
     assert.deepEqual(bodies, [{ text: "Read these", attachment_ids: ["id-a.txt", "id-b.txt"] }]);
     assert.deepEqual([chips(), $("spec").value], [[], ""]);
     await pick(new File(["c"], "c.txt"));
-    $("files").children[0].children[2].onclick();
+    $("files").children[0].children[2].onclick({});
     assert.deepEqual(chips(), []);
   });
 }
@@ -611,7 +611,7 @@ for (const lang of ["en", "es"]) {
     const view = await page({ lang, jobs: [{ task_id: "a", title: "Job a", status: "review", prompt: "Prompt a", review: { version: 3, cleared: false } }],
       prepare: $ => $("reviewActions").append(approve) });
     assert.equal(view.$("reviewActions").hidden, false);
-    return { ...view, approve: async () => { approve.onclick(); await settle(); } };
+    return { ...view, approve: async () => { approve.onclick({}); await settle(); } };
   };
 
   test("approving a session confirms it (" + lang + ")", async () => {
@@ -671,7 +671,7 @@ test("a session that was already approved counts as approved", async () => {
     jobs[0] = { ...jobs[0], review: { version: 4, cleared: true } };
     return respond(409, { error: "no", code: "conflict" });
   };
-  approve.onclick();
+  approve.onclick({});
   await settle();
   assert.equal($("error").textContent, "");
   assert.equal($("reviewActions").hidden, true);
@@ -740,7 +740,7 @@ test("each session keeps its unsent text, its files and the reading place", asyn
   await open("b");
   assert.deepEqual([$("spec").value, chips(), $("thread").scrollTop], ["", [], 0]);
   $("spec").value = "For b";
-  $("newTask").onclick();
+  $("newTask").onclick({});
   await settle();
   assert.equal($("spec").value, "");
   $("spec").value = "Something new";
@@ -749,7 +749,7 @@ test("each session keeps its unsent text, its files and the reading place", asyn
   assert.deepEqual($("history").children.map(turn => turn.style.containIntrinsicBlockSize), ["auto 500px", "auto 501px"]);
   await open("b");
   assert.deepEqual([$("spec").value, chips()], ["For b", []]);
-  $("newTask").onclick();
+  $("newTask").onclick({});
   assert.equal($("spec").value, "Something new");
 
   // A refused message goes back to its own session, above what was typed there since.
@@ -767,7 +767,7 @@ test("each session keeps its unsent text, its files and the reading place", asyn
 });
 
 test("unsent text goes along when the page itself moves on", async () => {
-  const { $, jobs, replies, respond, press, choose, poll } = await page({ jobs: [], streams: false });
+  const { $, jobs, replies, respond, press, choose, open, poll } = await page({ jobs: [], streams: false });
   // Typed before there was any session.
   $("spec").value = "Hello";
   jobs.push({ task_id: "one", title: "One", status: "running", prompt: "First" });
@@ -779,7 +779,7 @@ test("unsent text goes along when the page itself moves on", async () => {
   await poll(5);
   assert.deepEqual([$("prompt").textContent, $("spec").value], ["Second", "Hello"]);
   // The first message of a new session is on its way while the person goes on typing.
-  $("newTask").onclick();
+  $("newTask").onclick({});
   const answer = gate(replies, "tasks/submit");
   press("Build a shop");
   await settle();
@@ -788,19 +788,32 @@ test("unsent text goes along when the page itself moves on", async () => {
   answer(respond(200, { ok: true, task_ids: ["new"] }));
   await settle();
   assert.deepEqual([$("prompt").textContent, $("spec").value], ["Build a shop", "Use blue"]);
-  // A finished session continues in a new one.
+  // A finished session takes the message as its next turn.
   for (const job of jobs) job.status = "completed";
   $("spec").value = "";
   await poll(5);
-  const next = gate(replies, "tasks/submit");
+  const continued = (from, task_id, title, prompt) => {
+    jobs.find(job => job.task_id === from).chat_next = task_id;
+    jobs.push({ task_id, title, status: "completed", prompt });
+    return respond(200, { ok: true, result: "sent", task_id });
+  };
+  const next = gate(replies, "jobs/new/messages");
   press("Add a cart");
   await settle();
   $("spec").value = "With icons";
-  jobs.push({ task_id: "cart", title: "Cart", status: "completed", prompt: "Add a cart" });
-  next(respond(200, { ok: true, task_ids: ["cart"] }));
+  next(continued("new", "cart", "Cart", "Add a cart"));
   await settle();
   assert.deepEqual([$("prompt").textContent, $("spec").value], ["Add a cart", "With icons"]);
-  // Text typed in a session that was opened meanwhile belongs there.
+  // Someone who opened another session meanwhile stays there with the text typed in it.
+  const later = gate(replies, "jobs/cart/messages");
+  press("Add a footer");
+  await open("two");
+  $("spec").value = "For two";
+  later(continued("cart", "footer", "Footer", "Add a footer"));
+  await settle();
+  assert.deepEqual([$("prompt").textContent, $("spec").value], ["Second", "For two"]);
+  // Text typed in a session that was opened while a new one starts belongs there.
+  $("newTask").onclick({});
   const last = gate(replies, "tasks/submit");
   press("Add search");
   choose("one");
@@ -872,7 +885,7 @@ for (const lang of ["en", "es"]) {
     const jobs = ["a", "b", "c"].map(id => ({ task_id: id, title: "Job " + id, status: "review", prompt: "Prompt " + id }));
     const { $, replies, respond, row, open, poll, choose } = await page({ lang, jobs });
     const list = () => $("jobs").children.map(item => item.dataset.id).join("");
-    const archive = id => row(id).children[1].children[1].children[0].onclick();
+    const archive = id => row(id).children[1].children[1].children[0].onclick({});
     await open("a");
     await open("b");
     let answer = gate(replies, "jobs/b/archive");
@@ -899,7 +912,7 @@ for (const lang of ["en", "es"]) {
     archive("b");
     await settle();
     assert.deepEqual([list(), $("error").textContent], ["ac", ""]);
-    $("archivedToggle").onclick();
+    $("archivedToggle").onclick({});
     await settle();
     assert.equal(list(), "b");
     answer = gate(replies, "jobs/b/unarchive");
@@ -908,7 +921,7 @@ for (const lang of ["en", "es"]) {
     jobs[1] = { ...jobs[1], archived_at: null };
     answer(respond(200, { ok: true }));
     await settle();
-    $("archivedToggle").onclick();
+    $("archivedToggle").onclick({});
     await settle();
     assert.equal(list(), "abc");
   });
@@ -943,7 +956,7 @@ test("the browser's developer tools get each time once, and nothing else learns 
   await open(opening);
   assert.deepEqual(since(), ["session opened", "session opened"]);
   for (const list of ["archived", "active"]) {
-    $("archivedToggle").onclick();
+    $("archivedToggle").onclick({});
     await settle();
   }
   assert.deepEqual([$("title").textContent, since()], ["Job " + opening, []], "the page opened this session itself");
@@ -953,6 +966,7 @@ test("the browser's developer tools get each time once, and nothing else learns 
   const submit = async (id, status = 200) => {
     replies["tasks/submit"] = () => respond(status, status === 200 ? { ok: true, task_ids: [id] } : { error: "no", code: "forbidden" });
     if (status === 200) jobs.push(task(id, "running"));
+    $("newTask").onclick({});
     press("Build a shop");
     await settle();
   };
@@ -961,8 +975,10 @@ test("the browser's developer tools get each time once, and nothing else learns 
     await poll(5);
   };
   await submit("refused", 403);
+  assert.deepEqual(since(), [], "a refused message opens nothing");
+  await open("a");
   await step("a", { type: "message", summary: "One more line." });
-  assert.deepEqual(since(), [], "a refused message has no reply");
+  assert.deepEqual(since(), ["session opened"], "a refused message has no reply");
   await submit("shop");
   await step("shop", { type: "thinking", summary: "Hm" });
   assert.deepEqual(since(), ["session opened"], "a step without words is not the reply");
@@ -986,7 +1002,7 @@ test("Approve goes away at once and returns after a refusal, also when the refre
   const { $, replies, respond } = await page({ jobs: [{ task_id: "a", title: "Job a", status: "review", prompt: "Prompt a", review: { version: 3, cleared: false } }],
     prepare: $ => $("reviewActions").append(approve) });
   const answer = gate(replies, "review");
-  approve.onclick();
+  approve.onclick({});
   assert.equal($("reviewActions").hidden, true);
   replies.state = () => respond(500, { error: "x" });
   answer(respond(403, { error: "no", code: "forbidden" }));
@@ -1070,10 +1086,10 @@ for (const [lang, sameOrder] of [["en", false], ["es", true]]) {
 }
 
 test("a message sent on the saved copy follows the state that Core reports", async () => {
-  for (const [status, call] of [["stopped", "POST jobs/a/messages"], ["completed", "POST tasks/submit"]]) {
+  for (const [status, call] of [["stopped", "POST jobs/a/messages"], ["completed", "POST jobs/a/messages"],
+    ["needs_human", "POST jobs/a/answer"], ["waiting", "POST jobs/a/append"]]) {
     const saved = finished("a", { status: "stopped", review: undefined });
-    const { core, press, calls, replies } = await startSlowly({ saved: [saved] });
-    replies["tasks/submit"] = () => answer(200, { ok: true, task_ids: ["a"] });
+    const { core, press, calls } = await startSlowly({ saved: [saved] });
     press("Add a footer");
     await settle();
     assert.deepEqual(changes(calls), []);
@@ -1087,11 +1103,11 @@ test("text for a session that is archived on the saved copy stays with it", asyn
     const { $, core, row, jobs, open, replies } = await startSlowly({ saved: ids.map(id => finished(id)) });
     replies["jobs/a/archive"] = () => { jobs[0] = { ...jobs[0], archived_at: "2026-01-01" }; return answer(200, { ok: true }); };
     $("spec").value = "Then add";
-    row("a").children[1].children[1].children[0].onclick();
+    row("a").children[1].children[1].children[0].onclick({});
     await settle();
     assert.equal($("spec").value, "");
     await core();
-    $("archivedToggle").onclick();
+    $("archivedToggle").onclick({});
     await settle();
     await open("a");
     assert.deepEqual([$("title").textContent, $("spec").value], ["Job a", "Then add"]);
@@ -1105,11 +1121,11 @@ test("archiving and deleting on the saved copy go to Core at once, and an older 
   replies["jobs/b/archive"] = () => { jobs.find(job => job.task_id === "b").archived_at = "2026-01-01T00:00:00Z"; return respond(200, { ok: true }); };
   replies["jobs/c/delete"] = () => { jobs.splice(jobs.findIndex(job => job.task_id === "c"), 1); return respond(200, { ok: true }); };
   const menu = id => row(id).children[1].children[1].children, list = () => $("jobs").children.map(item => item.dataset.id);
-  menu("b")[0].onclick();
-  menu("c")[2].onclick();
+  menu("b")[0].onclick({});
+  menu("c")[2].onclick({});
   await settle();
   assert.equal($("deleteDialog").open, true);
-  $("confirmDelete").onclick();
+  $("confirmDelete").onclick({});
   await settle();
   assert.deepEqual([list(), changes(calls)], [["a"], ["POST jobs/b/archive", "POST jobs/c/delete"]]);
   // Core read its first answer before both changes, so the page asks for the list again.
@@ -1122,7 +1138,7 @@ test("Core's answer brings what changed and leaves the open session and the unse
   const saved = [finished("a"), finished("b")];
   const { $, core, count, row } = await startSlowly({ saved });
   $("spec").value = "Then add";
-  row("a").children[1].children[1].children[2].onclick();
+  row("a").children[1].children[1].children[2].onclick({});
   const [message] = $("activity").children.slice(-1);
   await core([finished("c", { title: "Newer" }), { ...saved[0], report: "Done, with a footer", review: { version: 4, cleared: false }, chat_next: "c" }]);
   assert.deepEqual($("jobs").children.map(item => item.dataset.id), ["c", "a"]);
@@ -1175,7 +1191,7 @@ test("a copy that comes late, belongs elsewhere or was not confirmed by Core is 
   const held = {};
   gate(held, "bootstrap");
   const release = gate(held, "copy"), toggled = await page({ jobs: saved, replies: held });
-  toggled.$("archivedToggle").onclick();
+  toggled.$("archivedToggle").onclick({});
   await settle();
   release(answer(200, { ok: true, online: true, projects: project.projects, jobs: other, job: other[0], detail_saved: true }));
   await settle();
@@ -1211,7 +1227,7 @@ for (const lang of ["en", "es"]) {
     const start = async () => { await press("Build it"); await settle(); const { model_choice, effort } = sent.at(-1); return [model_choice, effort]; };
 
     assert.equal($("modelName").textContent, "Claude Opus");
-    $("model").onclick();
+    $("model").onclick({});
     assert.deepEqual(marked(), ["Claude Opus"]);
     assert.equal($("modelOwn").hidden, true, "nothing to change while the default is chosen");
     assert.deepEqual(await start(), ["claude/opus", "high"]);
@@ -1219,8 +1235,8 @@ for (const lang of ["en", "es"]) {
     // Automatic for one session is sent by name, and the session after it is back on the default.
     $("newTask").onclick?.({ currentTarget: $("newTask") });
     await settle();
-    $("model").onclick();
-    option("auto").onclick();
+    $("model").onclick({});
+    option("auto").onclick({});
     assert.equal($("modelOwn").hidden, false);
     assert.deepEqual(await start(), ["auto", undefined]);
 
@@ -1228,8 +1244,8 @@ for (const lang of ["en", "es"]) {
     $("newTask").onclick?.({ currentTarget: $("newTask") });
     await settle();
     assert.equal($("modelName").textContent, "Claude Opus");
-    $("model").onclick();
-    option("auto").onclick();
+    $("model").onclick({});
+    option("auto").onclick({});
     $("modelOwn").onclick({ currentTarget: $("modelOwn") });
     await settle();
     assert.deepEqual([own, count("PUT default-model"), $("modelOwn").hidden, marked()],
