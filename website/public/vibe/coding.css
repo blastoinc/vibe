@@ -57,6 +57,7 @@ header.app-bar .bar-actions { flex: 0 1 auto; gap: 2px; min-width: 0 }
 #prLink[data-status="open"]::before { background: var(--blasto-success) }
 #prLink[data-status="merged"]::before { background: var(--blasto-info) }
 #prLink[data-status="closed"]::before { background: var(--blasto-danger) }
+#prLink[data-status="conflict"]::before { background: var(--blasto-warning, var(--blasto-danger)) }
 #more { position: relative }
 #more > summary { list-style: none }
 #more > summary::-webkit-details-marker { display: none }
