@@ -1069,7 +1069,7 @@ document.addEventListener("keydown", event => {
 function openNew() {
   if (location.hash !== "#new") return;
   history.replaceState(null, "", location.pathname + location.search);
-  $("newTask").click();
+  if (!document.querySelector("dialog[open]")) $("newTask").click();
 }
 window.addEventListener("hashchange", openNew);
 $("archivedToggle").onclick = () => {

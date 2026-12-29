@@ -872,6 +872,10 @@ test("Command+N, Ctrl+N and the keys that also work in a tab start a new session
   linked.location.hash = "#new";
   linked.listeners.hashchange();
   assert.equal(linked.seen.started, 2);
+  linked.seen.dialog = {};
+  linked.location.hash = "#new";
+  linked.listeners.hashchange();
+  assert.deepEqual([linked.seen.started, linked.location.hash], [2, ""]);
 });
 
 test("sessions sort by recently active", () => {
