@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 import { activitySteps, patchFiles, taskFailure } from "../website/public/vibe/activity.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { sessionChoice } from "../website/public/vibe/session-repos.mjs";
-import { sessionPulls } from "../website/public/vibe/pulls.mjs";
+import { pullsChange, sessionPulls } from "../website/public/vibe/pulls.mjs";
 import * as modelPicker from "../website/public/vibe/model-picker.mjs";
 
 const source = readFileSync(new URL("../website/public/vibe/coding.js", import.meta.url), "utf8");
@@ -45,7 +45,7 @@ class Item {
 const settle = async () => { for (let turn = 0; turn < 30; turn++) await tick(); };
 
 async function page(lang = "en") {
-  const items = {}, reads = [], polls = [], replies = {};
+  const items = {}, reads = [], polls = [], replies = {}, nodes = [];
   const $ = id => items[id] ??= new Item();
   const jobs = ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "waiting", prompt: "Prompt " + id }));
   const respond = (status, body) => ({ ok: status < 400, status, json: async () => body });
@@ -61,7 +61,7 @@ async function page(lang = "en") {
     performance: { mark() {}, measure() {}, getEntriesByName: () => [] },
     BlastoUI: { toast() {}, statusStrip: { update() {} } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
     localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
-    ...modelPicker, openSessionRepos() {}, sessionPulls, sessionChoice, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
+    ...modelPicker, openSessionRepos() {}, pullsChange, sessionPulls, sessionChoice, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
     fetch: async () => respond(200, {}),
     guardedFetch: async (url, { method }) => {
@@ -72,14 +72,14 @@ async function page(lang = "en") {
         return replies[id]?.() ?? respond(200, jobs.find(job => job.task_id === id));
       }
       if (path === "projects") return respond(200, { projects: [{ id: "default", name: "Default", repos: [] }], providers: {} });
-      if (path === "state") return respond(200, { jobs, counts: {}, nodes: [], paused: false });
+      if (path === "state") return respond(200, { jobs, counts: {}, nodes, paused: false });
       return respond(200, { ok: true, accounts: [], stops: [], migration: { completed_at: "2026-12-25T00:00:00Z" } });
     },
   });
   await settle();
   const poll = async (times = 1) => { while (times--) { await polls[0](); await settle(); } };
   const open = async id => { $("jobs").children.find(row => row.dataset.id === id).children[0].onclick(); await settle(); };
-  return { $, jobs, reads, replies, respond, poll, open, count: id => reads.filter(read => read === id).length };
+  return { $, jobs, nodes, reads, replies, respond, poll, open, count: id => reads.filter(read => read === id).length };
 }
 
 test("transient errors keep polling and a late error does not stop a newer read", async () => {
@@ -102,4 +102,34 @@ test("transient errors keep polling and a late error does not stop a newer read"
   await poll(2);
   assert.equal(count("a"), reads + 2);
   assert.match($("prompt").textContent, /Prompt a/);
+});
+
+test("only work that a live worker can do spins in the session list", async () => {
+  const { $, jobs, nodes, poll } = await page();
+  const pr = "https://github.com/team/web/pull/7", worker = { node_id: "w1", role: "worker", status: "online" };
+  const dot = async (job, ...workers) => {
+    nodes.splice(0, nodes.length, ...workers);
+    jobs.splice(0, jobs.length, { task_id: "a", title: "Job a", prompt: "Prompt a", ...job });
+    await poll(5);
+    return $("jobs").children[0].children[0].children.find(item => item.className === "badge").dataset.dot;
+  };
+  // Finished sessions wait for a review, also while their pull request is open.
+  for (const job of [{ status: "review" }, { status: "review", pr_url: pr }, { status: "completed", pr_url: pr }, { status: "pr", pr_url: pr },
+    { status: "validated" }, { status: "pushed" }, { status: "needs_human" }])
+    assert.equal(await dot(job, worker), "yellow", JSON.stringify(job));
+  assert.equal(await dot({ status: "completed" }, worker), "green");
+  assert.equal(await dot({ status: "merged", pr_url: pr }, worker), "green");
+  assert.equal(await dot({ status: "blocked" }, worker), "red");
+  assert.equal(await dot({ status: "stopped" }, worker), undefined);
+
+  // A worker that was removed and added back has a new entry next to the old one.
+  const removed = { ...worker, node_id: "w0", status: "offline", revoked: true };
+  const running = { status: "running", node_id: "w1", lease_expires_at: 1 };
+  assert.equal(await dot(running, removed, worker), "blue");
+  assert.equal(await dot({ ...running, node_id: "w0" }, removed, worker), "yellow");
+  assert.equal(await dot({ ...running, node_id: "hidden" }, worker), "blue");
+  assert.equal(await dot({ status: "waiting" }, removed, worker), "blue");
+  assert.equal(await dot({ status: "waiting" }, removed), "yellow");
+  assert.equal(await dot({ status: "waiting" }, removed, { node_id: "m1", role: "model_server", status: "online" }), "yellow");
+  assert.equal(await dot({ status: "waiting" }), "blue");
 });
