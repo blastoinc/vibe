@@ -121,7 +121,7 @@ export function codingRoutes(): string {
         `PUT;projects/*;;${project};projects`,
         "GET;state;project include_archived;;",
         "POST;control;project;action;jobs",
-        `POST;tasks/submit;project;spec spec_url prompt tasks id serial attachment_ids repos ${taskFields()};jobs`,
+        `POST;tasks/submit;project;spec spec_url prompt tasks id serial attachment_ids repos model_choice effort ${taskFields()};jobs`,
         "GET;jobs/*;project;;",
         "POST;jobs/*/pause,resume,stop,delete;project;;jobs",
         "POST;jobs/*/answer;project;answer attachment_ids;jobs",

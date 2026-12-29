@@ -328,7 +328,7 @@ node ai/vibe.mjs shop build --flow code
 
 In code, pass the flow last: `rehearse("shop", "build", undefined, undefined, { flow })`.
 
-The flow is `chat` (default), `code` or `voice` (conversation mode). Users never choose a model, and there are no model flags.
+The flow is `chat` (default), `code` or `voice` (conversation mode). There are no model flags. In the Coding composer the model button opens a picker per session, with Automatic as the default, a short description of each model, its speed and, where the model has one, an effort level.
 Blasto picks `claude/haiku` for chat and voice, `claude/sonnet` for code, and `openai/gpt-realtime-mini` as the voice model.
 Every view shows the active `model` and `voice` with their selection, ID, family and speed, whatever the flow.
 
