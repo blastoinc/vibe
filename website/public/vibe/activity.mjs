@@ -68,16 +68,16 @@ const cut = (text, limit) => {
 };
 const inRepo = text => text.replaceAll("\\", "/").replace(/[^\s"'=]*\/blasto-node-[^/\s]+\/worktree\/?/g, "");
 const fileName = path => inRepo(path).replace(/^(?:\/|~|\w:).*?([^/]+\/[^/]+)$/, "$1");
-// The program without its shell, folder change and settings, because a setting can hold a secret.
+// The program without its shell, folder change, settings, and the sign-in and query of an address, because those can hold a secret.
 const program = command => inRepo([command].flat().at(-1).trim().replace(/^\S*sh\s+-\w*c\s+(["'])([^]*)\1$/, "$2"))
-  .replace(/:\/\/[^\s/@]*@/g, "://").replace(/^cd\b[^&;\n]*(?:&&|;|\n)\s*/, "").replace(/(^|\s)[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)/g, "$1");
+  .replace(/(:\/\/)(?:[^\s/@]*@)?([^\s?#"'`)]*)[^\s"'`)]*/g, "$1$2").replace(/^cd\b[^&;\n]*(?:&&|;|\n)\s*/, "").replace(/(^|\s)[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)/g, "$1");
 // What a step works on: its file, command, search, page or current plan item, on one line. Never file contents, output or thoughts.
 // Core masks known secrets before Vibe gets the event, and it cuts a large one to the start of its JSON.
 export function stepDetail(event) {
-  const { data } = event ?? {}, item = data?.item, input = data?.input ?? item?.arguments ?? item ?? {};
+  const { data } = event ?? {}, item = data?.item, input = data?.input ?? item?.arguments ?? item ?? data ?? {}, command = input.command ?? input.cmd;
   try {
     const path = input.file_path ?? JSON.parse(/"file_path": ?("(?:[^"\\]|\\.)*")/.exec(data.preview)?.[1] ?? null);
-    const text = path ? fileName(path) : input.description ?? (input.command ? program(input.command) :
+    const text = path ? fileName(path) : input.description ?? (command ? program(command) :
       input.url ? input.url.replace(/^\w+:\/+(?:[^/]*@)?|\/?(?:[?#].*)?$/g, "") : input.pattern ?? input.query ?? (input.path ? fileName(input.path) :
         input.changes?.map(change => fileName(change.path)).join(", ") ?? input.todos.find(todo => todo.status === "in_progress").content));
     return cut(text.trim().split("\n")[0].replace(/\s+/g, " "), 120);
