@@ -310,6 +310,14 @@ dialog label { display: block; margin-top: 10px }
 dialog label :is(input, select, textarea) { display: block; width: 100% }
 dialog .row { margin-top: 12px }
 
+/* Phones: one menu button on the left opens the sessions. Apps and the account sit at the bottom of that drawer. */
+#appsMenu { display: none }
+@media (max-width: 767px) {
+  header.app-bar > .blasto-topbar-menu { display: none }
+  header.app-bar .bar-actions { display: contents }
+  header.app-bar #railToggle { order: -1 }
+  #appsMenu { display: flex }
+}
 @media (max-width: 699px) {
   /* The pill names the project here. The session title stays available to screen readers. */
   #title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }

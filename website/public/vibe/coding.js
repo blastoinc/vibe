@@ -1239,6 +1239,8 @@ function closeDrawer() {
   showRail(false);
   $("railToggle").focus();
 }
+// The apps and account sheet opens over the drawer on phones, so the drawer closes first.
+$("appsMenu").addEventListener("click", () => showRail(false));
 $("railToggle").onclick = () => {
   const shown = !railShown();
   showRail(shown);
