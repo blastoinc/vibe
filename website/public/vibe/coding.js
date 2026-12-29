@@ -595,7 +595,12 @@ function jobRow(item) {
   const open = node("button", { type: "button" }, node("b", {}, item.title), " ", badge(item.text, item.status));
   open.onclick = () => { select(item.id); closeDrawer(); };
   let resting;
-  open.addEventListener("pointerenter", () => { resting = setTimeout(prefetch, 100, item.id); });
+  open.addEventListener("pointerenter", () => {
+    resting = setTimeout(prefetch, 100, item.id);
+    // The full title shows on hover only when the row cuts it off.
+    const label = open.firstElementChild;
+    open.title = label.scrollWidth > label.clientWidth ? item.title : "";
+  });
   open.addEventListener("pointerleave", () => clearTimeout(resting));
   open.addEventListener("pointerdown", () => prefetch(item.id));
   const line = node("div", { className: "job", dataset: { id: item.id } });
@@ -1035,6 +1040,35 @@ $("railToggle").onclick = () => {
   if (wide.matches) remember("rail", shown ? "open" : "closed");
   else if (shown) $("newTask").focus();
 };
+// Dragging or using the arrow keys on the rail edge widens or narrows the column on wide screens.
+const railBounds = [200, 560];
+const setRail = width => document.body.style.setProperty("--rail", Math.min(railBounds[1], Math.max(railBounds[0], Math.round(width))) + "px");
+const savedRail = Number(stored("railWidth"));
+if (savedRail) setRail(savedRail);
+const railWidth = () => $("rail").getBoundingClientRect().width;
+$("railResize").addEventListener("pointerdown", event => {
+  const handle = $("railResize"), start = event.clientX, from = railWidth();
+  handle.setPointerCapture(event.pointerId);
+  document.body.classList.add("rail-resizing");
+  const move = e => setRail(from + (e.clientX - start) * (document.dir === "rtl" ? -1 : 1));
+  const stop = () => {
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", stop);
+    handle.removeEventListener("pointercancel", stop);
+    document.body.classList.remove("rail-resizing");
+    remember("railWidth", Math.round(railWidth()));
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", stop);
+  handle.addEventListener("pointercancel", stop);
+});
+$("railResize").addEventListener("keydown", event => {
+  const step = { ArrowLeft: -16, ArrowRight: 16 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  setRail(railWidth() + step);
+  remember("railWidth", Math.round(railWidth()));
+});
 $("scrim").onclick = closeDrawer;
 wide.addEventListener("change", () => showRail(wide.matches && stored("rail") !== "closed"));
 showRail(wide.matches && stored("rail") !== "closed");
