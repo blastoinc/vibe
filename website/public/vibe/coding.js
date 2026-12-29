@@ -61,7 +61,10 @@ let starters = [];
 // The accepted files, once the server offers uploads, and the files that wait in the composer.
 let uploads, attachments = [];
 let current, chosen = [], providers = {}, paused, selected = "", shownJob = "", offline = false, drafting = false, showArchived = false;
-let pendingDelete = "";
+let pendingDelete = [];
+// Sessions chosen in the list with Shift or Command/Ctrl, and the row a Shift range starts from.
+const picked = new Set();
+let anchor = "";
 
 function node(tag, props = {}, ...children) {
   const item = document.createElement(tag);
@@ -677,7 +680,13 @@ function renderJobs() {
 }
 function jobRow(item) {
   const open = node("button", { type: "button" }, node("b", {}, item.title), " ", badge(item.text, item.status, item.dot));
-  open.onclick = () => { select(item.id); closeDrawer(); };
+  open.onclick = event => {
+    if (event.shiftKey || event.metaKey || event.ctrlKey) return pick(item.id, event);
+    picked.clear();
+    anchor = item.id;
+    select(item.id);
+    closeDrawer();
+  };
   let resting;
   open.addEventListener("pointerenter", () => {
     resting = setTimeout(prefetch, 100, item.id);
@@ -690,6 +699,28 @@ function jobRow(item) {
   const line = node("div", { className: "job", dataset: { id: item.id } });
   line.append(open, jobMenu(item));
   return line;
+}
+function pick(id, event) {
+  const ids = shown.map(job => job.task_id);
+  if (event.shiftKey) {
+    const from = ids.indexOf(anchor || selected), to = ids.indexOf(id);
+    if (from < 0) picked.add(id);
+    else for (const key of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) picked.add(key);
+    window.getSelection()?.removeAllRanges();
+  } else {
+    // The open session joins the first Command or Ctrl pick.
+    if (!picked.size && selected && selected !== id) picked.add(selected);
+    if (!picked.delete(id)) picked.add(id);
+    anchor = id;
+  }
+  selectionChanged();
+}
+function showBulk() {
+  for (const id of picked) if (!shown.some(job => job.task_id === id)) picked.delete(id);
+  $("bulk").hidden = !picked.size;
+  $("bulkCount").textContent = c("selected_count", { count: picked.size });
+  $("bulkArchive").textContent = c(showArchived ? "unarchive" : "archive");
+  for (const line of $("jobs").querySelectorAll(".job")) line.classList.toggle("picked", picked.has(line.dataset.id));
 }
 function jobMenu(item) {
   const archived = isArchived(state.jobs.find(job => job.task_id === item.id));
@@ -709,7 +740,7 @@ function jobMenu(item) {
   return menu;
 }
 function confirmDelete(id, title) {
-  pendingDelete = id;
+  pendingDelete = [id];
   $("deleteMessage").textContent = c("confirm_delete_session", { name: title || id });
   $("deleteDialog").showModal();
 }
@@ -986,6 +1017,7 @@ function showPull(job) {
 
 // Review
 function selectionChanged() {
+  showBulk();
   for (const line of $("jobs").querySelectorAll(".job")) {
     line.querySelector("button").setAttribute("aria-current", line.dataset.id === selected);
   }
@@ -1104,28 +1136,45 @@ $("archivedToggle").onclick = () => {
   selected = "";
   run(null, refresh);
 };
-$("cancelDelete").onclick = () => { pendingDelete = ""; $("deleteDialog").close(); };
+$("cancelDelete").onclick = () => { pendingDelete = []; $("deleteDialog").close(); };
 $("confirmDelete").onclick = () => {
-  const id = pendingDelete;
-  if (!id) return;
+  const ids = pendingDelete;
+  if (!ids.length) return;
   run($("confirmDelete"), async () => {
     $("deleteDialog").close();
-    pendingDelete = "";
-    // The row leaves the list at once. A refused delete brings it back with the next list.
+    pendingDelete = [];
+    // The rows leave the list at once. A refused delete brings them back with the next list.
     const jobs = state.jobs;
-    state = { ...state, jobs: jobs.filter(job => job.task_id !== id) };
-    sessions.delete(id);
-    if (selected === id) selected = "";
+    state = { ...state, jobs: jobs.filter(job => !ids.includes(job.task_id)) };
+    for (const id of ids) { sessions.delete(id); picked.delete(id); }
+    if (ids.includes(selected)) selected = "";
     renderJobs().catch(() => {});
-    try { await api("jobs/" + id + "/delete", {}, "POST", id); }
-    catch (error) {
+    const results = await Promise.allSettled(ids.map(id => api("jobs/" + id + "/delete", {}, "POST", id)));
+    const failed = results.find(result => result.status === "rejected");
+    if (failed) {
       state = { ...state, jobs };
       renderJobs().catch(() => {});
-      throw error;
+      throw failed.reason;
     }
     refresh().catch(() => {});
   });
 };
+$("bulkArchive").onclick = () => run($("bulkArchive"), async () => {
+  const ids = [...picked], archived = !showArchived;
+  picked.clear();
+  const results = await Promise.allSettled(ids.map(id => archive(id, archived)));
+  const failed = results.find(result => result.status === "rejected");
+  if (failed) throw failed.reason;
+});
+$("bulkDelete").onclick = () => {
+  pendingDelete = [...picked];
+  $("deleteMessage").textContent = c("confirm_delete_sessions", { count: pendingDelete.length });
+  $("deleteDialog").showModal();
+};
+$("bulkClear").onclick = () => { picked.clear(); selectionChanged(); };
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && picked.size && !document.querySelector("dialog[open]")) $("bulkClear").click();
+});
 
 // The session rail collapses on wide screens and slides over the chat on phones and tablets.
 const wide = matchMedia("(min-width: 1024px)");
