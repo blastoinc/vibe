@@ -1,4 +1,18 @@
-## What changed and why
+## Summary
+
+Why this change is needed, in a few sentences.
+
+## Changes
+
+- What changed, by file or area.
+
+## Testing
+
+- Commands run and their results.
+
+## Open items
+
+- Anything left out or to check in review.
 
 ## BlastoSpec
 
