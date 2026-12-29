@@ -458,7 +458,7 @@
   "invalidPick": "Use un flujo, un modelo y un modelo de voz de la lista.",
   "expires": "Caduca el {{when}}",
   "graceEnds": "El período de gracia termina el {{when}}",
-  "usage": "Use steakhouse, steakhouse@2, steakhouse@3, steakhouse@4 o shop con la etapa opcional develop, build o deploy. Compruebe los ejemplos guardados. Después puede añadir --flow chat, code o voice y --model o --voice-model con auto o un identificador del README.",
+  "usage": "Use steakhouse, steakhouse@2, steakhouse@3, steakhouse@4 o shop con la etapa opcional develop, build o deploy. Compruebe los ejemplos guardados. Después puede añadir --flow chat, code o voice.",
   "shop": "Tienda",
   "develop": "Desarrollo",
   "build": "Compilación",

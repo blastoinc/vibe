@@ -101,14 +101,14 @@ function reviewBuild(sample, saved) {
     ? [t("account", "en", { service: sample.tasks.build.service })] : [];
 }
 
-// blasto/models.blasto owns the model catalog and what "auto" means.
-function pickModels({ flow = "chat", model = "auto", voiceModel = "auto", ...unknown }) {
-  const picked = ask("modelPick", { flow, model, voice: voiceModel });
+// blasto/models.blasto owns the model catalog and what "auto" means. Users never choose a model.
+function pickModels({ flow = "chat", ...unknown }) {
+  const picked = ask("modelPick", { flow, model: "auto", voice: "auto" });
   requireThat(picked && !Object.keys(unknown).length, invalidPick);
   return JSON.parse(picked);
 }
 
-// picks may set flow, model and voiceModel. The default is chat with auto models.
+// picks may set the flow only. Models are always chosen automatically.
 export function rehearse(selection, stage, inventory, saved, picks = {}) {
   const sample = samples.get(selection);
   requireThat(sample && (stage === undefined || stages.includes(stage)), invalid);
@@ -212,7 +212,7 @@ if (/(^|\/)vibe\.mjs$/.test(process.argv[1] || "") && realpathSync(process.argv[
     });
   } else {
     try {
-      const flags = new Map([["--flow", "flow"], ["--model", "model"], ["--voice-model", "voiceModel"]]);
+      const flags = new Map([["--flow", "flow"]]);
       const picks = {};
       while (flags.has(args.at(-2))) {
         const [flag, value] = args.splice(-2);

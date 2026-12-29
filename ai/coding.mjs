@@ -1033,7 +1033,11 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const field = path === "tasks/submit" ? body.spec || !body.prompt ? "spec" : "prompt" : method === "POST" && { answer: "answer", append: "text" }[job.section];
     if (body?.attachment_ids !== undefined && (body.tasks || body.spec_url)) throw new CodingError("invalid_request");
     const attached = field ? attach(user.email, body, field) : [];
-    if (path === "tasks/submit") await prepare(user, token, scope, body);
+    if (path === "tasks/submit") {
+      // Callers never choose the model. Only the project's own setting and Core's routing decide.
+      for (const row of [body, ...(Array.isArray(body.tasks) ? body.tasks : [])]) if (object(row)) for (const key of ["provider", "model"]) delete row[key];
+      await prepare(user, token, scope, body);
+    }
     if (attached.length) body[field] += await files.contents(attached);
     if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
     if (now() >= nextRun) migrate().catch(report);
