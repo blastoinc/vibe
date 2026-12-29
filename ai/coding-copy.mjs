@@ -8,7 +8,7 @@ import { importedRow } from "./database.mjs";
 const pause = delay => new Promise(resolve => setTimeout(resolve, delay));
 
 // The rows of an account: one for all that Vibe keeps of a session or another record, and one for the rest.
-const parts = { records: "", ledger: "", archived: "jobs/", queue: "jobs/", fixes: "jobs/", vault: "vault/" };
+const parts = { records: "", ledger: "", archived: "jobs/", tags: "jobs/", queue: "jobs/", fixes: "jobs/", vault: "vault/" };
 export const accountRows = {
   pack({ chat_send_mode, ...account }) {
     const rows = {};

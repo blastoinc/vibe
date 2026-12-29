@@ -66,6 +66,7 @@
     <div id="bulk" class="bulk" hidden>
       <span id="bulkCount" role="status"></span>
       <button type="button" id="bulkArchive"></button>
+      <button type="button" id="bulkTags" data-copy="coding.tags"></button>
       <button type="button" id="bulkDelete" class="bad" data-copy="coding.delete"></button>
       <button type="button" id="bulkClear" data-copy="coding.clear_selection"></button>
     </div>
@@ -124,6 +125,18 @@
     </section>
   </main>
 </div>
+
+<dialog id="tagDialog">
+  <h2 id="tagTitle" data-copy="coding.tags"></h2>
+  <div id="tagCurrent" class="tags"></div>
+  <form id="tagForm" class="row">
+    <input id="tagInput" list="tagChoices" maxlength="24" autocomplete="off" data-aria-label="coding.tag_name" data-placeholder="coding.tag_name">
+    <datalist id="tagChoices"></datalist>
+    <button type="submit" data-copy="coding.tag_add"></button>
+  </form>
+  <p role="alert"></p>
+  <div class="row"><button type="button" id="tagDone" data-copy="coding.done"></button></div>
+</dialog>
 
 <dialog id="deleteDialog">
   <h2 data-copy="coding.delete_session"></h2>

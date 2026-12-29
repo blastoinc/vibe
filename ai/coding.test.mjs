@@ -1031,8 +1031,26 @@ test("coding jobs can be archived, restored and deleted for the owning account",
   assert.equal((await (await post("jobs/a/unarchive")).json()).job.archived_at, null);
   assert.deepEqual((await (await api("state")).json()).jobs.map(job => job.task_id).sort(), ["a", "b"]);
 
+  // Tags stay in Vibe, one list for each session, and Core's own tags never change them.
+  assert.equal(await code("jobs/a/tags", { method: "POST", body: { add: ["x"], extra: 1 } }), "invalid_request");
+  assert.equal(await code("jobs/a/tags", { method: "POST", body: { add: ["x"] }, as: "bot@example.org" }), "bot_account");
+  assert.equal(await code("jobs/a/tags", { method: "POST", body: { add: ["x".repeat(25)] } }), "tag_too_long");
+  assert.equal(await code("jobs/a/tags", { method: "POST", body: { add: Array.from({ length: 11 }, (_, index) => "t" + index) } }), "too_many_tags");
+  assert.deepEqual((await (await post("jobs/a/tags", { body: { add: ["Bug", "  urgent   fix "] } })).json()).job.user_tags, ["Bug", "urgent fix"]);
+  assert.deepEqual((await (await post("jobs/b/tags", { body: { add: ["bug"] } })).json()).job.user_tags, ["bug"]);
+  assert.deepEqual((await (await post("jobs/a/tags", { body: { add: ["BUG", "docs"], remove: ["urgent fix"] } })).json()).job.user_tags, ["Bug", "docs"]);
+  const tagged = (await (await api("state")).json()).jobs;
+  assert.deepEqual(tagged.find(job => job.task_id === "a").user_tags, ["Bug", "docs"]);
+  assert.deepEqual(tagged.find(job => job.task_id === "b").user_tags, ["bug"]);
+  assert.deepEqual((await (await api("jobs/a")).json()).user_tags, ["Bug", "docs"]);
+  assert.deepEqual((await (await post("jobs/a/tags", { body: { remove: ["bug", "DOCS"] } })).json()).job.user_tags, []);
+  await post("jobs/b/tags", { body: { remove: ["bug"] } });
+  await post("jobs/a/tags", { body: { add: ["keep"] } });
+
   await post("jobs/a/archive");
+  assert.equal((await post("jobs/a/tags", { body: { add: ["archived"] } })).status, 200, "an archived session can be tagged");
   assert.equal((await post("jobs/a/delete")).status, 200);
+  assert.equal(read()?.tags?.["default/a"], undefined);
   assert.ok(core.calls.some(call => call.path === "jobs/a/delete" && call.method === "POST" && call.token === "Bearer personal"));
   assert.deepEqual((await (await api("state?include_archived=1")).json()).jobs.map(job => job.task_id), ["b"]);
   assert.equal(await code("jobs/a"), "not_found");
