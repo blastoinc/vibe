@@ -71,7 +71,7 @@ function node(tag, props = {}, ...children) {
   return item;
 }
 const row = (...children) => node("div", { className: "row" }, ...children);
-const badge = (text, status) => node("span", { className: "badge", dataset: status ? { status } : {} }, text);
+const badge = (text, status, dot) => node("span", { className: "badge", dataset: { ...status && { status }, ...dot && { dot } } }, text);
 const option = (text, value = text) => new Option(text, value);
 
 // The open stream already holds the current session, so reading it again would only cost time.
@@ -528,6 +528,15 @@ submit($("submit"), async () => {
 const statuses = ["running", "waiting", "needs_human", "review", "completed", "blocked", "paused", "stopped",
   "validated", "pr", "merged", "closed", "pushed"];
 const statusText = job => job.review?.cleared ? c("cleared") : statuses.includes(job.status) ? c("status." + job.status) : job.status;
+// The dot of a session in the list: blue works, yellow waits for the person, red has a conflict or error, green is merged or done.
+function dotOf(job) {
+  const pulls = sessionPulls(job).map(pull => pull.status), status = job.status;
+  if (["blocked", "failed", "error"].includes(status) || pulls.includes("conflict")) return "red";
+  if (status === "needs_human") return "yellow";
+  if (status === "merged" || pulls.length && pulls.every(pull => pull === "merged")) return "green";
+  if (status === "completed" && !pulls.length) return "green";
+  return ["closed", "archived", "stopped", "paused"].includes(status) ? "" : "blue";
+}
 const routeText = route => route?.model ? join(route.model, route.family, route.speed) : "";
 // What ran the task, or what it resolved to before a result, with its family and speed.
 function modelText(job) {
@@ -573,7 +582,7 @@ function sortJobs(jobs) {
 function renderJobs() {
   const previous = shown.findIndex(job => job.task_id === selected);
   shown = sortJobs(state.jobs.filter(job => !job.review?.trashed && isArchived(job) === showArchived));
-  const rows = shown.map(job => ({ id: job.task_id, version: job.review?.version, title: titleOf(job), status: job.status, text: statusText(job) }));
+  const rows = shown.map(job => ({ id: job.task_id, version: job.review?.version, title: titleOf(job), status: job.status, dot: dotOf(job), text: statusText(job) }));
   const key = JSON.stringify([showArchived, rows]);
   if (key !== listed) {
     listed = key;
@@ -592,7 +601,7 @@ function renderJobs() {
   return inspect();
 }
 function jobRow(item) {
-  const open = node("button", { type: "button" }, node("b", {}, item.title), " ", badge(item.text, item.status));
+  const open = node("button", { type: "button" }, node("b", {}, item.title), " ", badge(item.text, item.status, item.dot));
   open.onclick = () => { select(item.id); closeDrawer(); };
   let resting;
   open.addEventListener("pointerenter", () => {
