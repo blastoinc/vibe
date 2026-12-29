@@ -809,6 +809,7 @@
   "help.rule": "Un pedido requiere al menos un artículo. Registre la regla en .blastospec y pruebe ambos casos en .blasto.",
   "coding.new_session": "Nueva sesión",
   "coding.sessions": "Sesiones",
+  "coding.resize_sessions": "Cambiar el ancho del panel de sesiones",
   "coding.no_sessions": "Todavía no hay sesiones",
   "coding.session_actions": "Acciones de la sesión",
   "coding.send": "Enviar",

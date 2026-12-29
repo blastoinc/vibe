@@ -809,6 +809,7 @@
   "help.rule": "An order needs at least one item. Record the rule in .blastospec, then test both cases in .blasto.",
   "coding.new_session": "New session",
   "coding.sessions": "Sessions",
+  "coding.resize_sessions": "Resize sessions panel",
   "coding.no_sessions": "No sessions yet",
   "coding.session_actions": "Session actions",
   "coding.send": "Send",
