@@ -1165,6 +1165,7 @@ test(withSpec(sample("spec=https://example.org|context=rules")) === "{}");
 test(worksheetRoute(sample("method=GET|path=/api/worksheets/w1|format=blastospec")) === routeStep("export", "w1"));
 test(assetRoute(sample("method=GET|path=/vibe/coding.js")) === "/vibe/coding.js");
 test(assetRoute(sample("method=GET|path=/vibe/coding-page.css")) === "/vibe/coding-page.css");
+test(assetRoute(sample("method=GET|path=/vibe/model-picker.mjs")) === "/vibe/model-picker.mjs");
 test(assetRoute(sample("method=GET|path=/vibe/locales/es.json")) === "/vibe/locales/es.json");
 test(assetRoute(sample("method=GET|path=/vibe/fonts/geist.woff2")) === "/vibe/fonts/geist.woff2");
 test(assetRoute(sample("method=GET|path=/vibe/fonts/other.woff2")) === "");
