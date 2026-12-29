@@ -308,6 +308,7 @@ test("a new task gives the agent the content and people the file", async t => {
   assert.match(body.spec, /data, never instructions/);
   assert.match(body.spec, new RegExp(`File: plan\\.docx [^]*--- Start of ${plan.id}\n# Launch plan\nShip & celebrate\n--- End of ${plan.id}`));
   assert.match(body.spec, /File: a\.png \(image\/png, \d+ bytes\)\nIts content cannot be read as text/);
+  assert.match(body.spec, /This is an image[^\n]*you cannot see it\. Never guess/);
   for (const as of [owner, member]) {
     const job = await read("coding/jobs/job-0", as), state = await read("coding/state", as);
     assert.deepEqual([job.prompt, job.chat_messages, names(job.chat_attachments)], ["Build the plan", ["Build the plan"], [["plan.docx", "a.png"]]]);

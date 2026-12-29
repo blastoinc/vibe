@@ -146,7 +146,11 @@ export function createFiles({ document, blobs }, time, report, wait) {
       if (cut && outline.length) lines.push("Outline: " + outline.join(" | ").slice(0, note));
       if (cut) lines.push("Only the first part of the text follows.");
       if (shown) lines.push(`--- Start of ${record.id}`, shown, `--- End of ${record.id}`);
-      else lines.push("Its content cannot be read as text. Say so if the task depends on it.");
+      else {
+        lines.push("Its content cannot be read as text. Say so if the task depends on it.");
+        if (record.category === "image") lines.push("This is an image" + (record.width && record.height ? ` of ${record.width}x${record.height} pixels` : "") +
+          ". Its pixels were not sent to you, so you cannot see it. Never guess what it shows. Tell the user, and ask them to describe it or paste its text.");
+      }
       parts.push(lines.join("\n"));
       room = Math.max(0, room - parts.at(-1).length);
     }
