@@ -38,6 +38,7 @@ function setup(texts = {}, options) {
     }
     if (path === "connections" && core.connections) return Response.json({ connections: core.connections });
     if (path === "ai/models" && core.smart !== undefined) return Response.json({ auto_model_selection: core.smart });
+    if (path === "github/files" && core.files) return core.files(Object.fromEntries(url.searchParams));
     if (path === "github/repos" && init.method === "GET") {
       return Response.json([{ full_name: "team/sample", name: "sample", private: true }]);
     }
@@ -375,6 +376,48 @@ test("the rules board grades every example of the selected repository", async ()
   assert.deepEqual([empty.status, empty.operations, empty.language_advice.reason], ["empty", [], "existing_stack"]);
   // A viewer may open the board. Nothing here writes.
   assert.equal((await api("rules?repo=team/sample&extra=1")).status, 400);
+});
+
+test("the rules board reads a private repository through Core and never sends a credential to GitHub", async () => {
+  const { api, core } = setup();
+  core.projects[0].repos = ["team/private", "team/closed"];
+  const docs = {
+    "spec/room.blastospec": JSON.stringify({ version: 1, operation: "room.seats.v1", revision: 1, inputs: { guests: { min: 0, max: 5 } },
+      output: { min: 0, max: 5 }, examples: [{ id: "start", rule: "All five seats are free.", inputs: { guests: 0 }, expected: 5 }] }),
+    "spec/room-python.json": JSON.stringify({ version: 2, operation: "room.seats.v1", revision: 1, target: "python",
+      results: [{ id: "start", inputs: { guests: 0 }, actual: 5 }] }),
+    "spec/image.blastospec": null,
+  };
+  const paths = Object.keys(docs), sha = path => String(paths.indexOf(path)).padStart(40, "a");
+  const files = [{ path: "src/main.blasto", sha: "b".repeat(40), size: 10 }, ...paths.map(path => ({ path, sha: sha(path), size: 300 }))];
+  core.github = (url, init) => {
+    assert.equal(init.headers.Authorization, undefined);
+    return new Response("Not Found", { status: 404 });
+  };
+  core.files = query => query.repo !== "team/private" ? Response.json({ error: "Forbidden" }, { status: 403 })
+    : Response.json(query.sha ? { files: query.sha.split(",").map(id => ({ sha: id, text: docs[paths.find(path => sha(path) === id)] })) }
+      : { files, truncated: false });
+  const board = async (repo, options) => (await api("rules?repo=" + repo, options)).json();
+  const reads = () => core.calls.filter(call => call.path === "github/files");
+  const shown = await board("team/private");
+  assert.deepEqual([shown.status, shown.repo, shown.partial, shown.unreadable], ["ready", "team/private", false, ["spec/image.blastospec"]]);
+  assert.deepEqual([shown.summary.passed, shown.operations[0].examples[0].status], [1, "passed"]);
+  assert.deepEqual(shown.language_advice, { recommended: "blasto", reason: "already_blasto" });
+  // Core is asked with the account's own token: once for the listing and once for only the spec files.
+  assert.deepEqual(reads().map(({ token, query }) => [token, query.project, query.repo, query.sha?.split(",").sort()]),
+    [["Bearer personal", "default", "team/private", undefined], ["Bearer personal", "default", "team/private", paths.map(sha).sort()]]);
+  await board("team/private");
+  assert.equal(reads().length, 2);
+  // Without a GitHub connection that can read it there is no board. A repository outside the project is not asked for.
+  assert.deepEqual(await board("team/closed").then(({ status, repo }) => [status, repo]), ["unknown", "team/closed"]);
+  assert.equal(reads().length, 3);
+  assert.equal((await board("other/private")).status, "unknown");
+  assert.equal(reads().length, 3);
+  // A public repository never needs Core.
+  core.projects[0].repos.push("team/public");
+  core.github = () => Response.json({ tree: [], truncated: false });
+  assert.equal((await board("team/public")).status, "empty");
+  assert.equal(reads().length, 3);
 });
 
 test("the hidden vault keeps private examples in Vibe and grades them without sending them anywhere", async () => {

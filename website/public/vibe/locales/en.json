@@ -921,7 +921,7 @@
   "rules.refresh": "Check again",
   "rules.loading": "Reading the repository…",
   "rules.unavailable": "The board is not available right now. Try again soon.",
-  "rules.unknown": "Vibe could not read this repository. The board reads public GitHub repositories of this project.",
+  "rules.unknown": "Vibe could not read this repository. If it is private, open Connections & Secrets in Blasto Core and connect a GitHub account that can read it. Then check again.",
   "rules.no_repo": "This project has no repository yet. Add one in Settings under Projects & repos.",
   "rules.empty": "This repository has no BlastoSpec file yet. Export one from a Planning Worksheet, or ask in a coding session for the rules to be written as BlastoSpec examples.",
   "rules.status.passed": "Passed",
