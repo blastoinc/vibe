@@ -534,6 +534,21 @@ test("the background of a long session keeps its newest turns and stays bounded"
   assert.equal(prompt.includes("Reply 1. "), false);
 });
 
+test("an earlier turn shows whether its session is archived", async () => {
+  const { call, post, core, poll } = setup();
+  core.finish("a", "Done.");
+  await poll();
+  const { task_id } = await post("jobs/a/messages", { text: "Lets do A" });
+  const stamps = async () => Promise.all(["jobs/a", "jobs/" + task_id].map(async path => (await call(path)).archived_at));
+  assert.deepEqual(await stamps(), [null, null]);
+  const { job } = await post("jobs/" + task_id + "/archive");
+  assert.ok(job.archived_at);
+  assert.deepEqual(await stamps(), [job.archived_at, job.archived_at]);
+  assert.equal((await call("copy?job=a")).job.archived_at, job.archived_at);
+  await post("jobs/" + task_id + "/unarchive");
+  assert.deepEqual(await stamps(), [null, null]);
+});
+
 test("lists tell which jobs are turns of one session", async () => {
   const { call, post, core, poll } = setup();
   core.jobs.push({ id: "z", task_id: "z", status: "completed", prompt: "Something else", events: [] });

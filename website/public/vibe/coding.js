@@ -633,7 +633,7 @@ let shown = [], listed = "", inspected;
 const moving = new Map();
 const isArchived = job => moving.get(job.task_id) ?? Boolean(job.archived_at);
 async function archive(id, archived) {
-  const turns = turnsOf(state.jobs.find(job => job.task_id === id) ?? { task_id: id }), opened = turns.includes(selected);
+  const turns = turnsOf([...state.jobs, inspected].find(job => job?.task_id === id) ?? { task_id: id }), opened = turns.includes(selected);
   id = turns.at(-1);
   moving.set(id, archived);
   if (opened && archived) selected = "";

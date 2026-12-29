@@ -81,6 +81,18 @@ export function jobTags(input) {
   return JSON.parse(invoke("jobTags", JSON.stringify({ current: names(input?.current), add: names(input?.add), remove: names(input?.remove) })));
 }
 
+/** The tags of the next turn of a session, from its own, if any, and those of the turn before it. */
+export function nextTags(own, previous) {
+  return JSON.parse(invoke("nextTags", JSON.stringify({ tagged: !!own, own: own ?? [], previous: previous ?? [] })));
+}
+
+/** Which jobs of a session are its turns, its name and the turn that stands for it. */
+export function sessionTurns(rows) {
+  const line = value => text(value).trim().slice(0, 200).toWellFormed();
+  return JSON.parse(invoke("sessionTurns", JSON.stringify(rows.map(({ id, gone, title, prompt }) =>
+    ({ id, gone: !!gone, title: line(title), prompt: line(prompt) })))));
+}
+
 export function jobLifecycle(input) {
   return JSON.parse(invoke("jobLifecycle", JSON.stringify({
     method: typeof input?.method === "string" ? input.method : "",

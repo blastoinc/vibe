@@ -4,6 +4,7 @@
 import { digest } from "./accounts.mjs";
 import { mentioned, moreRepos, words } from "./attachments.mjs";
 import { allows, ask, catalog, verdict } from "../blasto/facts.mjs";
+import { nextTags, sessionTurns } from "../blasto/coding-jobs.mjs";
 import { activityStep } from "../website/public/vibe/activity.mjs";
 
 const { attempts, every, said: maxSaid, result: maxResult, race, keep } = catalog("chatPolicy");
@@ -151,10 +152,9 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
     await saveAccount(email, previous => {
       const { [keyOf(scope, job.task_id)]: items = [], ...queue } = previous.queue ?? {};
       const rest = items.filter(row => row.id !== item.id);
-      // The tags belong to the session, so they go along.
-      const names = previous.tags[keyOf(scope, job.task_id)];
+      const names = nextTags(previous.tags[keyOf(scope, item.id)], previous.tags[keyOf(scope, job.task_id)]);
       return { queue: rest.length ? { ...queue, [keyOf(scope, item.id)]: rest } : queue,
-        ...(names && { tags: { [keyOf(scope, item.id)]: names, ...previous.tags } }) };
+        ...(names.length && { tags: { ...previous.tags, [keyOf(scope, item.id)]: names } }) };
     });
     await refresh(context).catch(report);
     return { result: "sent", task_id: item.id };
@@ -340,29 +340,27 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
     return [...pulls.values()];
   }
 
-  // The jobs of a session that Core still has, oldest first.
-  function turnsOf(email, scope, row) {
-    const { records, ledger } = account(email), key = id => "jobs/" + keyOf(scope, id);
-    return row.jobs.map(id => records[key(id)] && !ledger[key(id)]?.missing_since && !records[key(id)].review?.trashed && records[key(id)]).filter(Boolean);
-  }
-  // Every job of a session is a turn of it, so a list can show them as one, under the name of the first. A single job needs nothing.
-  function groupOf(turns) {
-    if (turns.length < 2) return {};
-    const { title, task_id, prompt } = turns[0];
-    return { chat_jobs: turns.map(turn => turn.task_id), chat_title: words((title !== task_id && title) || prompt || "").trim().split("\n")[0].slice(0, 80) };
+  // Every job of a session is a turn of it, so a list can show them as one. coding.blasto decides which ones count.
+  function groupOf(email, scope, row) {
+    const { records, ledger } = account(email);
+    const { jobs, title, newest } = sessionTurns(row.jobs.map(id => {
+      const key = "jobs/" + keyOf(scope, id), record = records[key];
+      return { id, gone: !record || ledger[key]?.missing_since || record.review?.trashed, title: words(record?.title ?? ""), prompt: words(record?.prompt ?? "") };
+    }));
+    return jobs.length ? { newest, group: { chat_jobs: jobs, chat_title: title } } : {};
   }
 
   /** Adds to listed jobs which ones form a session. The newest one also gets every pull request of the session. */
   function list(email, scope, jobs) {
-    const prefix = "chat/" + scope + "/", found = new Map(), rows = details(email);
+    const prefix = "chat/" + scope + "/", found = new Map(), rows = details(email), { records } = account(email);
     for (const name of Object.keys(rows)) {
       if (!name.startsWith(prefix) || rows[name].jobs.length < 2) continue;
-      const turns = turnsOf(email, scope, rows[name]), group = groupOf(turns);
-      for (const { task_id } of turns) found.set(task_id, { ...group, turns });
+      const session = groupOf(email, scope, rows[name]);
+      for (const id of session.group?.chat_jobs ?? []) found.set(id, session);
     }
     return jobs.map(job => {
-      const { turns, ...group } = found.get(job.task_id) ?? {};
-      const prs = turns?.at(-1).task_id === job.task_id ? pullsOf(turns) : [];
+      const { newest, group } = found.get(job.task_id) ?? {};
+      const prs = newest === job.task_id ? pullsOf(group.chat_jobs.map(id => records["jobs/" + keyOf(scope, id)])) : [];
       return { ...job, ...group, ...(prs.length && { prs }) };
     });
   }
@@ -382,6 +380,7 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
       const key = "jobs/" + keyOf(scope, turn.task_id), data = rows[key]?.data;
       return { ...turn, error: records[key]?.error ?? null, ...(data ?? { trimmed: true }) };
     };
+    const { newest, group } = groupOf(email, scope, row);
     const prs = pullsOf(row.jobs.map(name => name === id ? job : records["jobs/" + keyOf(scope, name)] ?? {}));
     return {
       chat_history: row.turns.filter(turn => earlier.includes(turn.task_id) || turn.task_id === id && turn.status !== "finished")
@@ -390,7 +389,9 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
       ...(attachments.some(list => list.length) && { chat_attachments: attachments }),
       chat_queue: shown(email, scope, id),
       chat_next: row.jobs[index + 1] ?? null,
-      ...groupOf(turnsOf(email, scope, row)),
+      ...group,
+      // The session is archived with its newest turn, so an earlier one shows that too.
+      ...(newest && newest !== id && { archived_at: archived(email, scope, newest) }),
       ...(prs.length && { prs }),
     };
   }

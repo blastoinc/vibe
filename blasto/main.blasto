@@ -17,7 +17,7 @@ import {
 import {
     scanRepo, taskRepo, sessionRepos, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, recordDates, jobPick, codingAccount, githubRepoCreate, JobFact,
-    jobListed, jobsListed, jobLifecycleOp, jobTagsOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
+    jobListed, jobsListed, jobLifecycleOp, jobTagsOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob, nextTags, sessionTurns,
     pageRoute, forgetsScans, streamHold,
 } from "./coding.blasto";
 import { assetRoute, assetCache, compression } from "./delivery.blasto";
@@ -165,6 +165,8 @@ function main(op: string, input: string): void {
     }
     if (op === "jobsListed") console.log(jobsListed(input));
     if (op === "openingJob") console.log(openingJob(input).toString());
+    if (op === "nextTags") console.log(nextTags(input));
+    if (op === "sessionTurns") console.log(sessionTurns(input));
     if (op === "streamHold") console.log(streamHold(input).toString());
     if (op === "jobPath") console.log(jobPath(input));
     if (op === "jobRoute") console.log(jobRoute(input));
@@ -1262,6 +1264,13 @@ test(streamHold(sample("quiet=0|confirmed=0|open=0")) === 0);
 test(streamHold(sample("revision=|quiet=0|confirmed=0|open=0")) === 0);
 test(streamHold(sample("revision=r1|quiet=0|open=0")) === 0);
 test(streamHold(sample("revision=r1|quiet=0|confirmed=-5000|open=0")) === 0);
+test(nextTags(`{"tagged":false,"own":[],"previous":["Shop","Bug"]}`) === `["Shop","Bug"]`);
+test(nextTags(`{"tagged":true,"own":["Docs"],"previous":["Shop"]}`) === `["Docs"]`);
+test(nextTags(`{"tagged":true,"own":[],"previous":["Shop"]}`) === "[]");
+test(sessionTurns("[]") === `{"jobs":[],"title":"","newest":""}`);
+test(sessionTurns(`[{"id":"a","gone":false,"title":"Shop","prompt":""},{"id":"b","gone":true,"title":"","prompt":""}]`) === `{"jobs":[],"title":"","newest":""}`);
+test(sessionTurns(`[{"id":"a","gone":false,"title":"Shop","prompt":"Build"},{"id":"b","gone":false,"title":"Next","prompt":""}]`) === `{"jobs":["a","b"],"title":"Shop","newest":"b"}`);
+test(sessionTurns(`[{"id":"a","gone":true,"title":"Shop","prompt":""},{"id":"b","gone":false,"title":"b","prompt":"Add a cart\\nand more"},{"id":"c","gone":false,"title":"","prompt":""},{"id":"d","gone":true,"title":"","prompt":""}]`) === `{"jobs":["b","c"],"title":"Add a cart","newest":"c"}`);
 test(openingJob("[]") === -1);
 test(openingJob(`[{"hidden":true,"id":"a","newest":"","active":9}]`) === -1);
 test(openingJob(`[{"hidden":false,"id":"a","newest":"","active":0},{"hidden":false,"id":"a","newest":"","active":0}]`) === 1);
