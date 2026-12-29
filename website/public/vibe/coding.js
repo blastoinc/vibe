@@ -7,6 +7,7 @@ import { activitySteps, patchFiles, taskFailure } from "./activity.mjs";
 import { enhanceRepoInput, mountRepoPickers, repoName } from "./repo-picker.mjs";
 import { pullsChange, sessionPulls } from "./pulls.mjs";
 import { openSessionRepos, sessionChoice } from "./session-repos.mjs";
+import { choiceFields, choiceName, efforts, modelSlug, models, readChoice } from "./model-picker.mjs";
 import { sharedRead } from "./shared-fetch.mjs";
 
 const { copy, lang } = localizePage();
@@ -360,6 +361,48 @@ async function loadUploads() {
   $("attach").title = c("attach_files");
 }
 $("attach").onclick = () => $("fileInput").click();
+
+// The model of each session. A session that has not started keeps its choice under "new" until Core accepts it.
+const modelKey = id => "model." + (id || "new");
+const modelChoice = id => readChoice(stored(modelKey(id)));
+function showModel() {
+  const name = choiceName(modelChoice(selected));
+  $("modelName").hidden = !name;
+  $("modelName").textContent = name ?? "";
+  $("model").title = c("model_button") + ": " + (name ?? c("model_auto"));
+}
+function chooseModel(choice) {
+  remember(modelKey(selected), JSON.stringify(choice));
+  showModel();
+  showModelDialog();
+}
+function showModelDialog() {
+  const now = modelChoice(selected), row = models.find(item => item.id === now.model);
+  const option = (id, name, speed, text) => {
+    const button = node("button", { type: "button", className: "model-option" },
+      node("b", {}, name), speed ? node("span", {}, c("model_speed_" + speed)) : "", node("small", {}, text));
+    button.setAttribute("role", "radio");
+    button.setAttribute("aria-checked", String(now.model === id));
+    button.onclick = () => chooseModel({ model: id, effort: "" });
+    return button;
+  };
+  $("modelList").replaceChildren(option("auto", c("model_auto"), "", c("model_auto_desc")),
+    ...models.map(item => option(item.id, item.name, item.speed, c("model_" + modelSlug(item.id)))));
+  $("effortBox").hidden = !row?.effort;
+  $("effortList").replaceChildren(...efforts.map(level => {
+    const button = node("button", { type: "button" }, c("model_effort_" + (level || "default")));
+    button.setAttribute("role", "radio");
+    button.setAttribute("aria-checked", String(now.effort === level));
+    button.onclick = () => chooseModel({ model: now.model, effort: level });
+    return button;
+  }));
+  $("modelNext").hidden = !selected;
+}
+$("model").onclick = () => {
+  showModelDialog();
+  $("modelDialog").showModal();
+};
+$("modelDone").onclick = () => $("modelDialog").close();
 $("fileInput").onchange = event => {
   const files = [...event.target.files];
   event.target.value = "";
@@ -408,6 +451,7 @@ function updateComposer() {
   $("send").hidden = running && !typed;
   $("send").ariaLabel = $("send").title = c("send");
   showRepos();
+  showModel();
 }
 // Shows the short state while a steering request runs. Refreshing then replaces it with the task's own state.
 async function steering(task) {
@@ -478,6 +522,11 @@ $("stop").onclick = event => {
     await refresh();
   }, c("confirm_interrupt", { id: titleOf(inspected) }));
 };
+// The new session keeps the model it started with, and the next new session starts on Automatic again.
+function keepModel(id) {
+  remember(modelKey(id), stored(modelKey("")) ?? "");
+  remember(modelKey(""), "");
+}
 // One id for a draft until Core accepts it. A retry after a lost answer then finds the first task and never adds a second.
 let draftId;
 submit($("submit"), async () => {
@@ -492,7 +541,7 @@ submit($("submit"), async () => {
   if (kind) return reply(kind);
   startTime("first word");
   const id = draftId ??= "task-" + crypto.randomUUID();
-  const body = { id, spec, kind: "code", work_type: "auto", repo: chosen[0] ?? "", ...(chosen.length > 1 && { repos: chosen }) };
+  const body = { id, spec, kind: "code", work_type: "auto", repo: chosen[0] ?? "", ...(chosen.length > 1 && { repos: chosen }), ...choiceFields(modelChoice("")) };
   await sendMessage(spec, async (message, files) => {
     let queued;
     try {
@@ -500,12 +549,14 @@ submit($("submit"), async () => {
       message.sent = true;
       queued = task_ids[0];
       draftId = undefined;
+      keepModel(queued);
     } catch (error) {
       // Our own id again means the first try reached Core, so the task is already queued.
       if (error.code === "conflict") {
         message.sent = true;
         queued = id;
         draftId = undefined;
+        keepModel(queued);
       } else if (error.code === "invalid_request") throw Error(c("could_not_queue_work"));
       else throw error;
     }

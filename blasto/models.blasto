@@ -55,3 +55,26 @@ export function reviewTopics(input: string): string {
     }
     return answer;
 }
+
+/// Models whose reasoning effort a user may set. The rest have no effort.
+export function effortModels(): string {
+    return "claude/sonnet claude/opus codex/gpt-6-luna codex/gpt-6.2-sol";
+}
+
+/// The model a session asks for. auto, or a listed model with an effort only where it has one. Anything else is refused.
+export function modelChoice(input: string): string {
+    const m = parsed(input);
+    const wanted = text(m, "/model");
+    const effort = text(m, "/effort");
+    if (wanted === "" || wanted === "auto") {
+        return effort === "" ? `{"ok":true,"family":"","model":"","effort":""}` : `{"ok":false,"family":"","model":"","effort":""}`;
+    }
+    const row = modelRow(chatModels(), wanted, "", "");
+    const efforts: string[] = effortModels().split(" ");
+    const levels: string[] = ["", "low", "medium", "high"];
+    if (row === "" || !levels.includes(effort) || effort !== "" && !efforts.includes(wanted)) {
+        return `{"ok":false,"family":"","model":"","effort":""}`;
+    }
+    const parts: string[] = wanted.split("/");
+    return `{"ok":true,"family":${quoted(parts[0])},"model":${quoted(parts[1])},"effort":${quoted(effort)}}`;
+}

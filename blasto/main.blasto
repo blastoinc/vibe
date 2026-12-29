@@ -66,7 +66,7 @@ import {
     recoveryPolicy, snapshotId, journalValid, migrationStatus, recoveryBoot, stateProblem, migrationProblem,
 } from "./recovery.blasto";
 import { storageCatalog, storageValue, storageChecks, databaseCatalog, databaseChoice, databaseProblem } from "./storage.blasto";
-import { modelPick, reviewTopics } from "./models.blasto";
+import { modelPick, modelChoice, reviewTopics } from "./models.blasto";
 
 import { starterBriefs, starters, starter, worksheetOptions, worksheetSpec, ruleExample, languageAdvice, worksheetDecisions, exampleName, exampleInputs, exampleAnswer, inOrder, stackSource } from "./adoption.blasto";
 import { ruleFiles, ruleFile, ruleBoard, ruleGrades, ruleInvariants, boardStatus, rulePath, operationName, gradeOf, vaultEntry, vaultOpen, hiddenGrades, under, fixRequest, fixBrief, fixHead, fixTail, fixListing, fixVerdict, sensitivePath, fileAnswers, fixPaths, vaultRemoval, missingCases, exampleRequest, exampleTask, fixTitle, guardedPath, exampleTitle } from "./rules.blasto";
@@ -332,6 +332,7 @@ function main(op: string, input: string): void {
     if (op === "databaseChoice") console.log(databaseChoice(input));
     if (op === "databaseProblem") console.log(databaseProblem(input));
     if (op === "modelPick") console.log(modelPick(input));
+    if (op === "modelChoice") console.log(modelChoice(input));
     if (op === "reviewTopics") console.log(reviewTopics(input));
     if (op === "stateProblem") console.log(stateProblem(input));
     if (op === "migrationProblem") console.log(migrationProblem(input));
@@ -1068,6 +1069,13 @@ test(databaseChoice(sample("vibe=|shared=postgres")) === "refused");
 test(databaseProblem(sample("provider=mysql|mysql_url=true")) === "");
 test(modelPick(sample("flow=code|model=auto|voice=auto")).includes(`"id":"claude/sonnet","family":"claude","speed":"standard","flow":"code"`) === true);
 test(modelPick(sample("flow=code|model=claude/unknown|voice=auto")) === "");
+test(modelChoice(sample("model=auto|effort=")) === `{"ok":true,"family":"","model":"","effort":""}`);
+test(modelChoice(sample("model=auto|effort=high")) === `{"ok":false,"family":"","model":"","effort":""}`);
+test(modelChoice(sample("model=claude/opus|effort=high")) === `{"ok":true,"family":"claude","model":"opus","effort":"high"}`);
+test(modelChoice(sample("model=claude/haiku|effort=")) === `{"ok":true,"family":"claude","model":"haiku","effort":""}`);
+test(modelChoice(sample("model=claude/haiku|effort=low")) === `{"ok":false,"family":"","model":"","effort":""}`);
+test(modelChoice(sample("model=claude/unknown|effort=")) === `{"ok":false,"family":"","model":"","effort":""}`);
+test(modelChoice(sample("model=claude/sonnet|effort=max")) === `{"ok":false,"family":"","model":"","effort":""}`);
 test(reviewTopics(`{"/replies":"a1","/replies/0":"o1","/replies/0/topic":"s8:existing"}`) === "existing");
 test(reviewTopics(`{"/replies":"a0"}`) === "invalid");
 

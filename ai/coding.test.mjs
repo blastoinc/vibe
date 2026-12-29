@@ -1115,6 +1115,15 @@ test("new jobs name the resolved provider and model in the body", async () => {
     assert.deepEqual(names(call.body), expected, label);
   }
 
+  // A session may ask for a listed model, with an effort only where the model has one.
+  const asked = await submit({ prompt: "x", model_choice: "claude/opus", effort: "high" });
+  assert.deepEqual([asked.status, names(asked.call.body), asked.call.body.effort, asked.call.body.model_choice], [200, ["claude", "claude-opus-5-6"], "high", undefined]);
+  const other = await submit({ prompt: "x", model_choice: "codex/gpt-6.2-sol" });
+  assert.deepEqual([names(other.call.body), other.call.body.effort], [["codex", "gpt-6.2-sol"], undefined]);
+  for (const bad of [{ model_choice: "claude/unknown" }, { model_choice: "claude/haiku", effort: "low" }, { model_choice: "auto", effort: "high" }, { model_choice: "gemini/pro" }]) {
+    assert.equal((await submit({ prompt: "x", ...bad })).status, 400, JSON.stringify(bad));
+  }
+
   // Every task of a batch has its own names, and the batch has none.
   const same = await submit({ tasks: [{ prompt: "a" }, { prompt: "b", provider: "claude" }] });
   assert.deepEqual([names(same.call.body), same.call.body.tasks.map(names)],
