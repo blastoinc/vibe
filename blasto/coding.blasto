@@ -438,13 +438,17 @@ export function includeArchived(value: string): boolean {
     return value === "1" || value === "true";
 }
 
-/// One session for openingJob. active is its last activity in milliseconds.
+/// One job for openingJob. newest is the last job of its session, or empty when it is the only one.
+/// active is its last activity in milliseconds.
 export interface OpeningFacts {
     hidden: boolean;
+    id: string;
+    newest: string;
     active: i64;
 }
 
 /// The place of the session that the coding page opens first, or -1. Trashed and archived sessions are hidden.
+/// A later turn continues the session of an earlier one, so only the newest turn can open.
 /// The latest activity wins. Core lists new sessions last, which decides between equal dates.
 export function openingJob(input: string): i64 {
     const rows: OpeningFacts[] = JSON.parse(input);
@@ -452,7 +456,8 @@ export function openingJob(input: string): i64 {
     let latest: i64 = 0;
     let index: i64 = 0;
     for (const row of rows) {
-        if (!row.hidden && (found < 0 || row.active >= latest)) {
+        const continued = row.newest !== "" && row.newest !== row.id;
+        if (!row.hidden && !continued && (found < 0 || row.active >= latest)) {
             found = index;
             latest = row.active;
         }

@@ -504,6 +504,21 @@ test("a reply can name an option that the agent offered, also some turns later",
   assert.deepEqual((await call("jobs/" + core.jobs.at(-1).task_id)).chat_messages, ["Lets do A"]);
 });
 
+test("a reply can name an option from before the turn was interrupted", async () => {
+  const { post, poll, core } = setup();
+  core.claim("a", [note("A. Add a permission. B. Add a role.")]);
+  await post("jobs/a/messages", { text: "Explain the risk first", mode: "steer" });
+  core.claim("a", [note("The risk is small.")]);
+  core.job("a").status = "completed";
+  await poll();
+  await post("jobs/a/messages", { text: "Lets do A" });
+  const { prompt } = core.calls.findLast(row => row.path === "tasks/submit").body;
+  const [talk, last] = prompt.split("Your last reply:");
+  assert.match(talk, /User:\nBuild a shop\n\nYou:\nA\. Add a permission\. B\. Add a role\.\n\nUser:\nExplain the risk first/);
+  assert.match(last, /The risk is small\./);
+  assert.equal(prompt.split("Build a shop").length, 2, "each message is there once");
+});
+
 test("the background of a long session keeps its newest turns and stays bounded", async () => {
   const { post, poll, core } = setup();
   let id = "a";

@@ -61,16 +61,14 @@ export function jobsListed(rows) {
   return listed;
 }
 
-/** A later turn continues the session of this job, so the later one stands for it. */
-const continued = job => Array.isArray(job.chat_jobs) && job.chat_jobs.at(-1) !== jobId(job);
-
 /** The session that the coding page opens first, or undefined. The winner of each batch joins the next one. */
 export function openingJob(jobs) {
   let best;
   const rows = Array.isArray(jobs) ? jobs.filter(job => job && typeof job === "object") : [];
   for (let index = 0; index < rows.length; index += batchSize) {
     const batch = [...(best ? [best] : []), ...rows.slice(index, index + batchSize)];
-    const place = Number(invoke("openingJob", JSON.stringify(batch.map(job => ({ hidden: !!job.review?.trashed || !!job.archived_at || continued(job),
+    const place = Number(invoke("openingJob", JSON.stringify(batch.map(job => ({ hidden: !!job.review?.trashed || !!job.archived_at,
+      id: String(jobId(job)), newest: String((Array.isArray(job.chat_jobs) && job.chat_jobs.at(-1)) || ""),
       active: Date.parse(job.updated_at) || Date.parse(job.created_at) || 0 })))));
     best = batch[place];
   }

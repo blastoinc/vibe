@@ -124,9 +124,11 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
   async function followUp(context, job, item) {
     const { user: { email }, scope } = context;
     const rows = details(email), { row } = sessionOf(rows, scope, job.task_id);
-    const before = row.turns.filter(turn => turn.task_id !== job.task_id);
-    const earlier = [...before.flatMap(turn => turn.messages), ...messagesOf(row, job)];
-    const { context: background } = verdict("chatContext", { ...conversation(rows, scope, before, messagesOf(row, job), job),
+    // A turn that was interrupted keeps its replies apart from those of the job after it went on.
+    const before = row.turns.filter(turn => turn.task_id !== job.task_id || turn.status !== "finished");
+    const messages = messagesOf(row, job).slice(lastTurn(row, job.task_id)?.count ?? 0);
+    const earlier = [...before.flatMap(turn => turn.messages), ...messages];
+    const { context: background } = verdict("chatContext", { ...conversation(rows, scope, before, messages, job),
       branch: job.branch, pull: job.pr || job.pr_url });
     const task = { ...Object.fromEntries(kept.filter(name => job[name] !== undefined && job[name] !== null).map(name => [name, job[name]])),
       id: item.id, prompt: item.text + "\n\n" + background };

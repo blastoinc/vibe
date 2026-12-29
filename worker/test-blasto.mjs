@@ -51,7 +51,7 @@ const shapes = {
   jobTags: { current: [], add: [], remove: [] },
   jobListed: { archived: true, includeArchived: false },
   jobsListed: [{ archived: true, includeArchived: false }],
-  openingJob: [{ hidden: true, active: 0 }],
+  openingJob: [{ hidden: true, id: "a", newest: "", active: 0 }],
   jobPath: {},
   jobRoute: {},
   contextEach: [],

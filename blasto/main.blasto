@@ -1263,9 +1263,10 @@ test(streamHold(sample("revision=|quiet=0|confirmed=0|open=0")) === 0);
 test(streamHold(sample("revision=r1|quiet=0|open=0")) === 0);
 test(streamHold(sample("revision=r1|quiet=0|confirmed=-5000|open=0")) === 0);
 test(openingJob("[]") === -1);
-test(openingJob(`[{"hidden":true,"active":9}]`) === -1);
-test(openingJob(`[{"hidden":false,"active":0},{"hidden":false,"active":0}]`) === 1);
-test(openingJob(`[{"hidden":false,"active":1},{"hidden":false,"active":5},{"hidden":true,"active":9},{"hidden":false,"active":3}]`) === 1);
+test(openingJob(`[{"hidden":true,"id":"a","newest":"","active":9}]`) === -1);
+test(openingJob(`[{"hidden":false,"id":"a","newest":"","active":0},{"hidden":false,"id":"a","newest":"","active":0}]`) === 1);
+test(openingJob(`[{"hidden":false,"id":"a","newest":"","active":1},{"hidden":false,"id":"a","newest":"","active":5},{"hidden":true,"id":"a","newest":"","active":9},{"hidden":false,"id":"a","newest":"","active":3}]`) === 1);
+test(openingJob(`[{"hidden":false,"id":"a","newest":"b","active":9},{"hidden":false,"id":"b","newest":"b","active":1}]`) === 1);
 
 // Attachments
 test(attachmentPolicy().includes(`"archive":{"max_bytes":26214400,"types":[{"content_type":"application/zip","extensions":[".zip"]`) === true);
