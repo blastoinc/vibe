@@ -847,6 +847,7 @@
   "coding.new_session": "New session",
   "coding.new_session_keys": "Ctrl+Shift+O",
   "coding.sessions": "Sessions",
+  "coding.apps_menu": "Apps and account",
   "coding.resize_sessions": "Resize sessions panel",
   "coding.no_sessions": "No sessions yet",
   "coding.session_actions": "Session actions",
