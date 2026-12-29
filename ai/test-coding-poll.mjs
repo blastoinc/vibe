@@ -56,6 +56,7 @@ async function page(lang = "en") {
     document, Option: class extends Item {}, URL, URLSearchParams, Intl, CSS: { escape: String, supports: () => true },
     location: { origin: "https://vibe.example.org", search: "?project=default", pathname: "/vibe/", hash: "" },
     localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, removeItem() {} },
+    navigator: { platform: "Win32" }, window: { addEventListener() {} },
     matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: poll => polls.push(poll), setTimeout() {}, clearTimeout() {},
     performance: { mark() {}, measure() {}, getEntriesByName: () => [] },
     BlastoUI: { toast() {}, statusStrip: { update() {} } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },

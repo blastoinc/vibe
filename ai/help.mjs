@@ -16,7 +16,7 @@ export const helpAssets = new Map([
   ["locales/en.json", "application/json"], ["locales/es.json", "application/json"],
 ]);
 export const helpScope = user => digest("vibe.help." + user.email);
-const release = "2026-12-28";
+const release = "2026-12-29";
 // blasto/help.blasto owns the article IDs, question checks and ranking.
 const ids = catalog("helpArticles");
 

@@ -41,6 +41,7 @@ class Item {
   closest() { return null; }
   contains() { return false; }
   addEventListener(name, run) { this["on" + name] = run; }
+  click() { return this.onclick(); }
   scrollIntoView() {}
   focus() {}
   reset() {}
@@ -67,7 +68,10 @@ async function page({ lang = "en", anchors = true, uploads = false, bootstrap = 
   const respond = (status, body) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
   const document = { hidden: false, dialog: null, documentElement: { hasAttribute: () => false }, body: new Item(), createElement: tag => new Item(tag),
     getElementById: $, querySelector: selector => selector === "main" ? new Item() : selector === "dialog[open]" ? document.dialog : null,
-    querySelectorAll: () => [], addEventListener(name, run) { listeners[name] = run; } };
+    querySelectorAll: () => [], addEventListener(name, run) {
+      const before = listeners[name];
+      listeners[name] = event => { before?.(event); run(event); };
+    } };
   const copy = (key, values) => t(key, lang, values);
   const state = { counts: {}, nodes: [], paused: false };
   const context = {
@@ -76,6 +80,8 @@ async function page({ lang = "en", anchors = true, uploads = false, bootstrap = 
       assign: address => moves.push(address) },
     localStorage: { getItem: () => null, setItem(key, value) { kept[key] = value; } },
     sessionStorage: { getItem: key => kept[key] ?? null, setItem(key, value) { kept[key] = value; }, removeItem(key) { delete kept[key]; } },
+    navigator: { platform: "MacIntel" }, window: { addEventListener(name, run) { listeners[name] = run; } },
+    history: { replaceState(state, title, address) { context.location.hash = ""; moves.push(address); } },
     matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: (poll, delay) => polls.push({ poll, delay }),
     setTimeout: (run, delay, ...values) => timers.push({ run: () => run(...values), delay }) - 1, clearTimeout: index => { delete timers[index]; },
     performance: { mark: name => marks.add(name), getEntriesByName: name => times.filter(time => time === name),
@@ -1190,6 +1196,23 @@ test("a plan opens a new session on the saved copy too", async () => {
   release(answer(200, { ok: true, projects: project, state: { counts: {}, nodes: [], jobs: saved }, job: saved[0] }));
   await settle();
   assert.deepEqual([$("title").textContent, $("spec").value, kept["vibe.starter.default"]], [t("coding.new_session", "en"), "Build the shop", undefined]);
+});
+
+test("the #new address and Command+N open a new session, also before Core answers", async () => {
+  const saved = [finished("a")], replies = {}, release = gate(replies, "bootstrap");
+  replies.copy = () => answer(200, { ok: true, online: true, projects: project.projects, jobs: saved, job: saved[0], detail_saved: true });
+  const { $, moves, open, listeners } = await page({ jobs: saved, replies, hash: "#new" });
+  const shown = () => [$("title").textContent, $("output").textContent];
+  assert.deepEqual([$("jobs").children.length, ...shown(), moves], [1, t("coding.new_session", "en"), "", ["/vibe/?project=default"]]);
+  release(answer(200, { ok: true, projects: project, state: { counts: {}, nodes: [], jobs: saved }, job: saved[0] }));
+  await settle();
+  assert.deepEqual(shown(), [t("coding.new_session", "en"), ""]);
+  await open("a");
+  assert.deepEqual(shown(), ["Job a", "Done with a"]);
+  let prevented = false;
+  listeners.keydown({ key: "n", metaKey: true, preventDefault: () => { prevented = true; } });
+  await settle();
+  assert.deepEqual([prevented, ...shown()], [true, t("coding.new_session", "en"), ""]);
 });
 
 test("without Core the page falls back to the saved copy as before", async () => {
