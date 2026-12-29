@@ -1184,3 +1184,15 @@ test("Vibe pages, styles and copy contain no long dashes", () => {
   for (const file of [...readdirSync(web).filter(file => /\.(html|css|m?js)$/.test(file) && !/^(blasto-ui|theme-head)\./.test(file)), "locales/en.json", "locales/es.json"])
     assert.doesNotMatch(read(file), /\u2014|&mdash;|\\u2014/i, file);
 });
+
+test("a session dot spins only while a worker can do the work", () => {
+  const source = read("coding.js").match(/function canWork\(job\) \{[\s\S]*?\n\}\n[\s\S]*?function dotOf\(job\) \{[\s\S]*?\n\}\n/)[0];
+  const context = { Date, state: { nodes: [{ revoked: true, status: "online" }, { status: "offline" }] }, sessionPulls: () => [] };
+  runInNewContext(source, context);
+  const past = new Date(0).toISOString(), future = new Date(Date.now() + 60000).toISOString();
+  assert.equal(context.dotOf({ status: "running", lease_expires_at: past }), "yellow");
+  assert.equal(context.dotOf({ status: "running", lease_expires_at: future }), "blue");
+  assert.equal(context.dotOf({ status: "waiting" }), "yellow");
+  context.state.nodes.push({ status: "online" });
+  assert.equal(context.dotOf({ status: "waiting" }), "blue");
+});
