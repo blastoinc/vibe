@@ -74,6 +74,12 @@ export function openingJob(jobs) {
   return best;
 }
 
+/** The tags of one session after adding and removing names. Blasto checks them. */
+export function jobTags(input) {
+  const names = value => Array.isArray(value) ? value.filter(item => typeof item === "string").slice(0, 100) : [];
+  return JSON.parse(invoke("jobTags", JSON.stringify({ current: names(input?.current), add: names(input?.add), remove: names(input?.remove) })));
+}
+
 export function jobLifecycle(input) {
   return JSON.parse(invoke("jobLifecycle", JSON.stringify({
     method: typeof input?.method === "string" ? input.method : "",
@@ -90,17 +96,17 @@ export function includeArchived(value) {
 
 const jobId = job => job?.task_id || job?.id || "";
 
-export function stampJobs(jobs, archived = {}, scope = "default", includeArchived = false) {
+export function stampJobs(jobs, archived = {}, scope = "default", includeArchived = false, tags = {}) {
   const rows = Array.isArray(jobs) ? jobs : [];
   const stamps = rows.map(job => archived[scope + "/" + jobId(job)] ?? null);
   const listed = jobsListed(stamps.map(archived_at => ({ archived: !!archived_at, includeArchived: includeArchived === true })));
-  return rows.flatMap((job, index) => listed[index] ? [{ ...job, archived_at: stamps[index] }] : []);
+  return rows.flatMap((job, index) => listed[index] ? [{ ...job, archived_at: stamps[index], user_tags: tags[scope + "/" + jobId(job)] ?? [] }] : []);
 }
 
-export function codingView(data, archived = {}, scope = "default", showArchived = false) {
+export function codingView(data, archived = {}, scope = "default", showArchived = false, tags = {}) {
   if (!data || !Array.isArray(data.jobs)) return data;
   const { keep } = view(data.jobs);
   const coding = data.jobs.filter((_, index) => keep[index]);
-  const jobs = stampJobs(coding, archived, scope, showArchived);
+  const jobs = stampJobs(coding, archived, scope, showArchived, tags);
   return { ...data, jobs, counts: jobCounts(stampJobs(coding, archived, scope, false)) };
 }

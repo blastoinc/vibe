@@ -83,10 +83,10 @@ const before = {
   } } },
 };
 const accountsOf = ({ main, saved }) => [plain(main.accounts), plain(saved.accounts)];
-// Old documents have neither collection. Reading into the current shape
-// initializes both without changing the source document.
+// Old documents have none of these collections. Reading into the current shape
+// initializes them without changing the source document.
 const migrated = Object.fromEntries(Object.entries(before.coding.accounts).map(([id, account]) =>
-  [id, { ...account, fixes: {}, vault: {} }]));
+  [id, { ...account, fixes: {}, tags: {}, vault: {} }]));
 const expected = [migrated, before["coding-details"].accounts];
 async function withEarlier(storage, documents = before) {
   for (const [name, value] of Object.entries(documents)) await storage.earlierSaves(name, JSON.stringify(value));

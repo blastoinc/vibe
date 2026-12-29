@@ -851,7 +851,7 @@ test("New session keeps the accepted task selected", async () => {
     state: { jobs: old }, chatPages: ["work"], document: { body: { dataset: {} } },
     CSS: { escape: String }, titleOf: item => item.task_id,
     sortJobs: jobs => jobs, node: nothing, c: String, statusText: nothing,
-    jobRow: nothing, dotOf: nothing, inspect: nothing, selectionChanged: nothing, closeDrawer: nothing, began: {}, startTime: nothing,
+    jobRow: nothing, dotOf: nothing, tagsOf: () => [], inspect: nothing, selectionChanged: nothing, closeDrawer: nothing, began: {}, startTime: nothing,
     performance: { getEntriesByName: () => [], measure: nothing },
     refresh: nothing, run: (control, task) => task() };
   runInNewContext(source, context);

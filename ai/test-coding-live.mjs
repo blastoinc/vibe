@@ -1106,7 +1106,7 @@ test("archiving and deleting on the saved copy go to Core at once, and an older 
   replies["jobs/c/delete"] = () => { jobs.splice(jobs.findIndex(job => job.task_id === "c"), 1); return respond(200, { ok: true }); };
   const menu = id => row(id).children[1].children[1].children, list = () => $("jobs").children.map(item => item.dataset.id);
   menu("b")[0].onclick();
-  menu("c")[1].onclick();
+  menu("c")[2].onclick();
   await settle();
   assert.equal($("deleteDialog").open, true);
   $("confirmDelete").onclick();
@@ -1122,7 +1122,7 @@ test("Core's answer brings what changed and leaves the open session and the unse
   const saved = [finished("a"), finished("b")];
   const { $, core, count, row } = await startSlowly({ saved });
   $("spec").value = "Then add";
-  row("a").children[1].children[1].children[1].onclick();
+  row("a").children[1].children[1].children[2].onclick();
   const [message] = $("activity").children.slice(-1);
   await core([finished("c", { title: "Newer" }), { ...saved[0], report: "Done, with a footer", review: { version: 4, cleared: false }, chat_next: "c" }]);
   assert.deepEqual($("jobs").children.map(item => item.dataset.id), ["c", "a"]);

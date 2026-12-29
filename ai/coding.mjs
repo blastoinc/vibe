@@ -8,7 +8,7 @@ import { denial, suspension } from "./check-in.mjs";
 import { coreRequest, coreUrl, requestSurface, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
-import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stampJobs } from "../blasto/coding-jobs.mjs";
+import { codingJobs, codingView, includeArchived, jobLifecycle, jobTags, openingJob, stampJobs } from "../blasto/coding-jobs.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
 import { accountRows, detailRows, openCopy } from "./coding-copy.mjs";
@@ -158,7 +158,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
 
   const account = email => {
     const previous = main.accounts[email] ?? {};
-    return { records: {}, ledger: {}, runs: [], ...previous, archived: { ...previous.archived } };
+    return { records: {}, ledger: {}, runs: [], ...previous, archived: { ...previous.archived }, tags: { ...previous.tags } };
   };
   const time = () => new Date(now()).toISOString();
   const synced = new Map();
@@ -260,6 +260,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return typeof value === "string" && value ? value : null;
   };
 
+  const tagsOf = (email, scope, id) => account(email).tags[archiveKey(scope, id)] ?? [];
+
   async function forgetJob(email, scope, id) {
     const key = "jobs/" + scope + "/" + id;
     // The two copies are separate, so they are saved together.
@@ -267,11 +269,13 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       const records = { ...previous.records };
       const ledger = { ...previous.ledger };
       const archived = { ...previous.archived };
+      const tags = { ...previous.tags };
+      delete tags[archiveKey(scope, id)];
       delete records[key];
       delete ledger[key];
       delete archived[archiveKey(scope, id)];
       const { [archiveKey(scope, id)]: unsent, ...queue } = previous.queue ?? {};
-      return { records, ledger, archived, queue, fixes: fixes.without(previous.fixes, scope, id) };
+      return { records, ledger, archived, tags, queue, fixes: fixes.without(previous.fixes, scope, id) };
     }), saveDetails(email, rows => {
       const saved = Object.hasOwn(rows, key);
       delete rows[key];
@@ -522,13 +526,13 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const last = synced.get(user.email);
     const result = { online, synced_at: last ? new Date(last).toISOString() : runs.at(-1)?.finished_at ?? null };
     const one = (name, detail) => {
-      const job = { ...records["jobs/" + scope + "/" + name], ...detail?.data, archived_at: archivedAt(user.email, scope, name) };
+      const job = { ...records["jobs/" + scope + "/" + name], ...detail?.data, archived_at: archivedAt(user.email, scope, name), user_tags: tagsOf(user.email, scope, name) };
       return { job: { ...shown(job), ...chat.view(user.email, scope, job), ...fixes.view(user.email, scope, job) }, detail_saved: !!detail?.data };
     };
     const name = query.get("job");
     const showArchived = includeArchived(query.get("include_archived") ?? "");
     if (name === null) {
-      const listed = visible ? stampJobs(codingJobs(rows("jobs/" + scope + "/")), account(user.email).archived, scope, showArchived) : [];
+      const listed = visible ? stampJobs(codingJobs(rows("jobs/" + scope + "/")), account(user.email).archived, scope, showArchived, account(user.email).tags) : [];
       const jobs = dated(user.email, scope, listed.map(shown)), all = { ...result, projects, jobs, schedules: rows("schedules/"),
         default_model: defaultModel(user.email) };
       if (!opening) return all;
@@ -955,11 +959,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
     if (local.found) {
       if (!holds("codingQuery", { names: [...url.searchParams.keys()], allowed: ["project"], scope })) throw new CodingError("invalid_request");
+      let body = {};
       if (method !== "GET") {
         checkWrite(request);
         if (bot) throw new CodingError("bot_account");
-        const body = await request.json().catch(() => ({}));
-        if (!holds("codingBody", { path, record: object(body), names: Object.keys(body ?? {}), allowed: [], scope: body?.scope, reserved: false })) {
+        body = await request.json().catch(() => ({}));
+        if (!holds("codingBody", { path, record: object(body), names: Object.keys(body ?? {}), allowed: local.section === "tags" ? ["add", "remove"] : [], scope: body?.scope, reserved: false })) {
           throw new CodingError("invalid_request");
         }
       }
@@ -967,6 +972,16 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       const archived = !!archivedAt(user.email, scope, local.id);
       const decision = jobLifecycle({ method, section: local.section, archived, canWrite: !bot && !viewer });
       if (!decision.allow) throw new CodingError(decision.reason);
+      if (local.local && local.section === "tags") {
+        const result = jobTags({ current: tagsOf(user.email, scope, local.id), add: body?.add, remove: body?.remove });
+        if (!result.ok) throw new CodingError(result.reason);
+        await saveAccount(user.email, previous => {
+          const tags = { ...previous.tags }, key = archiveKey(scope, local.id);
+          if (result.tags.length) tags[key] = result.tags; else delete tags[key];
+          return { tags };
+        });
+        return ok({ job: { task_id: local.id, user_tags: tagsOf(user.email, scope, local.id) } });
+      }
       if (local.local) {
         if (decision.archive !== "keep") {
           await saveAccount(user.email, previous => {
@@ -1087,11 +1102,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (path === "connections") return { accounts: githubAccounts(data, scope) };
       if (path === "state") {
         if (!bot && !viewer) void chat.sendReady({ user, token, scope });
-        const view = codingView(data, account(user.email).archived, scope, includeArchived(url.searchParams.get("include_archived") ?? ""));
+        const view = codingView(data, account(user.email).archived, scope, includeArchived(url.searchParams.get("include_archived") ?? ""), account(user.email).tags);
         return Array.isArray(view?.jobs) ? { ...view, jobs: dated(user.email, scope, view.jobs.map(shown)) } : view;
       }
       if (job.found && data && typeof data === "object") {
         data.archived_at = archivedAt(user.email, scope, job.id);
+        data.user_tags = tagsOf(user.email, scope, job.id);
         if (data.task_id) return { ...shown(data), ...chat.view(user.email, scope, data), ...fixes.view(user.email, scope, data) };
       }
     } else if (route.sync) {

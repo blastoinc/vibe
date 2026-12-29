@@ -660,7 +660,7 @@ function sortJobs(jobs) {
 function renderJobs() {
   const previous = shown.findIndex(job => job.task_id === selected);
   shown = sortJobs(state.jobs.filter(job => !job.review?.trashed && isArchived(job) === showArchived));
-  const rows = shown.map(job => ({ id: job.task_id, version: job.review?.version, title: titleOf(job), status: job.status, dot: dotOf(job), text: statusText(job) }));
+  const rows = shown.map(job => ({ id: job.task_id, version: job.review?.version, title: titleOf(job), status: job.status, dot: dotOf(job), text: statusText(job), tags: tagsOf(job) }));
   const key = JSON.stringify([showArchived, rows]);
   if (key !== listed) {
     listed = key;
@@ -678,8 +678,44 @@ function renderJobs() {
   if (!performance.getEntriesByName(screen).length) performance.measure(screen);
   return inspect();
 }
+// Names that people put on sessions. Vibe keeps them, and Core never sees them.
+const tagsOf = job => Array.isArray(job?.user_tags) ? job.user_tags : [];
+let tagTargets = [];
+function openTags(ids) {
+  tagTargets = ids;
+  $("tagInput").value = "";
+  $("tagDialog").querySelector("[role=alert]").textContent = "";
+  renderTags();
+  $("tagDialog").showModal();
+}
+function renderTags() {
+  const jobs = tagTargets.map(id => state.jobs.find(job => job.task_id === id)).filter(Boolean);
+  const own = new Map(), known = new Map();
+  for (const job of jobs) for (const name of tagsOf(job)) own.set(name.toLowerCase(), { name, count: (own.get(name.toLowerCase())?.count ?? 0) + 1 });
+  for (const job of state.jobs) for (const name of tagsOf(job)) if (!own.has(name.toLowerCase())) known.set(name.toLowerCase(), name);
+  $("tagCurrent").replaceChildren(...[...own.values()].map(({ name, count }) => {
+    const chip = button((count < jobs.length ? c("tag_partial", { name, count, total: jobs.length }) : name) + " ×", () => changeTags({ remove: [name] }), "tag");
+    chip.setAttribute("aria-label", c("tag_remove", { name }));
+    return chip;
+  }));
+  $("tagChoices").replaceChildren(...[...known.values()].map(name => node("option", { value: name })));
+}
+// Every chosen session changes by the same names, so one answer cannot undo another.
+async function changeTags(change) {
+  const ids = tagTargets;
+  const results = await Promise.allSettled(ids.map(id => api("jobs/" + id + "/tags", change, "POST", id)));
+  results.forEach((result, index) => {
+    const job = state.jobs.find(item => item.task_id === ids[index]);
+    if (job && result.status === "fulfilled") job.user_tags = result.value.job.user_tags;
+  });
+  renderJobs().catch(() => {});
+  renderTags();
+  const failed = results.find(result => result.status === "rejected");
+  if (failed) throw failed.reason;
+}
 function jobRow(item) {
-  const open = node("button", { type: "button" }, node("b", {}, item.title), " ", badge(item.text, item.status, item.dot));
+  const open = node("button", { type: "button" }, node("b", {}, item.title), " ", badge(item.text, item.status, item.dot),
+    ...item.tags.length ? [node("span", { className: "tags" }, ...item.tags.map(name => node("span", { className: "tag" }, name)))] : []);
   open.onclick = event => {
     if (event.shiftKey || event.metaKey || event.ctrlKey) return pick(item.id, event);
     picked.clear();
@@ -731,6 +767,7 @@ function jobMenu(item) {
     menu.open = false;
     return archive(item.id, !archived);
   }));
+  list.append(button(c("tags"), () => { menu.open = false; openTags(picked.has(item.id) ? [...picked] : [item.id]); }));
   list.append(button(c("delete"), () => { menu.open = false; confirmDelete(item.id, item.title); }, "bad"));
   menu.append(summary, list);
   menu.addEventListener("toggle", () => {
@@ -1165,6 +1202,14 @@ $("bulkArchive").onclick = () => run($("bulkArchive"), async () => {
   const results = await Promise.allSettled(ids.map(id => archive(id, archived)));
   const failed = results.find(result => result.status === "rejected");
   if (failed) throw failed.reason;
+});
+$("bulkTags").onclick = () => openTags([...picked]);
+$("tagDone").onclick = () => $("tagDialog").close();
+submit($("tagForm"), async () => {
+  const name = $("tagInput").value;
+  if (!name.trim()) return;
+  await changeTags({ add: [name] });
+  $("tagInput").value = "";
 });
 $("bulkDelete").onclick = () => {
   pendingDelete = [...picked];

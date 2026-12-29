@@ -231,7 +231,7 @@ export function codingCredentials(input: string): string {
 }
 
 export function codingStatus(code: string): u32 {
-    if (["invalid_request", "repo_not_in_project", "model_unavailable"].includes(code)) { return 400; }
+    if (["invalid_request", "repo_not_in_project", "model_unavailable", "tag_too_long", "too_many_tags"].includes(code)) { return 400; }
     if (code === "sign_in") { return 401; }
     if (code === "LICENSE_SUSPENDED") { return 402; }
     if (code === "not_found") { return 404; }
@@ -494,6 +494,9 @@ export function jobLifecycle(facts: JobLifecycleFacts): JobDecision {
         }
         return { allow: true, status: 200, reason: "ok", archive: "clear", listed: listed };
     }
+    if (facts.method === "POST" && facts.section === "tags") {
+        return { allow: facts.canWrite, status: facts.canWrite ? 200 : 403, reason: facts.canWrite ? "ok" : "read_only", archive: "keep", listed: listed };
+    }
     const removing = (facts.method === "POST" && facts.section === "delete") || (facts.method === "DELETE" && facts.section === "");
     if (facts.archived && facts.method !== "GET" && !removing) {
         return { allow: false, status: 409, reason: "archived", archive: "keep", listed: listed };
@@ -507,6 +510,57 @@ export function jobLifecycle(facts: JobLifecycleFacts): JobDecision {
 export function jobLifecycleOp(input: string): string {
     const facts: JobLifecycleFacts = JSON.parse(input);
     return JSON.stringify(jobLifecycle(facts));
+}
+
+export interface TagFacts {
+    current: string[];
+    add: string[];
+    remove: string[];
+}
+
+export interface TagDecision {
+    ok: boolean;
+    reason: string;
+    tags: string[];
+}
+
+/// One tag as people read it: no line breaks, one space between words.
+export function tagName(raw: string): string {
+    const words: string[] = [];
+    for (const word of raw.replaceAll("\t", " ").replaceAll("\n", " ").replaceAll("\r", " ").split(" ")) {
+        if (word !== "") { words.push(word); }
+    }
+    return words.join(" ");
+}
+
+/// The tags of one session after a change: up to 10 of up to 24 characters, the same name once in any letter case.
+export function jobTags(facts: TagFacts): TagDecision {
+    const gone: string[] = [];
+    for (const raw of facts.remove) { gone.push(tagName(raw).toLowerCase()); }
+    const tags: string[] = [];
+    const seen: string[] = [];
+    for (const raw of facts.current) {
+        const name = tagName(raw);
+        if (name !== "" && !gone.includes(name.toLowerCase()) && !seen.includes(name.toLowerCase())) {
+            seen.push(name.toLowerCase());
+            tags.push(name);
+        }
+    }
+    for (const raw of facts.add) {
+        const name = tagName(raw);
+        if (name.length > 24) { return { ok: false, reason: "tag_too_long", tags: [] }; }
+        if (name !== "" && !seen.includes(name.toLowerCase())) {
+            seen.push(name.toLowerCase());
+            tags.push(name);
+        }
+    }
+    if (tags.length > 10) { return { ok: false, reason: "too_many_tags", tags: [] }; }
+    return { ok: true, reason: "ok", tags: tags };
+}
+
+export function jobTagsOp(input: string): string {
+    const facts: TagFacts = JSON.parse(input);
+    return JSON.stringify(jobTags(facts));
 }
 
 export interface JobPath {
@@ -530,17 +584,18 @@ export function jobPath(input: string): string {
     return `{"found":true,"id":${JSON.stringify(id)},"section":${JSON.stringify(section)}}`;
 }
 
-/// Archive and unarchive stay in Vibe. DELETE jobs/{id} is the REST alias of Core delete.
+/// Archive, unarchive and tags stay in Vibe. DELETE jobs/{id} is the REST alias of Core delete.
 export function jobRoute(input: string): string {
     const m = parsed(input);
     const method = text(m, "/method");
     const row: JobPath = JSON.parse(jobPath(input));
     const archive = method === "POST" && (row.section === "archive" || row.section === "unarchive");
     const remove = method === "DELETE" && row.section === "";
-    if (!row.found || (!archive && !remove)) {
+    const tags = method === "POST" && row.section === "tags";
+    if (!row.found || (!archive && !tags && !remove)) {
         return `{"found":false,"id":"","section":"","local":false}`;
     }
-    return `{"found":true,"id":${JSON.stringify(row.id)},"section":${JSON.stringify(row.section)},"local":${archive}}`;
+    return `{"found":true,"id":${JSON.stringify(row.id)},"section":${JSON.stringify(row.section)},"local":${archive || tags}}`;
 }
 
 /// Reads that Vibe composes itself: everything the coding page needs to start, and one job as a live stream.
