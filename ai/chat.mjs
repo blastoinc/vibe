@@ -118,9 +118,10 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
       if (error.code !== "conflict") throw error;
       await read(context, item.id);
     }
-    if (own.length) await files.share(own, keyOf(scope, item.id));
+    // Core has the job now, so it joins the session first. A refused file save then cannot leave it as a thread of its own.
     await saveJob(context, job);
     await saveTurn(email, scope, job, "finished", item);
+    if (own.length) await files.shareSent(own, keyOf(scope, item.id));
     await saveAccount(email, previous => {
       const { [keyOf(scope, job.task_id)]: items = [], ...queue } = previous.queue ?? {};
       const rest = items.filter(row => row.id !== item.id);
