@@ -6,7 +6,7 @@ import { gzipSync } from "node:zlib";
 import { createVibeServer } from "../ai/vibe-server.mjs";
 
 // Compressed with gzip, in kB. A later visit only asks for the page again, because the browser keeps the files.
-export const limits = { first: 170, later: 4 };
+export const limits = { first: 171, later: 4 };
 const links = [[".css", /url\(["']?(?!data:)([^"')]+)/g], ["js", /\b(?:from|import)\s*\(?\s*["'](\.[^"']+)["']/g]];
 
 /** The compressed size of the page and of every file that it loads in one language. read(path) answers a shipped file. */

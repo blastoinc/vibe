@@ -249,6 +249,9 @@ session list. Settings holds projects and repos, members, setup,
 appearance and the license. Machines, AI keys and schedules open in Blasto
 Core.
 
+While the agent works, the transcript shows its notes and what each step reads,
+searches, edits or runs. Private thoughts, file contents and output stay out.
+
 Under **Appearance** in Settings, choose **System**, **Light** or **Dark**. System follows
 the device. The site reads the shared `blasto_theme_preference` cookie and
 `blasto.theme_preference` in local storage before drawing the page. Verified
