@@ -61,11 +61,8 @@ export function effortModels(): string {
     return "claude/sonnet claude/opus codex/gpt-6-luna codex/gpt-6.2-sol";
 }
 
-/// The model a session asks for. auto, or a listed model with an effort only where it has one. Anything else is refused.
-export function modelChoice(input: string): string {
-    const m = parsed(input);
-    const wanted = text(m, "/model");
-    const effort = text(m, "/effort");
+/// auto, or a listed model with an effort only where it has one. Anything else is refused.
+export function listedChoice(wanted: string, effort: string): string {
     if (wanted === "" || wanted === "auto") {
         return effort === "" ? `{"ok":true,"family":"","model":"","effort":""}` : `{"ok":false,"family":"","model":"","effort":""}`;
     }
@@ -77,4 +74,15 @@ export function modelChoice(input: string): string {
     }
     const parts: string[] = wanted.split("/");
     return `{"ok":true,"family":${quoted(parts[0])},"model":${quoted(parts[1])},"effort":${quoted(effort)}}`;
+}
+
+/// The model of a new session: the one it asks for, else the user's default. A saved default that is no longer listed
+/// counts as auto, so an old choice never blocks new work.
+export function modelChoice(input: string): string {
+    const m = parsed(input);
+    const wanted = text(m, "/model");
+    const effort = text(m, "/effort");
+    if (wanted !== "" || effort !== "") { return listedChoice(wanted, effort); }
+    const saved = listedChoice(text(m, "/default_model"), text(m, "/default_effort"));
+    return saved.startsWith(`{"ok":true`) ? saved : listedChoice("auto", "");
 }

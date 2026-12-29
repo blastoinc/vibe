@@ -60,7 +60,7 @@ class Source {
 const settle = async () => { for (let turn = 0; turn < 40; turn++) await tick(); };
 const project = { projects: [{ id: "default", name: "Default", repos: [] }], providers: {} };
 
-async function page({ lang = "en", anchors = true, uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project, accounts = [], replies = {}, kept = {}, prepare } = {}) {
+async function page({ lang = "en", anchors = true, uploads = false, bootstrap = false, streams = true, jobs, hash = "", handoff, own = project, accounts = [], replies = {}, kept = {}, memory, prepare } = {}) {
   jobs ??= ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "running", prompt: "Prompt " + id }));
   const items = {}, moves = [], calls = [], polls = [], shared = [], listeners = {}, asked = [], answers = [], reloads = [], toasts = [], timers = [], times = [], marks = new Set();
   Source.all = [];
@@ -78,7 +78,7 @@ async function page({ lang = "en", anchors = true, uploads = false, bootstrap = 
     document, Option: class extends Item { constructor(text, value) { super("option"); Object.assign(this, { own: text, value }); } }, URL, URLSearchParams, Intl, CSS: { escape: String, supports: name => name !== "overflow-anchor" || anchors },
     location: { origin: "https://vibe.example.org", search: "?project=default" + (handoff ? "&handoff=" + handoff.id : ""), pathname: "/vibe/", hash,
       assign: address => moves.push(address) },
-    localStorage: { getItem: () => null, setItem(key, value) { kept[key] = value; } },
+    localStorage: { getItem: key => memory?.[key] ?? null, setItem(key, value) { (memory ?? kept)[key] = value; } },
     sessionStorage: { getItem: key => kept[key] ?? null, setItem(key, value) { kept[key] = value; }, removeItem(key) { delete kept[key]; } },
     navigator: { platform: "MacIntel" }, window: { addEventListener(name, run) { listeners[name] = run; } },
     history: { replaceState(state, title, address) { context.location.hash = ""; moves.push(address); } },
@@ -1197,6 +1197,45 @@ test("a plan opens a new session on the saved copy too", async () => {
   await settle();
   assert.deepEqual([$("title").textContent, $("spec").value, kept["vibe.starter.default"]], [t("coding.new_session", "en"), "Build the shop", undefined]);
 });
+
+for (const lang of ["en", "es"]) {
+  test("a new session starts on the user's default model (" + lang + ")", async () => {
+    const memory = {}, sent = [], replies = { "tasks/submit": body => { sent.push(body); return { ok: true, status: 200, json: async () => ({ ok: true, task_ids: ["new-" + sent.length] }) }; } };
+    let own = { model_choice: "claude/opus", effort: "high" };
+    replies["copy"] = () => ({ ok: true, status: 200, json: async () => ({ ok: true, online: true, projects: [], jobs: [], default_model: own }) });
+    replies["default-model"] = body => { own = { effort: "", ...body }; return { ok: true, status: 200, json: async () => ({ ok: true, ...own }) }; };
+    const context = await page({ lang, replies, jobs: [], own: { ...project, projects: [{ id: "default", name: "Default", repos: ["team/shop"] }] }, memory });
+    const { $, press, count } = context;
+    const option = id => $("modelList").children.find(item => item.children[0].textContent === (id === "auto" ? t("coding.model_auto", lang) : id));
+    const marked = () => $("modelList").children.filter(item => item.children.some(part => part.textContent === t("coding.model_own", lang))).map(item => item.children[0].textContent);
+    const start = async () => { await press("Build it"); await settle(); const { model_choice, effort } = sent.at(-1); return [model_choice, effort]; };
+
+    assert.equal($("modelName").textContent, "Claude Opus");
+    $("model").onclick();
+    assert.deepEqual(marked(), ["Claude Opus"]);
+    assert.equal($("modelOwn").hidden, true, "nothing to change while the default is chosen");
+    assert.deepEqual(await start(), ["claude/opus", "high"]);
+
+    // Automatic for one session is sent by name, and the session after it is back on the default.
+    $("newTask").onclick?.({ currentTarget: $("newTask") });
+    await settle();
+    $("model").onclick();
+    option("auto").onclick();
+    assert.equal($("modelOwn").hidden, false);
+    assert.deepEqual(await start(), ["auto", undefined]);
+
+    // The button saves the choice on the server.
+    $("newTask").onclick?.({ currentTarget: $("newTask") });
+    await settle();
+    assert.equal($("modelName").textContent, "Claude Opus");
+    $("model").onclick();
+    option("auto").onclick();
+    $("modelOwn").onclick({ currentTarget: $("modelOwn") });
+    await settle();
+    assert.deepEqual([own, count("PUT default-model"), $("modelOwn").hidden, marked()],
+      [{ model_choice: "auto", effort: "" }, 1, true, [t("coding.model_auto", lang)]]);
+  });
+}
 
 test("the #new address and Command+N open a new session, also before Core answers", async () => {
   const saved = [finished("a")], replies = {}, release = gate(replies, "bootstrap");

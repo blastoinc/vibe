@@ -246,6 +246,14 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     });
   }
 
+  // The model that new sessions of the account start with.
+  const choiceOf = ({ family, model, effort }) => ({ model_choice: family ? family + "/" + model : "auto", effort });
+  const savedDefault = email => {
+    const { model_choice, effort } = account(email).default_model ?? {};
+    return { default_model: model_choice, default_effort: effort };
+  };
+  const defaultModel = email => choiceOf(verdict("modelChoice", savedDefault(email)));
+
   const archiveKey = (scope, id) => scope + "/" + id;
   const archivedAt = (email, scope, id) => {
     const value = account(email).archived?.[archiveKey(scope, id)];
@@ -521,7 +529,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const showArchived = includeArchived(query.get("include_archived") ?? "");
     if (name === null) {
       const listed = visible ? stampJobs(codingJobs(rows("jobs/" + scope + "/")), account(user.email).archived, scope, showArchived) : [];
-      const jobs = dated(user.email, scope, listed.map(shown)), all = { ...result, projects, jobs, schedules: rows("schedules/") };
+      const jobs = dated(user.email, scope, listed.map(shown)), all = { ...result, projects, jobs, schedules: rows("schedules/"),
+        default_model: defaultModel(user.email) };
       if (!opening) return all;
       // The page gets the whole list again right after this one. Here it needs a prompt only as the name of a session.
       all.jobs = jobs.map(job => ({ ...job, prompt: job.prompt?.trim().slice(0, maxName) }));
@@ -575,11 +584,11 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       connected: row?.connected, models: (row?.models ?? []).map(item => item?.model).join(" ") }));
     const batch = Array.isArray(body.tasks);
     const tasks = (batch ? body.tasks : [body]).filter(object);
-    // A session's own choice comes first. Without one, auto leaves the model to the project and Core.
-    const asked = verdict("modelChoice", { model: wanted.model ?? "auto", effort: wanted.effort ?? "" });
+    // A session's own choice comes first, then the user's default. auto leaves the model to the project and Core.
+    const asked = verdict("modelChoice", wanted);
     if (!asked.ok) throw new CodingError("invalid_request");
     const family = asked.family && known.find(row => row.type === asked.family && row.connected);
-    if (asked.family && !family) throw new CodingError("invalid_request");
+    if (asked.family && !family) throw new CodingError("model_unavailable");
     for (const task of tasks) {
       if (family) Object.assign(task, { provider: family.name, model: asked.model, ...(asked.effort && { effort: asked.effort }) });
       const { ok, ...pick } = verdict("jobPick", { smart: { true: "on", false: "off" }[settings.auto_model_selection],
@@ -1001,6 +1010,14 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
     if (path === "repository-status") return ok(await inspect(user, token, scope, url.searchParams.get("repo")));
     if (path === "rules") return ok(await board(user, token, bot, scope, url.searchParams.get("repo")));
+    if (path === "default-model") {
+      if (method === "PUT") {
+        const asked = verdict("modelChoice", { model: body.model_choice, effort: body.effort });
+        if (!asked.ok) throw new CodingError("invalid_request");
+        await saveAccount(user.email, () => ({ default_model: choiceOf(asked) }));
+      }
+      return ok(defaultModel(user.email));
+    }
     if (path === "vault" || path.startsWith("vault/")) {
       if (!holds("vaultOpen", { bot: !!bot })) throw new CodingError("bot_account");
       // A new example needs a project of the account, so nobody fills the store under made-up names.
@@ -1045,7 +1062,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       const { model_choice: model, effort } = body;
       delete body.model_choice;
       delete body.effort;
-      await prepare(user, token, scope, body, { model, effort });
+      await prepare(user, token, scope, body, { model, effort, ...savedDefault(user.email) });
     }
     if (attached.length) body[field] += await files.contents(attached);
     if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
