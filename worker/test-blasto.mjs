@@ -48,6 +48,7 @@ const shapes = {
   botsChatJob: { title: "", prompt: "", kind: "", work_type: "", mode: "", bot_id: "", source: "", labels: [], status: "" },
   codingView: [],
   jobLifecycle: { method: "POST", section: "archive", archived: false, includeArchived: false, canWrite: false },
+  jobTags: { current: [], add: [], remove: [] },
   jobListed: { archived: true, includeArchived: false },
   jobsListed: [{ archived: true, includeArchived: false }],
   openingJob: [{ hidden: true, active: 0 }],

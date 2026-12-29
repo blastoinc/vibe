@@ -373,3 +373,8 @@ dialog .row { margin-top: 12px }
 #effortList { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px }
 #effortList button { min-height: 36px; padding: 0 12px; border: 1px solid var(--blasto-line); border-radius: 999px; background: transparent; color: var(--blasto-ink) }
 #effortList button[aria-checked="true"] { border-color: var(--blasto-accent); background: var(--blasto-accent-soft) }
+.tags { display: flex; flex-wrap: wrap; gap: 4px }
+.job .tags { margin-top: 2px }
+.tags .tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 8px; border: 1px solid var(--blasto-line); border-radius: 999px; color: var(--blasto-muted); font-size: 12px; line-height: 20px; white-space: nowrap }
+#tagCurrent button.tag { min-height: 24px; background: transparent; cursor: pointer }
+[data-vibe-minimal] .job .tags { display: none }

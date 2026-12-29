@@ -17,7 +17,7 @@ import {
 import {
     scanRepo, taskRepo, sessionRepos, repoStatus, botsChatJob, codingView, botsChatJobOp, codingViewOp, codingRoute, reservedFields, codingQuery, codingBody,
     codingAccess, codingCredentials, codingStatus, codingFailure, codingPolicy, detailFailure, recordDates, jobPick, codingAccount, githubRepoCreate, JobFact,
-    jobListed, jobsListed, jobLifecycleOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
+    jobListed, jobsListed, jobLifecycleOp, jobTagsOp, jobPath, jobRoute, includeArchived, JobListedFacts, openingJob,
     pageRoute, forgetsScans, streamHold,
 } from "./coding.blasto";
 import { assetRoute, assetCache, compression } from "./delivery.blasto";
@@ -158,6 +158,7 @@ function main(op: string, input: string): void {
     if (op === "jobPick") console.log(jobPick(input));
     if (op === "codingAccount") console.log(`${codingAccount(input)}`);
     if (op === "jobLifecycle") console.log(jobLifecycleOp(input));
+    if (op === "jobTags") console.log(jobTagsOp(input));
     if (op === "jobListed") {
         const facts: JobListedFacts = JSON.parse(input);
         console.log(`${jobListed(facts.archived, facts.includeArchived)}`);
@@ -603,6 +604,14 @@ test(jobLifecycleOp(`{"method":"POST","section":"archive","archived":false,"incl
 test(jobLifecycleOp(`{"method":"POST","section":"archive","archived":true,"includeArchived":false,"canWrite":true}`).includes(`"archive":"keep"`) === true);
 test(jobLifecycleOp(`{"method":"POST","section":"unarchive","archived":true,"includeArchived":false,"canWrite":true}`).includes(`"archive":"clear"`) === true);
 test(jobLifecycleOp(`{"method":"POST","section":"pause","archived":true,"includeArchived":false,"canWrite":true}`).includes(`"reason":"archived"`) === true);
+test(jobRoute(sample("method=POST|path=jobs/t1/tags")) === `{"found":true,"id":"t1","section":"tags","local":true}`);
+test(jobLifecycleOp(`{"method":"POST","section":"tags","archived":true,"includeArchived":false,"canWrite":true}`).includes(`"allow":true`) === true);
+test(jobLifecycleOp(`{"method":"POST","section":"tags","archived":false,"includeArchived":false,"canWrite":false}`).includes(`"reason":"read_only"`) === true);
+test(jobTagsOp(`{"current":["Bug"],"add":["  urgent  fix ","bug",""],"remove":[]}`) === `{"ok":true,"reason":"ok","tags":["Bug","urgent fix"]}`);
+test(jobTagsOp(`{"current":["Bug","Docs"],"add":[],"remove":["BUG"]}`) === `{"ok":true,"reason":"ok","tags":["Docs"]}`);
+test(jobTagsOp(`{"current":[],"add":["abcdefghijklmnopqrstuvwxy"],"remove":[]}`).includes(`"reason":"tag_too_long"`) === true);
+test(jobTagsOp(`{"current":["a","b","c","d","e","f","g","h","i","j"],"add":["k"],"remove":[]}`).includes(`"reason":"too_many_tags"`) === true);
+test(codingStatus("too_many_tags") === 400);
 test(jobLifecycleOp(`{"method":"POST","section":"delete","archived":true,"includeArchived":false,"canWrite":true}`).includes(`"allow":true`) === true);
 test(jobLifecycleOp(`{"method":"POST","section":"archive","archived":false,"includeArchived":false,"canWrite":false}`).includes(`"status":403`) === true);
 test(codingRoute(sample("method=GET|path=state")).includes(`"include_archived"`) === true);
