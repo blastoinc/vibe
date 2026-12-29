@@ -78,7 +78,7 @@ async function page(lang = "en") {
   });
   await settle();
   const poll = async (times = 1) => { while (times--) { await polls[0](); await settle(); } };
-  const open = async id => { $("jobs").children.find(row => row.dataset.id === id).children[0].onclick(); await settle(); };
+  const open = async id => { $("jobs").children.find(row => row.dataset.id === id).children[0].onclick({}); await settle(); };
   return { $, jobs, nodes, reads, replies, respond, poll, open, count: id => reads.filter(read => read === id).length };
 }
 
