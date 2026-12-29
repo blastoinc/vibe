@@ -352,3 +352,16 @@ dialog .row { margin-top: 12px }
 .pull-status[data-status="merged"] { color: var(--blasto-info) }
 .pull-status[data-status="closed"] { color: var(--blasto-danger) }
 .pull-status[data-status="conflict"] { color: var(--blasto-warning, var(--blasto-danger)) }
+
+.model-button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--blasto-muted); font-weight: 500 }
+.model-button:hover { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
+.model-button .icon { width: 18px; height: 18px }
+.model-button > span { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.model-option { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--blasto-line); border-radius: 12px; background: transparent; color: var(--blasto-ink); text-align: left }
+.model-option[aria-checked="true"] { border-color: var(--blasto-accent); background: var(--blasto-accent-soft) }
+.model-option small { grid-column: 1 / -1; color: var(--blasto-muted); font-size: 13px }
+.model-option b + span { padding: 1px 8px; border-radius: 999px; background: var(--blasto-neutral-bg); color: var(--blasto-neutral-text); font-size: 12px; font-weight: 600 }
+#effortBox { margin: 12px 0 0; padding: 0; border: 0 }
+#effortList { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px }
+#effortList button { min-height: 36px; padding: 0 12px; border: 1px solid var(--blasto-line); border-radius: 999px; background: transparent; color: var(--blasto-ink) }
+#effortList button[aria-checked="true"] { border-color: var(--blasto-accent); background: var(--blasto-accent-soft) }

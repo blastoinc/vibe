@@ -106,6 +106,7 @@
           <div class="crow">
             <input type="file" id="fileInput" multiple hidden>
             <button type="button" id="attach" data-aria-label="coding.attach_files" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <button type="button" id="model" class="model-button" aria-haspopup="dialog" data-aria-label="coding.model_button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg><span id="modelName" hidden></span></button>
             <button type="button" id="repo" class="repo-button" aria-haspopup="dialog" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 4H18a1 1 0 0 1 1 1v15H6.500A1.500 1.500 0 0 1 5 18.500v-13A1.500 1.500 0 0 1 6.500 4zM5 18.500A1.500 1.500 0 0 1 6.500 17H19M9 8h6"/></svg><span id="repoName" data-copy="coding.current_checkout"></span><small id="repoCount"></small></button>
             <select id="githubAccount" data-aria-label="coding.github_account" hidden></select>
             <button class="primary send" id="send" data-copy="coding.send"></button>
@@ -124,6 +125,15 @@
     <button type="button" id="confirmDelete" class="bad" data-copy="coding.delete"></button>
     <button type="button" id="cancelDelete" data-copy="coding.cancel"></button>
   </div>
+</dialog>
+
+<dialog id="modelDialog" class="model-dialog">
+  <h2 data-copy="coding.model_title"></h2>
+  <p data-copy="coding.model_help"></p>
+  <div id="modelList" role="radiogroup" data-aria-label="coding.model_title"></div>
+  <fieldset id="effortBox" hidden><legend data-copy="coding.model_effort"></legend><div id="effortList" role="radiogroup"></div></fieldset>
+  <p id="modelNext" data-copy="coding.model_next" hidden></p>
+  <div class="row"><button type="button" id="modelDone" class="primary" data-copy="coding.model_done"></button></div>
 </dialog>
 
 <dialog id="handoffDialog"><form>

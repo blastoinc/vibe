@@ -569,13 +569,19 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     });
 
   // Names one provider and model on every new task, so the session shows what Core will run.
-  function pickRoute(scope, body, { projects, providers }, settings) {
+  function pickRoute(scope, body, { projects, providers }, settings, wanted = {}) {
     const project = projects?.find(row => row.id === scope);
     const known = Object.entries(providers ?? {}).map(([name, row]) => ({ name, type: row?.type, model: row?.model,
       connected: row?.connected, models: (row?.models ?? []).map(item => item?.model).join(" ") }));
     const batch = Array.isArray(body.tasks);
     const tasks = (batch ? body.tasks : [body]).filter(object);
+    // A session's own choice comes first. Without one, auto leaves the model to the project and Core.
+    const asked = verdict("modelChoice", { model: wanted.model ?? "auto", effort: wanted.effort ?? "" });
+    if (!asked.ok) throw new CodingError("invalid_request");
+    const family = asked.family && known.find(row => row.type === asked.family && row.connected);
+    if (asked.family && !family) throw new CodingError("invalid_request");
     for (const task of tasks) {
+      if (family) Object.assign(task, { provider: family.name, model: asked.model, ...(asked.effort && { effort: asked.effort }) });
       const { ok, ...pick } = verdict("jobPick", { smart: { true: "on", false: "off" }[settings.auto_model_selection],
         levels: [task, ...(batch ? [body] : []), project ?? {}].map(({ provider, model }) => ({ provider, model })), providers: known });
       if (!ok) throw new CodingError("invalid_request");
@@ -656,7 +662,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   const board = async (user, token, bot, scope, selected) => vault.shown(user.email, scope, bot, await readRules(user, token, scope, selected));
 
   // Text tasks carry a short summary of the contracts in their repository.
-  async function prepare(user, token, scope, body) {
+  async function prepare(user, token, scope, body, wanted = {}) {
     const [listed, settings] = await Promise.all([
       call(token, "projects?project=" + encodeURIComponent(scope)).catch(error => {
         if (error.license) throw error;
@@ -683,7 +689,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const scans = new Map(await Promise.all(Array.from(new Set(tasks.map(repoOf)),
       async repo => [repo, await inspect(user, token, scope, repo, listed)])));
     for (const task of tasks) attachContext(task, scans.get(repoOf(task)).context);
-    pickRoute(scope, body, listed, settings);
+    pickRoute(scope, body, listed, settings, wanted);
   }
 
   const vault = createVault({ account, saveAccount, time });
@@ -1034,9 +1040,12 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (body?.attachment_ids !== undefined && (body.tasks || body.spec_url)) throw new CodingError("invalid_request");
     const attached = field ? attach(user.email, body, field) : [];
     if (path === "tasks/submit") {
-      // Callers never choose the model. Only the project's own setting and Core's routing decide.
+      // Callers never name a provider or model. A session may ask for a listed model, and the server resolves it.
       for (const row of [body, ...(Array.isArray(body.tasks) ? body.tasks : [])]) if (object(row)) for (const key of ["provider", "model"]) delete row[key];
-      await prepare(user, token, scope, body);
+      const { model_choice: model, effort } = body;
+      delete body.model_choice;
+      delete body.effort;
+      await prepare(user, token, scope, body, { model, effort });
     }
     if (attached.length) body[field] += await files.contents(attached);
     if (job.found && method === "POST" && job.section === "resume") await chat.beforeResume({ user, token, scope }, job.id);
