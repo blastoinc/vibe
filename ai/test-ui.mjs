@@ -619,7 +619,7 @@ test("the composer sends a message while a task runs and Core's setting decides 
   assert.doesNotMatch(html, /id="sendMode"/);
   const part = pattern => js.match(pattern)[0];
   const nodes = {}, $ = id => nodes[id] ??= { value: "", hidden: false, style: {} };
-  const context = { $, selected: "a", inspected: undefined, attachments: [], CSS: { supports: () => true }, c: key => key, showRepos() {}, showModel() {} };
+  const context = { $, selected: "a", inspected: undefined, state: { jobs: [] }, attachments: [], CSS: { supports: () => true }, c: key => key, showRepos() {}, showModel() {} };
   runInNewContext(part(/function replyTo\(\)[\s\S]*?\n\}\n/) + part(/function updateComposer\(\)[\s\S]*?\n\}\n/), context);
   const shown = (status, text = "", extra = {}) => {
     context.inspected = { task_id: "a", status, ...extra };
@@ -630,7 +630,7 @@ test("the composer sends a message while a task runs and Core's setting decides 
   assert.equal(shown("running"), "stop");
   assert.equal(shown("running", "Hi"), "send");
   assert.deepEqual([nodes.send.ariaLabel, context.replyTo()], ["send", "message"]);
-  for (const [status, kind] of [["needs_human", "answer"], ["waiting", "append"], ["stopped", "message"], ["paused", "message"], ["review", "message"], ["completed", "message"], ["merged", "message"], ["blocked", undefined]]) {
+  for (const [status, kind] of [["needs_human", "answer"], ["waiting", "append"], ["stopped", "message"], ["paused", "message"], ["review", "message"], ["completed", "message"], ["merged", "message"], ["closed", "message"], ["blocked", "message"]]) {
     assert.equal(shown(status, "Hi"), "send", status);
     assert.equal(nodes.send.ariaLabel, "send");
     assert.equal(context.replyTo(), kind, status);
@@ -638,6 +638,11 @@ test("the composer sends a message while a task runs and Core's setting decides 
   context.attachments = [{}];
   assert.equal(shown("running"), "send", "a file alone can be sent");
   shown("running", "Hi", { archived_at: "2026-01-01" });
+  assert.equal(context.replyTo(), undefined);
+  // A session that is still loading keeps the message in itself, and only an empty composer starts a new one.
+  context.inspected = undefined;
+  assert.equal(context.replyTo(), "message");
+  context.selected = "";
   assert.equal(context.replyTo(), undefined);
 });
 
