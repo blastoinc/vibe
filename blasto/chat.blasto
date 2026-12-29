@@ -1,14 +1,20 @@
 // Chat rules for a coding session: the message queue and steering a running turn.
 // A turn is one Core job. ai/chat.mjs gathers the facts and carries out the answers.
-import { parsed, given, yes, truthy, text, units, is, isText, filled, choice, part, partCount, plainId, wordy, madeOf, digits, quoted } from "./facts.blasto";
+import { parsed, given, yes, truthy, text, units, amount, item, is, isText, filled, choice, part, partCount, plainId, wordy, madeOf, digits, quoted } from "./facts.blasto";
 import { requirementFields } from "./coding.blasto";
 
 export function sendModes(): string { return "queue steer"; }
 
+/// What the next turn gets of the session, in characters: each side of a turn, all turns together and the last reply.
+export function turnLimit(): i64 { return 2000; }
+export function historyLimit(): i64 { return 12000; }
+export function resultLimit(): i64 { return 6000; }
+
 /// Limits, times in milliseconds and the settings a follow-up turn keeps from the turn before it.
+/// said is how many of the newest messages of a turn chatTurn reads, and result how much of each one.
 export function chatPolicy(): string {
     const keep = "kind difficulty work_type repo provider model labels " + requirementFields();
-    return `{"default":"queue","attempts":3,"every":30000,"turn":2000,"history":12000,"result":6000,"race":["conflict","invalid_request","unconfirmed"],"keep":${quoted(keep)}}`;
+    return `{"default":"queue","attempts":3,"every":30000,"said":30,"result":${resultLimit()},"race":["conflict","invalid_request","unconfirmed"],"keep":${quoted(keep)}}`;
 }
 
 /// The chat requests that Vibe answers itself. Core never sees these paths.
@@ -76,6 +82,33 @@ export function chatRetry(code: string): boolean {
 export function chatUncertain(code: string): boolean {
     const open: string[] = ["unconfirmed", "core_unavailable", "DATABASE_UNAVAILABLE", "unavailable"];
     return open.includes(code);
+}
+
+/// What the next turn gets of one turn of the session. The host asks from the newest turn to the oldest, passes the room
+/// that is left and stops at the first turn that does not fit. The newest turn always fits, and its reply does not use the room.
+/// user and said hold the messages of the user and of the agent, newest first. Core has a report only for some turns.
+/// For the others the messages of the agent count, because the answer comes last.
+export function chatTurn(input: string): string {
+    const m = parsed(input);
+    const newest = !given(m, "/room");
+    const most = newest ? resultLimit() : turnLimit();
+    let user = "";
+    for (let i: i64 = 0; i < units(m, "/user") && user.chars() < turnLimit(); i++) {
+        user = i === 0 ? text(m, item("/user", i)) : text(m, item("/user", i)) + "\n\n" + user;
+    }
+    if (user.chars() > turnLimit()) { user = user.slice(user.chars() - turnLimit(), user.chars()); }
+    let reply = text(m, "/report");
+    if (!filled(m, "/report")) {
+        reply = "";
+        for (let i: i64 = 0; i < units(m, "/said"); i++) {
+            const longer = reply === "" ? text(m, item("/said", i)) : text(m, item("/said", i)) + "\n\n" + reply;
+            if (reply !== "" && longer.chars() > most) { break; }
+            reply = longer;
+        }
+    }
+    reply = reply.slice(0, most);
+    const room = i64(amount(m, "/room", float(historyLimit()))) - user.chars() - (newest ? 0 : reply.chars());
+    return `{"fits":${newest || room >= 0},"room":${room},"user":${quoted(user)},"reply":${quoted(reply)}}`;
 }
 
 /// What the next turn needs to know about the session. Core starts it as a new job without the earlier turns.

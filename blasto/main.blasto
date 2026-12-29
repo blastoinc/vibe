@@ -24,7 +24,7 @@ import { assetRoute, assetCache, compression } from "./delivery.blasto";
 import {
     attachmentPolicy, attachmentLimits, attachmentRoute, attachmentCheck, attachmentTotal, attachmentAccess, attachmentUse, attachmentDisposition,
 } from "./attachments.blasto";
-import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatContext, chatPull } from "./chat.blasto";
+import { chatPolicy, chatRoute, chatMode, chatMessage, chatStep, chatRetry, chatUncertain, chatTurn, chatContext, chatPull } from "./chat.blasto";
 import {
     accountPolicy, accountRoute, accountAdmin, attemptAllowed, passwordAllowed, signupRefusal, heartbeatService,
     setupSteps, notificationSubject, preferenceChanges, themeName, themeRefusal,
@@ -188,6 +188,7 @@ function main(op: string, input: string): void {
     if (op === "chatStep") console.log(chatStep(input));
     if (op === "chatRetry") console.log(`${chatRetry(input)}`);
     if (op === "chatUncertain") console.log(`${chatUncertain(input)}`);
+    if (op === "chatTurn") console.log(chatTurn(input));
     if (op === "chatContext") console.log(chatContext(input));
     if (op === "chatPull") console.log(chatPull(input));
     // Accounts and email
@@ -672,6 +673,13 @@ test(chatUncertain("unconfirmed") === true);
 test(chatUncertain("core_unavailable") === true);
 test(chatUncertain("rate_limited") === false);
 test(chatUncertain("") === false);
+test(chatTurn(sample("user=[2]|user/0=Why|user/1=Shop|said=[2]|said/0=A or B|said/1=Looking")) === `{"fits":true,"room":11991,"user":"Shop\\n\\nWhy","reply":"Looking\\n\\nA or B"}`);
+test(chatTurn(sample("report=Done|said=[1]|said/0=Looking|room=100")) === `{"fits":true,"room":96,"user":"","reply":"Done"}`);
+test(chatTurn(sample("report=Done|room=3")).includes(`"fits":false`) === true);
+test(chatTurn(sample("room=0")).includes(`"fits":true`) === true);
+test(chatTurn(sample("user=[1]|user/0=start" + "x".repeat(2000) + "|report=" + "y".repeat(7000))) === `{"fits":true,"room":10000,"user":"${"x".repeat(2000)}","reply":"${"y".repeat(6000)}"}`);
+test(chatTurn(sample("said=[2]|said/0=" + "a".repeat(1500) + "|said/1=" + "b".repeat(600) + "|room=9000")).includes("b") === false);
+test(chatTurn(sample("report=" + "y".repeat(7000) + "|room=9000")).includes(`"room":7000`) === true);
 test(chatContext(sample("result=A. Use a cart|branch=fix/cart")).includes("Your last reply:\\nA. Use a cart") === true);
 test(chatContext(`{"/turns":"a2","/turns/0":"o2","/turns/0/user":"s4:Shop","/turns/0/reply":"s6:A or B","/turns/1":"o1","/turns/1/user":"s3:Why"}`).includes("User:\\nShop\\n\\nYou:\\nA or B\\n\\nUser:\\nWhy") === true);
 test(chatContext("{}").includes("Earlier conversation") === false);

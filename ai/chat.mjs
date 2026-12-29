@@ -6,7 +6,7 @@ import { mentioned, moreRepos, words } from "./attachments.mjs";
 import { allows, ask, catalog, verdict } from "../blasto/facts.mjs";
 import { activityStep } from "../website/public/vibe/activity.mjs";
 
-const { attempts, every, turn: maxTurn, history: maxHistory, result: maxResult, race, keep } = catalog("chatPolicy");
+const { attempts, every, said: maxSaid, result: maxResult, race, keep } = catalog("chatPolicy");
 const kept = keep.split(" ");
 export const queueInterval = every;
 
@@ -23,18 +23,12 @@ function sessionOf(rows, scope, id) {
 const messagesOf = (row, job) => [row.texts[job.task_id] ?? job.prompt, ...(job.additions ?? []).map(item => item.text)].filter(Boolean);
 const lastTurn = (row, id) => row.turns.findLast(turn => turn.task_id === id && turn.status !== "finished");
 
-// What the agent told the person in one turn. Core has a report only for some turns. For the others the messages count,
-// newest first, because the answer comes last.
-function replyOf({ report, events = [], question }, limit) {
-  if (String(report ?? "").trim()) return String(report).trim().slice(0, limit);
-  const said = events.filter(event => activityStep(event) === "writing").map(event => String(event.summary ?? "").trim());
-  let reply = "";
-  for (const text of [...said, String(question ?? "").trim()].filter(Boolean).reverse()) {
-    const longer = reply ? text + "\n\n" + reply : text;
-    if (reply && longer.length > limit) break;
-    reply = longer;
-  }
-  return reply.slice(0, limit);
+// What one turn adds to the background of the next one. chat.blasto decides. The cuts only keep a question small enough for it.
+function turnFacts(messages, { report, events = [], question } = {}, room) {
+  const lines = values => values.map(value => String(value ?? "").trim()).filter(Boolean).slice(-maxSaid).reverse();
+  const said = events.filter(event => activityStep(event) === "writing").map(event => event.summary);
+  return verdict("chatTurn", { room, user: lines(messages.map(words)).map(text => text.slice(-maxResult)),
+    report: String(report ?? "").trim().slice(0, maxResult), said: lines([...said, question]).map(text => text.slice(0, maxResult)) });
 }
 
 // A steering message whose confirmation was lost is already part of the job.
@@ -111,18 +105,18 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
     });
   }
 
-  // The newest turns that fit, oldest first. The reply to the last messages is not among them.
-  function conversation(rows, scope, before, last) {
-    const user = messages => messages.map(words).join("\n\n").slice(-maxTurn), turns = [{ user: user(last) }];
-    let room = maxHistory - turns[0].user.length;
+  // The conversation so far, oldest first, with the reply to the last messages apart.
+  function conversation(rows, scope, before, messages, job) {
+    const last = turnFacts(messages, job), turns = [{ user: last.user }];
+    let { room } = last;
     for (const turn of before.toReversed()) {
       const saved = turn.status === "finished" ? rows["jobs/" + keyOf(scope, turn.task_id)]?.data : turn;
-      const next = { user: user(turn.messages), reply: replyOf(saved ?? {}, maxTurn) };
-      room -= next.user.length + next.reply.length;
-      if (room < 0) break;
-      turns.unshift(next);
+      const next = turnFacts(turn.messages, saved, room);
+      if (!next.fits) break;
+      turns.unshift({ user: next.user, reply: next.reply });
+      room = next.room;
     }
-    return turns;
+    return { turns, result: last.reply };
   }
 
   // Core cannot continue a finished job. The next turn is a new job with the same settings, linked to the session.
@@ -132,8 +126,8 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
     const rows = details(email), { row } = sessionOf(rows, scope, job.task_id);
     const before = row.turns.filter(turn => turn.task_id !== job.task_id);
     const earlier = [...before.flatMap(turn => turn.messages), ...messagesOf(row, job)];
-    const { context: background } = verdict("chatContext", { turns: conversation(rows, scope, before, messagesOf(row, job)),
-      result: replyOf(job, maxResult), branch: job.branch, pull: job.pr || job.pr_url });
+    const { context: background } = verdict("chatContext", { ...conversation(rows, scope, before, messagesOf(row, job), job),
+      branch: job.branch, pull: job.pr || job.pr_url });
     const task = { ...Object.fromEntries(kept.filter(name => job[name] !== undefined && job[name] !== null).map(name => [name, job[name]])),
       id: item.id, prompt: item.text + "\n\n" + background };
     const more = moreRepos(job.prompt);
