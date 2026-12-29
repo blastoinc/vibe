@@ -64,9 +64,26 @@ function grades(revision, examples, reports, seen) {
   return { rows: last.rows.map(row => ({ ...row, targets })), counts: last.counts };
 }
 
-/** Reads the spec files among blobs, the file listing of repo, with anonymous requests through send. */
-export async function readBoard(send, repo, blobs, truncated) {
+/** Reads files of a public repository with anonymous requests through send. */
+export const publicFiles = (send, repo) => {
   const signal = AbortSignal.timeout(8000);
+  return rows => Promise.all(rows.map(async ({ path }) => {
+    try {
+      // File contents do not count against GitHub's small hourly limit for anonymous API requests.
+      const response = await send(new URL("https://raw.githubusercontent.com/" + repo + "/HEAD/" + path.split("/").map(encodeURIComponent).join("/")),
+        { signal, redirect: "error", headers: { "User-Agent": "Blasto-Vibe" } });
+      return { status: response.status, text: await response.text() };
+    } catch {
+      return { status: 0 };
+    }
+  }));
+};
+
+/**
+ * Reads the spec files among blobs, the file listing of repo. contents answers a list of its rows with
+ * a status and a text for each.
+ */
+export async function readBoard(contents, repo, blobs, truncated) {
   const paths = [];
   let skipped = 0;
   // Keep each batch within what a rule reads.
@@ -77,16 +94,8 @@ export async function readBoard(send, repo, blobs, truncated) {
     skipped += picked.skipped;
   }
   const docs = new Map(), unreadable = [];
-  const replies = await Promise.all(paths.map(async path => {
-    try {
-      // File contents do not count against GitHub's small hourly limit for anonymous API requests.
-      const response = await send(new URL("https://raw.githubusercontent.com/" + repo + "/HEAD/" + path.split("/").map(encodeURIComponent).join("/")),
-        { signal, redirect: "error", headers: { "User-Agent": "Blasto-Vibe" } });
-      return { status: response.status, text: await response.text() };
-    } catch {
-      return { status: 0 };
-    }
-  }));
+  const listed = new Map(blobs.map(row => [row.path, row]));
+  const replies = paths.length ? await contents(paths.map(path => listed.get(path))) : [];
   // A file that is not there or is no spec is listed as unreadable. A request that failed says nothing
   // about its file, so the board fails as a whole and is read again next time.
   const said = verdict("fileAnswers", { statuses: replies.map(answer => answer.status) });

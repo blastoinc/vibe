@@ -12,7 +12,7 @@ import { codingJobs, codingView, includeArchived, jobLifecycle, openingJob, stam
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { createChat, forgetTurns } from "./chat.mjs";
 import { accountRows, detailRows, openCopy } from "./coding-copy.mjs";
-import { createFixes, createVault, exampleTask, readBoard, unknownBoard } from "./rules-board.mjs";
+import { createFixes, createVault, exampleTask, publicFiles, readBoard, unknownBoard } from "./rules-board.mjs";
 import { readRows } from "./database.mjs";
 import { FileError } from "./attachment-content.mjs";
 import { changeTexts, createFiles, fileRoute, filesBase, moreRepos, withoutContents, words } from "./attachments.mjs";
@@ -603,6 +603,15 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (batch) for (const key of ["provider", "model"]) delete body[key];
   }
 
+  // Adds what the paths of a repository say to status.
+  function learn(status, blobs, truncated) {
+    // Keep each batch within the facts bridge's map limit.
+    for (let index = 0; index <= blobs.length; index += 256) {
+      Object.assign(status, verdict("repoStatus", { files: blobs.slice(index, index + 256).map(row => row.path),
+        previous: status.blasto_status, spec: status.spec, complete: truncated === false }));
+    }
+  }
+
   // Reads the default branch of one repository. status keeps what was learned before a failure.
   async function scanTree(value, context, status, listing) {
     // Anonymous GitHub reads only. Never forward account credentials to a repository.
@@ -616,11 +625,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const { tree, truncated } = await read("trees/HEAD?recursive=1");
     const blobs = tree.filter(row => row.type === "blob");
     listing?.(blobs, truncated);
-    // Keep each batch within the facts bridge's map limit.
-    for (let index = 0; index <= blobs.length; index += 256) {
-      Object.assign(status, verdict("repoStatus", { files: blobs.slice(index, index + 256).map(row => row.path),
-        previous: status.blasto_status, spec: status.spec, complete: truncated === false }));
-    }
+    learn(status, blobs, truncated);
     if (context && status.spec) {
       const file = blobs.find(row => row.path === status.spec);
       const { content } = await read("blobs/" + encodeURIComponent(file.sha));
@@ -647,6 +652,26 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return status;
   }
 
+  async function publicBoard(value) {
+    const status = verdict("repoStatus", {});
+    let files;
+    await scanTree(value, false, status, (blobs, truncated) => { files = [blobs, truncated]; });
+    return { status, ...await readBoard(publicFiles(send, value), value, ...files) };
+  }
+
+  // A repository that is not public is read by Core with the account's own GitHub connection. Its token stays in Core.
+  async function privateBoard(token, scope, value) {
+    const status = verdict("repoStatus", {});
+    const read = query => call(token, "github/files?" + new URLSearchParams({ project: scope, repo: value, ...query }));
+    const { files, truncated } = await read();
+    learn(status, files, truncated);
+    const contents = async rows => {
+      const found = await read({ sha: rows.map(row => row.sha).join() });
+      return found.files.map(({ text }) => typeof text === "string" ? { status: 200, text } : { status: 404 });
+    };
+    return { status, ...await readBoard(contents, value, files, truncated) };
+  }
+
   // The rules board of one repository of the project. A read that worked is reused like a scan, a failure never is.
   // The board of a repository of the project with the answers of its reports, or only the board when it cannot be read.
   async function readRules(user, token, scope, selected) {
@@ -656,10 +681,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (!holds("repositoryName", { value })) return { board: unknownBoard("") };
     try {
       return await remembered(user.email, "rules\n" + scope + "\n" + value, async () => {
-        const status = verdict("repoStatus", {});
-        let files;
-        await scanTree(value, false, status, (blobs, truncated) => { files = [blobs, truncated]; });
-        const { board, answers } = await readBoard(send, value, ...files);
+        const { status, board, answers } = await publicBoard(value).catch(() => privateBoard(token, scope, value));
         return { answers, board: { ...board, language_advice: status.language_advice } };
       });
     } catch (error) {
