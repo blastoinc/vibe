@@ -446,11 +446,13 @@ chatArea.addEventListener("drop", event => {
 // New work
 // The composer also answers a question, adds to a waiting task and sends a message while one runs.
 // The server queues that message or steers with it, as the user chose in Blasto Core.
-// A finished or empty session starts a new one.
+// A session whose turn ended takes the message as its next turn, so an answer to the agent's last question stays in the session.
+// Only an empty composer, with no session open, starts a new one.
 function replyTo() {
   const job = selected && inspected?.task_id === selected ? inspected : null;
   if (job?.archived_at) return;
-  return { needs_human: "answer", waiting: "append", running: "message", paused: "message", stopped: "message" }[job?.status];
+  return { needs_human: "answer", waiting: "append", running: "message", paused: "message", stopped: "message",
+    review: "message", completed: "message", validated: "message", pr: "message", merged: "message", closed: "message", pushed: "message" }[job?.status];
 }
 function updateComposer() {
   const box = $("spec"), reply = replyTo();

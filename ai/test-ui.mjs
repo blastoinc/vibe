@@ -630,7 +630,7 @@ test("the composer sends a message while a task runs and Core's setting decides 
   assert.equal(shown("running"), "stop");
   assert.equal(shown("running", "Hi"), "send");
   assert.deepEqual([nodes.send.ariaLabel, context.replyTo()], ["send", "message"]);
-  for (const [status, kind] of [["needs_human", "answer"], ["waiting", "append"], ["stopped", "message"], ["paused", "message"], ["review", undefined]]) {
+  for (const [status, kind] of [["needs_human", "answer"], ["waiting", "append"], ["stopped", "message"], ["paused", "message"], ["review", "message"], ["completed", "message"], ["merged", "message"], ["blocked", undefined]]) {
     assert.equal(shown(status, "Hi"), "send", status);
     assert.equal(nodes.send.ariaLabel, "send");
     assert.equal(context.replyTo(), kind, status);
