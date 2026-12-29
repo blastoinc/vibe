@@ -114,6 +114,11 @@ header.app-bar .bar-actions { flex: 0 1 auto; gap: 2px; min-width: 0 }
 .job-menu .menu button { display: flex; flex: none; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--blasto-ink); font-size: 14px; font-weight: 500; text-align: left }
 .job-menu .menu button:hover { background: var(--blasto-surface-hover) }
 .job-menu .menu button.bad { color: var(--blasto-danger) }
+.job.picked button:first-child { background: var(--blasto-surface-hover); box-shadow: inset 3px 0 var(--blasto-ink) }
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; font-size: 13px }
+.bulk span { flex: 1 0 100%; color: var(--blasto-muted) }
+.bulk button { min-height: 32px; padding: 0 10px; border: 1px solid var(--blasto-line); border-radius: 8px; background: transparent; color: var(--blasto-ink); font-size: 13px }
+.bulk button.bad { color: var(--blasto-danger) }
 .job button[aria-current="true"] { background: var(--blasto-surface-hover); color: var(--blasto-ink) }
 .job b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400 }
 .job button[aria-current="true"] b { font-weight: 500 }
