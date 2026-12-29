@@ -831,11 +831,11 @@ test("only the parts of a session that changed are drawn again", async () => {
   assert.equal(parts("history")[0], one);
   assert.deepEqual([parts("history").length, parts("output")[0], parts("prompt")[0]], [2, report, prompt]);
   // Only the latest steps stay, and those that stay are not drawn again.
-  await send({ events: Array.from({ length: 20 }, (_, index) => message("Note " + index + ".")) });
+  await send({ events: Array.from({ length: 50 }, (_, index) => message("Note " + index + ".")) });
   const last = parts("activity").at(-2);
-  await send({ events: [...job.events, message("Note 20.")] });
+  await send({ events: [...job.events, message("Note 50.")] });
   assert.equal(parts("activity").at(-3), last);
-  assert.equal(parts("activity").at(-2).textContent, "Note 20.");
+  assert.equal(parts("activity").at(-2).textContent, "Note 50.");
   await send({ report: "Final report.", events: [], prompt: "Later" });
   assert.deepEqual([$("output").textContent, $("prompt").textContent, parts("activity").length], ["Final report.", "Later", 2]);
   await send({ chat_history: [turn("Two")] });
@@ -851,7 +851,7 @@ for (const lang of ["en", "es"]) {
     await send({ partial: "I'll check the" });
     assert.deepEqual(lines(), [label("live_activity"), "I'll check the", label("activity.writing")]);
     // Long text and code show too. The page only shortens notes that are finished.
-    const long = "I'll check the tests first.\n```js\nlet a;\n```\n" + "Then the cart. ".repeat(40);
+    const long = "I'll check the tests first.\n```js\nlet a;\n```\n" + "Then the cart. ".repeat(140);
     await send({ partial: long });
     assert.deepEqual(lines(), [label("live_activity"), long.trim(), label("activity.writing")]);
     await send({ partial: undefined, events: [{ type: "message", summary: long + "Done." }] });
@@ -860,7 +860,7 @@ for (const lang of ["en", "es"]) {
     await send({ events: [{ type: "message", summary: long.slice(0, 200) + "…" }] });
     assert.equal(lines()[1], long.trim());
     await send({ partial: "Now the cart", events: [{ type: "message", summary: long + "Done." }] });
-    assert.ok(lines()[1].length <= 300, "an earlier message is short again");
+    assert.ok(lines()[1].length <= 2000, "an earlier message is short again");
     assert.deepEqual(lines().slice(2), ["Now the cart", label("activity.writing")]);
     // Records are not prose, and a turn that ended writes nothing.
     await send({ partial: '{"secret":1' });

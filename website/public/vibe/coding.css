@@ -171,6 +171,7 @@ main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min
 [data-vibe-minimal] :is(#activity, .activity) > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 :is(#activity, .activity) > :is(.step, .good), #sending > .good, #state { display: flex; align-items: center; gap: 10px; color: var(--blasto-muted); font: 14.5px/1.5 var(--blasto-font-body) }
 :is(#activity, #sending) > .good { color: var(--blasto-ink) }
+:is(#activity, .activity) .detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 13px/1.6 var(--blasto-font-mono) }
 :is(#activity, .activity) > .step::before {
   content: ""; flex: none; width: 16px; height: 16px; background: currentColor;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.500 12.500l4.300 4.300 8.700-9.300'/%3E%3C/svg%3E") center / contain no-repeat;

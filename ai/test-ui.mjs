@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { setupComplete, shouldOpenWorkspace } from "../website/public/vibe/onboarding.mjs";
 import { minimalUi, profileTheme } from "../website/public/vibe/ui.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
-import { activityStep, activitySteps, messageText, patchFiles, taskFailure } from "../website/public/vibe/activity.mjs";
+import { activityStep, activitySteps, messageText, stepDetail, patchFiles, taskFailure } from "../website/public/vibe/activity.mjs";
 
 const web = new URL("../website/public/vibe/", import.meta.url);
 const read = file => readFileSync(new URL(file, web), "utf8");
@@ -364,6 +364,52 @@ test("coding events map to plain-language steps", () => {
   assert.deepEqual(activitySteps({ status: "review", events: [message, { type: "result", summary: "raw" }] }), [note]);
 });
 
+test("each step names what it works on, without contents, settings or folders of the computer", () => {
+  const tree = "/private/var/folders/x/T/blasto-node-ab12/worktree/";
+  const tool = (name, input) => ({ type: "tool_call", summary: name, data: { type: "tool_use", name, input } });
+  const large = JSON.stringify({ type: "tool_use", name: "Write", input: { file_path: tree + "src/large.js", content: "SECRET" } });
+  for (const [event, detail] of [
+    [tool("Read", { file_path: tree + "src/a.js" }), "src/a.js"],
+    [tool("Edit", { file_path: "C:\\Temp\\blasto-node-x1\\worktree\\src\\a.js", old_string: "SECRET", new_string: "SECRET" }), "src/a.js"],
+    [tool("Read", { file_path: "/Users/SECRET/work/notes/plan.md" }), "notes/plan.md"],
+    [{ type: "tool_call", summary: "Write", data: { truncated: true, preview: large.replaceAll('":"', '": "') } }, "src/large.js"],
+    [{ type: "tool_call", summary: "Write", data: { truncated: true, preview: large.slice(0, 60) } }, ""],
+    [tool("Bash", { command: "npm test", description: "Run the tests" }), "Run the tests"],
+    [tool("Bash", { command: "cd " + tree + "app && TOKEN=SECRET API_KEY='SECRET two' npm run lint" }), "npm run lint"],
+    [tool("Bash", { command: "git clone https://me:SECRET@example.org/a.git\ncat SECRET" }), "git clone https://example.org/a.git"],
+    [{ type: "command", summary: "SECRET", data: { type: "item.started", item: { command: "/bin/bash -lc 'rg cart src'" } } }, "rg cart src"],
+    [{ type: "command", summary: "SECRET", data: { command: "npm test" } }, "npm test"],
+    [tool("shell", { cmd: ["bash", "-lc", "npm run lint"] }), "npm run lint"],
+    [tool("Bash", { command: 'curl "https://me:SECRET@example.org/file?token=SECRET&b=SECRET#SECRET" -o a.zip' }), 'curl "https://example.org/file" -o a.zip'],
+    [tool("Bash", { command: "curl https://example.org?key=SECRET | jq .name" }), "curl https://example.org | jq .name"],
+    [{ type: "file_edit", summary: "SECRET", data: { item: { changes: [{ path: tree + "a.js", kind: "update" }, { path: "b.js" }] } } }, "a.js, b.js"],
+    [tool("Grep", { pattern: "addToCart", path: tree + "src" }), "addToCart"],
+    [tool("LS", { path: tree + "src" }), "src"],
+    [tool("WebFetch", { url: "https://me:SECRET@example.org/docs/?key=SECRET", prompt: "SECRET" }), "example.org/docs"],
+    [tool("WebSearch", { query: "cart totals" }), "cart totals"],
+    [tool("TodoWrite", { todos: [{ content: "Read it", status: "completed" }, { content: "Add tests", status: "in_progress" }] }), "Add tests"],
+    [tool("Bash", { command: "a".repeat(400) }), "a".repeat(119) + "…"],
+    [tool("Mystery", { value: "SECRET" }), ""], [{ type: "tool_call" }, ""], [undefined, ""],
+  ]) assert.equal(stepDetail(event), detail);
+
+  const read = path => tool("Read", { file_path: path }), step = (path, current = false) => ({ step: "reading", detail: path, current });
+  assert.deepEqual(activitySteps({ status: "running", events: [read("a.js"), read("a.js"), read("b.js"), { type: "tool_result" }] }),
+    [step("a.js"), step("b.js"), { step: "working", current: true }]);
+  assert.deepEqual(activitySteps({ status: "running", events: [read("a.js"), read("b.js")] }), [step("a.js"), step("b.js", true)]);
+  // Codex names a step once more when it ends, and sometimes without its details.
+  assert.deepEqual(activitySteps({ status: "running", events: [read("a.js"), tool("Read")] }), [step("a.js", true)]);
+  assert.equal(activitySteps({ status: "running", events: Array.from({ length: 60 }, (_, index) => read(index + ".js")) }).length, 40);
+});
+
+test("a finished turn shows its answer once", () => {
+  const note = { type: "message", summary: "I'll add the cart." }, shown = { text: note.summary, current: false };
+  const answer = "The cart works. " + "It has tests. ".repeat(200), end = { type: "message", summary: answer.slice(0, 1986) + "...[truncated]" };
+  assert.deepEqual(activitySteps({ status: "review", report: answer, events: [note, end] }), [shown]);
+  assert.equal(activitySteps({ status: "stopped", events: [note, end] }).length, 2);
+  assert.equal(activitySteps({ status: "running", report: note.summary, events: [note] })[0].text, note.summary);
+  assert.deepEqual(activitySteps({ status: "review", report: "Done.", events: [{ type: "message", summary: "" }] }), [{ step: "writing", current: false }]);
+});
+
 test("coding messages show readable prose and hide JSON, code and logs", () => {
   for (const text of ["I'll update the login form and rerun the tests.", "Done.", "$5 plans now show up.", "Voy a actualizar el formulario.",
     "I'll call `save({ id });` next.", "Two fixes:\n- Import the helper\n- Let me check src/a.js", "Error handling is fixed; tests pass."])
@@ -373,16 +419,16 @@ test("coding messages show readable prose and hide JSON, code and logs", () => {
     assert.equal(messageText(text), "", String(text));
   assert.equal(messageText("I updated the login form and its tests:\n```js\nlet a;\n```"), "I updated the login form and its tests:");
   assert.equal(messageText("[Docs](https://blasto.dev) are ready.\n[API](/api) too."), "[Docs](https://blasto.dev) are ready.\n[API](/api) too.");
-  assert.equal(messageText("a".repeat(300)), "a".repeat(300));
-  assert.equal(messageText("😀".repeat(400)), "😀".repeat(299) + "…");
+  assert.equal(messageText("a".repeat(2000)), "a".repeat(2000));
+  assert.equal(messageText("😀".repeat(400), 300), "😀".repeat(299) + "…");
 });
 
 // Draws a whole list. The page itself keeps what did not change, which test-coding-live.mjs covers.
 const drawAll = $ => (id, items, draw) => $(id).replaceChildren(...items.map(draw));
 
-test("Live activity stays short and never shows raw technical details", () => {
+test("Live activity names each step and never shows thoughts, output or errors", () => {
   const source = read("coding.js").match(/function showActivity\(job\) \{[\s\S]*?\n\}\nfunction activityItems[\s\S]*?\n\}\nfunction activityPart\([\s\S]*?\n\}/)[0];
-  const node = (tag, props, ...children) => ({ tag, ...props, children });
+  const node = (tag, props, ...children) => ({ tag, ...props, children: children.filter(Boolean) });
   const text = item => typeof item === "string" ? item : item.children.map(text).join("\n");
   for (const lang of ["en", "es"]) {
     let shown = [];
@@ -391,8 +437,8 @@ test("Live activity stays short and never shows raw technical details", () => {
       c: (key, values) => t("coding." + key, lang, values) });
     const job = { status: "running", error: "SECRET stack", events: [
       { type: "thinking", summary: "SECRET thought" },
-      { type: "tool_call", summary: "SECRET", data: { name: "Read", input: { file_path: "/SECRET.js" } } },
-      { type: "command", summary: "npm test SECRET", data: { input: { command: "npm test SECRET" } } },
+      { type: "tool_call", summary: "SECRET", data: { name: "Read", input: { file_path: "src/cart.js" } } },
+      { type: "command", summary: "npm test SECRET", data: { input: { command: "npm test" } } },
       { type: "other", summary: "SECRET log" },
       { type: "message", summary: "I'll update the login form." },
       ...["stdout", "result", "error", "diff", "status"].map(type => ({ type, summary: "SECRET " + type })),
@@ -403,7 +449,8 @@ test("Live activity stays short and never shows raw technical details", () => {
     assert.equal(shown.filter(item => item.tag === "details").length, 0);
     const visible = shown.map(text);
     const phrases = keys => keys.map(key => t("coding." + key, lang));
-    assert.deepEqual(visible, [...phrases(["live_activity", "activity.thinking_done", "activity.reading_done", "activity.checks_done"]),
+    assert.deepEqual(visible, [...phrases(["live_activity", "activity.thinking_done"]),
+      ...phrases(["activity.reading_done"]).map(line => line + "\nsrc/cart.js"), ...phrases(["activity.checks_done"]).map(line => line + "\nnpm test"),
       "I'll update the login form.", ...phrases(["activity.writing", "task_failed"])]);
     assert.equal(visible.filter(line => line.endsWith("…")).length, 1);
     assert.doesNotMatch(visible.join("\n"), /SECRET|technical_details/);

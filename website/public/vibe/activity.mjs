@@ -62,18 +62,41 @@ export function activityStep(event) {
   return /^(?:assistant|message|text|reply|response)|_(?:message|text|reply)$/.test(type) ? "writing" : "working";
 }
 
+const cut = (text, limit) => {
+  const letters = [...text];
+  return letters.length > limit ? letters.slice(0, limit - 1).join("").trimEnd() + "…" : text;
+};
+const inRepo = text => text.replaceAll("\\", "/").replace(/[^\s"'=]*\/blasto-node-[^/\s]+\/worktree\/?/g, "");
+const fileName = path => inRepo(path).replace(/^(?:\/|~|\w:).*?([^/]+\/[^/]+)$/, "$1");
+// The program without its shell, folder change, settings, and the sign-in and query of an address, because those can hold a secret.
+const program = command => inRepo([command].flat().at(-1).trim().replace(/^\S*sh\s+-\w*c\s+(["'])([^]*)\1$/, "$2"))
+  .replace(/(:\/\/)(?:[^\s/@]*@)?([^\s?#"'`)]*)[^\s"'`)]*/g, "$1$2").replace(/^cd\b[^&;\n]*(?:&&|;|\n)\s*/, "").replace(/(^|\s)[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)/g, "$1");
+// What a step works on: its file, command, search, page or current plan item, on one line. Never file contents, output or thoughts.
+// Core masks known secrets before Vibe gets the event, and it cuts a large one to the start of its JSON.
+export function stepDetail(event) {
+  const { data } = event ?? {}, item = data?.item, input = data?.input ?? item?.arguments ?? item ?? data ?? {}, command = input.command ?? input.cmd;
+  try {
+    const path = input.file_path ?? JSON.parse(/"file_path": ?("(?:[^"\\]|\\.)*")/.exec(data.preview)?.[1] ?? null);
+    const text = path ? fileName(path) : input.description ?? (command ? program(command) :
+      input.url ? input.url.replace(/^\w+:\/+(?:[^/]*@)?|\/?(?:[?#].*)?$/g, "") : input.pattern ?? input.query ?? (input.path ? fileName(input.path) :
+        input.changes?.map(change => fileName(change.path)).join(", ") ?? input.todos.find(todo => todo.status === "in_progress").content));
+    return cut(text.trim().split("\n")[0].replace(/\s+/g, " "), 120);
+  } catch {
+    return "";
+  }
+}
+
 const codeLine = /^(?:[{}\]<]|\[(?![^\]\n]+\]\()|\$ |\/\/|@@|diff --git|(?:---|\+\+\+) \S|at \S+ ?\(|(?:const|let|var) [\w${[, }\]]+=|(?:async )?function\b.*\(|import .*["']|def \w+\(|\[?\d{4}-\d\d-\d\d[T ]\d|(?:ERROR|WARN|INFO|DEBUG)\b|(?:\w+: )?\S+:\d+(?::\d+)?:)|[;{}]$|=>/;
 
 const json = /^(?:\{|\[(?![^\]\n]+\]\())/;
-// The AI's own progress note, trimmed for the feed. Empty when it is JSON, code or a log.
-export function messageText(summary, limit = 300) {
+// The AI's own progress note. Core sends at most 2,000 letters of it. Empty when it is JSON, code or a log.
+export function messageText(summary, limit = 2000) {
   const text = String(summary ?? "").trim();
   if (json.test(text)) return "";
   const prose = text.replace(/```[\s\S]*?(?:```|$)/g, "").split("\n")
     .filter(line => !codeLine.test(line.trim().replace(/`[^`]*`/g, "code"))).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   if (prose.length * 2 < text.length) return "";
-  const letters = [...prose];
-  return letters.length > limit ? letters.slice(0, limit - 1).join("").trimEnd() + "…" : prose;
+  return cut(prose, limit);
 }
 
 // Known reasons that a worker gives for a failed task, in both worker languages. They are matched by their
@@ -92,28 +115,36 @@ export function taskFailure(error) {
 
 // The latest steps, oldest first. Readable messages keep their text, repeats share one line,
 // and only a running task has a current step. Status codes and output never replace that step.
+// The answer of a finished turn is its report, so the message that carried it is left out.
 // written is what the page last showed of a message on its way. The finished message keeps that length until the next one starts.
-export function activitySteps(job, limit = 12, written = "") {
+export function activitySteps(job, limit = 40, written = "") {
   const lines = [], running = job.status === "running";
   const partial = running && typeof job.partial === "string" && !json.test(job.partial.trim()) ? job.partial.trim() : "";
   const newest = running && !partial && written && job.events?.findLast(event => activityStep(event) === "writing");
   const finished = String(newest?.summary ?? "").trim();
   const whole = finished.startsWith(written.trim().slice(0, 100)) && (finished.length < written.length ? written.trim() : finished);
-  let last = "working";
+  const report = String(job.report ?? "").trim();
+  const answered = summary => report && report.startsWith(String(summary ?? "").replace(/\.\.\.\[truncated\]$/, "").trim() || "\n");
+  let last = { step: "working" };
   for (const event of job.events ?? []) {
     if (["status", "stdout"].includes(event.type)) continue;
-    const step = activityStep(event), text = step === "writing" ? event === newest && whole || messageText(event.summary) : "";
-    last = text ? "working" : step;
-    const line = text ? { text, current: false } : { step, current: false }, previous = lines.at(-1);
-    if (step !== "working" && (previous?.step !== line.step || previous?.text !== line.text)) lines.push(line);
+    const step = activityStep(event);
+    if (!running && step === "writing" && answered(event.summary)) continue;
+    const text = step === "writing" ? event === newest && whole || messageText(event.summary) : "";
+    const detail = ["thinking", "writing", "working"].includes(step) ? "" : stepDetail(event), previous = lines.at(-1);
+    const line = text ? { text, current: false } : { step, ...(detail && { detail }), current: false };
+    last = text ? { step: "working" } : line;
+    if (step === "working") continue;
+    if (previous?.step !== line.step || previous?.text !== line.text || previous.detail && detail && previous.detail !== detail) lines.push(line);
+    else if (detail) previous.detail = detail;
   }
   if (partial) {
     lines.push({ text: partial, current: false });
-    last = "writing";
+    last = { step: "writing" };
   }
   if (running) {
-    if (lines.at(-1)?.step === last) lines.pop();
-    lines.push({ step: last, current: true });
+    const same = lines.at(-1)?.step === last.step && lines.pop();
+    lines.push({ ...last, ...same, current: true });
   }
   return lines.slice(-limit);
 }

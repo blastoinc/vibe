@@ -852,11 +852,12 @@ function activityItems(job, limit, written) {
   const steps = activitySteps(job, limit, written);
   return [...(steps.length ? [{ title: "live_activity" }] : []), ...steps, ...(job.error ? [{ failure: taskFailure(job.error) }] : [])];
 }
-function activityPart({ title, failure, step, text, current }) {
+function activityPart({ title, failure, step, detail, text, current }) {
   if (title) return node("h3", {}, c(title));
   if (failure) return node("p", { className: "bad" }, c(failure.key, failure.values));
   return text ? node("div", { className: "message" }, markdown(text)) :
-    node("p", { className: current ? "good" : "step" }, c("activity." + step + (current || step === "writing" ? "" : "_done")));
+    node("p", { className: current ? "good" : "step" }, c("activity." + step + (current || step === "writing" ? "" : "_done")),
+      detail && node("span", { className: "detail", title: detail }, detail));
 }
 const counts = ({ added, removed }) => node("span", { className: "pm" }, node("span", { className: "plus" }, "+" + number(added)), " ",
   node("span", { className: "minus" }, "-" + number(removed)));

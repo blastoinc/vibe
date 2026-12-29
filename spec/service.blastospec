@@ -199,6 +199,11 @@
       "severity": "must"
     },
     {
+      "id": "session-steps",
+      "rule": "A session shows the work of the agent as it happens: its own progress notes, up to the 2,000 letters that Core sends, and one line for each step with a localized phrase and what the step works on. That is the file inside the repository, the description or first line of the command, the search, the address without its query or sign-in, or the current plan item. Repeats share one line and the latest 40 lines stay. Never show the private thoughts of the model, file contents, command output or raw errors. Leave the folders of the worker and the settings before a command out of a line. Core masks known secrets first. After a turn ends, its answer shows once.",
+      "severity": "must"
+    },
+    {
       "id": "live-session-updates",
       "rule": "The browser follows the open session over GET /api/coding/jobs/{id}/stream while it can still change. Core holds each read of a stream until the job changes, when its answers have a revision, so a change shows at once. Vibe then sends after and wait. The wait ends for the next comment, before the session check is 15 seconds old and before the stream closes. A change that only Vibe knows, such as a queued message, also ends it. A Core without revision, or without room for another wait, is read once a second. Clients of Vibe never get the revision, because Vibe takes no wait itself. partial, the text that the agent is writing now, is passed on and shown in the session with the label for a reply being written. It is never saved, logged or part of the copy. The finished message stays whole on screen until the next one starts. Without a stream it reads every second while work runs and every five seconds otherwise. Hidden pages neither stream nor poll. A sent message shows at once with a short status. If it is not accepted, the message leaves the thread, its text returns to the composer and one localized error is shown.",
       "severity": "must"
