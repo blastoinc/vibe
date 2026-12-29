@@ -883,7 +883,7 @@ function showPull(job) {
   $("prLink").hidden = !pull;
   if (pull) {
     $("prLink").href = pull.url;
-    $("prLink").textContent = c("open_pr");
+    $("prLink").textContent = c("open_pr") + " · " + c("pr_" + (pull.status || "unknown"));
     $("prLink").title = c("pr_" + (pull.status || "unknown"));
     $("prLink").dataset.status = pull.status;
     $("prLink").setAttribute("aria-label", c("open_pr"));
@@ -891,6 +891,7 @@ function showPull(job) {
   // The card and its merge button are only about the pull request of this turn.
   const card = url && node("div", { className: "prcard" },
     node("p", {}, job.pr_title || c("pr_ready")),
+    own ? node("span", { className: "pull-status", "data-status": own.status }, c("pr_" + (own.status || "unknown"))) : null,
     own ? node("a", { className: "btn btn-primary", href: own.url, target: "_blank", rel: "noopener noreferrer" }, c("open_pr")) : null);
   $("pull").replaceChildren(card || "", pullList(job));
   const editable = job.id && (job.kind ?? "code") === "code" && ["review", "completed", "pr"].includes(job.status);
