@@ -592,11 +592,18 @@ submit($("submit"), async () => {
 const statuses = ["running", "waiting", "needs_human", "review", "completed", "blocked", "paused", "stopped",
   "validated", "pr", "merged", "closed", "pushed"];
 const statusText = job => job.review?.cleared ? c("cleared") : statuses.includes(job.status) ? c("status." + job.status) : job.status;
+// Work spins only while something can do it: a running task needs a live lease, and a queued one needs a worker that is not revoked or offline.
+// A removed worker leaves leases that nobody renews, and they must not spin for ever.
+function working(job) {
+  if (job.status === "running" && job.lease_expires_at) return !(Date.parse(job.lease_expires_at) < Date.now());
+  if (job.status !== "waiting" || !state.nodes?.length) return true;
+  return state.nodes.some(node => !node.revoked && node.status !== "offline");
+}
 // The dot of a session in the list: blue works, yellow waits for the person, red has a conflict or error, green is merged or done.
 function dotOf(job) {
   const pulls = sessionPulls(job).map(pull => pull.status), status = job.status;
   if (["blocked", "failed", "error"].includes(status) || pulls.includes("conflict")) return "red";
-  if (status === "needs_human") return "yellow";
+  if (status === "needs_human" || !working(job)) return "yellow";
   if (status === "merged" || pulls.length && pulls.every(pull => pull === "merged")) return "green";
   if (status === "completed" && !pulls.length) return "green";
   return ["closed", "archived", "stopped", "paused"].includes(status) ? "" : "blue";
