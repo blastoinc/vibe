@@ -606,6 +606,7 @@ export function sessionRepos(input: string): string {
         + ". When the task needs another repository of this session, clone it from https://github.com/OWNER/NAME into a new temporary directory"
         + " outside this checkout, with the GitHub credentials in GH_TOKEN. Never write the credentials to a file or an address."
         + " To change it, commit to a new branch there, push that branch and open a pull request. Never push to its default branch."
+        + " Write each pull request description yourself, never the task text: a summary of why, the changes by file or area, how you tested them and anything left open."
         + " Link every pull request in your final answer, and say so if you could not read or change a repository."
         + (yes(m, "/address") ? " The task is the page at the address above, so read it first." : "");
     return `{"code":"","repo":${quoted(first)},"note":${quoted(note)}}`;
