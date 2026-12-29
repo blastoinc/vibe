@@ -551,6 +551,8 @@ test(codingBody(sample("record=true|reserved=true|names=[0]|allowed=[0]|path=tas
 test(codingBody(sample("record=true|names=[0]|allowed=[0]|path=trust/kill-switch/pause|scope=org")) === false);
 test(codingBody(sample("record=true|names=[1]|names/0=strategy|allowed=[1]|allowed/0=strategy|path=github/pulls/merge|strategy=squash")) === true);
 test(codingBody(sample("record=true|names=[1]|names/0=strategy|allowed=[1]|allowed/0=strategy|path=github/pulls/merge|strategy=rebase")) === false);
+test(codingBody(sample("record=true|names=[1]|names/0=model_choice|allowed=[2]|allowed/0=model_choice|allowed/1=effort|path=default-model")) === true);
+test(codingBody(sample("record=true|names=[1]|names/0=effort|allowed=[2]|allowed/0=model_choice|allowed/1=effort|path=default-model")) === false);
 test(codingAccess(sample("signed_in=true|verified=true|viewer=true|method=POST")) === "read_only");
 test(codingAccess(sample("signed_in=true|verified=true|viewer=true|method=GET")) === "");
 test(codingAccess(sample("signed_in=true|verified=false|method=GET")) === "unverified");
@@ -1076,6 +1078,14 @@ test(modelChoice(sample("model=claude/haiku|effort=")) === `{"ok":true,"family":
 test(modelChoice(sample("model=claude/haiku|effort=low")) === `{"ok":false,"family":"","model":"","effort":""}`);
 test(modelChoice(sample("model=claude/unknown|effort=")) === `{"ok":false,"family":"","model":"","effort":""}`);
 test(modelChoice(sample("model=claude/sonnet|effort=max")) === `{"ok":false,"family":"","model":"","effort":""}`);
+test(modelChoice(sample("default_model=claude/opus|default_effort=high")) === `{"ok":true,"family":"claude","model":"opus","effort":"high"}`);
+test(modelChoice(sample("model=auto|default_model=claude/opus|default_effort=high")) === `{"ok":true,"family":"","model":"","effort":""}`);
+test(modelChoice(sample("model=claude/haiku|default_model=claude/opus|default_effort=high")) === `{"ok":true,"family":"claude","model":"haiku","effort":""}`);
+test(modelChoice(sample("effort=high|default_model=claude/opus")) === `{"ok":false,"family":"","model":"","effort":""}`);
+test(modelChoice(sample("default_model=claude/retired|default_effort=high")) === `{"ok":true,"family":"","model":"","effort":""}`);
+test(modelChoice(sample("effort=|default_model=claude/opus")) === `{"ok":true,"family":"claude","model":"opus","effort":""}`);
+test(modelChoice(sample("other=x")) === `{"ok":true,"family":"","model":"","effort":""}`);
+test(codingStatus("model_unavailable") === 400);
 test(reviewTopics(`{"/replies":"a1","/replies/0":"o1","/replies/0/topic":"s8:existing"}`) === "existing");
 test(reviewTopics(`{"/replies":"a0"}`) === "invalid");
 

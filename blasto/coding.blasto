@@ -119,6 +119,8 @@ export function codingRoutes(): string {
         "POST;examples;project;repo operation inputs expected rule;",
         `POST;projects;;id starter_preset ${project};projects`,
         `PUT;projects/*;;${project};projects`,
+        "GET;default-model;project;;",
+        "PUT;default-model;project;model_choice effort;",
         "GET;state;project include_archived;;",
         "POST;control;project;action;jobs",
         `POST;tasks/submit;project;spec spec_url prompt tasks id serial attachment_ids repos model_choice effort ${taskFields()};jobs`,
@@ -205,6 +207,7 @@ export function codingBody(input: string): boolean {
         const name = text(m, item("/names", i));
         if (name !== "approval_id" && !listHas(m, "/allowed", name)) { return false; }
     }
+    if (text(m, "/path") === "default-model" && !listHas(m, "/names", "model_choice")) { return false; }
     if (text(m, "/path") === "github/pulls/merge") {
         const strategy = text(m, "/strategy");
         if (strategy !== "" && strategy !== "squash") { return false; }
@@ -228,7 +231,7 @@ export function codingCredentials(input: string): string {
 }
 
 export function codingStatus(code: string): u32 {
-    if (code === "invalid_request" || code === "repo_not_in_project") { return 400; }
+    if (["invalid_request", "repo_not_in_project", "model_unavailable"].includes(code)) { return 400; }
     if (code === "sign_in") { return 401; }
     if (code === "LICENSE_SUSPENDED") { return 402; }
     if (code === "not_found") { return 404; }

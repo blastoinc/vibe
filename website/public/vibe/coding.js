@@ -363,8 +363,15 @@ async function loadUploads() {
 $("attach").onclick = () => $("fileInput").click();
 
 // The model of each session. A session that has not started keeps its choice under "new" until Core accepts it.
+// Without one it starts with the user's default, which the server keeps and sends with its saved copy.
+let ownModel;
 const modelKey = id => "model." + (id || "new");
-const modelChoice = id => readChoice(stored(modelKey(id)));
+const pickedModel = id => stored(modelKey(id)) ? readChoice(stored(modelKey(id))) : id ? undefined : ownModel;
+const modelChoice = id => pickedModel(id) ?? readChoice();
+function setOwnModel({ model_choice: model, effort }) {
+  ownModel = readChoice(JSON.stringify({ model, effort }));
+  showModel();
+}
 function showModel() {
   const name = choiceName(modelChoice(selected));
   $("modelName").hidden = !name;
@@ -380,7 +387,8 @@ function showModelDialog() {
   const now = modelChoice(selected), row = models.find(item => item.id === now.model);
   const option = (id, name, speed, text) => {
     const button = node("button", { type: "button", className: "model-option" },
-      node("b", {}, name), speed ? node("span", {}, c("model_speed_" + speed)) : "", node("small", {}, text));
+      node("b", {}, name), speed ? node("span", {}, c("model_speed_" + speed)) : "", node("small", {}, text),
+      ownModel?.model === id ? node("small", {}, c("model_own")) : "");
     button.setAttribute("role", "radio");
     button.setAttribute("aria-checked", String(now.model === id));
     button.onclick = () => chooseModel({ model: id, effort: "" });
@@ -397,12 +405,17 @@ function showModelDialog() {
     return button;
   }));
   $("modelNext").hidden = !selected;
+  $("modelOwn").hidden = !ownModel || ownModel.model === now.model && ownModel.effort === now.effort;
 }
 $("model").onclick = () => {
   showModelDialog();
   $("modelDialog").showModal();
 };
 $("modelDone").onclick = () => $("modelDialog").close();
+click("modelOwn", async () => {
+  setOwnModel(await api("default-model", { effort: "", ...choiceFields(modelChoice(selected)) }, "PUT"));
+  showModelDialog();
+});
 $("fileInput").onchange = event => {
   const files = [...event.target.files];
   event.target.value = "";
@@ -522,9 +535,9 @@ $("stop").onclick = event => {
     await refresh();
   }, c("confirm_interrupt", { id: titleOf(inspected) }));
 };
-// The new session keeps the model it started with, and the next new session starts on Automatic again.
+// The new session keeps the model it started with, and the next new session starts on the default again.
 function keepModel(id) {
-  remember(modelKey(id), stored(modelKey("")) ?? "");
+  remember(modelKey(id), JSON.stringify(pickedModel("")) ?? "");
   remember(modelKey(""), "");
 }
 // One id for a draft until Core accepts it. A retry after a lost answer then finds the first task and never adds a second.
@@ -541,7 +554,7 @@ submit($("submit"), async () => {
   if (kind) return reply(kind);
   startTime("first word");
   const id = draftId ??= "task-" + crypto.randomUUID();
-  const body = { id, spec, kind: "code", work_type: "auto", repo: chosen[0] ?? "", ...(chosen.length > 1 && { repos: chosen }), ...choiceFields(modelChoice("")) };
+  const body = { id, spec, kind: "code", work_type: "auto", repo: chosen[0] ?? "", ...(chosen.length > 1 && { repos: chosen }), ...choiceFields(pickedModel("")) };
   await sendMessage(spec, async (message, files) => {
     let queued;
     try {
@@ -1234,6 +1247,7 @@ async function loadFirst() {
 // Vibe's saved copy fills the screen while Core works on the first answer. Core has confirmed the account for it too.
 async function showCopy() {
   const saved = await api("copy?opening=1");
+  if (saved.default_model) setOwnModel(saved.default_model);
   // Once the page has asked for a current list, the copy would only bring back an older one.
   if (sequence || !saved.online || !saved.projects.some(item => item.id === project)) return;
   state = { ...state, jobs: saved.jobs };

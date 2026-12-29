@@ -1133,6 +1133,61 @@ test("new jobs name the resolved provider and model in the body", async () => {
     [[undefined, undefined], [["claude", undefined], ["claude", undefined]]]);
 });
 
+test("each user's default model starts the sessions that name none", async () => {
+  const { api, code, core, documents, env } = setup();
+  core.providers = { codex, claude, ollama };
+  env.VIBE_CORE_USER_TOKENS = JSON.stringify({ ...JSON.parse(env.VIBE_CORE_USER_TOKENS), "member@example.org": "second" });
+  const read = async options => { const { model_choice, effort } = await (await api("default-model", options)).json(); return [model_choice, effort]; };
+  const save = (body, options) => api("default-model", { method: "PUT", body, ...options });
+  const submit = async (body = {}, options) => {
+    core.calls.length = 0;
+    const { status } = await api("tasks/submit", { method: "POST", body: { prompt: "x", ...body }, ...options });
+    const sent = core.calls.find(row => row.path === "tasks/submit")?.body;
+    return [status, sent?.provider, sent?.model, sent?.effort];
+  };
+  assert.deepEqual(await read(), ["auto", ""]);
+  assert.deepEqual(await submit(), [200, "claude", undefined, undefined]);
+
+  assert.equal((await save({ model_choice: "claude/opus", effort: "high" })).status, 200);
+  assert.deepEqual(await read(), ["claude/opus", "high"]);
+  assert.deepEqual((await (await api("copy?opening=1")).json()).default_model, { model_choice: "claude/opus", effort: "high" });
+  const chosen = [200, "claude", "claude-opus-5-6", "high"];
+  assert.deepEqual(await submit(), chosen);
+  // What older apps send still names no model.
+  assert.deepEqual(await submit({ model_choice: null, effort: null }), chosen);
+  assert.deepEqual(await submit({ effort: "" }), chosen);
+  // The choice of one session wins, also Automatic, and the effort of the default never joins another model.
+  assert.deepEqual(await submit({ model_choice: "auto" }), [200, "claude", undefined, undefined]);
+  assert.deepEqual(await submit({ model_choice: "codex/gpt-6.2-sol" }), [200, "codex", "gpt-6.2-sol", undefined]);
+  assert.deepEqual(await submit({ tasks: [{ prompt: "a" }] }).then(([status]) => status), 200);
+  assert.deepEqual(core.calls.find(row => row.path === "tasks/submit").body.tasks.map(task => [task.model, task.effort]), [["claude-opus-5-6", "high"]]);
+
+  // It belongs to one account and is still there after a restart.
+  const member = { as: "member@example.org" };
+  assert.deepEqual(await read(member), ["auto", ""]);
+  const next = setup({ document: documents.document.text, details: documents.details.text });
+  assert.equal((await (await next.api("default-model")).json()).model_choice, "claude/opus");
+
+  // A refused change keeps the saved one.
+  for (const body of [{}, { effort: "" }, { effort: "high" }, { model_choice: "claude/unknown" }, { model_choice: "claude/haiku", effort: "low" }, { model_choice: "auto", email: "x" }]) {
+    assert.equal((await save(body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal(await code("default-model", { method: "PUT", body: { model_choice: "auto" }, headers: { origin: "https://other.example.org" } }), "cross_site");
+  assert.deepEqual(await read(), ["claude/opus", "high"]);
+
+  // Without a machine for the default nothing starts on another model. A model that is no longer listed counts as Automatic.
+  core.providers = { codex, claude: { ...claude, connected: false } };
+  assert.equal(await code("tasks/submit", { method: "POST", body: { prompt: "x" } }), "model_unavailable");
+  core.providers = { codex, claude };
+  const old = JSON.parse(documents.document.text);
+  old.accounts["owner@example.org"].default_model = { model_choice: "claude/retired", effort: "high" };
+  const later = setup({ document: JSON.stringify(old), details: documents.details.text });
+  assert.equal((await (await later.api("default-model")).json()).model_choice, "auto");
+
+  assert.equal((await save({ model_choice: "auto" })).status, 200);
+  assert.deepEqual(await submit(), [200, "claude", undefined, undefined]);
+});
+
 test("follow-ups send only their own text to Core", async () => {
   const { api, core } = setup();
   core.jobs = [{ task_id: "a", status: "needs_human", prompt: "A", resolved: { provider: "claude", model: "claude-sonnet-5-6" } }];

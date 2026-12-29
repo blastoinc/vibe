@@ -20,8 +20,8 @@ export function readChoice(raw) {
   return row ? { model: row.id, effort: row.effort && efforts.includes(value.effort) ? value.effort : "" } : { model: "auto", effort: "" };
 }
 
-// The body fields for tasks/submit. Automatic sends nothing.
-export const choiceFields = ({ model, effort }) => model === "auto" ? {} : { model_choice: model, ...(effort && { effort }) };
+// The body fields for tasks/submit. Without a choice nothing is sent, and the server takes the user's default.
+export const choiceFields = choice => choice ? { model_choice: choice.model, ...(choice.effort && { effort: choice.effort }) } : {};
 
 export const choiceName = ({ model }) => models.find(item => item.id === model)?.name;
 export const modelSlug = id => id.replace(/[^a-z0-9]+/g, "_");
