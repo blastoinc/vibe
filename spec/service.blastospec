@@ -150,7 +150,7 @@
     },
     {
       "id": "session-sort",
-      "rule": "The session list is sorted by recently active. Recently active puts the latest updated_at first and uses created_at when it is missing. Equal or missing dates follow the order of Core, where later jobs are newer. The list is flat, so no status group overrides the order. This is presentation only.",
+      "rule": "The session list is sorted by recently active. Recently active puts the latest updated_at first and uses created_at when it is missing. Equal or missing dates follow the order of Core, where later jobs are newer. The list is flat, so no status group overrides the order. The dot of a session spins blue only while its task runs or is queued and a worker that is neither revoked nor offline can do it. Without such a worker, and for finished work that waits for an answer or a review, it is yellow. It is red for a conflict or error and green when merged or done. This is presentation only.",
       "severity": "must"
     },
     {
