@@ -624,8 +624,8 @@ function modelText(job) {
   const [provider, model] = job.result_provider ? [job.result_provider, job.result_model] : [job.provider, route.model || job.model];
   return join([provider, model].filter(Boolean).join(" / "), route.model !== model && route.model, route.family, route.speed);
 }
-// A task without a title is named after the first line of its prompt.
-const titleOf = job => (job.title !== job.task_id && job.title) || job.prompt?.trim().split("\n")[0].slice(0, 80) || job.task_id;
+// A task without a title is named after the first line of its prompt. A session keeps the name of its first turn.
+const titleOf = job => job.chat_title || (job.title !== job.task_id && job.title) || job.prompt?.trim().split("\n")[0].slice(0, 80) || job.task_id;
 const taskActions = { waiting: ["pause", "stop"], running: ["pause", "stop"], paused: ["resume", "stop"], stopped: ["resume"], needs_human: ["stop"] };
 
 let shown = [], listed = "", inspected;
@@ -633,7 +633,8 @@ let shown = [], listed = "", inspected;
 const moving = new Map();
 const isArchived = job => moving.get(job.task_id) ?? Boolean(job.archived_at);
 async function archive(id, archived) {
-  const opened = selected === id;
+  const turns = turnsOf([...state.jobs, inspected].find(job => job?.task_id === id) ?? { task_id: id }), opened = turns.includes(selected);
+  id = turns.at(-1);
   moving.set(id, archived);
   if (opened && archived) selected = "";
   renderJobs().catch(() => {});
@@ -653,6 +654,11 @@ async function archive(id, archived) {
   refresh().catch(() => {});
   return renderJobs();
 }
+// Every turn of a session is a job of its own. The newest one stands for the session, so the list shows each session once.
+const turnsOf = job => job?.chat_jobs ?? [job?.task_id];
+const newestTurn = job => turnsOf(job).at(-1) === job.task_id;
+// The row of the open session, also while an earlier turn of it is on screen.
+const openRow = () => shown.find(job => turnsOf(job).includes(selected))?.task_id;
 function sortJobs(jobs) {
   const created = job => Date.parse(job.created_at) || 0, active = job => Date.parse(job.updated_at) || created(job);
   // Core lists new jobs last, which decides between equal or missing dates.
@@ -660,8 +666,8 @@ function sortJobs(jobs) {
 }
 
 function renderJobs() {
-  const previous = shown.findIndex(job => job.task_id === selected);
-  shown = sortJobs(state.jobs.filter(job => !job.review?.trashed && isArchived(job) === showArchived));
+  const previous = shown.findIndex(job => job.task_id === openRow());
+  shown = sortJobs(state.jobs.filter(job => !job.review?.trashed && newestTurn(job) && isArchived(job) === showArchived));
   const rows = shown.map(job => ({ id: job.task_id, version: job.review?.version, title: titleOf(job), status: job.status, dot: dotOf(job), text: statusText(job), tags: tagsOf(job) }));
   const key = JSON.stringify([showArchived, rows]);
   if (key !== listed) {
@@ -669,7 +675,7 @@ function renderJobs() {
     if (!rows.length) $("jobs").textContent = c(showArchived ? "no_archived" : "no_sessions");
     else $("jobs").replaceChildren(...rows.map(jobRow));
   }
-  if (!shown.some(job => job.task_id === selected)) {
+  if (!openRow()) {
     selected = drafting ? "" : shown[Math.min(Math.max(0, previous), shown.length - 1)]?.task_id ?? "";
     // Unsent text goes along, except when the person archives the session.
     const left = shownJob.id;
@@ -741,13 +747,14 @@ function jobRow(item) {
 function pick(id, event) {
   const ids = shown.map(job => job.task_id);
   if (event.shiftKey) {
-    const from = ids.indexOf(anchor || selected), to = ids.indexOf(id);
+    const from = ids.indexOf(anchor || openRow()), to = ids.indexOf(id);
     if (from < 0) picked.add(id);
     else for (const key of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) picked.add(key);
     window.getSelection()?.removeAllRanges();
   } else {
     // The open session joins the first Command or Ctrl pick.
-    if (!picked.size && selected && selected !== id) picked.add(selected);
+    const own = openRow();
+    if (!picked.size && own && own !== id) picked.add(own);
     if (!picked.delete(id)) picked.add(id);
     anchor = id;
   }
@@ -1057,8 +1064,9 @@ function showPull(job) {
 // Review
 function selectionChanged() {
   showBulk();
+  const own = openRow();
   for (const line of $("jobs").querySelectorAll(".job")) {
-    line.querySelector("button").setAttribute("aria-current", line.dataset.id === selected);
+    line.querySelector("button").setAttribute("aria-current", line.dataset.id === own);
   }
   const ready = inspected?.review && inspected.task_id === selected && !inspected.review.cleared && !inspected.review.trashed;
   $("reviewActions").hidden = !ready || saving;
@@ -1183,12 +1191,15 @@ $("confirmDelete").onclick = () => {
     $("deleteDialog").close();
     pendingDelete = [];
     // The rows leave the list at once. A refused delete brings them back with the next list.
-    const jobs = state.jobs;
-    state = { ...state, jobs: jobs.filter(job => !ids.includes(job.task_id)) };
-    for (const id of ids) { sessions.delete(id); picked.delete(id); }
-    if (ids.includes(selected)) selected = "";
+    const jobs = state.jobs, turns = ids.map(id => turnsOf(jobs.find(job => job.task_id === id) ?? { task_id: id })), gone = turns.flat();
+    state = { ...state, jobs: jobs.filter(job => !gone.includes(job.task_id)) };
+    for (const id of gone) { sessions.delete(id); picked.delete(id); }
+    if (gone.includes(selected)) selected = "";
     renderJobs().catch(() => {});
-    const results = await Promise.allSettled(ids.map(id => api("jobs/" + id + "/delete", {}, "POST", id)));
+    // The newest turn goes first. When Core refuses it, the session keeps its earlier turns.
+    const results = await Promise.allSettled(turns.map(async own => {
+      for (const id of own.toReversed()) await api("jobs/" + id + "/delete", {}, "POST", id);
+    }));
     const failed = results.find(result => result.status === "rejected");
     if (failed) {
       state = { ...state, jobs };

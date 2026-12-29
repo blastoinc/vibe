@@ -438,13 +438,17 @@ export function includeArchived(value: string): boolean {
     return value === "1" || value === "true";
 }
 
-/// One session for openingJob. active is its last activity in milliseconds.
+/// One job for openingJob. newest is the last job of its session, or empty when it is the only one.
+/// active is its last activity in milliseconds.
 export interface OpeningFacts {
     hidden: boolean;
+    id: string;
+    newest: string;
     active: i64;
 }
 
 /// The place of the session that the coding page opens first, or -1. Trashed and archived sessions are hidden.
+/// A later turn continues the session of an earlier one, so only the newest turn can open.
 /// The latest activity wins. Core lists new sessions last, which decides between equal dates.
 export function openingJob(input: string): i64 {
     const rows: OpeningFacts[] = JSON.parse(input);
@@ -452,7 +456,8 @@ export function openingJob(input: string): i64 {
     let latest: i64 = 0;
     let index: i64 = 0;
     for (const row of rows) {
-        if (!row.hidden && (found < 0 || row.active >= latest)) {
+        const continued = row.newest !== "" && row.newest !== row.id;
+        if (!row.hidden && !continued && (found < 0 || row.active >= latest)) {
             found = index;
             latest = row.active;
         }
@@ -561,6 +566,52 @@ export function jobTags(facts: TagFacts): TagDecision {
 export function jobTagsOp(input: string): string {
     const facts: TagFacts = JSON.parse(input);
     return JSON.stringify(jobTags(facts));
+}
+
+/// tagged says whether the next turn already has tags of its own.
+export interface NextTagFacts {
+    tagged: boolean;
+    own: string[];
+    previous: string[];
+}
+
+/// The tags of the next turn of a session. Tags belong to the session, so they go along, but never replace its own.
+export function nextTags(input: string): string {
+    const facts: NextTagFacts = JSON.parse(input);
+    return JSON.stringify(facts.tagged ? facts.own : facts.previous);
+}
+
+/// One job of a session. gone says that Core has it no longer or that it is in the trash.
+export interface TurnFacts {
+    id: string;
+    gone: boolean;
+    title: string;
+    prompt: string;
+}
+
+export interface SessionTurns {
+    jobs: string[];
+    title: string;
+    newest: string;
+}
+
+/// The jobs of one session, oldest first, as turns of it. The newest stands for the session, which keeps the name of the first:
+/// its title, or the first line of its prompt when it has none. A job that is alone needs nothing.
+export function sessionTurns(input: string): string {
+    const rows: TurnFacts[] = JSON.parse(input);
+    const jobs: string[] = [];
+    let title = "";
+    let newest = "";
+    for (const row of rows) {
+        if (!row.gone) {
+            if (jobs.length === 0) { title = row.title !== "" && row.title !== row.id ? row.title : row.prompt; }
+            jobs.push(row.id);
+            newest = row.id;
+        }
+    }
+    if (jobs.length < 2) { return `{"jobs":[],"title":"","newest":""}`; }
+    const turns: SessionTurns = { jobs: jobs, title: part(title, "\n", 0).slice(0, 80), newest: newest };
+    return JSON.stringify(turns);
 }
 
 export interface JobPath {

@@ -828,6 +828,36 @@ test("unsent text goes along when the page itself moves on", async () => {
   assert.equal($("spec").value, "For one");
 });
 
+test("a reply stays in the row of its session under the first name", async () => {
+  const group = { chat_jobs: ["a", "a2"], chat_title: "Job a" };
+  const { $, jobs, calls, replies, respond, press, poll, choose } = await page({ streams: false,
+    jobs: ["a", "b"].map(id => ({ task_id: id, title: "Job " + id, status: "completed", prompt: "Prompt " + id })) });
+  const list = () => $("jobs").children.map(line => [line.dataset.id, line.children[0].children[0].textContent]);
+  choose("a");
+  await settle();
+  replies["jobs/a/messages"] = () => {
+    Object.assign(jobs[0], { ...group, chat_next: "a2" });
+    jobs.push({ task_id: "a2", title: "Lets do A", status: "running", prompt: "Lets do A", ...group });
+    return respond(200, { ok: true, result: "sent", task_id: "a2" });
+  };
+  press("Lets do A");
+  await settle();
+  assert.deepEqual(list().toSorted(), [["a2", "Job a"], ["b", "Job b"]]);
+  assert.deepEqual([$("title").textContent, $("prompt").textContent], ["Job a", "Lets do A"]);
+  await poll(5);
+  assert.equal($("prompt").textContent, "Lets do A", "a poll does not leave the session");
+
+  // Deleting the session removes all its turns, the newest first.
+  const deleted = () => calls.filter(call => call.endsWith("/delete"));
+  replies["jobs/a2/delete"] = () => { jobs.splice(jobs.findIndex(job => job.task_id === "a2"), 1); return respond(200, { ok: true }); };
+  replies["jobs/a/delete"] = () => { jobs.splice(jobs.findIndex(job => job.task_id === "a"), 1); return respond(200, { ok: true }); };
+  $("actions").children.at(-1).onclick({});
+  await settle();
+  $("confirmDelete").onclick({});
+  await settle();
+  assert.deepEqual([deleted(), list()], [["POST jobs/a2/delete", "POST jobs/a/delete"], [["b", "Job b"]]]);
+});
+
 test("only the parts of a session that changed are drawn again", async () => {
   const message = text => ({ type: "message", summary: text });
   const turn = text => ({ task_id: "a", status: "finished", messages: [text], report: "Done." });

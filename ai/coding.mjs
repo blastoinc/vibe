@@ -510,7 +510,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     let online = true;
     const scope = query.get("project") ?? "default", opening = query.has("opening");
     const shared = async ({ order, data }) => ({ ...listings.projects(await data), order });
-    const details = opening && saved.ready().catch(report);
+    const details = saved.ready().catch(report);
     try { await refresh(user, token, "projects", scope, opening ?
       shared(readProjects(user, token, "?" + new URLSearchParams({ project: scope }), surface)) : undefined); }
     catch (error) {
@@ -533,7 +533,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const showArchived = includeArchived(query.get("include_archived") ?? "");
     if (name === null) {
       const listed = visible ? stampJobs(codingJobs(rows("jobs/" + scope + "/")), account(user.email).archived, scope, showArchived, account(user.email).tags) : [];
-      const jobs = dated(user.email, scope, listed.map(shown)), all = { ...result, projects, jobs, schedules: rows("schedules/"),
+      const jobs = chat.list(user.email, scope, dated(user.email, scope, listed.map(shown))), all = { ...result, projects, jobs, schedules: rows("schedules/"),
         default_model: defaultModel(user.email) };
       if (!opening) return all;
       // The page gets the whole list again right after this one. Here it needs a prompt only as the name of a session.
@@ -1125,7 +1125,9 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (path === "state") {
         if (!bot && !viewer) void chat.sendReady({ user, token, scope });
         const view = codingView(data, account(user.email).archived, scope, includeArchived(url.searchParams.get("include_archived") ?? ""), account(user.email).tags);
-        return Array.isArray(view?.jobs) ? { ...view, jobs: dated(user.email, scope, view.jobs.map(shown)) } : view;
+        if (!Array.isArray(view?.jobs)) return view;
+        await saved.ready().catch(report);
+        return { ...view, jobs: chat.list(user.email, scope, dated(user.email, scope, view.jobs.map(shown))) };
       }
       if (job.found && data && typeof data === "object") {
         data.archived_at = archivedAt(user.email, scope, job.id);

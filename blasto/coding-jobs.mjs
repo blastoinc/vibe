@@ -68,6 +68,7 @@ export function openingJob(jobs) {
   for (let index = 0; index < rows.length; index += batchSize) {
     const batch = [...(best ? [best] : []), ...rows.slice(index, index + batchSize)];
     const place = Number(invoke("openingJob", JSON.stringify(batch.map(job => ({ hidden: !!job.review?.trashed || !!job.archived_at,
+      id: String(jobId(job)), newest: String((Array.isArray(job.chat_jobs) && job.chat_jobs.at(-1)) || ""),
       active: Date.parse(job.updated_at) || Date.parse(job.created_at) || 0 })))));
     best = batch[place];
   }
@@ -78,6 +79,18 @@ export function openingJob(jobs) {
 export function jobTags(input) {
   const names = value => Array.isArray(value) ? value.filter(item => typeof item === "string").slice(0, 100) : [];
   return JSON.parse(invoke("jobTags", JSON.stringify({ current: names(input?.current), add: names(input?.add), remove: names(input?.remove) })));
+}
+
+/** The tags of the next turn of a session, from its own, if any, and those of the turn before it. */
+export function nextTags(own, previous) {
+  return JSON.parse(invoke("nextTags", JSON.stringify({ tagged: !!own, own: own ?? [], previous: previous ?? [] })));
+}
+
+/** Which jobs of a session are its turns, its name and the turn that stands for it. */
+export function sessionTurns(rows) {
+  const line = value => text(value).trim().slice(0, 200).toWellFormed();
+  return JSON.parse(invoke("sessionTurns", JSON.stringify(rows.map(({ id, gone, title, prompt }) =>
+    ({ id, gone: !!gone, title: line(title), prompt: line(prompt) })))));
 }
 
 export function jobLifecycle(input) {

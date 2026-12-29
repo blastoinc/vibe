@@ -482,6 +482,105 @@ test("queued messages go out without an open page, under the license check", asy
   assert.deepEqual(writes(), ["submit"]);
 });
 
+test("a reply can name an option that the agent offered, also some turns later", async () => {
+  const { call, post, poll, core } = setup();
+  const prompts = () => core.calls.filter(row => row.path === "tasks/submit").map(row => row.body.prompt);
+  // Core saves no report for an ordinary coding turn, so the answer is only in the messages.
+  core.claim("a", [note("Reading the roles."), { type: "tool_call", summary: "Bash secret-output" },
+    note("### Options\n\nA. Add a narrow permission.\n\nB. Give new users a role....[truncated]"), note("Which one do you want?")]);
+  core.job("a").status = "completed";
+  await poll();
+  const first = await post("jobs/a/messages", { text: "What does B change?" });
+  assert.match(prompts()[0], /^What does B change\?\n\n[\s\S]*User:\nBuild a shop[\s\S]*Your last reply:\n[\s\S]*A\. Add a narrow permission\.[\s\S]*Which one do you want\?/);
+  assert.doesNotMatch(prompts()[0], /secret-output/);
+
+  core.claim(first.task_id, [note("B changes the default role.")]);
+  core.job(first.task_id).status = "completed";
+  await poll();
+  await post("jobs/" + first.task_id + "/messages", { text: "Lets do A" });
+  const [talk, last] = prompts()[1].split("Your last reply:");
+  assert.match(talk, /^Lets do A\n\n[\s\S]*User:\nBuild a shop\n\nYou:\n[\s\S]*A\. Add a narrow permission\.[\s\S]*User:\nWhat does B change\?/);
+  assert.match(last, /B changes the default role\./);
+  assert.deepEqual((await call("jobs/" + core.jobs.at(-1).task_id)).chat_messages, ["Lets do A"]);
+});
+
+test("a reply can name an option from before the turn was interrupted", async () => {
+  const { post, poll, core } = setup();
+  core.claim("a", [note("A. Add a permission. B. Add a role.")]);
+  await post("jobs/a/messages", { text: "Explain the risk first", mode: "steer" });
+  core.claim("a", [note("The risk is small.")]);
+  core.job("a").status = "completed";
+  await poll();
+  await post("jobs/a/messages", { text: "Lets do A" });
+  const { prompt } = core.calls.findLast(row => row.path === "tasks/submit").body;
+  const [talk, last] = prompt.split("Your last reply:");
+  assert.match(talk, /User:\nBuild a shop\n\nYou:\nA\. Add a permission\. B\. Add a role\.\n\nUser:\nExplain the risk first/);
+  assert.match(last, /The risk is small\./);
+  assert.equal(prompt.split("Build a shop").length, 2, "each message is there once");
+});
+
+test("the background of a long session keeps its newest turns and stays bounded", async () => {
+  const { post, poll, core } = setup();
+  let id = "a";
+  for (let turn = 1; turn <= 12; turn++) {
+    core.claim(id, [note("Reply " + turn + ". " + "x".repeat(1900))]);
+    core.job(id).status = "completed";
+    await poll();
+    id = (await post("jobs/" + id + "/messages", { text: "Message " + turn + "." })).task_id;
+  }
+  const { prompt } = core.job(id);
+  assert.ok(prompt.length < 20000, String(prompt.length));
+  for (const text of ["Message 12.", "Reply 12.", "Message 11.", "Reply 11."]) assert.ok(prompt.includes(text), text);
+  assert.equal(prompt.includes("Reply 1. "), false);
+});
+
+test("an earlier turn shows whether its session is archived", async () => {
+  const { call, post, core, poll } = setup();
+  core.finish("a", "Done.");
+  await poll();
+  const { task_id } = await post("jobs/a/messages", { text: "Lets do A" });
+  const stamps = async () => Promise.all(["jobs/a", "jobs/" + task_id].map(async path => (await call(path)).archived_at));
+  assert.deepEqual(await stamps(), [null, null]);
+  const { job } = await post("jobs/" + task_id + "/archive");
+  assert.ok(job.archived_at);
+  assert.deepEqual(await stamps(), [job.archived_at, job.archived_at]);
+  assert.equal((await call("copy?job=a")).job.archived_at, job.archived_at);
+  await post("jobs/" + task_id + "/unarchive");
+  assert.deepEqual(await stamps(), [null, null]);
+});
+
+test("lists tell which jobs are turns of one session", async () => {
+  const { call, post, core, poll } = setup();
+  core.jobs.push({ id: "z", task_id: "z", status: "completed", prompt: "Something else", events: [] });
+  await post("jobs/a/tags", { add: ["Shop"] });
+  core.finish("a", "Done.");
+  Object.assign(core.job("a"), { pr_url: "https://github.com/team/shop/pull/1", merge_status: "open" });
+  await poll();
+  const { task_id } = await post("jobs/a/messages", { text: "Lets do A" });
+  core.finish(task_id, "Added.");
+  const group = { chat_jobs: ["a", task_id], chat_title: "Build a shop" };
+  const of = ({ chat_jobs, chat_title }) => ({ chat_jobs, chat_title });
+  for (const path of ["state", "copy", "copy?opening=1"]) {
+    const answer = await call(path), [first, other, next] = ["a", "z", task_id].map(id => answer.jobs.find(job => job.task_id === id));
+    assert.deepEqual([of(first), of(next)], [group, group], path);
+    assert.equal("chat_jobs" in other, false, "a single job stays as it was");
+    // The newest turn stands for the session, so it has the tags and the pull requests too.
+    assert.deepEqual([next.user_tags, next.prs, first.prs],
+      [["Shop"], [{ url: "https://github.com/team/shop/pull/1", merge_status: "open" }], undefined], path);
+  }
+  assert.deepEqual(of(await call("jobs/" + task_id)), group);
+
+  // Later activity on the earlier turn, such as a merge, does not open that turn.
+  await new Promise(resolve => setTimeout(resolve, 5));
+  core.job("a").merge_status = "merged";
+  await poll();
+  assert.equal((await call("bootstrap")).job.task_id, task_id);
+
+  await post("jobs/" + task_id + "/delete");
+  await poll();
+  assert.equal("chat_jobs" in (await call("state")).jobs.find(job => job.task_id === "a"), false);
+});
+
 test("a held turn that ends in another client still sends the queue in the background", async () => {
   for (const status of ["needs_human", "paused", "stopped", "blocked"]) {
     const { post, call, core, queued, sendQueued, writes } = setup();
