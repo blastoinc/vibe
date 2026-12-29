@@ -37,8 +37,7 @@ if (process.argv.includes("--check")) {
 } else if (process.argv.includes("--test-only")) {
   checkCompiler();
   run("test", entry);
-  // The unoptimized test harness exceeds the WASM local-variable limit.
-  run("test", entry, ...target, "--release");
+  run("test", entry, ...target);
 } else {
   checkCompiler();
   mkdirSync("generated/blasto", { recursive: true });

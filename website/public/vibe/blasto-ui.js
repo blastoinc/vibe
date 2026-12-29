@@ -1,4 +1,4 @@
-/*! Blasto UI 2.5.0: shared browser helpers. Vendored from blastoinc/branding/ui; do not edit copies.
+/*! Blasto UI 2.4.1: shared browser helpers. Vendored from blastoinc/branding/ui; do not edit copies.
     Classic script, no dependencies. Exposes window.BlastoUI. Pair with blasto-ui.css.
     Node can load it too (module.exports, or globalThis.BlastoUI from an ES module) for tests and server rendering. */
 (function (window, document) {
@@ -587,42 +587,13 @@
     return String(host || "").toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
   }
 
-  function workspaceHost(opts) {
-    return hostnameOf(opts || {}).match(/^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.(core|command|vibe|pulse|bots)\.blasto\.dev$/);
-  }
-
   /**
-   * On Blasto Cloud keep the customer label on every link, including quick jump and cached results.
-   * Outside a managed workspace return null so the host can keep its existing link policy.
-   */
-  function workspaceApps(apps, opts) {
-    var host = workspaceHost(opts);
-    if (!host) return null;
-    var origin = function (entry) { return "https://" + host[1] + "." + entry.host + ".blasto.dev"; };
-    var found = Array.isArray(apps) ? apps.filter(function (app) {
-      var entry = app && catalogEntry(app.id);
-      return entry && app.id !== "admin" && (app.web_url === origin(entry) || app.web_url === origin(entry) + "/");
-    }) : [];
-    if (!found.length) {
-      found = APP_SWITCHER_ORDER.filter(function (id) {
-        return id === "core" || APP_CATALOG[id].host === host[2];
-      }).map(function (id) { return { id: id }; });
-    }
-    return sortSwitcherApps(found.map(function (app) {
-      var entry = APP_CATALOG[app.id];
-      return Object.assign({ icon_key: app.id, uri_scheme: entry.uri_scheme, sso_handoff: true }, app, { web_url: origin(entry) });
-    }), opts);
-  }
-
-  /**
-   * The app list for signed-out pages and failed or missing entitlement responses. On Blasto Cloud
-   * keep the current app and its Core. Other pages use the development or production catalog.
+   * The full app list for signed-out pages and failed or missing entitlement responses. Development hosts
+   * (*.dev.blasto.dev) link to development; every other host links to production.
    * opts: hostname (this page), includeAdmin (true; only an explicit false drops Admin), lang
    */
   function getDefaultApps(opts) {
     opts = opts || {};
-    var workspace = workspaceApps(null, opts);
-    if (workspace) return workspace;
     var domain = /(^|\.)dev\.blasto\.dev$/.test(hostnameOf(opts)) ? "dev.blasto.dev" : "blasto.dev";
     var ids = APP_SWITCHER_ORDER.filter(function (id) { return id !== "admin" || opts.includeAdmin !== false; });
     return sortSwitcherApps(ids.map(function (id) {
@@ -659,8 +630,6 @@
   function currentAppId(opts) {
     var pageModule = document && document.documentElement.getAttribute("data-module");
     if (opts.currentApp || catalogEntry(pageModule)) return opts.currentApp || pageModule;
-    var host = workspaceHost(opts);
-    if (host) return APP_SWITCHER_ORDER.find(function (id) { return APP_CATALOG[id].host === host[2]; });
     var match = hostnameOf(opts).match(/^([a-z]+)\.(dev\.)?blasto\.dev$/);
     return (match && APP_SWITCHER_ORDER.filter(function (id) { return APP_CATALOG[id].host === match[1]; })[0]) || "";
   }
@@ -689,8 +658,6 @@
 
   /** The list to show: usable apps in canonical order, or the full default list when the host has none. */
   function switcherApps(apps, opts) {
-    var workspace = workspaceApps(apps, opts);
-    if (workspace) return workspace;
     var current = currentAppId(opts);
     var usable = sortSwitcherApps(apps, opts).filter(function (app) { return app.id === current || safeAppUrl(app.web_url); });
     return usable.length ? usable : getDefaultApps(opts);
@@ -1494,7 +1461,7 @@
   }
 
   window.BlastoUI = {
-    version: "2.5.0",
+    version: "2.4.1",
     runAction: runAction,
     toast: toast,
     setFormDirty: setFormDirty,
@@ -1507,7 +1474,6 @@
     isSameTabNavigation: isSameTabNavigation,
     APP_SWITCHER_ORDER: APP_SWITCHER_ORDER.slice(),
     getDefaultApps: getDefaultApps,
-    workspaceApps: workspaceApps,
     sortSwitcherApps: sortSwitcherApps,
     renderSwitcherItems: renderSwitcherItems,
     initAppSwitcher: initAppSwitcher,

@@ -258,7 +258,7 @@ sign-in, the server can also use `CORE_API_TOKEN` with the account's verified
 Core subject. If no API URL is set, Vibe uses `CORE_SSO_URL` and the optional
 Core service binding. When sync fails the local choice still applies.
 
-To verify the vendored Blasto UI 2.5.0 files and brand fonts, run
+To verify the vendored Blasto UI 2.4.1 files and brand fonts, run
 `node scripts/sync-ui.mjs ../branding --check`. Omit `--check` to sync them.
 
 ## Database

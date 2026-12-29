@@ -33,9 +33,9 @@ export function siblingOrigin(id, host) {
 
 // Transfer only public candidates from the license gate to the account handler.
 export function candidates(license, env, host) {
-  const urls = license?.instance_urls ?? license?.entitlements?.instance_urls;
-  const licensed = verdict("licensedApps", { valid: license?.valid === true, status: license?.status, urls, host,
+  const licensed = verdict("licensedApps", { valid: license?.valid === true, status: license?.status,
     code: license?.code, products: license?.entitlements?.products });
+  const urls = license?.instance_urls ?? license?.entitlements?.instance_urls;
   const defaults = { vibe: env.VIBE_URL, core: env.CORE_SSO_URL };
   return apps.flatMap(({ id, name, uri_scheme }) => {
     if (!licensed.includes(id)) return [];

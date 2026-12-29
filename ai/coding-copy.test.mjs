@@ -83,11 +83,7 @@ const before = {
   } } },
 };
 const accountsOf = ({ main, saved }) => [plain(main.accounts), plain(saved.accounts)];
-// Old documents have neither collection. Reading into the current shape
-// initializes both without changing the source document.
-const migrated = Object.fromEntries(Object.entries(before.coding.accounts).map(([id, account]) =>
-  [id, { ...account, fixes: {}, vault: {} }]));
-const expected = [migrated, before["coding-details"].accounts];
+const expected = [before.coding.accounts, before["coding-details"].accounts];
 async function withEarlier(storage, documents = before) {
   for (const [name, value] of Object.entries(documents)) await storage.earlierSaves(name, JSON.stringify(value));
 }
@@ -96,20 +92,6 @@ const change = (copy, account, part, key, value) => {
   if (value === undefined) delete values[key];
   return copy.save(account, { ...entry, [part]: values });
 };
-
-each("session fixes and vault rows survive reopening a migrated workspace", async (t, storage) => {
-  await withEarlier(storage);
-  const { main } = await start(storage);
-  const fixes = [{ id: "review-1" }], examples = [{ id: "example-1" }];
-  await change(main, owner, "fixes", "default/a", fixes);
-  await change(main, owner, "vault", "default", examples);
-  const { main: restored } = await start(storage);
-  assert.deepEqual(plain(restored.accounts[owner]), {
-    ...migrated[owner], fixes: { "default/a": fixes }, vault: { default: examples },
-  });
-  assert.deepEqual(plain(restored.accounts[member]), migrated[member]);
-  assert.deepEqual(JSON.parse(await storage.earlier("coding")), before.coding);
-});
 
 each("the copy of an earlier release becomes one row per session and stays as it was", async (t, storage) => {
   await withEarlier(storage);
@@ -172,7 +154,7 @@ each("a session that an earlier release deleted does not come back", async (t, s
     assert.deepEqual(Object.keys(entry.ledger), ["projects/default", "jobs/default/z"]);
     assert.deepEqual([Object.keys(entry.archived), Object.keys(entry.queue)], [["default/z"], ["default/new"]]);
     assert.deepEqual(Object.keys(saved.accounts[owner]), ["jobs/default/new"], "what only the later release has stays");
-    assert.deepEqual(plain(main.accounts[member]), migrated[member], "an account that the earlier release did not load stays");
+    assert.deepEqual(plain(main.accounts[member]), before.coding.accounts[member], "an account that the earlier release did not load stays");
   }
   const { document, details: rows } = await storage.stores();
   for (const { rows: texts } of [document.read(), rows.read()]) assert.ok(!texts.some(text => text.includes("default/a")), "nothing of it is left");

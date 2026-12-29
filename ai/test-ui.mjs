@@ -225,7 +225,7 @@ test("Blasto UI caches a choice on Blasto hosts, with a host-only cookie elsewhe
     const cache = new Map();
     runInNewContext(read("blasto-ui.js"), { window, document, CustomEvent,
       localStorage: { setItem: (key, value) => cache.set(key, value) }, location: { hostname, protocol: "https:" } });
-    assert.equal(window.BlastoUI.version, "2.5.0");
+    assert.equal(window.BlastoUI.version, "2.4.1");
     assert.equal(window.BlastoUI.setPreference("system"), "dark");
     assert.equal(window.BlastoUI.setPreference("light"), "light");
     assert.equal(root["data-theme"], "light");
@@ -671,8 +671,7 @@ test("questions open the shared dialog, not the browser's own", () => {
 
 test("Settings sends machines to Blasto Core, also from older links", async () => {
   const settings = read("settings.js"), html = read("settings.html");
-  assert.match(html, /<a class="sitem" id="coreMachines" href="#machines"/);
-  assert.doesNotMatch(html, /href="https:\/\/core\.blasto\.dev/);
+  assert.match(html, /<a class="sitem" id="coreMachines" href="https:\/\/core\.blasto\.dev\/#machines"/);
   assert.doesNotMatch(settings + html, /nodes\/|machineDialog|machineList|Blasto-Node-/);
   const code = settings.match(/async function coreAddress[\s\S]*?(?=\nasync function workspaceApi)/)[0];
   const core = web_url => ({ switcher: { entitled_apps: [{ id: "vibe", web_url: "https://vibe.example.org" }, { id: "core", web_url }] } });

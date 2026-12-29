@@ -64,7 +64,7 @@ for (const root of [web, import.meta.dirname]) {
     // The unmodified UI 2.4.1 runtime has its own t() and time fallback. Check the
     // exact upstream bytes here. Vibe supplies its strings and localized times.
     if (root === web && file === "blasto-ui.js") {
-      assert.equal(createHash("sha256").update(source).digest("hex"), "daecf40e76060ab8739a2c3f1416ab4ed6606c9c9a93900f6f781a25c2d967db");
+      assert.equal(createHash("sha256").update(source).digest("hex"), "f1d0959e46ad13482525280e46b7f4080ce70316a81db1d1e2d6cb1186c7b6ca");
       continue;
     }
     for (const [, key] of source.matchAll(/(?:data-(?:copy|placeholder|aria-label)="|\bcopy\(")([\w.]+)"(?!\s*\+)/g)) {
