@@ -844,7 +844,7 @@ test("changes keep end-of-file newline markers so adding and removing a final ne
 
 test("New session keeps the accepted task selected", async () => {
   const js = read("coding.js"), part = pattern => js.match(pattern)[0];
-  const source = [/function renderJobs\(\) \{[\s\S]*?\n\}\n/, /function select\(id\) \{[\s\S]*?\n\}\n/,
+  const source = [/const turnsOf = [\s\S]*?const openRow = .*\n/, /function renderJobs\(\) \{[\s\S]*?\n\}\n/, /function select\(id\) \{[\s\S]*?\n\}\n/,
     /\$\("newTask"\)\.onclick = [\s\S]*?\n\};\n/, /\$\("newSession"\)\.onclick = .*\n/].map(part).join("");
   const nothing = () => {}, job = (task_id, status) => ({ task_id, status, prompt: task_id });
   const nodes = {}, focused = [];

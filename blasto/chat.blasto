@@ -8,7 +8,7 @@ export function sendModes(): string { return "queue steer"; }
 /// Limits, times in milliseconds and the settings a follow-up turn keeps from the turn before it.
 export function chatPolicy(): string {
     const keep = "kind difficulty work_type repo provider model labels " + requirementFields();
-    return `{"default":"queue","attempts":3,"every":30000,"request":2000,"result":6000,"race":["conflict","invalid_request","unconfirmed"],"keep":${quoted(keep)}}`;
+    return `{"default":"queue","attempts":3,"every":30000,"turn":2000,"history":12000,"result":6000,"race":["conflict","invalid_request","unconfirmed"],"keep":${quoted(keep)}}`;
 }
 
 /// The chat requests that Vibe answers itself. Core never sees these paths.
@@ -79,11 +79,20 @@ export function chatUncertain(code: string): boolean {
 }
 
 /// What the next turn needs to know about the session. Core starts it as a new job without the earlier turns.
+/// turns has the words of the user and the reply of each turn, oldest first. result is the reply to the last one.
 export function chatContext(input: string): string {
     const m = parsed(input);
-    const lines: string[] = ["This continues an earlier session. Answer the message above. The rest is background."];
-    if (filled(m, "/request")) { lines.push("Earlier messages from the user:\n" + text(m, "/request")); }
-    if (filled(m, "/result")) { lines.push("Your last result:\n" + text(m, "/result")); }
+    const lines: string[] = ["This continues an earlier session. Answer the message above. It can refer to anything below, such as an option that you offered. The rest is background."];
+    const talk: string[] = [];
+    let index: i64 = 0;
+    while (index < units(m, "/turns")) {
+        const turn = `/turns/${index}`;
+        if (filled(m, turn + "/user")) { talk.push("User:\n" + text(m, turn + "/user")); }
+        if (filled(m, turn + "/reply")) { talk.push("You:\n" + text(m, turn + "/reply")); }
+        index++;
+    }
+    if (talk.length > 0) { lines.push("Earlier conversation, oldest first:\n\n" + talk.join("\n\n")); }
+    if (filled(m, "/result")) { lines.push("Your last reply:\n" + text(m, "/result")); }
     if (filled(m, "/branch")) { lines.push("Branch with the earlier work: " + text(m, "/branch")); }
     if (filled(m, "/pull")) { lines.push("Pull request with the earlier work: " + text(m, "/pull")); }
     return `{"context":${quoted(lines.join("\n\n"))}}`;

@@ -4,8 +4,9 @@
 import { digest } from "./accounts.mjs";
 import { mentioned, moreRepos, words } from "./attachments.mjs";
 import { allows, ask, catalog, verdict } from "../blasto/facts.mjs";
+import { activityStep } from "../website/public/vibe/activity.mjs";
 
-const { attempts, every, request: maxRequest, result: maxResult, race, keep } = catalog("chatPolicy");
+const { attempts, every, turn: maxTurn, history: maxHistory, result: maxResult, race, keep } = catalog("chatPolicy");
 const kept = keep.split(" ");
 export const queueInterval = every;
 
@@ -21,6 +22,20 @@ function sessionOf(rows, scope, id) {
 }
 const messagesOf = (row, job) => [row.texts[job.task_id] ?? job.prompt, ...(job.additions ?? []).map(item => item.text)].filter(Boolean);
 const lastTurn = (row, id) => row.turns.findLast(turn => turn.task_id === id && turn.status !== "finished");
+
+// What the agent told the person in one turn. Core has a report only for some turns. For the others the messages count,
+// newest first, because the answer comes last.
+function replyOf({ report, events = [], question }, limit) {
+  if (String(report ?? "").trim()) return String(report).trim().slice(0, limit);
+  const said = events.filter(event => activityStep(event) === "writing").map(event => String(event.summary ?? "").trim());
+  let reply = "";
+  for (const text of [...said, String(question ?? "").trim()].filter(Boolean).reverse()) {
+    const longer = reply ? text + "\n\n" + reply : text;
+    if (reply && longer.length > limit) break;
+    reply = longer;
+  }
+  return reply.slice(0, limit);
+}
 
 // A steering message whose confirmation was lost is already part of the job.
 const delivered = (job, item) => item.additions !== undefined &&
@@ -96,14 +111,29 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
     });
   }
 
+  // The newest turns that fit, oldest first. The reply to the last messages is not among them.
+  function conversation(rows, scope, before, last) {
+    const user = messages => messages.map(words).join("\n\n").slice(-maxTurn), turns = [{ user: user(last) }];
+    let room = maxHistory - turns[0].user.length;
+    for (const turn of before.toReversed()) {
+      const saved = turn.status === "finished" ? rows["jobs/" + keyOf(scope, turn.task_id)]?.data : turn;
+      const next = { user: user(turn.messages), reply: replyOf(saved ?? {}, maxTurn) };
+      room -= next.user.length + next.reply.length;
+      if (room < 0) break;
+      turns.unshift(next);
+    }
+    return turns;
+  }
+
   // Core cannot continue a finished job. The next turn is a new job with the same settings, linked to the session.
   // Its ID is the message ID, so Core refuses a second copy when a confirmation was lost.
   async function followUp(context, job, item) {
     const { user: { email }, scope } = context;
-    const { row } = sessionOf(details(email), scope, job.task_id);
-    const earlier = [...row.turns.filter(turn => turn.task_id !== job.task_id).flatMap(turn => turn.messages), ...messagesOf(row, job)];
-    const { context: background } = verdict("chatContext", { request: earlier.map(words).join("\n\n").slice(-maxRequest),
-      result: String(job.report ?? "").slice(0, maxResult), branch: job.branch, pull: job.pr || job.pr_url });
+    const rows = details(email), { row } = sessionOf(rows, scope, job.task_id);
+    const before = row.turns.filter(turn => turn.task_id !== job.task_id);
+    const earlier = [...before.flatMap(turn => turn.messages), ...messagesOf(row, job)];
+    const { context: background } = verdict("chatContext", { turns: conversation(rows, scope, before, messagesOf(row, job)),
+      result: replyOf(job, maxResult), branch: job.branch, pull: job.pr || job.pr_url });
     const task = { ...Object.fromEntries(kept.filter(name => job[name] !== undefined && job[name] !== null).map(name => [name, job[name]])),
       id: item.id, prompt: item.text + "\n\n" + background };
     const more = moreRepos(job.prompt);
@@ -125,7 +155,10 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
     await saveAccount(email, previous => {
       const { [keyOf(scope, job.task_id)]: items = [], ...queue } = previous.queue ?? {};
       const rest = items.filter(row => row.id !== item.id);
-      return { queue: rest.length ? { ...queue, [keyOf(scope, item.id)]: rest } : queue };
+      // The tags belong to the session, so they go along.
+      const names = previous.tags[keyOf(scope, job.task_id)];
+      return { queue: rest.length ? { ...queue, [keyOf(scope, item.id)]: rest } : queue,
+        ...(names && { tags: { [keyOf(scope, item.id)]: names, ...previous.tags } }) };
     });
     await refresh(context).catch(report);
     return { result: "sent", task_id: item.id };
@@ -311,6 +344,33 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
     return [...pulls.values()];
   }
 
+  // The jobs of a session that Core still has, oldest first.
+  function turnsOf(email, scope, row) {
+    const { records, ledger } = account(email), key = id => "jobs/" + keyOf(scope, id);
+    return row.jobs.map(id => records[key(id)] && !ledger[key(id)]?.missing_since && !records[key(id)].review?.trashed && records[key(id)]).filter(Boolean);
+  }
+  // Every job of a session is a turn of it, so a list can show them as one, under the name of the first. A single job needs nothing.
+  function groupOf(turns) {
+    if (turns.length < 2) return {};
+    const { title, task_id, prompt } = turns[0];
+    return { chat_jobs: turns.map(turn => turn.task_id), chat_title: words((title !== task_id && title) || prompt || "").trim().split("\n")[0].slice(0, 80) };
+  }
+
+  /** Adds to listed jobs which ones form a session. The newest one also gets every pull request of the session. */
+  function list(email, scope, jobs) {
+    const prefix = "chat/" + scope + "/", found = new Map(), rows = details(email);
+    for (const name of Object.keys(rows)) {
+      if (!name.startsWith(prefix) || rows[name].jobs.length < 2) continue;
+      const turns = turnsOf(email, scope, rows[name]), group = groupOf(turns);
+      for (const { task_id } of turns) found.set(task_id, { ...group, turns });
+    }
+    return jobs.map(job => {
+      const { turns, ...group } = found.get(job.task_id) ?? {};
+      const prs = turns?.at(-1).task_id === job.task_id ? pullsOf(turns) : [];
+      return { ...job, ...group, ...(prs.length && { prs }) };
+    });
+  }
+
   /** What the page needs to show the whole session around one job. */
   function view(email, scope, job) {
     const id = job.task_id, rows = details(email), { records } = account(email);
@@ -334,9 +394,10 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
       ...(attachments.some(list => list.length) && { chat_attachments: attachments }),
       chat_queue: shown(email, scope, id),
       chat_next: row.jobs[index + 1] ?? null,
+      ...groupOf(turnsOf(email, scope, row)),
       ...(prs.length && { prs }),
     };
   }
 
-  return { serve, view, beforeResume, sendReady, pending };
+  return { serve, list, view, beforeResume, sendReady, pending };
 }
