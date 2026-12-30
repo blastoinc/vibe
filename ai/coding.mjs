@@ -466,6 +466,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   let nextRun = 0;
   // Copies every account with a personal token, and the caller's own if it has only a Core sign-in.
   function migrate(caller) {
+    // A copy that already runs may not include this caller, so theirs follows it.
+    if (migrating && caller) return migrating.catch(() => {}).then(() => migrate(caller));
     return migrating ??= (async () => {
       const total = { version: migrationVersion, accounts: 0, imported: 0, updated: 0, skipped: 0, missing: 0, errors: [] };
       nextRun = now() + retryDelay;

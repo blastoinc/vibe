@@ -362,6 +362,24 @@ test("without a personal token Coding asks Core as the person who signed in thro
   assert.equal(core.calls.length, 0);
 });
 
+test("an owner without a personal token gets their own copy also while another one runs", async () => {
+  const { api, core, env } = await setup({ sso: true });
+  const copy = () => api("migrate", { method: "POST", body: {} }).then(response => response.json());
+  let release, reached;
+  const held = new Promise(resolve => { release = resolve; }), waiting = new Promise(resolve => { reached = resolve; });
+  core.gate = path => path === "projects" && (reached(), held);
+  const running = copy();
+  await waiting;
+  env.VIBE_CORE_USER_TOKENS = JSON.stringify({ "member@example.org": "second" });
+  const own = copy();
+  await tick();
+  core.calls.length = 0;
+  release();
+  await running;
+  assert.deepEqual((({ accounts, errors }) => [accounts, errors])(await own), [2, []]);
+  assert.ok(core.calls.some(call => call.path === "state" && call.session === "s-owner"));
+});
+
 test("a stream sends each change once, comments while quiet and an end after the job settles", async () => {
   const context = await setup(), { core, time, count } = context;
   const { response, next, ...stream } = await opened(context);

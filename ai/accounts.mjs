@@ -138,14 +138,15 @@ const sessionTokens = headers => ({ bearer: headers.get("authorization")?.match(
  * With headers it belongs to a request that sessionUser accepted for this user. Without them it is their newest sign-in.
  */
 export async function coreSession(user, headers, database, env) {
-  if (!ssoEnabled(env) || !env.CORE_SSO_CLIENT_SECRET) return;
+  if (!ssoEnabled(env)) return;
   const { state, lookup, now } = await openStore(database, env);
-  if (!headers) return state.sessions.findLast(row => row.email === user.email && row.core_sid && row.expires > now())?.core_sid;
-  const { bearer, cookie } = sessionTokens(headers);
+  const { bearer, cookie } = headers ? sessionTokens(headers) : {};
   const app = tokenSession(bearer, env);
-  if (app) return app.core_sub === user.core_sub ? app.core_sid : undefined;
-  const session = lookup(state.sessions, bearer || cookie);
-  return session?.email === user.email ? session.core_sid : undefined;
+  const stored = headers ? lookup(state.sessions, bearer || cookie) :
+    state.sessions.findLast(row => row.email === user.email && row.core_sid && row.expires > now());
+  const use = ask("ssoPerson", { secret: !!env.CORE_SSO_CLIENT_SECRET, app: !!app, app_subject: app?.core_sub, subject: user.core_sub,
+    stored: !!stored?.core_sid, stored_account: stored?.email, account: user.email });
+  return { app, stored }[use]?.core_sid;
 }
 
 export async function sessionAccount(headers, database, env = process.env, send) {
