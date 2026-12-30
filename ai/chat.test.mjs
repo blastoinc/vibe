@@ -295,6 +295,7 @@ test("queued messages leave the running turn alone, then send in order", async (
   assert.match(sent.prompt, /^Add a cart\n\n/);
   assert.match(sent.prompt, /Build a shop[\s\S]*The shop is ready\./);
   assert.deepEqual([sent.repo, sent.provider, sent.kind, "model" in sent], ["team/shop", "claude", "code", false]);
+  assert.equal(sent.continue_from, "a", "Core can hand over the changes of a job that ran out of time");
 
   const before = await call("jobs/a");
   assert.deepEqual([before.report, before.chat_next, before.chat_queue], ["The shop is ready.", sent.id, []]);
