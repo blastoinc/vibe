@@ -1,7 +1,7 @@
 // Vibe owns projects and coding for users. Blasto Core runs the jobs, so this module forwards an
 // explicit list of Core routes and keeps Vibe's own copy of the records in a separate document.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { accounts, digest, sessionAccount, sessionUser } from "./accounts.mjs";
+import { accounts, coreSession, digest, sessionAccount, sessionUser } from "./accounts.mjs";
 import { codingContext, attachContext } from "./system-context.mjs";
 import { readOnly } from "./core-sso.mjs";
 import { denial, suspension } from "./check-in.mjs";
@@ -320,17 +320,23 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     await save(email, rows, added);
   }
 
-  function credentials(user) {
+  function personalToken(user) {
+    const token = JSON.parse(env.VIBE_CORE_USER_TOKENS || "{}")[user.email];
+    return typeof token === "string" && token.trim() ? token : undefined;
+  }
+  // token is what call() takes: a personal token, or the ID of the person's Core session. Vibe's clients never get either.
+  // Without the headers of a request the session is the person's newest sign-in.
+  async function credentials(user, headers) {
     let token, bot;
     let readable = true;
     try {
-      token = JSON.parse(env.VIBE_CORE_USER_TOKENS || "{}")[user.email];
+      token = personalToken(user);
       bot = JSON.parse(env.VIBE_CORE_BOTS || "{}")[user.email];
     } catch { readable = false; }
-    const problem = ask("codingCredentials", { connected: !!coreUrl(env), readable,
-      token: typeof token === "string" && !!token.trim() });
-    if (problem) throw new CodingError(problem);
-    return { token, bot };
+    const session = token ? undefined : await coreSession(user, headers, database, env);
+    const use = ask("codingCredentials", { connected: !!(coreUrl(env) || session), readable, token: !!token, session: !!session });
+    if (!["personal", "session"].includes(use)) throw new CodingError(use);
+    return { token: use === "session" ? { session } : token, bot };
   }
 
   // held is one read of a job that Core may hold for some seconds until its revision changes. It gets the new revision.
@@ -343,7 +349,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     const lost = () => new CodingError(write ? "unconfirmed" : "core_unavailable");
     const suspended = data => Object.assign(new CodingError("LICENSE_SUSPENDED"), { license: suspension(data) });
     const response = await coreRequest({ env, send }, "/api/" + path,
-      { token, body, origin: surface, method, timeout: timeout ?? (write ? 30000 : 15000) })
+      { ...(token.session ? token : { token }), body, origin: surface, method, timeout: timeout ?? (write ? 30000 : 15000) })
       .catch(error => { throw error.status === 402 ? suspended(error) : lost(); });
     const data = await response.json().catch(() => null);
     if (data?.code === "LICENSE_SUSPENDED") throw suspended(data);
@@ -357,8 +363,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (held) held.revision = revision;
       return changeTexts(job, withoutContents);
     }
-    const code = ask("codingFailure", { status: String(response.status), write });
-    if (code !== "core_token_rejected" && data?.api_version === "v1" && data.ok === false && data.code) {
+    const code = ask("codingFailure", { status: String(response.status), write, session: !!token.session });
+    if (response.status !== 401 && data?.api_version === "v1" && data.ok === false && data.code) {
       throw new TrustError(response.status, data.code, data);
     }
     throw new CodingError(code);
@@ -383,7 +389,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
 
   const failure = (path, error) => ({ path, code: error.code ?? "unavailable" });
 
-  async function migrateAccount(user) {
+  async function migrateAccount(user, token) {
     const run = { version: migrationVersion, started_at: time(), errors: [] };
     const lists = [];
     const attempt = async (path, read, optional = []) => {
@@ -391,7 +397,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       catch (error) { if (!optional.includes(error.status)) run.errors.push(failure(path, error)); }
     };
     try {
-      const { token } = credentials(user);
+      token ??= (await credentials(user)).token;
       await attempt("projects", () => listing(token, "projects"));
       for (const [name] of lists[0]?.items ?? []) {
         await attempt("state/" + name, () => listing(token, "jobs", name));
@@ -416,7 +422,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     } catch (error) { run.errors.push(failure("core", error)); }
     await store(user.email, lists, run);
     if (!run.errors.length) synced.set(user.email, now());
-    void backfill(user);
+    if (token) void backfill(user, token);
     return run;
   }
 
@@ -430,11 +436,10 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     return Object.keys(ledger).filter(key => key.startsWith("jobs/") && !ledger[key].missing_since &&
       settled(records[key]) && !copied(rows[key], ledger[key].source_version));
   }
-  async function backfill(user) {
+  async function backfill(user, token) {
     if (filling.has(user.email)) return;
     filling.add(user.email);
     try {
-      const { token } = credentials(user);
       for (let keys; (keys = pendingDetails(user.email)).length;) {
         const entries = [];
         for (const key of keys.slice(0, detailBatch)) {
@@ -454,18 +459,21 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   async function users() {
     const source = (typeof database === "function" ? await database() : database) ??
       accounts(env.VIBE_DB || ".vibe.json", now, true);
-    const tokens = JSON.parse(env.VIBE_CORE_USER_TOKENS || "{}");
-    return source.state.users.filter(user => user.verified && tokens[user.email]);
+    return source.state.users.filter(user => user.verified);
   }
 
   let migrating;
   let nextRun = 0;
-  function migrate() {
+  // Copies every account with a personal token, and the caller's own if it has only a Core sign-in.
+  function migrate(caller) {
+    // A copy that already runs may not include this caller, so theirs follows it.
+    if (migrating && caller) return migrating.catch(() => {}).then(() => migrate(caller));
     return migrating ??= (async () => {
       const total = { version: migrationVersion, accounts: 0, imported: 0, updated: 0, skipped: 0, missing: 0, errors: [] };
       nextRun = now() + retryDelay;
-      for (const user of await users()) {
-        const run = await migrateAccount(user);
+      const found = (await users()).filter(personalToken).map(user => ({ user }));
+      for (const { user, token } of caller ? [...found, caller] : found) {
+        const run = await migrateAccount(user, token);
         total.accounts++;
         for (const key of ["imported", "updated", "skipped", "missing"]) total[key] += run[key];
         total.errors.push(...run.errors.map(error => ({ account: user.email, ...error })));
@@ -478,15 +486,15 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   async function refresh(user, token, kind, scope, read = listing(token, kind, scope)) {
     await store(user.email, [await read]);
     synced.set(user.email, now());
-    if (kind === "jobs") void backfill(user);
+    if (kind === "jobs") void backfill(user, token);
   }
 
-  async function keep(user, path, scope, data, order) {
+  async function keep(user, token, path, scope, data, order) {
     const kind = { projects: "projects", state: "jobs", "v1/schedules": "schedules" }[path];
     if (kind) {
       await store(user.email, [{ ...listings[kind](data, scope), order }]);
       synced.set(user.email, now());
-      if (kind === "jobs") void backfill(user);
+      if (kind === "jobs") void backfill(user, token);
     } else if (path.startsWith("jobs/") && data.task_id) {
       const { summary, detail } = split(data);
       const key = "jobs/" + scope + "/" + data.task_id;
@@ -766,11 +774,11 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     if (action === "policy") return ok({ policy: files.policy });
     if (action === "upload") {
       checkWrite(request, ["application/json", "multipart/form-data"]);
-      if (credentials(user).bot) throw new CodingError("bot_account");
+      if ((await credentials(user, request.headers)).bot) throw new CodingError("bot_account");
       return Response.json(ok({ attachment: await files.upload(user.email, request) }), { status: 201, headers: { "Cache-Control": "no-store" } });
     }
-    const response = action === "download" && await files.download(user.email, id, url.searchParams.get("inline") === "1", (scope, job) =>
-      call(credentials(user).token, "jobs/" + job + "?project=" + encodeURIComponent(scope)).then(() => true, error => {
+    const response = action === "download" && await files.download(user.email, id, url.searchParams.get("inline") === "1", async (scope, job) =>
+      call((await credentials(user, request.headers)).token, "jobs/" + job + "?project=" + encodeURIComponent(scope)).then(() => true, error => {
         if (["not_found", "forbidden"].includes(error.code)) return false;
         throw error;
       }));
@@ -785,7 +793,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       return length <= maxDetail && saved.size + length <= maxDetails;
     },
     prepare: ({ user, token, scope }, task) => prepare(user, token, scope, task),
-    saveJob: ({ user, scope }, job) => keep(user, "jobs/" + job.task_id, scope, job, ++clock),
+    saveJob: ({ user, token, scope }, job) => keep(user, token, "jobs/" + job.task_id, scope, job, ++clock),
     refresh: ({ user, token, scope }) => refresh(user, token, "jobs", scope),
     fail: code => new CodingError(code),
   });
@@ -800,12 +808,15 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       const scopes = new Set(chat.pending(user.email).map(row => row.scope));
       if (!scopes.size || readOnly(user, env)) continue;
       try {
-        const { token, bot } = credentials(user);
+        const { token, bot } = await credentials(user);
         for (const scope of bot ? [] : scopes) {
           await refresh(user, token, "jobs", scope);
           await chat.sendReady({ user, token, scope });
         }
-      } catch (error) { report(error); }
+      } catch (error) {
+        // Without a token or a live sign-in the messages wait until this person is back.
+        if (!["core_token_missing", "core_sign_in_rejected"].includes(error.code)) report(error);
+      }
     }
     return queued();
   }
@@ -948,20 +959,21 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
 
     if (method === "GET" && path === "status") {
       let connection = { connected: true, can_write: true };
-      try { connection.can_write = !credentials(user).bot && !viewer; }
+      try { connection.can_write = !(await credentials(user, headers)).bot && !viewer; }
       catch (error) { connection = { connected: false, can_write: false, code: error.code }; }
       return ok({ ...connection, owner: user.role === "owner", migration: migrationStatus(user.email) });
     }
     if (method === "POST" && path === "migrate") {
       checkWrite(request);
       if (user.role !== "owner") throw new CodingError("owner_only");
-      if (!coreUrl(env)) throw new CodingError("core_not_connected");
-      return ok(await migrate());
+      const { token } = await credentials(user, headers).catch(() => ({}));
+      if (!coreUrl(env) && !token) throw new CodingError("core_not_connected");
+      return ok(await migrate(token?.session && { user, token }));
     }
 
     const asked = verdict("chatRoute", { method, path });
 
-    const { token, bot } = credentials(user);
+    const { token, bot } = await credentials(user, headers);
     if (method === "GET" && path === "copy") return ok(await copy(user, token, url.searchParams, requestSurface(headers, {})));
     const local = verdict("jobRoute", { method, path });
     const scope = url.searchParams.get("project") ?? "default";
@@ -1120,7 +1132,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     // View tokens open a browser session without signing in, so they stay on the server.
     if (path.endsWith("/stream")) delete data.view_token;
     if (method === "GET") {
-      await keep(user, path, scope, data, order).catch(report);
+      await keep(user, token, path, scope, data, order).catch(report);
       if (path === "connections") return { accounts: githubAccounts(data, scope) };
       if (path === "state") {
         if (!bot && !viewer) void chat.sendReady({ user, token, scope });

@@ -10,7 +10,7 @@ import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createVibe } from "./server.mjs";
-import { accounts } from "./accounts.mjs";
+import { accounts, coreSession } from "./accounts.mjs";
 import { createVibeServer } from "./vibe-server.mjs";
 
 const core = "https://core.example.org";
@@ -456,6 +456,55 @@ function holdCore(idp) {
   };
 }
 
+test("only the person of a request can use its Core session", async () => {
+  const { signIn, me, claims, open, state } = await setup();
+  const { cookie } = await signIn("dev");
+  const sid = open("viewer"), token = { authorization: "Bearer " + await sign(claims(sid, { token_use: "access" })) };
+  await me(token);
+  const env = { CORE_SSO_URL: core, CORE_SSO_CLIENT_SECRET: "test-secret" }, database = accounts({ text: JSON.stringify(state()) }, Date.now, true);
+  const [dev, viewer] = ["dev", "viewer"].map(name => database.state.users.find(row => row.core_sub === name));
+  const session = (user, headers, more) => coreSession(user, headers && new Headers(headers), database, { ...env, ...more });
+  const own = database.state.sessions.find(row => row.email === dev.email).core_sid;
+  assert.ok(own);
+  assert.equal(await session(dev, { cookie }), own);
+  assert.equal(await session(dev), own);
+  // The mobile and desktop apps send an access token that Core issued.
+  assert.equal(await session(viewer, token), sid);
+  assert.equal(await session(dev, token), undefined);
+  assert.equal(await session(viewer, { cookie }), undefined);
+  assert.equal(await session(dev, {}), undefined);
+  assert.equal(await session(dev, { cookie }, { CORE_SSO_CLIENT_SECRET: "" }), undefined);
+  assert.equal(await session(dev, { cookie }, { CORE_SSO_URL: "" }), undefined);
+});
+
+test("the Core session of an app stays available until it signs out", async () => {
+  const { me, claims, open, app, state, wait } = await setup();
+  const env = { CORE_SSO_URL: core, CORE_SSO_CLIENT_SECRET: "test-secret" };
+  const rows = () => state().sessions.map(({ email, core_sid, hash }) => [email, core_sid, hash]);
+  const stored = () => { const database = accounts({ text: JSON.stringify(state()) }, Date.now, true);
+    return coreSession(database.state.users[0], undefined, database, env); };
+  const sid = open("dev");
+  const token = async () => ({ authorization: "Bearer " + await sign(claims(sid, { token_use: "access" })) });
+  assert.equal(await me({ authorization: "Bearer " + await sign(claims(open("viewer"), { token_use: "id" })) }), null);
+  assert.deepEqual(rows(), []);
+  await me(await token());
+  await me(await token());
+  assert.deepEqual(rows(), [["dev@example.org", sid, undefined]]);
+  assert.equal(await stored(), sid);
+  assert.equal(JSON.stringify(state()).includes((await token()).authorization.slice(7)), false);
+  // An app in use keeps it, and it never becomes a second entry.
+  const { expires } = state().sessions[0];
+  wait(2 * 86400000);
+  await me(await token());
+  assert.equal(rows().length, 1);
+  assert.equal(state().sessions[0].expires, expires + 2 * 86400000);
+  // It signs nobody in to Vibe by itself.
+  assert.equal(await me({ authorization: "Bearer " + sid }), null);
+  await app("/api/auth/logout", { ...await token(), body: {} });
+  assert.deepEqual(rows(), []);
+  assert.equal(await stored(), undefined);
+});
+
 test("a session is confirmed in the background shortly before the limit, and nobody waits", async () => {
   const { signIn, me, idp, wait, app, workspace, claims, open } = await setup();
   const { cookie } = await signIn("dev");
@@ -513,8 +562,8 @@ test("a session is confirmed in the background shortly before the limit, and nob
 
 test("a refusal in the background ends the session at once, an outage does not", async () => {
   const { signIn, me, idp, state, wait, app, workspace, claims, open } = await setup();
-  const { cookie } = await signIn("dev"), other = await signIn("viewer");
-  const token = { authorization: "Bearer " + await sign(claims(open("viewer"), { token_use: "access" })) };
+  const { cookie } = await signIn("dev"), other = await signIn("viewer"), appSid = open("viewer");
+  const token = { authorization: "Bearer " + await sign(claims(appSid, { token_use: "access" })) };
   await me(token);
 
   wait(10000);
@@ -534,7 +583,10 @@ test("a refusal in the background ends the session at once, an outage does not",
   await sleep(20);
   await workspace("/api/projects", { cookie, status: 401 });
   for (const caller of [{ cookie }, token]) assert.equal(await me(caller), null);
-  assert.deepEqual(state().sessions.map(row => row.core_sid), [other.sid]);
+  // A refused app token may only have expired, so its Core session stays. Core checks it on every use.
+  const [apps, browsers] = [false, true].map(hash => state().sessions.filter(row => !!row.hash === hash).map(row => row.core_sid));
+  assert.deepEqual(browsers, [other.sid]);
+  assert.deepEqual(apps, [appSid]);
 });
 
 test("a changed role from a background check applies to the next request", async () => {

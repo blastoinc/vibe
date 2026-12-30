@@ -18,7 +18,15 @@ export function ssoLimit(): float { return 15000.0; }
 export function ssoRenewal(): float { return 10000.0; }
 
 /// Times in milliseconds. A signed-out session is remembered until every local session of it has expired.
-export function ssoPolicy(): string { return `{"check":${i64(ssoLimit())},"session":604800000,"remember":691200000}`; }
+export function ssoPolicy(): string { return `{"check":${i64(ssoLimit())},"session":${i64(ssoLife())},"remember":691200000}`; }
+
+export function ssoLife(): float { return 604800000.0; }
+
+/// Whether to store the Core session of a mobile or desktop app, so that queued messages go out while the app is closed.
+/// left is the time a stored one still has. An app in use renews it once a day at most.
+export function ssoRetain(input: string): boolean {
+    return amount(parsed(input), "/left", 0.0) < ssoLife() - 86400000.0;
+}
 
 export function ssoRoute(request: string): string {
     return match (request) {
@@ -159,6 +167,15 @@ export function ssoIdentity(input: string): string {
 export function ssoPassword(input: string): boolean {
     const m = parsed(input);
     return filled(m, "/username") && units(m, "/username") <= 254 && yes(m, "/password");
+}
+
+/// Which Core session lets the server ask Core for this account: that of the app's access token, the stored one or none.
+/// It must belong to the account itself, and the server needs its client secret.
+export function ssoPerson(input: string): string {
+    const m = parsed(input);
+    if (!yes(m, "/secret")) { return "none"; }
+    if (yes(m, "/app")) { return filled(m, "/subject") && text(m, "/app_subject") === text(m, "/subject") ? "app" : "none"; }
+    return yes(m, "/stored") && filled(m, "/account") && text(m, "/stored_account") === text(m, "/account") ? "stored" : "none";
 }
 
 /// How to treat a session by the age of Core's last answer: none, ended, current, renew (current, and ask Core

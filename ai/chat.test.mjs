@@ -31,7 +31,7 @@ function setup(documents = memoryCoding(), jobs) {
     if (url.hostname !== "core.example.org") return Response.error();
     if (core.down) throw new Error("offline");
     const path = url.pathname.slice("/api/".length), data = body && JSON.parse(body);
-    core.calls.push({ path, method, body: data });
+    core.calls.push({ path, method, body: data, session: headers["X-Blasto-Session"] });
     const [, id, action] = path.split("/"), name = action ?? path;
     core.before[name]?.();
     if (core.refuse[name] && method === "POST") return Response.json(core.refuse[name].body, { status: core.refuse[name].status });
@@ -84,7 +84,7 @@ function setup(documents = memoryCoding(), jobs) {
     for (let turn = 0; turn < 60; turn++) await tick();
   };
   const writes = () => core.calls.filter(row => row.method === "POST").map(row => row.path.split("/").slice(-1)[0]);
-  return { ...coding, call, post, remove, poll, core, documents, writes };
+  return { ...coding, call, post, remove, poll, core, documents, writes, env, database };
 }
 const texts = rows => rows.map(row => row.text);
 const note = summary => ({ type: "message", summary });
@@ -481,6 +481,24 @@ test("queued messages go out without an open page, under the license check", asy
   assert.deepEqual(writes(), []);
   assert.equal(await sendQueued(async () => true), false);
   assert.deepEqual(writes(), ["submit"]);
+});
+
+test("queued messages go out with the person's newest live sign-in and wait without one", async () => {
+  const { post, core, env, database, queued, sendQueued, writes } = setup();
+  core.claim("a");
+  await post("jobs/a/messages", { text: "Next" });
+  core.finish("a", "Done.");
+  Object.assign(env, { VIBE_CORE_USER_TOKENS: "{}", CORE_SSO_URL: "https://core.example.org", CORE_SSO_CLIENT_SECRET: "test-secret" });
+  assert.equal(await sendQueued(), true, "nobody is signed in through Core");
+  const session = (core_sid, expires, more) => database.state.sessions.push({ email: owner, core_sid, expires, ...more });
+  session("old", Date.now() + 60000, { hash: "browser" });
+  session("newest", Date.now() + 60000); // Of an app, so without a hash.
+  session("over", Date.now() - 1);
+  core.calls.length = 0;
+  assert.equal(await sendQueued(), false);
+  assert.equal(queued(), false);
+  assert.deepEqual(writes(), ["submit"]);
+  assert.deepEqual([...new Set(core.calls.map(call => call.session))], ["newest"]);
 });
 
 test("a reply can name an option that the agent offered, also some turns later", async () => {

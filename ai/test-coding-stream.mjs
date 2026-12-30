@@ -58,7 +58,7 @@ async function setup({ passes, sso } = {}) {
       return Response.json({ tree: [{ type: "blob", path: "blasto/main.blasto" }], truncated: false });
     }
     const path = url.pathname.slice("/api/".length);
-    core.calls.push({ path, method: init.method, token: init.headers.Authorization, query: Object.fromEntries(url.searchParams) });
+    core.calls.push({ path, method: init.method, token: init.headers.Authorization, session: init.headers["X-Blasto-Session"], query: Object.fromEntries(url.searchParams) });
     await core.gate?.(path);
     if (core.failing.has(path)) {
       const [status, body] = core.failing.get(path);
@@ -313,6 +313,71 @@ test("the start and the saved copy share one sign-in check with Core", async () 
   time.now += 16000;
   core.ended = true;
   assert.deepEqual((await Promise.all(["bootstrap", "copy?opening=1"].map(path => api(path)))).map(response => response.status), [401, 401]);
+});
+
+test("without a personal token Coding asks Core as the person who signed in through it", async () => {
+  const { api, core, env, database, time } = await setup({ sso: true });
+  const member = { as: "member@example.org" }, basic = "Basic " + Buffer.from("vibe:test-secret").toString("base64");
+  const sent = () => core.calls.splice(0).map(({ token, session }) => [token, session]);
+  const refused = async options => {
+    const response = await api("projects", options), { code } = await response.json();
+    return [response.status, code];
+  };
+  await api("projects");
+  assert.deepEqual(sent(), [["Bearer personal", undefined]], "a personal token still wins");
+
+  env.VIBE_CORE_USER_TOKENS = JSON.stringify({ [owner]: " " });
+  for (const path of ["projects", "state?project=default", "jobs/a?project=default"]) {
+    const response = await api(path);
+    assert.equal(response.status, 200, path);
+    assert.doesNotMatch(await response.text() + JSON.stringify([...response.headers]), /s-owner|test-secret/);
+  }
+  assert.equal((await api("jobs/a/stop", { ...member, method: "POST", body: {} })).status, 200);
+  const calls = sent();
+  assert.ok(calls.every(([token]) => token === basic));
+  assert.deepEqual([...new Set(calls.map(([, session]) => session))], ["s-owner", "s-member"]);
+  assert.equal((await (await api("status", member)).json()).can_write, true);
+  // An owner without a token can still copy their own account again.
+  assert.deepEqual((({ accounts, errors }) => [accounts, errors])(await (await api("migrate", { method: "POST", body: {} })).json()), [1, []]);
+
+  // The sign-in names its own Core, also through the binding and without CORE_URL.
+  delete env.CORE_URL;
+  let bound = 0;
+  env.CORE = { fetch: async request => { bound++; return Response.json({ projects: core.projects, seen: request.headers.get("X-Blasto-Session") }); } };
+  assert.equal((await api("projects")).status, 200);
+  assert.equal(bound, 1);
+  delete env.CORE;
+  assert.equal((await api("projects")).status, 200);
+
+  // Core may end the session or be too old for this. The person then signs in again and stays signed in to Vibe.
+  core.failing.set("projects", [401, { ok: false, api_version: "v1", code: "unauthorized" }]);
+  assert.deepEqual(await refused(member), [403, "core_sign_in_rejected"]);
+  core.failing.clear();
+  core.calls.length = 0;
+  env.CORE_URL = "https://core.example.org";
+  for (const row of database.state.sessions) delete row.core_sid;
+  time.now += 1;
+  env.CORE_SSO_CLIENT_SECRET = "";
+  assert.deepEqual((await refused(member))[0], 401, "a session without Core is over");
+  assert.equal(core.calls.length, 0);
+});
+
+test("an owner without a personal token gets their own copy also while another one runs", async () => {
+  const { api, core, env } = await setup({ sso: true });
+  const copy = () => api("migrate", { method: "POST", body: {} }).then(response => response.json());
+  let release, reached;
+  const held = new Promise(resolve => { release = resolve; }), waiting = new Promise(resolve => { reached = resolve; });
+  core.gate = path => path === "projects" && (reached(), held);
+  const running = copy();
+  await waiting;
+  env.VIBE_CORE_USER_TOKENS = JSON.stringify({ "member@example.org": "second" });
+  const own = copy();
+  await tick();
+  core.calls.length = 0;
+  release();
+  await running;
+  assert.deepEqual((({ accounts, errors }) => [accounts, errors])(await own), [2, []]);
+  assert.ok(core.calls.some(call => call.path === "state" && call.session === "s-owner"));
 });
 
 test("a stream sends each change once, comments while quiet and an end after the job settles", async () => {

@@ -38,7 +38,7 @@ import {
 } from "./licensing.blasto";
 import {
     ssoStatus, ssoPolicy, ssoRoute, ssoIssuer, ssoCookie, markers, ssoMarkers, ssoVisit, ssoOutage, ssoExchange, ssoCallback,
-    ssoClaims, ssoAccessToken, ssoAccess, readOnly, ssoIdentity, ssoPassword, ssoSession, ssoLogoutToken,
+    ssoClaims, ssoAccessToken, ssoAccess, readOnly, ssoIdentity, ssoPassword, ssoSession, ssoPerson, ssoRetain, ssoLogoutToken,
 } from "./sso.blasto";
 import {
     trustCatalog, trustCode, sameOrigin, trustDiscovery, trustCredential, trustStep, trustRoute, trustReason,
@@ -245,6 +245,8 @@ function main(op: string, input: string): void {
     if (op === "ssoIdentity") console.log(ssoIdentity(input));
     if (op === "ssoPassword") console.log(`${ssoPassword(input)}`);
     if (op === "ssoSession") console.log(ssoSession(input));
+    if (op === "ssoPerson") console.log(ssoPerson(input));
+    if (op === "ssoRetain") console.log(ssoRetain(input));
     if (op === "ssoLogoutToken") console.log(`${ssoLogoutToken(input)}`);
     // Trust & Guardrails
     if (op === "trustCatalog") console.log(trustCatalog());
@@ -561,6 +563,12 @@ test(codingAccess(sample("signed_in=true|verified=true|viewer=true|method=POST")
 test(codingAccess(sample("signed_in=true|verified=true|viewer=true|method=GET")) === "");
 test(codingAccess(sample("signed_in=true|verified=false|method=GET")) === "unverified");
 test(codingCredentials(sample("connected=true|readable=true|token=false")) === "core_token_missing");
+test(codingCredentials(sample("connected=true|readable=true|token=true|session=true")) === "personal");
+test(codingCredentials(sample("connected=true|readable=true|token=false|session=true")) === "session");
+test(codingCredentials(sample("connected=false|readable=true|token=true|session=true")) === "core_not_connected");
+test(codingCredentials(sample("connected=true|readable=false|token=false|session=true")) === "core_not_connected");
+test(codingStatus("core_sign_in_rejected") === 403);
+test(codingFailure(`{"/status":"s3:401","/session":"t"}`) === "core_sign_in_rejected");
 test(codingStatus("core_token_rejected") === 403);
 test(codingStatus("anything else") === 500);
 test(codingFailure(sample("status=500|write=true")) === "unconfirmed");
@@ -836,6 +844,21 @@ test(ssoSession(sample("sid=true|revoked=false|age=15000")) === "check");
 test(ssoSession(sample("sid=true|revoked=true|age=1")) === "ended");
 test(ssoSession(sample("sid=true|revoked=true|age=12000")) === "ended");
 test(ssoSession(sample("sid=false")) === "none");
+test(ssoPerson(sample("secret=true|app=true|subject=a|app_subject=a")) === "app");
+test(ssoPerson(sample("secret=true|app=true|subject=a|app_subject=b")) === "none");
+test(ssoPerson(sample("secret=true|app=true|app_subject=b")) === "none");
+test(ssoPerson(sample("secret=true|app=true")) === "none");
+test(ssoPerson(sample("secret=true|app=true|subject=a|app_subject=b|stored=true|account=x|stored_account=x")) === "none");
+test(ssoPerson(sample("secret=true|app=false|stored=true|account=x|stored_account=x")) === "stored");
+test(ssoPerson(sample("secret=true|app=false|stored=true|account=x|stored_account=y")) === "none");
+test(ssoPerson(sample("secret=true|app=false|stored=false|account=x|stored_account=x")) === "none");
+test(ssoPerson(sample("secret=true|stored=true")) === "none");
+test(ssoRetain(sample("left=0")) === true);
+test(ssoRetain(sample("sid=true")) === true);
+test(ssoRetain(sample("left=518399999")) === true);
+test(ssoRetain(sample("left=518400000")) === false);
+test(ssoRetain(sample("left=604800000")) === false);
+test(ssoPerson(sample("secret=false|app=true|subject=a|app_subject=a|stored=true|account=x|stored_account=x")) === "none");
 test(ssoOutage(sample("status=400|error=invalid_client")) === true);
 test(ssoExchange(sample("error=mfa_required|refused=INVALID_LOGIN")) === "MFA_REQUIRED");
 test(ssoCallback(sample("state=false|code=true")) === "SIGN_IN_FAILED");
@@ -858,6 +881,11 @@ test(trustCredential(sample("token=true|role=member")) === "personal");
 test(trustCredential(sample("token=false|role=member|connected=true|service=true")) === "forbidden");
 test(trustCredential(sample("token=false|role=owner|connected=true|service=true")) === "service");
 test(trustCredential(sample("bot= |token=true|role=owner")) === "forbidden");
+test(trustCredential(sample("token=true|role=member|session=true")) === "personal");
+test(trustCredential(sample("token=false|role=member|session=true")) === "session");
+test(trustCredential(`{"/role":"s5:owner","/connected":"t","/service":"t","/session":"t","/refused":"s3:404"}`) === "service");
+test(trustCredential(`{"/role":"s5:owner","/connected":"t","/service":"t","/session":"t","/refused":"s3:409"}`) === "forbidden");
+test(trustCredential(`{"/role":"s6:member","/connected":"t","/service":"t","/session":"t","/refused":"s3:403"}`) === "forbidden");
 test(trustRoute(sample("method=GET|path=usage")) === trustStep("read", "hard_caps", "bot_id", false));
 test(trustRoute(sample("method=GET|path=leases")) === trustStep("missing", "", "", false));
 test(trustRoute(sample("method=POST|path=leases")) === trustStep("missing", "", "", false));
