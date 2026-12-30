@@ -204,6 +204,33 @@ export async function checkTrust() {
   const ownerApi = (path, headers) => handleVibeRequest(request(path, null, headers), store, fallback);
   assert.equal((await ownerApi("trust/approvals")).status, 200);
   assert.deepEqual(delegated, ["/api/trust/approvals"]);
+
+  // Core keeps an approval with the person who asked for it, so their own sign-in answers it first.
+  Object.assign(fallbackEnv, { CORE_SSO_URL: "https://core.example.org", CORE_SSO_CLIENT_SECRET: "test-secret" });
+  Object.assign(ownerDb.state.sessions[0], { core_sid: "s-owner", checked_at: Date.now() });
+  const service = fallback.send, asPerson = [];
+  let answer = 200;
+  fallback.send = async (url, init) => {
+    if (!init.headers["X-Blasto-Session"]) return service(url, init);
+    asPerson.push([url.pathname, init.headers["X-Blasto-Session"], init.headers["X-Blasto-User-Id"], init.headers.Authorization.split(" ")[0]]);
+    return answer === 200 ? ok({}) : Response.json({ ok: false, api_version: "v1", code: "denied" }, { status: answer });
+  };
+  const decide = () => handleVibeRequest(request("trust/approvals/a/approve", {}), store, fallback).then(response => response.status);
+  delegated.length = 0;
+  assert.equal(await decide(), 200);
+  assert.deepEqual(asPerson.pop(), ["/api/trust/approvals/a/approve", "s-owner", undefined, "Basic"]);
+  assert.deepEqual(delegated, []);
+  for (answer of [401, 403, 404]) assert.equal(await decide(), 200, "the service credential from before still answers");
+  assert.equal(delegated.length, 3);
+  answer = 409;
+  assert.equal(await decide(), 409);
+  assert.equal(delegated.length, 3, "any other refusal is final");
+  asPerson.length = 0;
+  assert.equal((await ownerApi("trust/approvals")).status, 200);
+  assert.deepEqual(asPerson, [], "the rest of Trust keeps its credential");
+  delete fallbackEnv.CORE_SSO_URL;
+  fallback.send = service;
+
   fallback.database = memberDb;
   assert.equal((await handleVibeRequest(request("trust/approvals", null, { authorization: "Bearer member" }),
     store, fallback)).status, 403);

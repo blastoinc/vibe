@@ -1,6 +1,6 @@
 import { denial, suspension } from "./check-in.mjs";
-import { digest, sessionUser } from "./accounts.mjs";
-import { readOnly } from "./core-sso.mjs";
+import { coreSession, digest, sessionUser } from "./accounts.mjs";
+import { personRequest, readOnly } from "./core-sso.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
@@ -44,18 +44,20 @@ export function checkWrite(headers, env) {
 
 export const coreUrl = env => env.CORE_URL || env.VIBE_CORE_URL;
 
+// session is the ID of a person's Core session, in place of a token. It goes only to the Core of the sign-in.
 export async function coreRequest({ env = process.env, send = fetch }, path,
-  { token, body, origin = surface, method = body ? "POST" : "GET", userId, timeout = 10000 } = {}) {
+  { token, session, body, origin = surface, method = body ? "POST" : "GET", userId, timeout = 10000 } = {}) {
   try {
-    const url = new URL(coreUrl(env).replace(/\/+$/, "") + path);
+    const person = session && personRequest(env, session);
+    const url = new URL((person ? person.base : coreUrl(env).replace(/\/+$/, "")) + path);
     if (!holds("serviceUrl", { protocol: url.protocol, hostname: url.hostname, local: true,
       credentials: !!(url.username || url.password) })) throw new TrustError();
-    const headers = { "X-Blasto-Surface": origin };
+    const headers = { "X-Blasto-Surface": origin, ...person?.headers };
     if (userId) headers["X-Blasto-User-Id"] = userId;
-    if (token) headers.Authorization = "Bearer " + token;
+    if (token && !person) headers.Authorization = "Bearer " + token;
     if (body) headers["Content-Type"] = "application/json";
-    const response = await send(url, { method, headers, body: JSON.stringify(body),
-      redirect: "error", signal: AbortSignal.timeout(timeout) });
+    const response = await (person?.send || send)(url, { method, headers, body: JSON.stringify(body),
+      redirect: person ? "manual" : "error", signal: AbortSignal.timeout(timeout) });
     if (response.status === 402) {
       const data = await response.json().catch(() => null);
       throw Object.assign(new TrustError(402), { renewUrl: data?.renewUrl });
@@ -88,7 +90,8 @@ export async function discoveryWithTrust(data, options = {}) {
     { ...data, capabilities: { ...data.capabilities, trust_guardrails } };
 }
 
-async function client(headers, options) {
+// asPerson lets someone without a personal token use their Core sign-in.
+async function client(headers, options, asPerson = false) {
   const env = options.env ?? process.env;
   // A trusted service has no session. The host passes the stored account it acts for.
   const user = options.account ?? await sessionUser(headers, options.database, env, options.send);
@@ -100,17 +103,34 @@ async function client(headers, options) {
     bot = JSON.parse(env.VIBE_CORE_BOTS || "{}")[user.email];
   } catch { throw new TrustError(); }
   const service = env.CORE_API_TOKEN || env.VIBE_CORE_TOKEN;
-  const credential = ask("trustCredential", { bot, token: !!text(token), role: user.role, connected: !!coreUrl(env),
-    service: !!text(service) });
-  if (credential === "forbidden") throw new TrustError(403, "forbidden");
-  if (credential === "service") {
-    token = service;
-    userId = user.email;
+  let session = asPerson ? await coreSession(user, headers, options.database, env) : undefined;
+  const choose = refused => ask("trustCredential", { bot, token: !!text(token), role: user.role, connected: !!coreUrl(env),
+    service: !!text(service), session: !!session, refused });
+  function use(credential) {
+    if (credential !== "session") session = undefined;
+    if (credential === "service") {
+      token = service;
+      userId = user.email;
+    }
   }
+  const credential = choose();
+  if (credential === "forbidden") throw new TrustError(403, "forbidden");
+  use(credential);
 
   async function call(path, body) {
+    try { return await request(path, body); }
+    catch (error) {
+      // Core refused the person's own sign-in and changed nothing, so the credential from before may still answer.
+      const next = session && choose(String(error.status));
+      if (next !== "service") throw error;
+      use(next);
+      return request(path, body);
+    }
+  }
+  async function request(path, body) {
     const origin = requestSurface(headers, body);
-    const response = await coreRequest(options, base + "/" + path, { token, body, origin, userId });
+    const response = await coreRequest(options, base + "/" + path, { token, session, body, origin, userId });
+    if (session && response.status === 401) throw new TrustError(401, "unauthorized");
     if (response.status === 200 && path.startsWith("audit/export?") &&
         response.headers.get("content-type")?.startsWith("text/csv")) {
       return new Response(response.body, { headers: { ...noStore, "Content-Type": "text/csv",
@@ -130,8 +150,9 @@ async function client(headers, options) {
 async function management(req, options, features) {
   const url = new URL(req.url);
   let path = url.pathname.slice(base.length + 1);
-  const { call, user } = await client(req.headers, options);
   const { kind, flag, keys, reason } = verdict("trustRoute", { method: req.method, path });
+  // Core keeps an approval with the person whose action asked for it. Coding acts as that person, so their answer must too.
+  const { call, user } = await client(req.headers, options, kind === "record" && flag === "approvals");
   function enabled() {
     if (kind === "missing" || !features?.[flag]) throw new TrustError(404, "not_found");
   }

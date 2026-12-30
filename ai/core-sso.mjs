@@ -270,8 +270,15 @@ function accessToken(token, env) {
 // Enough of a session to sign out an app that holds a Core access token.
 export function tokenSession(bearer, env) {
   const claims = accessToken(bearer, env);
-  return claims && { core_sid: claims.sid };
+  return claims && { core_sid: claims.sid, core_sub: claims.sub };
 }
+/** How this server asks Core for the person of a live Core session. Core checks the secret, the session and their access. */
+export const personRequest = (env, sid) => ({
+  base: coreUrl(env),
+  headers: { "X-Blasto-Session": sid, Authorization: "Basic " +
+    Buffer.from([clientId(env), env.CORE_SSO_CLIENT_SECRET].map(encodeURIComponent).join(":")).toString("base64") },
+  send: env.CORE?.fetch && ((url, init) => env.CORE.fetch(new Request(url, init))),
+});
 
 // The account behind a Vibe session token, or behind a Core access token from a mobile or desktop app.
 export async function ssoUser(store, { bearer, cookie }, env, send) {

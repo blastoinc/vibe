@@ -10,7 +10,7 @@ import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createVibe } from "./server.mjs";
-import { accounts } from "./accounts.mjs";
+import { accounts, coreSession } from "./accounts.mjs";
 import { createVibeServer } from "./vibe-server.mjs";
 
 const core = "https://core.example.org";
@@ -455,6 +455,27 @@ function holdCore(idp) {
     await sleep(20);
   };
 }
+
+test("only the person of a request can use its Core session", async () => {
+  const { signIn, me, claims, open, state } = await setup();
+  const { cookie } = await signIn("dev");
+  const sid = open("viewer"), token = { authorization: "Bearer " + await sign(claims(sid, { token_use: "access" })) };
+  await me(token);
+  const env = { CORE_SSO_URL: core, CORE_SSO_CLIENT_SECRET: "test-secret" }, database = accounts({ text: JSON.stringify(state()) }, Date.now, true);
+  const [dev, viewer] = ["dev", "viewer"].map(name => database.state.users.find(row => row.core_sub === name));
+  const session = (user, headers, more) => coreSession(user, headers && new Headers(headers), database, { ...env, ...more });
+  const own = database.state.sessions.find(row => row.email === dev.email).core_sid;
+  assert.ok(own);
+  assert.equal(await session(dev, { cookie }), own);
+  assert.equal(await session(dev), own);
+  // The mobile and desktop apps send an access token that Core issued.
+  assert.equal(await session(viewer, token), sid);
+  assert.equal(await session(dev, token), undefined);
+  assert.equal(await session(viewer, { cookie }), undefined);
+  assert.equal(await session(dev, {}), undefined);
+  assert.equal(await session(dev, { cookie }, { CORE_SSO_CLIENT_SECRET: "" }), undefined);
+  assert.equal(await session(dev, { cookie }, { CORE_SSO_URL: "" }), undefined);
+});
 
 test("a session is confirmed in the background shortly before the limit, and nobody waits", async () => {
   const { signIn, me, idp, wait, app, workspace, claims, open } = await setup();

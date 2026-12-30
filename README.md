@@ -418,11 +418,20 @@ Core runs the jobs and manages the machines, which Blasto Bots uses too.
 **Settings > Machines** opens that page in Core, and so does the older link
 `/vibe/settings.html#machines`. Vibe forwards a fixed list of
 Core routes under `/api/coding/` and keeps its own copy of the records. It needs
-the `CORE_URL` and `VIBE_CORE_USER_TOKENS` settings described above and a
-verified account. `CORE_API_TOKEN` cannot open Coding.
+a verified account and one of these:
 
-The first coding request after a start copies each account's projects, jobs,
-review records, schedules and shares from Core. Loading the screens keeps the
+- **Core sign-in.** With `CORE_SSO_URL` and `CORE_SSO_CLIENT_SECRET` set, people
+  who sign in through Core need nothing else. Vibe asks Core as that person, and
+  their own Core role and projects decide what they can do. Update Core first,
+  because an older Core refuses these requests with `core_sign_in_rejected`.
+- **A personal token.** `CORE_URL` and an entry in `VIBE_CORE_USER_TOKENS`, as
+  described above. It wins when a person has both. Bots need one.
+
+`CORE_API_TOKEN` cannot open Coding.
+
+The first coding request after a start copies the projects, jobs, review records,
+schedules and shares of each account with a personal token from Core. For people
+who use Core sign-in, Vibe copies what they open. Loading the screens keeps the
 copy fresh, and it stays readable while Core is unreachable. The screens get
 their answer first and the copy is saved right after it. The owner can copy
 again with **Copy from Blasto Core now** or `POST /api/coding/migrate`. Repeated
@@ -504,7 +513,9 @@ configuration described above on the account, workspace, bridge and source
 control servers. Use a verified account. Prefer a personal Blasto Core bearer
 with `fleet:manage`. When that mapping is missing, a verified owner or admin
 may use `CORE_API_TOKEN` with the verified email. Members still need a personal
-token. Keep the bridge and provider credentials isolated per
+token. The exception is approving or denying an action: without a personal token,
+Vibe first asks Core as the person signed in through Core, because Core keeps an
+approval with the person who asked for it. Keep the bridge and provider credentials isolated per
 installation. A project share grants no access to another user's controls.
 In a guarded workspace, share with the verified email of the recipient.
 
