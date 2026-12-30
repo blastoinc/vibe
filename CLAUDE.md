@@ -56,7 +56,7 @@ answers of `/api/license/status`, `/api/license/activate` and
 `/api/license/redeem` for older apps. They never read, store or log a key.
 Containers must start with no settings.
 
-Say "free" in user-facing copy. Do not say "open source" or name a license.
+Say "free" in user-facing copy. The code uses the MIT license.
 Where cost comes up, say once that model providers, Cloudflare or a MySQL
 host may still charge. Downloads, images and new versions come from GitHub.
 Links to other apps come from the installation's own settings. Only pages on
