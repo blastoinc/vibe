@@ -46,9 +46,8 @@ export const coreUrl = env => env.CORE_URL || env.VIBE_CORE_URL;
 
 // session is the ID of a person's Core session, in place of a token. It goes only to the Core of the sign-in.
 export async function coreRequest({ env = process.env, send = fetch }, path,
-  { token, session, body, origin = surface, method = body ? "POST" : "GET", userId, timeout = 10000 } = {}) {
+  { token, session, person = session && personRequest(env, session), body, origin = surface, method = body ? "POST" : "GET", userId, timeout = 10000 } = {}) {
   try {
-    const person = session && personRequest(env, session);
     const url = new URL((person ? person.base : coreUrl(env).replace(/\/+$/, "")) + path);
     if (!holds("serviceUrl", { protocol: url.protocol, hostname: url.hostname, local: true,
       credentials: !!(url.username || url.password) })) throw new TrustError();
@@ -66,9 +65,12 @@ export async function coreRequest({ env = process.env, send = fetch }, path,
   } catch (error) { throw error instanceof TrustError ? error : new TrustError(); }
 }
 
-export async function discoverCore(options) {
-  if (!coreUrl(options.env ?? process.env)) return {};
-  const response = await coreRequest(options, "/api/capabilities");
+// Without a Core address, session names the Core of the sign-in. Its public capabilities need no credential.
+export async function discoverCore(options, session) {
+  const env = options.env ?? process.env;
+  if (!coreUrl(env) && !session) return {};
+  const { base, send } = coreUrl(env) ? {} : personRequest(env, session);
+  const response = await coreRequest(options, "/api/capabilities", { person: base && { base, send } });
   if (response.status === 404) return {};
   const info = await response.json().catch(() => null);
   if (!response.ok || !object(info) || info.ok === false) throw new TrustError();
@@ -143,7 +145,7 @@ async function client(headers, options, asPerson = false) {
     if (path !== "leases") delete data.lease_token;
     return data;
   }
-  return { call, bot, user };
+  return { call, bot, user, session };
 }
 
 // No general Core proxy. Lease and commit endpoints are only reachable by the executor below.
@@ -152,7 +154,8 @@ async function management(req, options, features) {
   let path = url.pathname.slice(base.length + 1);
   const { kind, flag, keys, reason } = verdict("trustRoute", { method: req.method, path });
   // Core keeps an approval with the person whose action asked for it. Coding acts as that person, so their answer must too.
-  const { call, user } = await client(req.headers, options, kind === "record" && flag === "approvals");
+  const { call, user, session } = await client(req.headers, options, kind === "record" && flag === "approvals");
+  if (session && !features) features = (await discoverCore(options, session)).trust_guardrails;
   function enabled() {
     if (kind === "missing" || !features?.[flag]) throw new TrustError(404, "not_found");
   }

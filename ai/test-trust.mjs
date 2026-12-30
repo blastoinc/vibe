@@ -228,6 +228,27 @@ export async function checkTrust() {
   asPerson.length = 0;
   assert.equal((await ownerApi("trust/approvals")).status, 200);
   assert.deepEqual(asPerson, [], "the rest of Trust keeps its credential");
+
+  // With only Core sign-in set up, the approvals flag comes from that Core, and nothing secret goes along.
+  const { CORE_URL } = fallbackEnv;
+  delete fallbackEnv.CORE_URL;
+  fallbackEnv.CORE_SSO_URL = "https://signin.example.org";
+  let approvals = true;
+  const urls = [];
+  fallback.send = async (url, { headers }) => {
+    urls.push([String(url), headers["X-Blasto-Session"], headers.Authorization?.split(" ")[0]]);
+    return url.pathname === "/api/capabilities" ?
+      Response.json({ capabilities: { trust_guardrails: { api_version: "v1", base: "/api/trust", audit: true, approvals } } }) : ok({});
+  };
+  const capabilities = ["https://signin.example.org/api/capabilities", undefined, undefined];
+  assert.equal(await decide(), 200);
+  assert.deepEqual(urls.splice(0), [capabilities, ["https://signin.example.org/api/trust/approvals/a/approve", "s-owner", "Basic"]]);
+  approvals = false;
+  assert.equal(await decide(), 404);
+  assert.deepEqual(urls.splice(0), [capabilities], "Core does not offer approvals");
+  assert.equal((await ownerApi("trust/audit")).status, 403, "the rest of Trust still needs a Core address");
+  assert.deepEqual(urls, []);
+  Object.assign(fallbackEnv, { CORE_URL });
   delete fallbackEnv.CORE_SSO_URL;
   fallback.send = service;
 
