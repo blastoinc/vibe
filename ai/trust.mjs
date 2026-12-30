@@ -69,8 +69,9 @@ export async function coreRequest({ env = process.env, send = fetch }, path,
 export async function discoverCore(options, session) {
   const env = options.env ?? process.env;
   if (!session && !coreUrl(env)) return {};
-  const { base, send } = session ? personRequest(env, session) : {};
-  const response = await coreRequest(options, "/api/capabilities", { person: base && { base, send } });
+  // Only the address and binding of that Core, without its headers.
+  const person = session && { ...personRequest(env, session), headers: undefined };
+  const response = await coreRequest(options, "/api/capabilities", { person });
   if (response.status === 404) return {};
   const info = await response.json().catch(() => null);
   if (!response.ok || !object(info) || info.ok === false) throw new TrustError();

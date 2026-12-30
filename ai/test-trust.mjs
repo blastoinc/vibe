@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { accounts, digest } from "./accounts.mjs";
 import { createVibeStore, handleVibeRequest } from "./bridge.mjs";
+import { discoverCore, discoveryWithTrust } from "./trust.mjs";
 import { catalog } from "../blasto/facts.mjs";
 
 // Loads the browser module with the few globals it reads.
@@ -201,6 +202,8 @@ export async function checkTrust() {
     delegated.push(url.pathname);
     return ok({});
   } };
+  const { capabilities: shown } = await discoveryWithTrust({ capabilities: {} }, fallback);
+  assert.deepEqual([shown.trust_guardrails.api_version, shown.trust_guardrails.base], ["v1", "/api/trust"]);
   const ownerApi = (path, headers) => handleVibeRequest(request(path, null, headers), store, fallback);
   assert.equal((await ownerApi("trust/approvals")).status, 200);
   assert.deepEqual(delegated, ["/api/trust/approvals"]);
@@ -263,6 +266,9 @@ export async function checkTrust() {
     assert.equal(headers.Authorization.split(" ")[0], at === "signin" ? "Basic" : "Bearer");
     return at === "signin" && refusal ? Response.json({ ok: false, api_version: "v1", code: "not_found" }, { status: refusal }) : ok({});
   };
+  offers.signin = true;
+  assert.equal((await discoverCore(fallback, "s-owner")).trust_guardrails.base, "/api/trust");
+  urls.length = 0;
   const signIn = ["signin/capabilities", "signin/approve"], other = ["core/capabilities", "core/approve"];
   Object.assign(offers, { signin: true, core: false });
   assert.equal(await decide(), 200);
