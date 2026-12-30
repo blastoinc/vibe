@@ -65,11 +65,11 @@ export async function coreRequest({ env = process.env, send = fetch }, path,
   } catch (error) { throw error instanceof TrustError ? error : new TrustError(); }
 }
 
-// Without a Core address, session names the Core of the sign-in. Its public capabilities need no credential.
+// With a session this asks the Core of the sign-in, which can be another one. Its public capabilities need no credential.
 export async function discoverCore(options, session) {
   const env = options.env ?? process.env;
-  if (!coreUrl(env) && !session) return {};
-  const { base, send } = coreUrl(env) ? {} : personRequest(env, session);
+  if (!session && !coreUrl(env)) return {};
+  const { base, send } = session ? personRequest(env, session) : {};
   const response = await coreRequest(options, "/api/capabilities", { person: base && { base, send } });
   if (response.status === 404) return {};
   const info = await response.json().catch(() => null);
@@ -92,8 +92,9 @@ export async function discoveryWithTrust(data, options = {}) {
     { ...data, capabilities: { ...data.capabilities, trust_guardrails } };
 }
 
-// asPerson lets someone without a personal token use their Core sign-in.
-async function client(headers, options, asPerson = false) {
+// offers lets someone without a personal token use their Core sign-in. It tells whether the Core that a request
+// goes to has the feature.
+async function client(headers, options, offers) {
   const env = options.env ?? process.env;
   // A trusted service has no session. The host passes the stored account it acts for.
   const user = options.account ?? await sessionUser(headers, options.database, env, options.send);
@@ -105,7 +106,7 @@ async function client(headers, options, asPerson = false) {
     bot = JSON.parse(env.VIBE_CORE_BOTS || "{}")[user.email];
   } catch { throw new TrustError(); }
   const service = env.CORE_API_TOKEN || env.VIBE_CORE_TOKEN;
-  let session = asPerson ? await coreSession(user, headers, options.database, env) : undefined;
+  let session = offers ? await coreSession(user, headers, options.database, env) : undefined;
   const choose = refused => ask("trustCredential", { bot, token: !!text(token), role: user.role, connected: !!coreUrl(env),
     service: !!text(service), session: !!session, refused });
   function use(credential) {
@@ -130,6 +131,7 @@ async function client(headers, options, asPerson = false) {
     }
   }
   async function request(path, body) {
+    if (offers && !await offers(session)) throw new TrustError(404, "not_found");
     const origin = requestSurface(headers, body);
     const response = await coreRequest(options, base + "/" + path, { token, session, body, origin, userId });
     if (session && response.status === 401) throw new TrustError(401, "unauthorized");
@@ -145,19 +147,21 @@ async function client(headers, options, asPerson = false) {
     if (path !== "leases") delete data.lease_token;
     return data;
   }
-  return { call, bot, user, session };
+  return { call, bot, user };
 }
 
 // No general Core proxy. Lease and commit endpoints are only reachable by the executor below.
-async function management(req, options, features) {
+async function management(req, options) {
   const url = new URL(req.url);
   let path = url.pathname.slice(base.length + 1);
   const { kind, flag, keys, reason } = verdict("trustRoute", { method: req.method, path });
   // Core keeps an approval with the person whose action asked for it. Coding acts as that person, so their answer must too.
-  const { call, user, session } = await client(req.headers, options, kind === "record" && flag === "approvals");
-  if (session && !features) features = (await discoverCore(options, session)).trust_guardrails;
+  const asPerson = kind === "record" && flag === "approvals";
+  const offers = async session => !!(await discoverCore(options, session)).trust_guardrails?.[flag];
+  const offered = asPerson || await offers();
+  const { call, user } = await client(req.headers, options, asPerson && offers);
   function enabled() {
-    if (kind === "missing" || !features?.[flag]) throw new TrustError(404, "not_found");
+    if (kind === "missing" || !offered) throw new TrustError(404, "not_found");
   }
   if (kind === "read") {
     enabled();
@@ -193,7 +197,7 @@ async function management(req, options, features) {
 
 export async function handleTrust(req, options = {}) {
   try {
-    const data = await management(req, options, (await discoverCore(options)).trust_guardrails);
+    const data = await management(req, options);
     return data instanceof Response ? data : Response.json(data, { headers: noStore });
   } catch (error) { return trustFailure(error, req.headers); }
 }

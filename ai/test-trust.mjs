@@ -248,7 +248,34 @@ export async function checkTrust() {
   assert.deepEqual(urls.splice(0), [capabilities], "Core does not offer approvals");
   assert.equal((await ownerApi("trust/audit")).status, 403, "the rest of Trust still needs a Core address");
   assert.deepEqual(urls, []);
+
+  // With two Cores, the flag counts of the one that gets the request.
   Object.assign(fallbackEnv, { CORE_URL });
+  const steps = () => urls.splice(0).map(([url]) => url.replace("https://", "").replace(".example.org/api", "").replace("trust/approvals/a/", ""));
+  const offers = {};
+  let refusal;
+  fallback.send = async (url, { headers }) => {
+    urls.push([String(url)]);
+    const at = url.hostname.split(".")[0];
+    if (url.pathname === "/api/capabilities") {
+      return Response.json({ capabilities: { trust_guardrails: { api_version: "v1", base: "/api/trust", approvals: offers[at] } } });
+    }
+    assert.equal(headers.Authorization.split(" ")[0], at === "signin" ? "Basic" : "Bearer");
+    return at === "signin" && refusal ? Response.json({ ok: false, api_version: "v1", code: "not_found" }, { status: refusal }) : ok({});
+  };
+  const signIn = ["signin/capabilities", "signin/approve"], other = ["core/capabilities", "core/approve"];
+  Object.assign(offers, { signin: true, core: false });
+  assert.equal(await decide(), 200);
+  assert.deepEqual(steps(), signIn);
+  refusal = 404;
+  assert.equal(await decide(), 404, "the other Core has no approvals");
+  assert.deepEqual(steps(), [...signIn, "core/capabilities"]);
+  offers.core = true;
+  assert.equal(await decide(), 200);
+  assert.deepEqual(steps(), [...signIn, ...other]);
+  offers.signin = false;
+  assert.equal(await decide(), 200);
+  assert.deepEqual(steps(), ["signin/capabilities", ...other]);
   delete fallbackEnv.CORE_SSO_URL;
   fallback.send = service;
 
