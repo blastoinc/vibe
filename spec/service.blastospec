@@ -4,7 +4,7 @@
   "service": "vibe",
   "repo": "blastoinc/vibe",
   "revision": 44,
-  "purpose": "Blasto Vibe, the commercial AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
+  "purpose": "Blasto Vibe, the free AI coding workspace: chat, code, voice, projects, source control, idea generation, Planning Worksheets and learned context for web and Flutter clients.",
   "runtime": [
     "node",
     "cloudflare-worker"
@@ -120,7 +120,7 @@
     },
     {
       "id": "workspace-entry",
-      "rule": "At /, a valid session never shows the sign-in card. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. If auth/me cannot confirm the session, keep the sign-in card hidden and offer Retry. The card uses the shared Blasto UI sign-in layout in the Vibe colors: heading, error, form or Core button, then the links. The browser tab shows Blasto Vibe until the session is known, then the name of the current form, such as Sign in · Blasto Vibe, or Workspace settings once signed in. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, Help and account recovery flows accessible. Signed-out users without Core sign-in see sign-in or signup. Signed-in setup offers Open Workspace in the header and walkthrough. A signed-in visit to /?settings=1 opens Settings Setup. /vibe/index.html opens Settings Projects and repos, including each project's activity, bot updates and marks. Settings Core links use the app-switcher Core address, or the Core address for this host. Settings Setup hides the local invite form when Core sign-in is on. A signed-out page visit redirects to /?next=PATH, or to / when there is nothing to return to. Blasto returnPath accepts only a plain path below /vibe/ with the optional parameters project, locale and preferred_language, up to 512 characters, and refuses other sites, schemes, encoded or parent paths and unknown parameters. The browser follows only the return_path the server answers, also when setup is incomplete. Settings at /vibe/settings.html holds projects and repos, members, setup, appearance and license, and links machines, AI keys, usage, schedules and Trust to Blasto Core.",
+      "rule": "At /, a valid session never shows the sign-in card. After auth/me confirms a user, replace / with /vibe/ for a dismissed walkthrough or a nonempty set of completed required checks. If auth/me cannot confirm the session, keep the sign-in card hidden and offer Retry. The card uses the shared Blasto UI sign-in layout in the Vibe colors: heading, error, form or Core button, then the links. The browser tab shows Blasto Vibe until the session is known, then the name of the current form, such as Sign in · Blasto Vibe, or Workspace settings once signed in. /vibe/ opens the Coding view by default. Optional checks do not block entry. Keep incomplete or unavailable setup, Help and account recovery flows accessible. Signed-out users without Core sign-in see sign-in or signup. Signed-in setup offers Open Workspace in the header and walkthrough. A signed-in visit to /?settings=1 opens Settings Setup. /vibe/index.html opens Settings Projects and repos, including each project's activity, bot updates and marks. Settings Core links use the app-switcher Core address, or the Core address of this host on blasto.dev hosts. Without either they stay hidden. Settings Setup hides the local invite form when Core sign-in is on. A signed-out page visit redirects to /?next=PATH, or to / when there is nothing to return to. Blasto returnPath accepts only a plain path below /vibe/ with the optional parameters project, locale and preferred_language, up to 512 characters, and refuses other sites, schemes, encoded or parent paths and unknown parameters. The browser follows only the return_path the server answers, also when setup is incomplete. Settings at /vibe/settings.html holds projects and repos, members, setup and appearance, and links machines, AI keys, usage, schedules and Trust to Blasto Core.",
       "severity": "must"
     },
     {
@@ -130,7 +130,7 @@
     },
     {
       "id": "cross-app-switcher",
-      "rule": "Use only a verified manifest and verified account, including during valid offline grace. Intersect tenant products with any account and session product_scopes. Only a Core SSO operator with an Admin URL can see Admin. Return configured HTTPS origins, allowing HTTP only for localhost or 127.0.0.1 in explicit local mode. When the request host is *.blasto.dev or *.dev.blasto.dev and an explicit URL is unset, fill the matching sibling origin on that environment domain. Preserve 402 LICENSE_SUSPENDED and renewUrl. Never expose a switcher during suspension. No model calls. Every Vibe page, including coding, settings, setup and the idea generator, shares the sticky localized 56px frosted .blasto-topbar from Blasto UI. From 768px wide its order is the 9-dot button on the far left, logo with Blasto Vibe, page title, spacer, page actions and the account slot with Sign out on the far right. Below 768px a menu button on the far left opens the navigation sheet, which holds the same app list as the 9-dot menu, so the button gives way to it. Both have a 44px tap target. The 9-dot button uses aria-label Switch Blasto app and opens a 280px menu. Both lists come from BlastoUI.initAppSwitcher, always in the order Command Center, Blasto Core, Blasto Vibe, Blasto Pulse, Blasto Bots and Blasto Admin, each with the plain description from app-switcher-v1 except Blasto Core, which reads Settings and connections, and mark Blasto Vibe with a checkmark and aria-current=page. A signed-in account sees its entitled apps, Core included, and fallback origins fill their missing URLs. When signed out, or on 401, any other failed or unreadable answer, a network error or an empty list, show all six apps from BlastoUI.getDefaultApps and never Vibe alone. *.dev.blasto.dev pages link to *.dev.blasto.dev and every other host links to *.blasto.dev, except that Vibe stays on its own origin outside Blasto hosts. App links in the sheet navigate explicitly because iPhone Safari drops a link that is hidden during its tap. Hosted pages load those icons from /vibe/repo-icons/<id>.svg, including when the workspace is served at /. The same SVG files are public at /repo-icons/<id>.svg. Product links live in .blasto-topbar-nav. Provide a keyboard menu, Escape and click-outside dismissal, and local Cmd/Ctrl+K search. Sign-out clears the account's apps and shows all six. Suspension and an account with a single app hide the switcher and its shortcut. Signed-in headers show a localized Sign out control pinned to the far right that posts /api/auth/logout and opens logout_url when Core SSO returns it. On phones the coding page keeps Sign out in the sheet.",
+      "rule": "Every app with a configured address is available to a verified account, limited only by any account and session product_scopes. An app without an address is left out. Blasto Admin is no app of the switcher. Return configured HTTPS origins, allowing HTTP only for localhost or 127.0.0.1 in explicit local mode. When the request host is *.blasto.dev or *.dev.blasto.dev and an explicit URL is unset, fill the matching sibling origin on that environment domain. Elsewhere never fill in a Blasto address. No model calls. Every Vibe page, including coding, settings, setup and the idea generator, shares the sticky localized 56px frosted .blasto-topbar from Blasto UI. From 768px wide its order is the 9-dot button on the far left, logo with Blasto Vibe, page title, spacer, page actions and the account slot with Sign out on the far right. Below 768px a menu button on the far left opens the navigation sheet, which holds the same app list as the 9-dot menu, so the button gives way to it. Both have a 44px tap target. The 9-dot button uses aria-label Switch Blasto app and opens a 280px menu. Both lists come from BlastoUI.initAppSwitcher, always in the order Command Center, Blasto Core, Blasto Vibe, Blasto Pulse and Blasto Bots, each with the plain description from app-switcher-v1 except Blasto Core, which reads Settings and connections, and mark Blasto Vibe with a checkmark and aria-current=page. A signed-in account sees its apps, Core included. When signed out, or on 401, any other failed or unreadable answer, a network error or an empty list, *.dev.blasto.dev and *.blasto.dev pages show the five apps from BlastoUI.getDefaultApps with the addresses of their environment, and every other host shows only Vibe on its own origin. App links in the sheet navigate explicitly because iPhone Safari drops a link that is hidden during its tap. Hosted pages load those icons from /vibe/repo-icons/<id>.svg, including when the workspace is served at /. The same SVG files are public at /repo-icons/<id>.svg. Product links live in .blasto-topbar-nav. Provide a keyboard menu, Escape and click-outside dismissal, and local Cmd/Ctrl+K search. Sign-out clears the account's apps and shows the default ones. An account with a single app hides the switcher and its shortcut. Signed-in headers show a localized Sign out control pinned to the far right that posts /api/auth/logout and opens logout_url when Core SSO returns it. On phones the coding page keeps Sign out in the sheet.",
       "severity": "must"
     },
     {
@@ -144,8 +144,8 @@
       "severity": "must"
     },
     {
-      "id": "commercial-licensing",
-      "rule": "Workers and Node including Docker and loopback POST license_key and optional tenant_id to Admin /api/v1/licenses/checkin. Verify signed with Ed25519 SPKI, configured tenant and vibe or * entitlement. Allow issuedAt up to five minutes ahead. Workers and Node coalesce concurrent check-ins and reverify positive results for 60 seconds. During network errors, redirects, HTTP 408, 429 or 5xx, reuse only a verified manifest, returning 503 without a cached manifest. Always enforce expiry and signed offlineGraceHours (default 72) after nextCheckInAt, whichever comes first. Only transient failures preserve cached access. Clear it immediately on any denial or invalid check-in response, including HTTP 401, 402 or 403. Activation and redemption require live verification. Missing, invalid, expired and suspended licenses return flat HTTP 402 with ok=false, error and code LICENSE_SUSPENDED. Include renewUrl for signed suspensions. Preserve data.",
+      "id": "free-to-use",
+      "rule": "Blasto Vibe is free. No launcher, Worker or image needs a license, an activation or a Blasto account, and none sends a request to a server run by Blasto. Every container starts with no settings. Settings of earlier versions (BLASTO_LICENSE_KEY, LICENSE_*, BLASTO_ADMIN_URL, ADMIN_* and BLASTO_INVITE_*) are ignored and never cause an error. Saved activation files stay in place and are never read. The /api/license endpoints return one constant answer for older apps and never read, store or log a key. Vibe never returns LICENSE_SUSPENDED or LICENSE_UNAVAILABLE. Such an answer from an older Core is an ordinary error without a renewal link.",
       "severity": "must"
     },
     {
@@ -165,12 +165,12 @@
     },
     {
       "id": "chat-history",
-      "rule": "A coding session is a chain of turns and each turn is one Core job. Steering and queuing never delete, shorten or hide earlier messages, partial output or turns. Steering stops the running job, saves its messages and activity in coding-details as an interrupted turn, resumes it and adds the message. Core takes the message as text of the resume and answers appended, so no worker starts the job without it. When an older Core does not answer appended, Vibe appends the message after the resume. The save comes before the resume because Core clears the activity of a job that starts again. When a worker still takes the job in between, Vibe tries at most three times and then puts the message first in the queue. Queued messages live in the coding document per account and session and are sent first in, first out when the turn ends: review, completed, validated, pr, merged, closed or pushed. The queue is held while the turn is paused, stopped, blocked or needs an answer, while the session is archived, and behind a message marked as not sent. A held turn can continue in another client, so Vibe keeps reading its state in the background and sends once it ends. An archived session is not read. A queued message becomes a new Core job whose ID is the message ID, so a repeated send is refused. It keeps the repository, model and task settings, carries the conversation so far, and links to the earlier turns. The conversation is the words of the user and the reply of the agent for the newest turns, at most 2000 characters each and 12000 together, and up to 6000 characters of the last reply. A reply is the report of the turn, or else its last messages, so a message such as an answer to an offered option keeps its meaning. The tags of the session go along. A steering message to a turn that ended is saved in the queue before Core gets the job. It stays there when Core did not confirm the job, so the same message sent again, or the next background pass, finds the first job instead of starting a second one. A refusal takes it back. Vibe sends when a page reads the state and every 30 seconds without a page, only with a valid license: a timer on Node, a Durable Object alarm on Cloudflare. Only partial output above the coding-details limits loses raw tool data, never its messages and steps. A message without a mode follows chat_send_mode of its sender from GET /api/profile/chat in Blasto Core, read for each message, and queues when Core has no valid answer. Core owns the setting and Vibe never saves it. The Coding composer names no mode. Only an explicit delete of a session removes its turns and queue. Blasto chat.blasto decides every step.",
+      "rule": "A coding session is a chain of turns and each turn is one Core job. Steering and queuing never delete, shorten or hide earlier messages, partial output or turns. Steering stops the running job, saves its messages and activity in coding-details as an interrupted turn, resumes it and adds the message. Core takes the message as text of the resume and answers appended, so no worker starts the job without it. When an older Core does not answer appended, Vibe appends the message after the resume. The save comes before the resume because Core clears the activity of a job that starts again. When a worker still takes the job in between, Vibe tries at most three times and then puts the message first in the queue. Queued messages live in the coding document per account and session and are sent first in, first out when the turn ends: review, completed, validated, pr, merged, closed or pushed. The queue is held while the turn is paused, stopped, blocked or needs an answer, while the session is archived, and behind a message marked as not sent. A held turn can continue in another client, so Vibe keeps reading its state in the background and sends once it ends. An archived session is not read. A queued message becomes a new Core job whose ID is the message ID, so a repeated send is refused. It keeps the repository, model and task settings, carries the conversation so far, and links to the earlier turns. The conversation is the words of the user and the reply of the agent for the newest turns, at most 2000 characters each and 12000 together, and up to 6000 characters of the last reply. A reply is the report of the turn, or else its last messages, so a message such as an answer to an offered option keeps its meaning. The tags of the session go along. A steering message to a turn that ended is saved in the queue before Core gets the job. It stays there when Core did not confirm the job, so the same message sent again, or the next background pass, finds the first job instead of starting a second one. A refusal takes it back. Vibe sends when a page reads the state and every 30 seconds without a page: a timer on Node, a Durable Object alarm on Cloudflare. Only partial output above the coding-details limits loses raw tool data, never its messages and steps. A message without a mode follows chat_send_mode of its sender from GET /api/profile/chat in Blasto Core, read for each message, and queues when Core has no valid answer. Core owns the setting and Vibe never saves it. The Coding composer names no mode. Only an explicit delete of a session removes its turns and queue. Blasto chat.blasto decides every step.",
       "severity": "must"
     },
     {
       "id": "static-asset-caching",
-      "rule": "blasto/delivery.blasto names the public static files and their caching. A file requested with ?v= and the hash of its current content is public and immutable for a year. Any other request for it gets public, max-age=300, stale-while-revalidate=86400 with an ETag, and 304 for a matching If-None-Match. HTML, authenticated answers and unlisted paths stay no-store. Pages name their own files with ?v= when they are served, including nested modules through an import map. The Worker answers these files after the license check and before the Durable Object, without session data.",
+      "rule": "blasto/delivery.blasto names the public static files and their caching. A file requested with ?v= and the hash of its current content is public and immutable for a year. Any other request for it gets public, max-age=300, stale-while-revalidate=86400 with an ETag, and 304 for a matching If-None-Match. HTML, authenticated answers and unlisted paths stay no-store. Pages name their own files with ?v= when they are served, including nested modules through an import map. The Worker answers these files before the Durable Object, without session data.",
       "severity": "must"
     },
     {
@@ -190,7 +190,7 @@
     },
     {
       "id": "session-check-once",
-      "rule": "A request that the launcher has verified carries a random single-request pass to the coding handler, which then skips the second session check. The launcher removes a pass sent by a caller and ends its own when the request ends. A pass names only the verified account and never replaces the read-only, project or license checks. Event streams check the session itself again at least every 15 seconds.",
+      "rule": "A request that the launcher has verified carries a random single-request pass to the coding handler, which then skips the second session check. The launcher removes a pass sent by a caller and ends its own when the request ends. A pass names only the verified account and never replaces the read-only or project checks. Event streams check the session itself again at least every 15 seconds.",
       "severity": "must"
     },
     {
@@ -240,7 +240,7 @@
     },
     {
       "id": "optional-turnstile",
-      "rule": "Cloudflare Turnstile is optional for deployers. When neither TURNSTILE_SITE_KEY nor TURNSTILE_SECRET_KEY is set and TURNSTILE_REQUIRED is not true, browser login, signup, password reset and waitlist work without a token. When both keys are set, or TURNSTILE_REQUIRED is true, or only one key is set, those browser endpoints verify cf-turnstile-response with Siteverify, require success, hostname and action, and fail closed with 400 or 403 before auth, email or waitlist work. The browser loads Turnstile with explicit render and draws widgets after the script loads. A Turnstile script or widget failure never hides sign-in or workspace forms, and a later retry can load the widget again. Native mobile login with mobile true, bearer APIs and Core PKCE callbacks stay unchanged.",
+      "rule": "Cloudflare Turnstile is optional for deployers. When neither TURNSTILE_SITE_KEY nor TURNSTILE_SECRET_KEY is set and TURNSTILE_REQUIRED is not true, browser login, signup and password reset work without a token. When both keys are set, or TURNSTILE_REQUIRED is true, or only one key is set, those browser endpoints verify cf-turnstile-response with Siteverify, require success, hostname and action, and fail closed with 400 or 403 before auth or email work. The browser loads Turnstile with explicit render and draws widgets after the script loads. A Turnstile script or widget failure never hides sign-in or workspace forms, and a later retry can load the widget again. Native mobile login with mobile true, bearer APIs and Core PKCE callbacks stay unchanged.",
       "severity": "must"
     },
     {
@@ -249,8 +249,8 @@
       "severity": "must"
     },
     {
-      "id": "invite-only-signup",
-      "rule": "New accounts require both local authorization and successful Blasto Admin invite redemption before persistence. Never redeem on login or reset. Send BLASTO_INVITE_SERVICE_SECRET as X-Blasto-Service-Secret only on backend redemption with manual redirects and no browser Origin or Sec-Fetch-Mode. Fail closed without the secret unless BLASTO_INVITE_CODES overrides redemption for offline fixtures or CI, with one warning per isolate. Waitlist submissions grant no access. With CORE_SSO_URL set, Core admits accounts instead, and local signup, invitations and password reset return 403 MANAGED_BY_CORE.",
+      "id": "owner-setup-code",
+      "rule": "The first account claims the installation with the setup code of its operator, VIBE_OWNER_KEY. Every other account needs an unused emailed invitation from the owner for that exact address. An empty or missing VIBE_OWNER_KEY never matches and returns 503 SETUP_CODE_NOT_CONFIGURED. A wrong or missing code returns 403 SETUP_CODE_INVALID. Compare in constant time, allow 10 attempts in 15 minutes, and never log the code or pass it to the Blasto program. node ai/server.mjs prints a temporary code when none is set. No Blasto invite code exists and the waitlist is closed. With CORE_SSO_URL set, Core admits accounts instead, and local signup, invitations and password reset return 403 MANAGED_BY_CORE.",
       "severity": "must"
     },
     {
@@ -376,7 +376,7 @@
         "waitlist_enabled",
         "invite_codes",
         "waitlist",
-
+        "setup_code_required",
         "chat",
         "code",
         "voice_ws",
@@ -423,7 +423,7 @@
             "api_version": { "type": "string" },
             "switcher": { "type": "object" }
           },
-          "notes": "Flat app-switcher-v1 response with api_version 1 as a string. The closed switcher object contains current_app (vibe), revision (unsigned 48-bit hash of public state), entitled_apps (array). Each row has only id, name, icon_key, web_url, nullable uri_scheme and boolean sso_handoff. Unique order is command-center, core, vibe, pulse, bots, admin. Require a verified account, ignore caller identity headers and never store responses in shared caches."
+          "notes": "Flat app-switcher-v1 response with api_version 1 as a string. The closed switcher object contains current_app (vibe), revision (unsigned 48-bit hash of public state), entitled_apps (array). Each row has only id, name, icon_key, web_url, nullable uri_scheme and boolean sso_handoff. Unique order is command-center, core, vibe, pulse, bots. Require a verified account, ignore caller identity headers and never store responses in shared caches."
         },
         {
           "method": "POST",
@@ -432,9 +432,10 @@
           "request_fields": {
             "email": { "type": "string", "required": true },
             "password": { "type": "string", "required": true },
-            "token": { "type": "string", "required": true },
-            "invite_code": { "type": "string", "required": false },
-            "inviteCode": { "type": "string", "required": false },
+            "token": { "type": "string", "required": false, "description": "The invitation token of a member, or the setup code." },
+            "setup_code": { "type": "string", "required": false, "description": "The setup code of the installation, for the first account." },
+            "invite_code": { "type": "string", "required": false, "description": "Older name of setup_code." },
+            "inviteCode": { "type": "string", "required": false, "description": "Older name of setup_code." },
             "username": { "type": "string", "required": false },
             "mobile": { "type": "boolean", "required": false },
             "preferred_language": { "type": "string", "required": false },
@@ -445,15 +446,15 @@
             "ok": { "type": "boolean" },
             "token": { "type": "string" }
           },
-          "notes": "Require invite_code or inviteCode in addition to the owner key or member token. Flat success with token only for mobile. Errors include INVITE_REQUIRED (400), INVITE_INVALID (404), INVITE_REVOKED, INVITE_EXPIRED or INVITE_EXHAUSTED (410), ADMIN_UNAVAILABLE (503), INVITE_SERVICE_UNAVAILABLE (503 for missing credentials or Admin 401 or 503) and RATE_LIMITED (429 with Retry-After when supplied). When Turnstile is enabled, cf-turnstile-response is required and verified before invite redemption."
+          "notes": "The first account needs the setup code (VIBE_OWNER_KEY). Every other account needs the token of an emailed invitation. Flat success with token only for mobile. Errors include SETUP_CODE_NOT_CONFIGURED (503), SETUP_CODE_INVALID (403) and RATE_LIMITED (429 after 10 attempts in 15 minutes). When Turnstile is enabled, cf-turnstile-response is required and verified first."
         },
         {
           "method": "POST",
           "path": "/api/v1/waitlist",
           "auth": "none",
           "request_fields": {
-            "name": { "type": "string", "required": true },
-            "email": { "type": "string", "required": true },
+            "name": { "type": "string", "required": false },
+            "email": { "type": "string", "required": false },
             "company": { "type": "string", "required": false },
             "use_case": { "type": "string", "required": false },
             "language": { "type": "string", "required": false },
@@ -465,15 +466,15 @@
             "api_version": { "type": "string" },
             "data": { "type": "object" }
           },
-          "notes": "Public JSON proxy. OPTIONS returns 204. Success returns data.request with id and pending status. When Turnstile is enabled, cf-turnstile-response is required and verified first."
+          "notes": "Closed. Returns 410 WAITLIST_CLOSED with a localized message and does not read the request. OPTIONS returns 204."
         },
         {
           "method": "POST",
           "path": "/api/waitlist",
           "auth": "none",
           "request_fields": {
-            "name": { "type": "string", "required": true },
-            "email": { "type": "string", "required": true },
+            "name": { "type": "string", "required": false },
+            "email": { "type": "string", "required": false },
             "company": { "type": "string", "required": false },
             "use_case": { "type": "string", "required": false },
             "language": { "type": "string", "required": false },
@@ -485,7 +486,7 @@
             "api_version": { "type": "string" },
             "data": { "type": "object" }
           },
-          "notes": "Public JSON proxy. OPTIONS returns 204. Success returns data.request with id and pending status. When Turnstile is enabled, cf-turnstile-response is required and verified first."
+          "notes": "Closed. Returns 410 WAITLIST_CLOSED with a localized message and does not read the request. OPTIONS returns 204."
         },
         {
           "method": "GET",
@@ -634,10 +635,11 @@
             "system_context": { "type": "boolean", "description": "True when the server provides /api/context/system." },
             "context_global": { "type": "boolean", "description": "True when company context is available. Use can_edit_global on the context response for the caller's access." },
             "memory_import": { "type": "boolean", "description": "Supports scoped memory import preview and commit." },
-            "invite_only_signup": { "type": "boolean", "description": "True on the account server." },
-            "waitlist_enabled": { "type": "boolean", "description": "True on the account server." },
-            "invite_codes": { "type": "boolean", "description": "True on the account server." },
-            "waitlist": { "type": "boolean", "description": "True on the account server." },
+            "invite_only_signup": { "type": "boolean", "description": "Always false." },
+            "waitlist_enabled": { "type": "boolean", "description": "Always false." },
+            "invite_codes": { "type": "boolean", "description": "Always false." },
+            "waitlist": { "type": "boolean", "description": "Always false." },
+            "setup_code_required": { "type": "boolean", "description": "True while the first account still has to be created with the setup code." },
             "ok": {
               "type": "boolean"
             },
@@ -648,7 +650,7 @@
               "type": "object"
             }
           },
-          "notes": "Setup discovery is public and lists invite_only_signup, waitlist_enabled, invite_codes and waitlist in capabilities. Hosted discovery advertises system_context and context_global in both the setup array and the workspace capabilities object. The workspace also lists idea_generator so the Idea Generator can use its APIs. Workspace discovery preserves the outer version, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring base /api/trust and supported Core v1 flags. Configured workspaces mirror Core schedules and schedules_api_version v1."
+          "notes": "Setup discovery is public. It returns invite_only_signup, waitlist_enabled, invite_codes and waitlist as false, and setup_code_required as true only while no owner exists and Core sign-in is off. Hosted discovery advertises system_context and context_global in both the setup array and the workspace capabilities object. The workspace also lists idea_generator so the Idea Generator can use its APIs. Workspace discovery preserves the outer version, with optional capabilities.trust_guardrails (sibling trust_guardrails for arrays) mirroring base /api/trust and supported Core v1 flags. Configured workspaces mirror Core schedules and schedules_api_version v1."
         },
         {
           "method": "POST",
@@ -1039,9 +1041,9 @@
         {"method": "GET", "path": "/api/settings", "auth": "bearer_or_session", "response_fields": {"workspace_id": {"type": "string"}, "settings": {"type": "object"}}, "notes": "Implemented. Private to the caller's workspace. Sharing a project never grants access."},
         {"method": "PUT", "path": "/api/settings", "auth": "bearer_or_session", "request_fields": {"settings": {"type": "object", "required": true}}, "response_fields": {"workspace_id": {"type": "string"}, "settings": {"type": "object"}}, "notes": "Implemented. Replaces the object. POST does the same. Private to the caller's workspace. Sharing a project never grants access."},
         {"method": "PATCH", "path": "/api/settings", "auth": "bearer_or_session", "request_fields": {"settings": {"type": "object", "required": true}}, "response_fields": {"workspace_id": {"type": "string"}, "settings": {"type": "object"}}, "notes": "Implemented. Merges the fields sent into the object. Private to the caller's workspace. Sharing a project never grants access."},
-        {"method": "GET", "path": "/api/license/status", "auth": "bearer_or_session", "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "mode": {"type": "string"}, "valid": {"type": "boolean"}, "status": {"type": "string"}, "entitlements": {"type": "object"}, "grace_until": {"type": "string"}}, "notes": "Implemented. A custom Node host mounts it behind its own administrator authentication, before the license gate. Vibe's launchers do not mount it. Returns the flat license status with 200, also while the check is unavailable. A missing or denied license returns 402 LICENSE_SUSPENDED. The query parameter refresh skips the cached approval. Never returns the key."},
-        {"method": "POST", "path": "/api/license/activate", "auth": "bearer_or_session", "request_fields": {"license_key": {"type": "string", "required": true}}, "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "mode": {"type": "string"}, "valid": {"type": "boolean"}, "status": {"type": "string"}, "entitlements": {"type": "object"}, "grace_until": {"type": "string"}}, "notes": "Implemented. A custom Node host mounts it behind its own administrator authentication, before the license gate. Vibe's launchers do not mount it. Verifies the key with Admin and saves it. An environment key prevents replacement. Never returns the key. A denied license returns 402 LICENSE_SUSPENDED with renewUrl and an unavailable check 503."},
-        {"method": "POST", "path": "/api/license/redeem", "auth": "bearer_or_session", "request_fields": {"code": {"type": "string", "required": true}}, "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "mode": {"type": "string"}, "valid": {"type": "boolean"}, "status": {"type": "string"}, "entitlements": {"type": "object"}, "grace_until": {"type": "string"}}, "notes": "Implemented. A custom Node host mounts it behind its own administrator authentication, before the license gate. Vibe's launchers do not mount it. Exchanges a code for a key at Admin, then activates it. An environment key prevents replacement. Never returns the key. A denied license returns 402 LICENSE_SUSPENDED with renewUrl and an unavailable check 503."}
+        {"method": "GET", "path": "/api/license/status", "auth": "none", "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "mode": {"type": "string"}, "valid": {"type": "boolean"}, "status": {"type": "string"}, "plan": {"type": "string"}, "entitlements": {"type": "object"}, "grace_until": {"type": "string"}}, "notes": "Implemented for older apps. Always the same answer with 200: mode free, plan community, status active, products *, no expiry. No session is needed because the answer holds nothing private."},
+        {"method": "POST", "path": "/api/license/activate", "auth": "none", "request_fields": {"license_key": {"type": "string", "required": false}}, "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "mode": {"type": "string"}, "valid": {"type": "boolean"}, "status": {"type": "string"}, "plan": {"type": "string"}, "entitlements": {"type": "object"}, "grace_until": {"type": "string"}}, "notes": "Implemented for older apps. Always the same answer with 200: mode free, plan community, status active, products *, no expiry. Does not read, store or log the request. No session is needed because the answer holds nothing private."},
+        {"method": "POST", "path": "/api/license/redeem", "auth": "none", "request_fields": {"code": {"type": "string", "required": false}}, "response_fields": {"ok": {"type": "boolean"}, "api_version": {"type": "string"}, "mode": {"type": "string"}, "valid": {"type": "boolean"}, "status": {"type": "string"}, "plan": {"type": "string"}, "entitlements": {"type": "object"}, "grace_until": {"type": "string"}}, "notes": "Implemented for older apps. Always the same answer with 200: mode free, plan community, status active, products *, no expiry. Does not read, store or log the request. No session is needed because the answer holds nothing private."}
       ]
     },
     {
@@ -1960,7 +1962,7 @@
         {"method": "POST", "path": "/api/coding/control", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "action": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}, "notes": "Action is pause or resume."},
         {"method": "POST", "path": "/api/coding/tasks/submit", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}, "spec": {"type": "string"}, "spec_url": {"type": "string"}, "prompt": {"type": "string"}, "tasks": {"type": "array"}, "id": {"type": "string"}, "serial": {"type": "boolean"}, "title": {"type": "string"}, "kind": {"type": "string"}, "difficulty": {"type": "string"}, "work_type": {"type": "string"}, "repo": {"type": "string"}, "repos": {"type": "array", "required": false}, "provider": {"type": "string"}, "model": {"type": "string"}, "depends_on": {"type": "array"}, "labels": {"type": "array"}, "attachment_ids": {"type": "array", "required": false}}, "response_fields": {"task_ids": {"type": "array"}, "routes": {"type": "array"}}, "notes": "attachment_ids names up to 10 uploaded files of the caller for spec or prompt. With files the text may be empty. A batch in tasks or a spec_url with attachment_ids returns 400 invalid_request. A missing, null or auto provider and model are resolved as described in core-job-model. Text jobs can receive a repository invariant and contract summary. Also accepts the Core worker requirement, risk and usage fields. A task that names a repository outside a project that lists repositories gets 400 repo_not_in_project and nothing is sent to Core. repos names 1 to 10 different repositories of one session, main one first, and repo may be omitted or must equal the first. Vibe sends Core the first as repo and names the others in a note to the agent, never as a field. Core checks out, tracks and opens the pull request of the main repository only. The agent clones the others, opens their pull requests and links them in its answer. A batch in tasks, JSON tasks in spec or a spec_url together with repos, or an invalid list, returns 400 invalid_request. The next turn of a session keeps its repositories."},
         {"method": "GET", "path": "/api/coding/jobs/{id}", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"task_id": {"type": "string"}, "status": {"type": "string"}, "events": {"type": "array"}, "partial": {"type": "string", "required": false}, "patch": {"type": "string"}, "report": {"type": "string"}, "tasks": {"type": "string"}, "archived_at": {"type": "string", "required": false}, "user_tags": {"type": "array", "required": false, "description": "The account's own tags on the job, an empty list when it has none."}, "chat_history": {"type": "array", "required": false}, "chat_messages": {"type": "array", "required": false}, "chat_attachments": {"type": "array", "required": false}, "chat_queue": {"type": "array", "required": false}, "chat_next": {"type": "string", "required": false}, "chat_jobs": {"type": "array", "required": false}, "chat_title": {"type": "string", "required": false}, "prs": {"type": "array", "required": false}, "repos": {"type": "array", "required": false}, "fix": {"type": "object", "required": false, "description": "Only on a job that the account started as a fix: repo, operation, example, created_at, status (running, checked, hidden_regression, visible_failed, protected_changed or no_report), visible_passed, visible_failed, hidden_passed, hidden_failed, missing, protected and sensitive (up to 5 changed paths each)."}}, "notes": "partial is the end of the message that the agent is writing now, at most 20000 characters. It is missing when there is none and gone when the message arrives in events. repos lists the repositories of the session, main one first, only when it has more than one. prs lists every GitHub pull request of the session, oldest first, each with url and, when known, title and merge_status. It is missing when there is none. The pr_url and other pr_ fields stay those of this job alone. chat_attachments has one list of file records for each entry of chat_messages, and attachments of a turn in chat_history has one for each entry of its messages. Both are missing when no message has files. Archived jobs stay readable. archived_at is null when the job is active. The newest turn stands for its session, so an earlier turn has the archived_at of that one. chat_history lists earlier turns with task_id, status (finished, interrupted or stopped), at, messages, events, report, patch and trimmed. chat_messages are the user's messages of the current turn. chat_queue lists unsent messages with id, text, added_at and failed, a code or null. chat_next is the job that continues the session, or null. chat_jobs lists the turns of the session that Core still has, oldest first, and chat_title is the name of its first turn. Both are missing for a session of one turn. The same fields are in job of GET /api/coding/copy."},
-        {"method": "GET", "path": "/api/coding/jobs/{id}/stream", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "notes": "Server-sent events for one job: event job carries the same JSON as GET /api/coding/jobs/{id} whenever it changes, a comment every 10 seconds while nothing does, and event end with reason settled, session or error and an optional code. Renewing the lease of a job is no change. Core holds each read until the job changes, or is read once a second when it cannot, and the session is checked again at least every 15 seconds. A connection closes after 50 seconds and the browser opens the next one, which repeats the license and session checks. At most 6 open streams per account, then 429 rate_limited. A first read that fails returns its usual JSON error. Clients without event streams read the job itself."},
+        {"method": "GET", "path": "/api/coding/jobs/{id}/stream", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "notes": "Server-sent events for one job: event job carries the same JSON as GET /api/coding/jobs/{id} whenever it changes, a comment every 10 seconds while nothing does, and event end with reason settled, session or error and an optional code. Renewing the lease of a job is no change. Core holds each read until the job changes, or is read once a second when it cannot, and the session is checked again at least every 15 seconds. A connection closes after 50 seconds and the browser opens the next one, which repeats the session check. At most 6 open streams per account, then 429 rate_limited. A first read that fails returns its usual JSON error. Clients without event streams read the job itself."},
         {"method": "POST", "path": "/api/coding/jobs/{id}/pause", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "POST", "path": "/api/coding/jobs/{id}/resume", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
         {"method": "POST", "path": "/api/coding/jobs/{id}/stop", "auth": "bearer_or_session", "request_fields": {"project": {"type": "string"}}, "response_fields": {"ok": {"type": "boolean"}}},
@@ -2175,27 +2177,6 @@
         {"method": "GET", "path": "/api/v1/schedules/{id}/runs"}
       ],
       "fallback_behavior": "Require schedules v1 discovery before use. Return unavailable without a supported Core or a configured service token. Never schedule locally. Coding shows its saved copy while Core is unreachable."
-    },
-    {
-      "service": "admin",
-      "interface": "admin.signup.v1",
-      "api_version": "v1",
-      "required_capabilities": ["invite_codes", "waitlist", "invite_only_signup"],
-      "required_endpoints": [
-        {
-          "method": "POST",
-          "path": "/api/v1/invites/redeem",
-          "required_request_fields": ["code", "email", "username", "product"],
-          "required_response_fields": ["ok", "api_version", "data"]
-        },
-        {
-          "method": "POST",
-          "path": "/api/v1/waitlist",
-          "required_request_fields": ["name", "email", "company", "use_case", "language", "source"],
-          "required_response_fields": ["ok", "api_version", "data"]
-        }
-      ],
-      "fallback_behavior": "Fail closed on unavailable invite redemption and report waitlist errors without creating an account."
     },
     {
       "service": "core",

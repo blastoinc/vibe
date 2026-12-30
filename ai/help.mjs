@@ -1,5 +1,4 @@
 import { uiAssets } from "./app-switcher.mjs";
-import { denial, suspension } from "./check-in.mjs";
 import { coreUrl, TrustError, trustFailure } from "./trust.mjs";
 import { sessionUser, digest } from "./accounts.mjs";
 import { ask, catalog, holds, plain } from "../blasto/facts.mjs";
@@ -69,9 +68,8 @@ async function askCore(env, email, payload, send) {
     });
     const result = await response.json().catch(() => ({}));
     const reply = ask("helpReply", { status: response.status, api_version: result?.api_version, refused: result?.ok === false,
-      state: result?.status, code: result?.code, ok: !!result?.ok, ai_configured: result?.ai_configured,
+      ok: !!result?.ok, ai_configured: result?.ai_configured,
       answer: typeof result?.answer === "string" && !!result.answer.trim() });
-    if (reply === "suspended") return suspension(result);
     if (reply === "refused") return new TrustError(response.status, result.code, result);
     if (reply === "answer") return result;
   } catch { /* A missing connection or provider must leave local help available. */ }
@@ -116,9 +114,6 @@ export async function handleHelp(req, { database, env = process.env, send = fetc
   if (req.headers.get("x-blasto-surface") === "carplay" || body.surface === "carplay") payload.surface = "carplay";
   if (typeof body.approval_id === "string" && body.approval_id) payload.approval_id = body.approval_id;
   const answerFromCore = user.verified && await askCore(env, user.email, payload, send);
-  if (answerFromCore?.code === "LICENSE_SUSPENDED") {
-    return Response.json({ ...denial(answerFromCore, language).body, ...service }, { status: 402, headers });
-  }
   const blocked = answerFromCore instanceof TrustError;
   if (blocked && answerFromCore.code === "approval_required") return trustFailure(answerFromCore, req.headers);
   const result = blocked ? null : answerFromCore;

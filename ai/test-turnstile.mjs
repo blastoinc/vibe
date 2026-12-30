@@ -46,12 +46,9 @@ async function withApp(env, sendTurnstile, run) {
   const dir = mkdtempSync(tmpdir() + "/vibe-turnstile-");
   const file = dir + "/accounts.json";
   const app = createVibe({
-    env: { BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap", VIBE_URL: "http://localhost:8787", ...env },
+    env: { VIBE_OWNER_KEY: "bootstrap", VIBE_URL: "http://localhost:8787", ...env },
     file,
     sendTurnstile,
-    async sendAdmin() {
-      return Response.json({ ok: true, api_version: "1", data: { request: { id: "1", status: "pending" } } });
-    },
   });
   let cookie;
   async function call(path, data, status = 200, extra = {}) {
@@ -96,10 +93,9 @@ await withApp({}, fetch, async ({ call }) => {
   assert.equal((await call("auth/me")).body.turnstile_site_key, null);
   const page = await call("/");
   assert.doesNotMatch(page.headers["Content-Security-Policy"], /challenges\.cloudflare\.com/);
-  await call("auth/signup", { email, password, token: "bootstrap", invite_code: "CI-CODE" });
+  await call("auth/signup", { email, password, token: "bootstrap" });
   await call("auth/login", { email, password });
   await call("auth/forgot-password", { email });
-  await call("/api/v1/waitlist", { name: "Test", email });
 });
 
 await withApp(site, okVerify("signup"), async ({ call }) => {
@@ -108,33 +104,30 @@ await withApp(site, okVerify("signup"), async ({ call }) => {
   assert.match(page.headers["Content-Security-Policy"], /frame-src https:\/\/challenges\.cloudflare\.com/);
   assert.match(page.headers["Content-Security-Policy"], /connect-src 'self' https:\/\/challenges\.cloudflare\.com/);
   assert.equal((await call("auth/me")).body.turnstile_site_key, "site-key");
-  await call("auth/signup", { email, password, token: "bootstrap", invite_code: "CI-CODE" }, 400);
-  await call("auth/signup", { email, password, token: "bootstrap", invite_code: "CI-CODE",
+  await call("auth/signup", { email, password, token: "bootstrap" }, 400);
+  await call("auth/signup", { email, password, token: "bootstrap",
     "cf-turnstile-response": "bad-token" }, 403);
-  assert.equal((await call("auth/signup", { email, password, token: "bootstrap", invite_code: "CI-CODE",
+  assert.equal((await call("auth/signup", { email, password, token: "bootstrap",
     "cf-turnstile-response": "good-token" })).body.ok, true);
 });
 
 await withApp(site, okVerify("login"), async ({ call }) => {
-  await call("auth/signup", { email, password, token: "bootstrap", invite_code: "CI-CODE",
+  await call("auth/signup", { email, password, token: "bootstrap",
     "cf-turnstile-response": "good-token" }, 403);
 });
 
-// Recreate a signed-up owner, then exercise login, mobile, bearer, reset and waitlist.
+// Recreate a signed-up owner, then exercise login, mobile, bearer and reset.
 {
   const dir = mkdtempSync(tmpdir() + "/vibe-turnstile-");
   const file = dir + "/accounts.json";
   let action = "signup";
-  const env = { BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap", VIBE_URL: "http://localhost:8787", ...site };
+  const env = { VIBE_OWNER_KEY: "bootstrap", VIBE_URL: "http://localhost:8787", ...site };
   const app = createVibe({
     env, file,
     sendTurnstile: async (url, options) => {
       const body = JSON.parse(options.body);
       if (body.response === "good-token") return Response.json({ success: true, hostname: host, action });
       return Response.json({ success: false });
-    },
-    async sendAdmin() {
-      return Response.json({ ok: true, api_version: "1", data: { request: { id: "1", status: "pending" } } });
     },
   });
   let cookie;
@@ -153,7 +146,7 @@ await withApp(site, okVerify("login"), async ({ call }) => {
     return res.body;
   }
   try {
-    await call("auth/signup", { email, password, token: "bootstrap", invite_code: "CI-CODE",
+    await call("auth/signup", { email, password, token: "bootstrap",
       "cf-turnstile-response": "good-token" });
     await call("auth/logout", {});
     action = "login";
@@ -171,10 +164,6 @@ await withApp(site, okVerify("login"), async ({ call }) => {
     action = "reset-password";
     await call("auth/reset-password", { password: password + "!", token }, 400);
     await call("auth/reset-password", { password: password + "!", token, "cf-turnstile-response": "good-token" });
-    action = "waitlist";
-    await call("/api/v1/waitlist", { name: "Test", email }, 400);
-    await call("/api/v1/waitlist", { name: "Test", email, "cf-turnstile-response": "bad-token" }, 403);
-    await call("/api/v1/waitlist", { name: "Test", email, "cf-turnstile-response": "good-token" });
     action = "login";
     await call("auth/login", { email, password: password + "!", "cf-turnstile-response": "good-token" });
   } finally {
@@ -195,7 +184,7 @@ await withApp(site, async () => Response.json({ success: true, hostname: host, a
   const file = dir + "/accounts.json";
   let action = "signup";
   const app = createVibe({
-    env: { BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap", VIBE_URL: "http://localhost:8787", ...site },
+    env: { VIBE_OWNER_KEY: "bootstrap", VIBE_URL: "http://localhost:8787", ...site },
     file,
     sendTurnstile: async (url, options) => {
       const body = JSON.parse(options.body);
@@ -217,7 +206,7 @@ await withApp(site, async () => Response.json({ success: true, hostname: host, a
     assert.equal(res.statusCode, status, path + " " + JSON.stringify(res.body));
   }
   try {
-    await call("auth/signup", { email, password, token: "bootstrap", invite_code: "CI-CODE",
+    await call("auth/signup", { email, password, token: "bootstrap",
       "cf-turnstile-response": "good-token" });
     action = "login";
     for (let i = 0; i < 10; i++) {
@@ -233,7 +222,6 @@ await withApp(site, async () => Response.json({ success: true, hostname: host, a
 for (const env of [{ TURNSTILE_SITE_KEY: "site-key" }, { TURNSTILE_SECRET_KEY: "secret-key" }, { TURNSTILE_REQUIRED: "true" }]) {
   await withApp(env, fetch, async ({ call }) => {
     await call("auth/login", { email, password, "cf-turnstile-response": "good-token" }, 403);
-    await call("/api/waitlist", { name: "Test", email, "cf-turnstile-response": "good-token" }, 403);
   });
 }
 

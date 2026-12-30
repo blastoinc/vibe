@@ -1,5 +1,5 @@
 import { action, markdown, starterChoices } from "./ui.mjs";
-import { localizePage, showSuspension, translatedValue } from "./i18n.mjs";
+import { localizePage, translatedValue } from "./i18n.mjs";
 import { localeFor } from "./languages.mjs";
 import { formatDateTime, formatTime, localTimeZone } from "./datetime.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
@@ -145,7 +145,7 @@ async function answered(response) {
 }
 
 function show(box, error) {
-  if (!showSuspension(box, error.data, lang)) box.textContent = error.message;
+  box.textContent = error.message;
 }
 // Runs one action, shows its error next to the open dialog or at the top, and re-enables the control.
 async function run(control, task, question) {

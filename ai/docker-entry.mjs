@@ -4,13 +4,12 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { compressed } from "./compress.mjs";
-import { protect } from "./licensing.mjs";
 import { createVibe } from "./server.mjs";
 import { accounts, createVibeServer, keepSending, publicOrigin, serviceTokenValid } from "./vibe-server.mjs";
 import { databaseCoding, localCoding } from "./coding.mjs";
 import { openDatabase } from "./database.mjs";
 import { ssoEnabled } from "./core-sso.mjs";
-import { switcherAssets } from "./app-switcher.mjs";
+import { candidates, switcherAssets } from "./app-switcher.mjs";
 import { passHeader, sessionPasses } from "./session-pass.mjs";
 import { catalog } from "../blasto/facts.mjs";
 import { decide } from "../blasto/policy.mjs";
@@ -64,7 +63,11 @@ async function workspaceOnly() {
   } : {
     coding: localCoding(file),
   });
-  compressed(protect(keepSending(server))).listen(Number(process.env.PORT || 3000), hostName());
+  const host = hostName();
+  if (!["127.0.0.1", "localhost", "::1"].includes(host)) {
+    console.warn("Blasto Vibe has no sign-in without CORE_SSO_URL. Publish this port only on 127.0.0.1 or behind your own sign-in.");
+  }
+  compressed(keepSending(server)).listen(Number(process.env.PORT || 3000), host);
 }
 
 async function withCoreSignIn() {
@@ -80,6 +83,7 @@ async function withCoreSignIn() {
     env: { ...env, VIBE_URL: canonical, VIBE_DB: accountsFile },
     file: accountsFile,
     document: accountsDoc,
+    switcherApps: req => candidates(env, URL.parse(req.headers["x-blasto-public-origin"] || canonical)?.host),
     publicOrigin: req => req.headers["x-blasto-public-origin"] || canonical,
   });
   const passes = sessionPasses();
@@ -93,7 +97,7 @@ async function withCoreSignIn() {
     coding: database ? await databaseCoding(database) : localCoding(file),
   });
   const accountPort = await listen(accountServer);
-  const workspacePort = await listen(keepSending(workspaceServer, env));
+  const workspacePort = await listen(keepSending(workspaceServer));
   const outer = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, "http://" + (req.headers.host || "localhost"));
@@ -152,7 +156,7 @@ async function withCoreSignIn() {
       res.end(JSON.stringify({ ok: false, error: "Server error" }));
     }
   });
-  compressed(protect(outer)).listen(port, hostName());
+  compressed(outer).listen(port, hostName());
 }
 
 if (process.argv[1]?.endsWith("docker-entry.mjs") && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -1,21 +1,36 @@
 # Blasto Vibe
 
-Blasto Vibe is the commercial AI coding workspace. This repository is private.
+Blasto Vibe is a free AI coding workspace that you run yourself, on Cloudflare, in Docker or on your own computer.
+It needs no license key and no Blasto account, and it sends nothing to Blasto. Your model
+providers, Cloudflare or a MySQL host may still charge you for what you use with them.
 
 ## Install
 
 People who install Vibe need to know their domain at most and should never have to
 paste a key. Start with [Install Blasto Vibe](docs/SETUP.md#install-blasto-vibe).
 
-- The [stack installer](https://github.com/blastoinc/stack-installer) handles the
+- The [stack installer](https://github.com/blastoinc/stack-installer/releases/latest) handles the
   technical setup, with windows or on the command line. It is still in development.
-- [Blasto Node](https://github.com/blastoinc/node-desktop) installs compute and the
+- [Blasto Node](https://github.com/blastoinc/node-desktop/releases/latest) installs compute and the
   AI worker.
+- [Blasto Vibe Desktop](https://github.com/blastoinc/vibe-desktop/releases/latest) opens
+  your workspace in its own window.
 - The installer chooses Hyperdrive with MySQL. App screens do not offer a database choice.
+
+To try Vibe in Docker:
+
+```sh
+docker run -p 127.0.0.1:3000:3000 -v vibe-data:/data ghcr.io/blastoinc/vibe:latest
+```
+
+Then open [the workspace](http://127.0.0.1:3000/vibe/). The image has no sign-in of its own until you
+[connect Blasto Core](#sign-in-with-blasto-core), so keep the port on `127.0.0.1`.
+New versions are on [GitHub Releases](https://github.com/blastoinc/vibe/releases). Report a problem or ask
+for a feature at [blastoinc/bugs](https://github.com/blastoinc/bugs).
 
 The rest of this README is for developers and administrators.
 
-See [self-hosting](docs/self-hosting.md), [data migrations](docs/data-migrations.md) and the [commercial license](LICENSE) before starting any HTTP server. Workers, Docker and local Node require an Ed25519 license and periodic check-in. Offline sample review remains separate.
+See [self-hosting](docs/self-hosting.md), [data migrations](docs/data-migrations.md) and the [license terms](LICENSE) before running Vibe for others.
 
 Marketing pages and site assets for Blasto Vibe (`blasto.dev/vibe/`) now live in the unified private website repository [`blastoinc/website`](https://github.com/blastoinc/website).
 
@@ -24,8 +39,8 @@ The Flutter clients live in [blastoinc/vibe-mobile](https://github.com/blastoinc
 
 ## Build and run the Blasto Workers
 
-The gateway (`wrangler.jsonc`), the origin (`worker/wrangler.jsonc`) and the Node
-servers take their business rules from the `blasto/*.blasto` modules, compiled
+The gateway (`wrangler.jsonc`) only forwards requests. The origin
+(`worker/wrangler.jsonc`) and the Node servers take their business rules from the `blasto/*.blasto` modules, compiled
 into one WebAssembly program. JavaScript is only the runtime bridge. With Node 22,
 run the following from the repository root. CI and local development can use the
 committed WebAssembly module without Rust.
@@ -210,7 +225,7 @@ From the repository root, start a private local workspace with Node 22 and open
 [the project view](http://127.0.0.1:8787/vibe/).
 
 ```sh
-node --input-type=module -e 'import { createVibeServer } from "./ai/vibe.mjs"; import { protect } from "./ai/licensing.mjs"; protect(createVibeServer({ file: "vibe.local.json" })).listen(8787, "127.0.0.1")'
+node --input-type=module -e 'import { createVibeServer } from "./ai/vibe.mjs"; createVibeServer({ file: "vibe.local.json" }).listen(8787, "127.0.0.1")'
 ```
 
 Keep the snapshot outside version control. Omit `file` for in-memory use.
@@ -247,8 +262,8 @@ in the middle and the composer at the bottom. Sessions slide over the chat on
 phones and tablets. Press Command+Shift+O, or Ctrl+Shift+O on Windows and
 Linux, for a new session. Command+N and Ctrl+N work too in Blasto Vibe Desktop
 and in an installed browser app. **Settings** opens from your account at the bottom of the
-session list. Settings holds projects and repos, members, setup,
-appearance and the license. Machines, AI keys and schedules open in Blasto
+session list. Settings holds projects and repos, members, setup
+and appearance. Machines, AI keys and schedules open in Blasto
 Core.
 
 While the agent works, the transcript shows its notes and what each step reads,
@@ -568,32 +583,25 @@ token as a bearer. Heartbeat and worker tokens do not change.
 
 Without `CORE_SSO_URL` Vibe keeps its local accounts.
 
-## Invite-only signup
+## Who can create an account
 
-New owners and members need a Blasto invite code in addition to the owner
-key or member invitation. Send `invite_code` or `inviteCode` to
-`POST /api/auth/signup`. Existing accounts sign in without a code.
-Request access at [the waitlist](https://blasto.dev/#waitlist) or send
-`name` and `email` to `POST /api/v1/waitlist` (alias `/api/waitlist`).
+The first account is the owner. Creating it needs the setup code, which is the value of
+`VIBE_OWNER_KEY`. Send it as `setup_code` to `POST /api/auth/signup`. The older names `token`,
+`invite_code` and `inviteCode` still work.
 
-The account server uses `ADMIN_API_URL`, then `BLASTO_ADMIN_URL`, then
-`https://admin.blasto.dev`. It sends the code, email, username (defaulting
-to the local part of the email) and product `vibe` to
-`POST /api/v1/invites/redeem`. Each successful call consumes one use.
+| Situation | Answer |
+| --- | --- |
+| No setup code is configured | 503 `SETUP_CODE_NOT_CONFIGURED` |
+| The code is wrong or missing | 403 `SETUP_CODE_INVALID` |
 
-Set `BLASTO_INVITE_SERVICE_SECRET` in the Worker or server secret manager
-to the same value as in Blasto Admin. Only the backend sends it in
-`X-Blasto-Service-Secret` during redemption. Never expose it to browsers
-or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
-or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
-Existing accounts can still sign in.
-
-For offline development or CI only, `BLASTO_INVITE_CODES` replaces redemption
-with a comma-separated list of reusable codes. This logs one warning per isolate. Leave it unset in production.
+Everyone else needs an invitation that the owner sends by email. Existing accounts sign in
+without a code. Discovery lists `setup_code_required` while no owner exists, and
+`invite_codes`, `invite_only_signup`, `waitlist` and `waitlist_enabled` as false. There is no
+waitlist: `POST /api/v1/waitlist` and `POST /api/waitlist` return 410 `WAITLIST_CLOSED`.
 
 ## Optional Turnstile
 
-Browser login, signup, password reset and waitlist can use Cloudflare Turnstile.
+Browser login, signup and password reset can use Cloudflare Turnstile.
 Leave `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` unset to keep those forms
 working without a widget. Set both keys to enforce verification. Keep the secret
 in the host secret manager. Do not commit Turnstile keys.

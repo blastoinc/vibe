@@ -88,7 +88,7 @@ async function page({ lang = "en", anchors = true, uploads = false, bootstrap = 
       measure(name, start) { assert.ok(!start || marks.has(start), start); times.push(name); } },
     BlastoUI: { toast: text => toasts.push(text), statusStrip: { update() {} },
       confirmDialog: async (message, options) => { asked.push([message, options.confirmLabel]); return answers.shift(); } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
-    localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
+    localizePage: () => ({ copy, lang }), localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
     ...modelPicker, pullsChange, sessionPulls, openSessionRepos: options => { context.dialog = options; }, sessionChoice, enhanceRepoInput: (input, config) => ({ reload() { reloads.push(config.accountId()); } }), repoName, crypto: { randomUUID: () => "new-id" }, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
     sharedRead: async path => { shared.push(path); return { ok: true, status: 200, data: { user: { email: "ada.lovelace@example.org" } } }; },

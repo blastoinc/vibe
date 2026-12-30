@@ -470,16 +470,15 @@ test("partial output beyond the size limit keeps every message", async () => {
   assert.deepEqual(turn.events, [note("Reading."), { type: "tool_call", summary: "Read a.js" }]);
 });
 
-test("queued messages go out without an open page, under the license check", async () => {
+test("queued messages go out without an open page", async () => {
   const { post, core, queued, sendQueued, writes } = setup();
   assert.equal(await sendQueued(), false);
   core.claim("a");
   await post("jobs/a/messages", { text: "Next" });
   assert.equal(queued(), true);
   core.finish("a", "Done.");
-  assert.equal(await sendQueued(async () => false), true);
   assert.deepEqual(writes(), []);
-  assert.equal(await sendQueued(async () => true), false);
+  assert.equal(await sendQueued(), false);
   assert.deepEqual(writes(), ["submit"]);
 });
 

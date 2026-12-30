@@ -1,56 +1,15 @@
 import { starterChoices } from "./ui.mjs";
 import { browserLanguage } from "./languages.mjs";
-import { formatDate, formatDateTime } from "./datetime.mjs";
-import { t, translatedValue, showSuspension } from "./i18n.mjs";
+import { formatDateTime } from "./datetime.mjs";
+import { t } from "./i18n.mjs";
 import { guardedFetch, mountTrust } from "./trust.mjs";
 import { enhanceRepoInput, mountRepoPickers } from "./repo-picker.mjs";
 import { defaultCoreHome } from "./core-home.mjs";
 
 const locale = browserLanguage();
-const label = (key, values) => t("license." + key, locale, values);
 const copy = (key, values) => t(key, locale, values);
-const badge = document.querySelector("#status");
-const detail = document.querySelector("#detail");
-const message = document.querySelector("#message");
 const errorBox = document.querySelector("#error");
 document.querySelector("#open-memory").href = "/vibe/idea-generator.html?locale=" + locale + "#memory";
-
-function display(data) {
-  if (showSuspension(detail, data, locale)) {
-    badge.classList.remove("active");
-    badge.textContent = "";
-    return;
-  }
-  badge.classList.toggle("active", data.valid && data.mode !== "grace");
-  badge.textContent = data.valid ? label(data.mode === "grace" ? "grace" : data.is_trial ? "trial" : "active")
-    : translatedValue("license." + data.status, locale, label("inactive"));
-  const info = [];
-  if (data.valid) {
-    info.push(data.mode === "self_hosted" ? label("selfHosted") : data.plan);
-    if (data.is_comped) info.push(label("complimentary"));
-    const days = data.trial_days_remaining;
-    if (data.is_trial && days != null) info.push(label(days === 1 ? "day" : "days", { count: days }));
-    if (data.expires_at) info.push(t("expires", locale, { when: formatDate(data.expires_at, locale) }));
-    if (data.grace_until) info.push(t("graceEnds", locale, { when: formatDateTime(data.grace_until, locale) }));
-  } else {
-    info.push(label(data.status === "unavailable" ? "retry" : "prompt"));
-  }
-  detail.textContent = info.join(" · ");
-  const renew = document.querySelector("#renewLicense");
-  const href = typeof data.renewUrl === "string" && /^https:\/\//.test(data.renewUrl) ? data.renewUrl : "https://blasto.dev/";
-  renew.href = href;
-  renew.hidden = data.valid && data.mode !== "grace";
-}
-
-async function loadStatus() {
-  try {
-    const response = await fetch("/api/license/status", { cache: "no-store", signal: AbortSignal.timeout(12000) });
-    if (!response.ok && response.status !== 402) return;
-    const data = await response.json();
-    if (data.api_version !== "1" || typeof data.valid !== "boolean") return;
-    display(data);
-  } catch { /* Keep the static view. */ }
-}
 
 const mobile = window.matchMedia("(max-width: 900px)");
 const shell = document.querySelector(".settings-shell");
@@ -248,13 +207,17 @@ async function linkCore() {
   const home = await coreHome();
   for (const [id, path] of [["coreMachines", "/#machines"], ["coreKeys", "/"], ["coreSchedules", "/"], ["coreSetup", "/"]]) {
     const link = document.querySelector("#" + id);
-    if (link) link.href = home + path;
+    if (!link) continue;
+    link.hidden = !home;
+    if (home) link.href = home + path;
   }
 }
 
 // Core manages the machines. Older links to #machines on this page go there.
 async function openMachines() {
-  if (location.hash === "#machines") location.replace(await coreHome() + "/#machines");
+  if (location.hash !== "#machines") return;
+  const home = await coreHome();
+  if (home) location.replace(home + "/#machines");
 }
 
 async function workspaceApi(path = "", method = "GET", body) {
@@ -493,7 +456,6 @@ document.querySelector("#preferences").onsubmit = async event => {
 
 if (location.protocol !== "file:") {
   mountRepoPickers();
-  loadStatus();
   fetch("/api/capabilities?view=workspace").then(response => response.json()).then(mountTrust).catch(() => {});
   loadCoding().catch(error => { errorBox.textContent = error.message; });
   openMachines();

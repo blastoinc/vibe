@@ -1,10 +1,9 @@
 import { serveSwitcher, switcherAssets, uiAssets } from "./app-switcher.mjs";
 import { allowInline, sendAsset, versionedPage } from "./assets.mjs";
 import { compressed } from "./compress.mjs";
-import { protect } from "./licensing.mjs";
 
 import { coreRequest, coreUrl, discoveryWithTrust, serveTrust, TrustError, trustFailure } from "./trust.mjs";
-import { signupCapabilities, signupService, handleWaitlist, waitlistPath, inviteCode, address, input, check } from "./signup.mjs";
+import { signupCapabilities, signupFailure, answeredRetired, requireSetupCode, address, input, check } from "./signup.mjs";
 import { guardTurnstile, turnstileConfig, turnstileCsp } from "./turnstile.mjs";
 import { helpAssets, helpCapabilities, helpScope, serveHelp } from "./help.mjs";
 import { acknowledgeSignedIn, acknowledgeStartup, personalCoreToken } from "./walkthrough.mjs";
@@ -75,7 +74,7 @@ export function handleRequest(req, res) {
   }
 }
 
-// Keep the setup server's public URLs separate from the workspace and license pages.
+// Keep the setup server's public URLs separate from the workspace pages.
 const setupAssets = new Map([
   ...Array.from([...helpAssets.keys(), ...switcherAssets.keys()], name => ["/vibe/" + name, "/" + name]),
   ...Array.from(switcherAssets.keys()).filter(name => name.startsWith("repo-icons/")).map(name => ["/" + name, "/" + name]),
@@ -89,26 +88,27 @@ const setupAssets = new Map([
 ]);
 const modules = [...setupAssets.keys()].filter(path => /^\/vibe\/.*\.(mjs|json)$/.test(path));
 const readAsset = file => readFile(new URL("../website/public/vibe" + file, import.meta.url));
-const discovery = { api_version: 1, ...helpCapabilities, ...signupCapabilities, system_context: true, context_global: true, memory_import: true,
+const discovery = { api_version: 1, ...helpCapabilities, system_context: true, context_global: true, memory_import: true,
   capabilities: [...Object.keys(helpCapabilities), "system_context", "context_global", "memory_import", "setup_walkthrough", "database_setup_choice", "email_preferences",
-  "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions", ...Object.keys(signupCapabilities)] };
+  "email_verification", "password_reset", "invites", "email_notifications", "mobile_sessions"] };
 
 export { candidates, switcherAssets } from "./app-switcher.mjs";
 
-export function createVibe({ switcherApps, env = process.env, sendCore = fetch, sendAdmin = fetch, sendTurnstile = fetch, file = env.VIBE_DB, document, now = Date.now,
+export function createVibe({ switcherApps, env = process.env, sendCore = fetch, sendTurnstile = fetch, file = env.VIBE_DB, document, now = Date.now,
   publicOrigin, accountCsp, mail = createMailer(env, fetch, item => {
     if (env.VIBE_DEV_OUTBOX === "1") console.log(item.text);
   }) } = {}) {
   const origin = new URL(env.VIBE_URL || "http://localhost:8787").origin;
   // The Worker supplies the address for email links per request. Origin checks always use origin.
   const emailOrigin = req => publicOrigin?.(req) ?? origin;
-  const { redeem, waitlist } = signupService(env, sendAdmin);
-  const pending = new Set();
   const database = accounts(document ?? file, now);
   const options = { database, env, send: sendCore, switcherApps };
   const { state, save, issue, lookup, consume, limited } = database;
   const find = email => state.users.find(user => user.email === email);
   const sso = ssoEnabled(env);
+  // Nobody owns this installation yet, and Core does not manage its accounts.
+  const claimable = () => !sso && !state.users.length;
+  const discovered = () => ({ ...discovery, ...signupCapabilities(claimable()), ...ssoDiscovery(env) });
   const admin = user => holds("accountAdmin", { role: user?.role, sso });
   const publicUser = user => ({ email: user.email, role: user.role, verified: user.verified,
     ...(sso && { app_role: user.app_role, permissions: user.permissions, read_only: readOnly(user, env) }) });
@@ -186,13 +186,13 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
     const ok = { ok: true };
     const base = emailOrigin(req);
     if (action === "health") return ok;
-    if (action === "capabilities") return discoveryWithTrust({ ...discovery, ...ssoDiscovery(env) }, options);
+    if (action === "capabilities") return discoveryWithTrust(discovered(), options);
     if (action === "me") {
       const user = await signedIn();
       if (user) void acknowledgeSignedIn({ env, send: sendCore }, user.email);
       const next = returnPath(req);
-      return { ...discovery, ...ssoDiscovery(env), help_scope: user ? helpScope(user) : null,
-        ownerNeeded: !sso && !state.users.length,
+      return { ...discovered(), help_scope: user ? helpScope(user) : null,
+        ownerNeeded: claimable(),
         turnstile_site_key: turnstileConfig(env).siteKey || null,
         ...(sso && { sso_logout_url: logoutUrl(env, base) }),
         ...(next && { return_path: next }),
@@ -262,24 +262,19 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
       }
       let account = find(email);
       if (signup) {
-        const code = inviteCode(body);
         const owner = !state.users.length;
-        const admit = (stage, findInvite) => {
-          const exists = !!find(email);
-          const refusal = Number(ask("signupRefusal", { stage, owner, exists, empty: !state.users.length, pending: pending.has(key),
-            key: owner && !!env.VIBE_OWNER_KEY && body.token === env.VIBE_OWNER_KEY,
-            invited: !owner && !(exists && stage === "store") && findInvite(body.token, "invite")?.email === email }));
+        const admit = stage => {
+          const refusal = Number(ask("signupRefusal", { stage, owner, exists: !!find(email), empty: !state.users.length,
+            invited: !owner && lookup(state.tokens, body.token, "invite")?.email === email }));
           check(!refusal, refusal);
         };
-        const invited = (token, type) => lookup(state.tokens, token, type);
-        const key = owner ? "owner" : email;
-        admit("admit", invited);
+        // One count for the whole installation, because a guesser can change the email address.
+        if (owner) requireSetupCode(body, env, () => limited("", "setup"));
+        else admit("admit");
         const credentials = await newPassword(body.password);
-        admit("claim", invited);
-        pending.add(key);
-        try { await redeem(code, email, body.username); }
-        finally { pending.delete(key); }
-        admit("store", consume);
+        // Somebody else may have finished while the password was hashed.
+        admit("claim");
+        if (!owner) consume(body.token, "invite");
         account = { email, ...credentials, role: owner ? "owner" : "member",
           preferences: { ...preferences }, verified: !owner };
         state.users.push(account);
@@ -380,7 +375,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Security-Policy", accountCsp ?? turnstileCsp(env));
-    if (waitlistPath(req.url)) return handleWaitlist(req, res, waitlist, { env, send: sendTurnstile });
+    if (answeredRetired(req, res)) return;
     try {
       const url = new URL(req.url, origin);
       const file = setupAssets.get(url.pathname);
@@ -447,11 +442,7 @@ export function createVibe({ switcherApps, env = process.env, sendCore = fetch, 
         return res.end();
       }
       if (error.signupError) {
-        if (error.retryAfter) res.setHeader("Retry-After", error.retryAfter);
-        const locale = resolveLanguage({ acceptLanguage: req.headers["accept-language"] });
-        const code = error.signupError;
-        return res.end(JSON.stringify({ ok: false, api_version: "1", error: code, locale,
-          message: t("signup." + code, locale) }));
+        return res.end(JSON.stringify(signupFailure(error, req.headers["accept-language"])));
       }
       res.end(JSON.stringify({ error: error.status ? error.message : "Server error",
         ...(error.turnstileError ? { code: error.turnstileError } : {}) }));
@@ -479,16 +470,17 @@ if (/(^|\/)server\.mjs$/.test(process.argv[1] || "") && import.meta.url === path
     } : {
       coding: localCoding(file),
     });
-    compressed(protect(keepSending(server))).listen(Number(process.env.PORT || 3000), "127.0.0.1");
+    compressed(keepSending(server)).listen(Number(process.env.PORT || 3000), "127.0.0.1");
   } else {
-    const env = { VIBE_OWNER_KEY: secret(), ...process.env };
+    const configured = !!process.env.VIBE_OWNER_KEY?.trim();
+    const env = { ...process.env, ...(!configured && { VIBE_OWNER_KEY: secret() }) };
     const file = env.VIBE_DB || ".vibe.json";
     const database = await openDatabase(env);
     const document = await database?.document("accounts", existsSync(file) ? readFileSync(file, "utf8") : undefined);
     const { server, hasOwner } = createVibe({ env, file, document });
-    compressed(protect(server)).listen(Number(env.PORT || 8787), "127.0.0.1", () => {
+    compressed(server).listen(Number(env.PORT || 8787), "127.0.0.1", () => {
       console.log("Blasto Vibe", env.VIBE_URL || "http://localhost:8787");
-      if (!process.env.VIBE_OWNER_KEY && !hasOwner() && !ssoEnabled(env)) console.log("Initial owner key:", env.VIBE_OWNER_KEY);
+      if (!configured && !hasOwner() && !ssoEnabled(env)) console.log("Initial owner key:", env.VIBE_OWNER_KEY);
     });
   }
 }

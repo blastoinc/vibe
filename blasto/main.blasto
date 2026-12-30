@@ -5,8 +5,8 @@ import {
     parsed, text, units, amount, truthy, trimmed, filled, plainId, hasControl, byteText, partCount, sample, quoted,
 } from "./facts.blasto";
 import {
-    gate, account, publicBase, route, accountOrigin, session, workspace, csp, locale, denial, legacyOwner, gateOp,
-    baseOp, routeOp, accountOriginOp, sessionOp, workspaceOp, localeOp, denialOp, identity, licenseDenial, Preference,
+    account, publicBase, route, accountOrigin, session, workspace, csp, locale, denial, legacyOwner,
+    baseOp, routeOp, accountOriginOp, sessionOp, workspaceOp, localeOp, denialOp, identity, licenseAnswer, Preference,
     returnPath,
 } from "./gateway.blasto";
 import {
@@ -30,25 +30,21 @@ import {
     setupSteps, notificationSubject, preferenceChanges, themeName, themeRefusal,
 } from "./accounts.blasto";
 import { emailCopy, emailMode } from "./email.blasto";
-import { waitlistPath, signupStatus, signupReply, waitlistRequest, emailAddress } from "./signup.blasto";
+import { waitlistPath, signupStatus, setupCodeProblem, signupCapabilities, emailAddress } from "./signup.blasto";
 import { turnstileMode, turnstileInput, turnstileVerdict } from "./turnstile.blasto";
-import {
-    licenseRoute, credentialShape, checkInReady, serviceUrl, renewable, licenseFresh, licenseReply, verdictOf, licenseManifest,
-    licenseAnswer,
-} from "./licensing.blasto";
 import {
     ssoStatus, ssoPolicy, ssoRoute, ssoIssuer, ssoCookie, markers, ssoMarkers, ssoVisit, ssoOutage, ssoExchange, ssoCallback,
     ssoClaims, ssoAccessToken, ssoAccess, readOnly, ssoIdentity, ssoPassword, ssoSession, ssoLogoutToken,
 } from "./sso.blasto";
 import {
     trustCatalog, trustCode, sameOrigin, trustDiscovery, trustCredential, trustStep, trustRoute, trustReason,
-    stopScope, trustOutcome, trustAttribution, trustSignal, trustUsage, trustRisk,
+    stopScope, trustOutcome, trustAttribution, trustSignal, trustUsage, trustRisk, serviceUrl,
 } from "./trust.blasto";
 import {
     repositoryName, scheduleId, scheduleStatus, scheduleStep, scheduleRoute, scheduleUser, scheduleOwned,
     scheduleReport, scheduleOffset, schedulePlan, scheduleTask,
 } from "./schedules.blasto";
-import { switcherCatalog, switcherOrigin, siblingDomain, licensedApps, entitledApps } from "./switcher.blasto";
+import { switcherCatalog, switcherOrigin, siblingDomain, entitledApps } from "./switcher.blasto";
 import { helpArticles, helpRoute, helpQuestion, helpReply, ln, helpRank } from "./help.blasto";
 import { shortId, lineName, safePath, invalidAsset, invalidProject, assetProblem, projectProblem } from "./projects.blasto";
 import { registrationKind, registrationProblem, notificationProblem } from "./notifications.blasto";
@@ -110,7 +106,6 @@ function main(op: string, input: string): void {
     if (op === "cache") console.log("no-store");
     if (op === "legacyOwner") console.log(legacyOwner(input));
     if (op === "denial") console.log(denialOp(input));
-    if (op === "gate") console.log(gateOp(input));
     if (op === "base") console.log(baseOp(input));
     if (op === "route") console.log(routeOp(input));
     if (op === "accountOrigin") console.log(accountOriginOp(input));
@@ -120,7 +115,7 @@ function main(op: string, input: string): void {
     if (op === "locale") console.log(localeOp(input));
     if (op === "csp") console.log(csp(input));
     if (op === "identity") console.log(identity());
-    if (op === "licenseDenial") console.log(licenseDenial(input));
+    if (op === "licenseAnswer") console.log(licenseAnswer(input));
     // Static files
     if (op === "assetRoute") console.log(assetRoute(input));
     if (op === "assetCache") console.log(assetCache(input));
@@ -211,22 +206,12 @@ function main(op: string, input: string): void {
     // Sign-up and Turnstile
     if (op === "waitlistPath") console.log(`${waitlistPath(input)}`);
     if (op === "signupStatus") console.log(`${signupStatus(input)}`);
-    if (op === "signupReply") console.log(signupReply(input));
-    if (op === "waitlistRequest") console.log(waitlistRequest(input));
+    if (op === "setupCodeProblem") console.log(setupCodeProblem(input));
+    if (op === "signupCapabilities") console.log(signupCapabilities(input));
     if (op === "emailAddress") console.log(`${emailAddress(input)}`);
     if (op === "turnstileMode") console.log(turnstileMode(input));
     if (op === "turnstileInput") console.log(turnstileInput(input));
     if (op === "turnstileVerdict") console.log(`${turnstileVerdict(input)}`);
-    // Licensing
-    if (op === "licenseRoute") console.log(licenseRoute(input));
-    if (op === "credentialShape") console.log(`${credentialShape(input)}`);
-    if (op === "checkInReady") console.log(checkInReady(input));
-    if (op === "serviceUrl") console.log(`${serviceUrl(input)}`);
-    if (op === "renewable") console.log(`${renewable(input)}`);
-    if (op === "licenseFresh") console.log(`${licenseFresh(input)}`);
-    if (op === "licenseReply") console.log(licenseReply(input));
-    if (op === "licenseManifest") console.log(licenseManifest(input));
-    if (op === "licenseAnswer") console.log(`${licenseAnswer(input)}`);
     // Core sign-in
     if (op === "ssoStatus") console.log(`${ssoStatus(input)}`);
     if (op === "ssoPolicy") console.log(ssoPolicy());
@@ -247,6 +232,7 @@ function main(op: string, input: string): void {
     if (op === "ssoSession") console.log(ssoSession(input));
     if (op === "ssoLogoutToken") console.log(`${ssoLogoutToken(input)}`);
     // Trust & Guardrails
+    if (op === "serviceUrl") console.log(`${serviceUrl(input)}`);
     if (op === "trustCatalog") console.log(trustCatalog());
     if (op === "trustCode") console.log(trustCode(input));
     if (op === "sameOrigin") console.log(`${sameOrigin(input)}`);
@@ -275,7 +261,6 @@ function main(op: string, input: string): void {
     if (op === "switcherCatalog") console.log(switcherCatalog());
     if (op === "switcherOrigin") console.log(`${switcherOrigin(input)}`);
     if (op === "siblingDomain") console.log(siblingDomain(input));
-    if (op === "licensedApps") console.log(licensedApps(input));
     if (op === "entitledApps") console.log(entitledApps(input));
     // Help
     if (op === "helpArticles") console.log(helpArticles());
@@ -349,12 +334,6 @@ test(denial("unauthorized").status === 401);
 test(denial("forbidden").status === 403);
 test(denial("identity").status === 400);
 test(denial("unknownUser").status === 404);
-test(gate(false, "invalid", true, "/") === "denied");
-test(gate(false, "unavailable", false, "/") === "unavailable");
-test(gate(false, "suspended_unpaid", true, "/") === "unpaid");
-test(gate(true, "active", true, "/api/app-switcher") === "origin");
-test(gate(true, "active", false, "/api/app-switcher") === "switcher");
-test(gate(true, "active", false, "/api/app-switcher/") === "durable");
 test(account("/api/capabilities", "workspace", false) === false);
 test(account("/api/capabilities", "", false) === true);
 test(account("/api/health", "", false) === true);
@@ -367,7 +346,8 @@ test(account("/api/auth", "", false) === false);
 test(account("/api/auth/me", "", false) === true);
 test(account("/api/invites/new", "", false) === true);
 test(account("/api/v1/waitlist", "", false) === true);
-test(account("/api/waitlist", "", false) === false);
+test(account("/api/waitlist", "", false) === true);
+test(account("/api/license/status", "", false) === true);
 test(account("/vibe/locales/es.json", "", false) === true);
 test(account("/vibe/locales/en.json", "", false) === true);
 test(account("/vibe/locales/fr.json", "", false) === false);
@@ -444,9 +424,13 @@ test(csp("turnstile").includes("challenges.cloudflare.com") === true);
 test(csp("workspace") === "img-src 'self' data:");
 test(locale([{tag: "ES-mx", weight: 0.8}, {tag: "en", weight: 0.2}]) === "es");
 test(locale([{tag: "es", weight: 0.0}]) === "en");
-test(denial("unavailable").status === 503);
-test(denial("unpaid").key === "license.unpaid");
-test(denial("denied").code === "LICENSE_SUSPENDED");
+test(denial("surprise").status === 403);
+test(licenseAnswer("GET /api/license/status").startsWith(`{"ok":true,"api_version":"1","mode":"free","valid":true,"status":"active","plan":"community",`) === true);
+test(licenseAnswer("POST /api/license/activate") === licenseAnswer("GET /api/license/status"));
+test(licenseAnswer("POST /api/license/redeem") === licenseAnswer("GET /api/license/status"));
+test(licenseAnswer("GET /api/license/activate") === "");
+test(licenseAnswer("POST /api/license/status") === "");
+test(licenseAnswer("GET /api/license") === "");
 test(accountOrigin("a:443", "a") === "preserve");
 test(accountOrigin("", "a") === "preserve");
 test(accountOrigin("a", "a") === "canonical");
@@ -671,6 +655,7 @@ test(chatStep(sample("mode=steer|status=running|archived=true")) === "hold");
 test(chatStep("{}") === "hold");
 test(chatRetry("core_unavailable") === true);
 test(chatRetry("") === false);
+test(chatRetry("LICENSE_SUSPENDED") === false);
 test(chatUncertain("unconfirmed") === true);
 test(chatUncertain("core_unavailable") === true);
 test(chatUncertain("rate_limited") === false);
@@ -711,14 +696,20 @@ test(accountAdmin(sample("role=admin|sso=false")) === false);
 test(accountAdmin(sample("role=admin|sso=true")) === true);
 test(attemptAllowed(sample("action=login|live=20|matching=9")) === true);
 test(attemptAllowed(sample("action=login|live=20|matching=10")) === false);
+test(attemptAllowed(sample("action=setup|live=20|matching=9")) === true);
+test(attemptAllowed(sample("action=setup|live=20|matching=10")) === false);
 test(attemptAllowed(sample("action=reset|live=20|matching=3")) === false);
 test(attemptAllowed(sample("action=reset|live=4096|matching=0")) === false);
 test(passwordAllowed(sample("text=true|length=11")) === false);
 test(passwordAllowed(sample("text=true|length=12")) === true);
-test(signupRefusal(sample("stage=admit|owner=true|key=false")) === 403);
-test(signupRefusal(sample("stage=claim|owner=true|empty=true|exists=false|pending=true")) === 409);
-test(signupRefusal(sample("stage=store|owner=false|invited=false|exists=false")) === 400);
-test(signupRefusal(sample("stage=store|owner=false|invited=true|exists=false")) === 0);
+test(signupRefusal(sample("stage=admit|owner=false|invited=false")) === 403);
+test(signupRefusal(sample("stage=admit|owner=true")) === 403);
+test(signupRefusal(sample("stage=admit|owner=false|invited=true")) === 0);
+test(signupRefusal(sample("stage=claim|owner=true|empty=true|exists=false")) === 0);
+test(signupRefusal(sample("stage=claim|owner=true|empty=false|exists=false")) === 409);
+test(signupRefusal(sample("stage=claim|owner=false|invited=false|exists=false")) === 409);
+test(signupRefusal(sample("stage=claim|owner=false|invited=true|exists=true")) === 409);
+test(signupRefusal(sample("stage=claim|owner=false|invited=true|exists=false")) === 0);
 test(setupSteps(sample("owner=true|tokens/worker=true|seen/worker=900000|now=1000000")).includes(`"id":"worker","label":"Worker or provider connection","status":"complete"`) === true);
 test(setupSteps(sample("tokens/worker=true|seen/worker=700000|now=1000000")).includes(`"id":"worker","label":"Worker or provider connection","status":"pending"`) === true);
 test(notificationSubject(sample("event=worker_health|detail=")) === "Worker health alert");
@@ -731,16 +722,21 @@ test(emailMode(sample("address=false|binding=true")) === "outbox");
 test(emailCopy("unknown") === "");
 
 // Sign-up and Turnstile
-test(signupStatus("INVITE_EXHAUSTED") === 410);
-test(signupStatus("ADMIN_UNAVAILABLE") === 503);
-test(signupReply(sample("path=invites/redeem|status=s")) === "ADMIN_UNAVAILABLE");
-test(signupReply(`{"/path":"s14:invites/redeem","/status":"s3:401"}`) === "INVITE_SERVICE_UNAVAILABLE");
-test(signupReply(`{"/path":"s8:waitlist","/status":"s3:400"}`) === "Invalid input");
-test(signupReply(`{"/path":"s14:invites/redeem","/status":"s3:200","/ok":"t","/api_version":"s1:1"}`) === "");
-test(signupReply(`{"/path":"s14:invites/redeem","/status":"s3:404","/error":"s14:INVITE_INVALID"}`) === "INVITE_INVALID");
-test(waitlistRequest(sample("name=Ada|language=es-MX")) === `{"language":"es","source":false}`);
-test(waitlistRequest(sample("name= ")) === "");
-test(waitlistRequest(sample("name=Ada|company=7")) === "");
+test(waitlistPath("/api/waitlist") === true);
+test(waitlistPath("/api/v1/waitlist/x") === false);
+test(signupStatus("SETUP_CODE_INVALID") === 403);
+test(signupStatus("SETUP_CODE_NOT_CONFIGURED") === 503);
+test(signupStatus("WAITLIST_CLOSED") === 410);
+test(signupStatus("Invalid input") === 405);
+test(signupStatus("RATE_LIMITED") === 429);
+test(setupCodeProblem(sample("configured=true|limited=false|matches=true")) === "");
+test(setupCodeProblem(sample("configured=true|limited=false|matches=false")) === "SETUP_CODE_INVALID");
+test(setupCodeProblem(sample("configured=true|limited=true|matches=true")) === "RATE_LIMITED");
+test(setupCodeProblem(sample("configured=false|matches=true")) === "SETUP_CODE_NOT_CONFIGURED");
+test(setupCodeProblem(sample("configured=true")) === "SETUP_CODE_INVALID");
+test(setupCodeProblem(sample("matches=true")) === "SETUP_CODE_NOT_CONFIGURED");
+test(signupCapabilities(sample("claimable=true")) === `{"invite_codes":false,"invite_only_signup":false,"waitlist":false,"waitlist_enabled":false,"setup_code_required":true}`);
+test(signupCapabilities("{}").endsWith(`"setup_code_required":false}`) === true);
 test(emailAddress(sample("value=a@b.co")) === true);
 test(emailAddress(sample("value=a@b.")) === false);
 test(emailAddress(sample("value=a@.b")) === false);
@@ -753,41 +749,11 @@ test(turnstileVerdict(sample("success=true|hostname=Vibe.test|hosts=[1]|hosts/0=
 test(turnstileVerdict(sample("success=true|hostname=evil.test|hosts=[1]|hosts/0=vibe.test|expected=login|action=login")) === false);
 test(turnstileVerdict(sample("success=true|hostname=vibe.test|hosts=[1]|hosts/0=vibe.test|expected=login|action=signup")) === false);
 
-// Licensing. There is no grace beyond the signed hours.
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=1001|expires=null|state=active|access=active")) === `{"status":"active","valid":true,"days":null,"end":3602000}`);
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=61000|expires=null|state=active|access=active")) === `{"status":"active","valid":true,"days":null,"end":3602000}`);
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=301000|expires=null|state=active|access=active")) === `{"status":"active","valid":true,"days":null,"end":3602000}`);
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=301001|expires=null|state=active|access=active")) === verdictOf("suspended", false, "null"));
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1500|state=active|access=active")) === `{"status":"active","valid":true,"days":null,"end":1500}`);
-test(licenseManifest(sample("tenant=|products=[1]|products/0=*|hours=1|now=3000|due=2000|issued=500|expires=null|state=active|access=active")) === `{"status":"grace","valid":true,"days":null,"end":3602000}`);
-test(licenseManifest(sample("tenant=|products=[1]|products/0=*|hours=0|now=2000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("suspended", false, "null"));
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=86401000|state=active|access=active|trial=true")) === `{"status":"active","valid":true,"days":1,"end":3602000}`);
-test(licenseManifest(sample("tenant=t1|tenant_id=t2|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("invalid", false, "null"));
-test(licenseManifest(sample("tenant=|products=[1]|products/0=bots|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active")) === verdictOf("invalid", false, "null"));
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=1000|state=active|access=active")) === verdictOf("expired", false, "null"));
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=suspended_unpaid|access=active")) === verdictOf("suspended_unpaid", false, "null"));
-test(licenseManifest(sample("tenant=|products=[1]|products/0=vibe|hours=1|now=1000|due=2000|issued=500|expires=null|state=active|access=active|blocked=true")) === verdictOf("suspended", false, "null"));
-test(licenseFresh(sample("now=60999|checkedAt=1000")) === true);
-test(licenseFresh(sample("now=61000|checkedAt=1000")) === false);
-test(licenseReply(sample("action=checkin|status=300")) === "unavailable");
-test(licenseReply(sample("action=checkin|status=399")) === "unavailable");
-test(licenseReply(sample("action=checkin|status=408")) === "unavailable");
-test(licenseReply(sample("action=checkin|status=429")) === "unavailable");
-test(licenseReply(sample("action=checkin|status=503")) === "unavailable");
-test(licenseReply(sample("action=checkin|status=402")) === "blocked");
-test(licenseReply(sample("action=checkin|status=200|ok=false")) === "invalid");
-test(licenseReply(sample("action=redeem|status=200|code=LICENSE_SUSPENDED|record=true")) === "suspended");
-test(licenseReply(sample("action=redeem|status=503")) === "unavailable");
+// Addresses that may receive a Core token
 test(serviceUrl(sample("protocol=http:|hostname=localhost|local=false")) === false);
 test(serviceUrl(sample("protocol=http:|hostname=localhost|local=true")) === true);
 test(serviceUrl(sample("protocol=http:|hostname=example.com|local=true")) === false);
 test(serviceUrl(sample("protocol=https:|hostname=example.com|credentials=true")) === false);
-test(checkInReady(sample("key=true|admin=true|public_key=false")) === "invalid");
-test(credentialShape(sample("filled=true|length=8193")) === false);
-test(licenseAnswer(sample("requested=200|status=missing_key")) === 402);
-test(licenseAnswer(sample("status=unavailable")) === 503);
-test(licenseDenial("unavailable") === `{"status":503,"code":"LICENSE_REQUIRED","key":"license.denied"}`);
-test(licenseDenial("suspended_unpaid") === `{"status":402,"code":"LICENSE_SUSPENDED","key":"license.unpaid"}`);
 
 // Core sign-in
 test(ssoStatus("ACCOUNT_CONFLICT") === 409);
@@ -905,9 +871,10 @@ test(switcherOrigin(sample("value=http://localhost:3000|protocol=http:|hostname=
 test(switcherOrigin(sample("value=http://localhost:3000|protocol=http:|hostname=localhost|port=x|local=true")) === true);
 test(siblingDomain("vibe.dev.blasto.dev:443") === "dev.blasto.dev");
 test(siblingDomain("notblasto.dev") === "");
-test(licensedApps(sample("valid=true|status=active|products=[2]|products/0=vibe|products/1=core")) === `["core","vibe","admin"]`);
-test(licensedApps(sample("valid=true|status=grace|mode=offline|products=[1]|products/0=vibe")) === `["vibe","admin"]`);
-test(entitledApps(sample("operator=false|user=[1]|user/0=vibe")) === `["vibe"]`);
+test(entitledApps(sample("user=[1]|user/0=vibe")) === `["vibe"]`);
+test(entitledApps(sample("operator=true")) === `["command-center","core","vibe","pulse","bots"]`);
+test(entitledApps(sample("user=[1]|user/0=admin")) === "[]");
+test(entitledApps(sample("user=[2]|user/0=vibe|user/1=core|core=[1]|core/0=core")) === `["core"]`);
 
 // Help
 test(helpRoute(sample("method=POST|path=/api/help/ask")) === "ask");
@@ -917,6 +884,7 @@ test(helpQuestion(sample("messages=[1]|messages/0/role=user|messages/0/length=40
 test(helpReply(sample("status=200|ok=true|ai_configured=true|answer=true")) === "answer");
 test(helpReply(sample("status=403|api_version=v1|refused=true")) === "refused");
 test(helpReply(sample("status=500")) === "none");
+test(helpReply(sample("status=402|code=LICENSE_SUSPENDED|ok=false")) === "none");
 test(helpRank("10 10 10 10\n0 2 0 0") === "[1]");
 test(helpRank("10 10 10 10") === "[0,1,2]");
 test((Math.abs(ln(10.0) - 2.302585092994046) < 0.000000000001) === true);

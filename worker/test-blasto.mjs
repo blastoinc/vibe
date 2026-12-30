@@ -35,7 +35,6 @@ test("the manifest covers every module and the shipped program", () => {
 
 // Operations that read a fixed JSON shape from the bridge. All others also answer without any evidence.
 const shapes = {
-  gate: { valid: false, status: "", gateway: true, path: "/" },
   base: { protocol: "", hostname: "vibe.example" },
   route: { path: "/", view: "", asset: false, method: "GET", sso: false, moved: false, serviceTokenValid: false },
   accountOrigin: { origin: "", host: "" },
@@ -69,13 +68,12 @@ test("the shipped program answers every operation on one line", () => {
 
 test("access rules refuse without evidence", () => {
   const refusals = {
-    gate: "denied", session: "anonymous", workspace: "unauthorized", projectListed: "false",
+    session: "anonymous", workspace: "unauthorized", projectListed: "false",
     projectAccess: '[{"role":"","listed":true}]', roleAllows: "false", accountAdmin: "false", attemptAllowed: "false",
-    passwordAllowed: "false", signupRefusal: "400", themeRefusal: "403", heartbeatService: "false", codingAccess: "sign_in",
+    passwordAllowed: "false", signupRefusal: "409", setupCodeProblem: "SETUP_CODE_NOT_CONFIGURED", themeRefusal: "403", heartbeatService: "false", codingAccess: "sign_in",
     codingCredentials: "core_not_connected", codingQuery: "false", codingBody: "false", chatMessage: "invalid_request", chatStep: "hold", chatRetry: "false", chatUncertain: "false", jobListed: "false", openingJob: "-1",
     turnstileInput: "TURNSTILE_REQUIRED",
-    turnstileVerdict: "false", credentialShape: "false", checkInReady: "missing_key", licenseReply: "invalid", licensedApps: "[]",
-    ssoCallback: "SIGN_IN_FAILED", ssoClaims: "false", ssoAccessToken: "false", ssoSession: "none", ssoLogoutToken: "false",
+    turnstileVerdict: "false", ssoCallback: "SIGN_IN_FAILED", ssoClaims: "false", ssoAccessToken: "false", ssoSession: "none", ssoLogoutToken: "false",
     ssoPassword: "false", trustCredential: "forbidden", stopScope: "false", importCaller: "unauthorized", scheduleUser: "false", scheduleOwned: "false",
     returnPath: "", switcherOrigin: "false", bridgeOrigin: "false",
   };
@@ -85,7 +83,7 @@ test("access rules refuse without evidence", () => {
   assert.equal(JSON.parse(invoke("jobRoute", JSON.stringify(shapes.jobRoute))).found, false);
   assert.equal(verdict("chatRoute", {}).action, "");
   assert.equal(verdict("chatPull", {}).url, "");
-  for (const op of ["licenseManifest", "ssoAccess", "trustOutcome", "codingRoute", "workspaceRoute"]) {
+  for (const op of ["ssoAccess", "trustOutcome", "codingRoute", "workspaceRoute"]) {
     const { valid, allowed, found, status } = verdict(op, {});
     assert.ok(valid === false || allowed === false || found === false || status >= 400, op);
   }

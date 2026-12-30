@@ -73,7 +73,7 @@ export function chatStep(input: string): string {
 /// Another try can succeed without a change by the user. Every other refusal marks the message as not sent.
 export function chatRetry(code: string): boolean {
     const passing: string[] = ["core_unavailable", "unconfirmed", "rate_limited", "paused",
-        "LICENSE_SUSPENDED", "DATABASE_UNAVAILABLE", "core_token_missing", "core_token_rejected", "core_not_connected"];
+        "DATABASE_UNAVAILABLE", "core_token_missing", "core_token_rejected", "core_not_connected"];
     return passing.includes(code);
 }
 

@@ -31,23 +31,19 @@ export function siblingOrigin(id, host) {
   return domain && entry ? origin("https://" + entry.host + "." + domain) : undefined;
 }
 
-// Transfer only public candidates from the license gate to the account handler.
-export function candidates(license, env, host) {
-  const licensed = verdict("licensedApps", { valid: license?.valid === true, status: license?.status,
-    code: license?.code, products: license?.entitlements?.products });
-  const urls = license?.instance_urls ?? license?.entitlements?.instance_urls;
+// Every app that has an address: its own setting, the address of Vibe or Core, or the matching Blasto host.
+export function candidates(env, host) {
   const defaults = { vibe: env.VIBE_URL, core: env.CORE_SSO_URL };
   return apps.flatMap(({ id, name, uri_scheme }) => {
-    if (!licensed.includes(id)) return [];
     const key = id.replace("-", "_").toUpperCase() + "_PUBLIC_URL";
-    const web_url = origin(urls?.[id] ?? (env[key] || defaults[id]), env.BLASTO_LOCAL_MODE) || siblingOrigin(id, host);
+    const web_url = origin(env[key] || defaults[id], env.BLASTO_LOCAL_MODE) || siblingOrigin(id, host);
     return web_url ? [{ id, name, icon_key: id, web_url, uri_scheme, sso_handoff: true }] : [];
   });
 }
 
 export function payload(offered, user, session) {
   // An app that holds a Core access token has no local session.
-  const entitled = verdict("entitledApps", { operator: session?.core_sso?.operator, user: user.product_scopes,
+  const entitled = verdict("entitledApps", { user: user.product_scopes,
     session: session?.product_scopes, core: session?.core_sso?.product_scopes });
   const entitled_apps = offered.filter(({ id }) => entitled.includes(id));
   const current_app = "vibe";
@@ -63,6 +59,6 @@ export async function serveSwitcher(req, res, { database, env = process.env, swi
     res.statusCode = 401;
     return res.end(JSON.stringify({ error: "UNAUTHORIZED" }));
   }
-  const offered = switcherApps ? switcherApps(req) : candidates(req.license, env, req.headers?.host);
+  const offered = switcherApps ? switcherApps(req) : candidates(env, req.headers?.host);
   res.end(JSON.stringify(payload(offered, account.user, account.session)));
 }

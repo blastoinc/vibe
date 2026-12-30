@@ -1,6 +1,6 @@
 # Data migrations on deploy
 
-This is the shared plan for moving and changing stored data when Blasto is deployed. It covers Blasto Core, Vibe, Bots, Pulse, Admin and Command Center. It is the target for every service. [Blasto component updates and recovery](component-updates.md) describes the adapter that Core uses to run a rollout.
+This is the shared plan for moving and changing stored data when Blasto is deployed. It covers Blasto Core, Vibe, Bots, Pulse and Command Center. It is the target for every service. [Blasto component updates and recovery](component-updates.md) describes the adapter that Core uses to run a rollout.
 
 ## Rules
 

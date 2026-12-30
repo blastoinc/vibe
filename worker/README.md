@@ -3,15 +3,13 @@
 `worker/` holds the Vibe origin that runs on Cloudflare Workers. It is what
 https://vibe.blasto.dev and https://vibe.blastolabs.com serve.
 
-- Both Workers use the same Blasto program for license decisions and routing.
-  The ESM WASI bridge connects `ai/worker.mjs` to `VIBE_ORIGIN` and
-  `worker/entry.mjs` to one Durable Object (`VibeDO`). Both check in
-  with Blasto Admin through `ADMIN` or HTTPS, reuse successful checks for
-  up to 60 seconds and enforce signed grace and expiry during outages.
+- The gateway, `ai/worker.mjs`, hands every request to `VIBE_ORIGIN` as it is. The origin,
+  `worker/entry.mjs`, uses the Blasto program for routing and access rules and sends requests to
+  one Durable Object (`VibeDO`). Neither needs a license or contacts a server run by Blasto.
 - Inside the Durable Object, the Node workspace server (`ai/vibe-server.mjs`) and the Node
   account server (`ai/server.mjs`) run through `cloudflare:node`. Their files are kept in the
   Durable Object's SQLite storage by `fs-shim.mjs`.
-- Public scripts, styles, icons and copy are answered by the Worker itself after the license check,
+- Public scripts, styles, icons and copy are answered by the Worker itself,
   without the Durable Object. `blasto/delivery.blasto` lists them and decides how long browsers keep them.
 - `GET /api/coding/jobs/{id}/stream` stays open for up to 50 seconds and the browser then opens the next one.
 - `vibe-bundle.mjs`, `account-bundle.mjs` and `assets.mjs` are generated and not committed.
@@ -23,7 +21,7 @@ steps, start with [Install Blasto Vibe](../docs/SETUP.md#install-blasto-vibe).
 ## Local development
 
 Run these commands from the repository root with Node 22. The local test
-starts Wrangler with a temporary Admin fixture and checks persistence
+starts Wrangler with a temporary Core fixture and checks persistence
 across a restart.
 
 ```sh
@@ -51,7 +49,7 @@ invoking the compiler. Wrangler imports the module directly.
 For an interactive session, run `npx wrangler dev --config worker/wrangler.jsonc`
 for the origin or `npx wrangler dev --config wrangler.jsonc` for the gateway.
 The gateway needs a running service matching its `VIBE_ORIGIN` binding.
-Supply local license and Admin settings through a private environment file
+Supply local settings such as `VIBE_OWNER_KEY` through a private environment file
 with `--env-file`. Keep credentials out of version control.
 
 ## Database
@@ -101,12 +99,12 @@ Durable Object does not trust them from visitors:
 - On the owner's first request, also after a service import, projects saved earlier under the legacy name `chris` are
   moved to the owner's email.
 
-The first account is the owner. Creating it needs the `VIBE_OWNER_KEY` secret and an invite
-code. With `BLASTO_INVITE_CODES` set, the code is checked against that list. Otherwise it is
-redeemed through Admin, which needs `BLASTO_INVITE_SERVICE_SECRET`.
+The first account is the owner. Creating it needs the setup code, which is
+the `VIBE_OWNER_KEY` secret. Without that secret nobody can claim the installation and signup answers
+503 `SETUP_CODE_NOT_CONFIGURED`. Members join through an invitation from the owner.
 
 Turnstile is optional. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` together to protect
-browser login, signup, password reset and waitlist. Leave both unset to disable the widget.
+browser login, signup and password reset. Leave both unset to disable the widget.
 A partial configuration fails closed.
 
 With `CORE_SSO_URL` set, people [sign in with Blasto Core](../README.md#sign-in-with-blasto-core)

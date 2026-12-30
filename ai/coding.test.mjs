@@ -287,13 +287,16 @@ test("jobs say when Vibe first saw them and when they last changed", async () =>
   assert.deepEqual((await dates())[1], ["b", "2098-01-01T00:00:00Z", "2098-01-02T00:00:00Z"]);
 });
 
-test("a suspended Core license is reported as 402 with its renewal link", async () => {
+test("a license refusal from an older Core is an ordinary error", async () => {
   const { api, core } = setup();
   core.suspended = true;
-  for (const [path, options] of [["projects"], ["copy"], ["jobs/a/stop", { method: "POST", body: {} }]]) {
+  // The saved copy stays readable, as during an outage.
+  for (const [path, ok, options] of [["projects", false], ["copy", true], ["jobs/a/stop", false, { method: "POST", body: {} }]]) {
     const response = await api(path, options);
-    const { code, renewUrl } = await response.json();
-    assert.deepEqual([response.status, code, renewUrl], [402, "LICENSE_SUSPENDED", "https://blasto.dev/renew"], path);
+    const body = await response.text();
+    assert.equal(response.status, ok ? 200 : 502, path);
+    assert.doesNotMatch(body, /LICENSE|renew/, path);
+    if (!ok) assert.equal(typeof JSON.parse(body).code, "string");
   }
 });
 

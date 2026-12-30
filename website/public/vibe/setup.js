@@ -23,7 +23,6 @@ async function api(path, data, method = data ? "POST" : "GET") {
   let result = {};
   try { result = await response.json(); } catch { result = {}; }
   if (!response.ok) {
-    if (response.status === 402 && result.code === "LICENSE_SUSPENDED") window.dispatchEvent?.(new Event("vibe-suspended"));
     throw Error(authFailureMessage({
       status: response.status, code: result.code, error: result.error, message: result.message, path, action,
     }, copy));
@@ -60,12 +59,12 @@ async function mountTurnstile(siteKey) {
   if (!siteKey || turnstileKey || sso) return;
   turnstileKey = siteKey;
   try {
-    for (const [form, actionName] of [[el("access"), turnstileAction(action)], [el("waitlist"), "waitlist"]]) {
-      if (form.querySelector(".cf-turnstile")) continue;
+    const form = el("access");
+    if (!form.querySelector(".cf-turnstile")) {
       const box = document.createElement("div");
       box.className = "cf-turnstile";
       box.dataset.sitekey = siteKey;
-      box.dataset.action = actionName;
+      box.dataset.action = turnstileAction(action);
       form.insertBefore(box, form.querySelector("button"));
     }
     if (!window.turnstile) {
@@ -79,7 +78,6 @@ async function mountTurnstile(siteKey) {
     }
     if (!window.turnstile) throw Error("Turnstile unavailable");
     renderTurnstile(el("access"), turnstileAction(action));
-    renderTurnstile(el("waitlist"), "waitlist");
     if (!turnstileKey) throw Error("Turnstile render failed");
   } catch {
     turnstileKey = "";
@@ -128,10 +126,8 @@ function show(next) {
   for (const [field, visible] of [
     [fields.email, ["login", "signup", "forgot-password"].includes(next)],
     [fields.password, ["login", "signup", "reset-password"].includes(next)],
-    [fields.invite_code, next === "signup"],
     [fields.token, next === "signup"],
   ]) field.disabled = field.parentElement.hidden = !visible;
-  el("requestInvite").hidden = next !== "signup";
   clearAuthAlert(authAlert());
   renderTurnstile(el("access"), turnstileAction(next));
   fields.password.autocomplete = next === "login" ? "current-password" : "new-password";
@@ -152,16 +148,6 @@ on("forgot", () => {
   }
   show("forgot-password");
 });
-on("waitlist", async () => {
-  const form = el("waitlist");
-  form.inert = true;
-  try {
-    await api("v1/waitlist", { ...Object.fromEntries(new FormData(form)), language: lang });
-    form.reset();
-    resetTurnstile(form);
-    notice(copy("signup.sent"));
-  } finally { form.inert = false; }
-}, "submit");
 on("access", async () => {
   const data = Object.fromEntries(new FormData(el("access")));
   if (action === "reset-password") data.token = links.get("password_reset");

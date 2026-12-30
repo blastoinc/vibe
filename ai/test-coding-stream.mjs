@@ -167,7 +167,7 @@ test("the start reads its parts side by side", async () => {
   assert.equal((await pending).status, 200);
 });
 
-test("a failed part is null, and a missing project list, sign-in or license refuses the start", async () => {
+test("a failed part is null, and a missing project list, or sign-in refuses the start", async () => {
   const { api, core } = await setup();
   core.failing.set("jobs/a", [403, { ok: false, code: "forbidden", error: "private reason" }]);
   let answer = await (await api("bootstrap")).json();
@@ -179,8 +179,8 @@ test("a failed part is null, and a missing project list, sign-in or license refu
   assert.equal((await api("bootstrap")).ok, false);
   core.failing.clear();
   core.failing.set("state", [402, { code: "LICENSE_SUSPENDED", renewUrl: "https://blasto.dev/renew" }]);
-  const suspended = await api("bootstrap");
-  assert.deepEqual([suspended.status, (await suspended.json()).code], [402, "LICENSE_SUSPENDED"]);
+  // A license refusal from an older Core is a failed part like any other.
+  assert.equal((await (await api("bootstrap")).json()).state, null);
   assert.equal((await api("bootstrap", { as: null })).status, 401);
   assert.equal((await api("bootstrap?token=1")).status, 400);
   assert.notEqual((await api("bootstrap", { method: "POST", body: {} })).status, 200);
@@ -238,7 +238,7 @@ test("a refused list of projects refuses the start and the saved copy", async ()
   // A database that cannot be read must not look like a Core that cannot be reached.
   for (const ready of [coding.details.ready, () => Promise.reject(Object.assign(Error("Storage"), { code: "DATABASE_UNAVAILABLE" }))]) {
     coding.details.ready = ready;
-    for (const [status, body, code] of [[401, {}, "core_token_rejected"], [403, {}, "forbidden"], [402, { code: "LICENSE_SUSPENDED" }, "LICENSE_SUSPENDED"]]) {
+    for (const [status, body, code] of [[401, {}, "core_token_rejected"], [403, {}, "forbidden"]]) {
       core.failing.set("projects", [status, body]);
       core.calls.length = 0;
       for (const response of await both()) {
@@ -627,13 +627,6 @@ test("a confirmed request is checked once, and a visitor cannot make a pass", as
 });
 
 test("the Docker launcher starts the page in one request and passes a stream through as it happens", { timeout: 60000 }, async t => {
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  const time = hours => new Date(Date.now() + hours * 3600000).toISOString();
-  const admin = createServer((req, res) => {
-    const payload = Buffer.from(JSON.stringify({ plan: "team", issuedAt: time(-1), nextCheckInAt: time(1), expires_at: null, offlineGraceHours: 72,
-      state: "active", access: "active", entitlements: { products: ["vibe"] } })).toString("base64url");
-    res.end(JSON.stringify({ ok: true, signed: payload + "." + sign(null, Buffer.from(payload), privateKey).toString("base64url") }));
-  }).listen(0, "127.0.0.1");
   const job = { id: "a", task_id: "a", status: "running", prompt: "Build a shop", events: [] };
   const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -654,22 +647,22 @@ test("the Docker launcher starts the page in one request and passes a stream thr
       "jobs/a": job, "v1/schedules": { schedules: [] } }[path] ?? {}));
   }).listen(0, "127.0.0.1");
   const spare = createServer().listen(0, "127.0.0.1");
-  await Promise.all([admin, core, spare].map(server => once(server, "listening")));
+  await Promise.all([core, spare].map(server => once(server, "listening")));
   const { port } = spare.address(), base = "http://127.0.0.1:" + port;
   await new Promise(resolve => spare.close(resolve));
   const dir = mkdtempSync(join(tmpdir(), "vibe-stream-"));
   const child = spawn(process.execPath, [fileURLToPath(new URL("docker-entry.mjs", import.meta.url))], { cwd: dir, stdio: "ignore",
-    env: { PATH: process.env.PATH, PORT: port, BLASTO_LOCAL_MODE: "true", BLASTO_LICENSE_KEY: "test", VIBE_DB: join(dir, "accounts.json"),
+    env: { PATH: process.env.PATH, PORT: port, BLASTO_LOCAL_MODE: "true", VIBE_DB: join(dir, "accounts.json"),
       VIBE_STATE: join(dir, "state.json"), VIBE_URL: base, CORE_SSO_URL: "http://127.0.0.1:" + core.address().port, CORE_SSO_CLIENT_SECRET: "test-secret",
-      BLASTO_ADMIN_URL: "http://127.0.0.1:" + admin.address().port, CORE_URL: "http://127.0.0.1:" + core.address().port,
-      VIBE_CORE_USER_TOKENS: JSON.stringify({ [owner]: "personal" }),
-      LICENSE_ED25519_PUBLIC_KEY: publicKey.export({ type: "spki", format: "der" }).toString("base64url") } });
+      CORE_URL: "http://127.0.0.1:" + core.address().port,
+      VIBE_CORE_USER_TOKENS: JSON.stringify({ [owner]: "personal" }) } });
   t.after(async () => {
     if (child.exitCode === null) {
       child.kill();
       await once(child, "exit");
     }
-    for (const server of [admin, core]) { server.closeAllConnections(); server.close(); }
+    core.closeAllConnections();
+    core.close();
     rmSync(dir, { recursive: true, force: true });
   });
   for (let attempt = 0; !await fetch(base + "/", { redirect: "manual" }).then(response => response.status < 500, () => false); attempt++) {

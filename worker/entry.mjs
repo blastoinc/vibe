@@ -2,12 +2,12 @@ import { httpServerHandler } from "cloudflare:node";
 import { DurableObject } from "cloudflare:workers";
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { accounts, createVibeServer, databaseCoding, queueInterval, sendQueued, serviceTokenValid } from "./vibe-bundle.mjs";
+import { accounts, createVibeServer, databaseCoding, queueInterval, serviceTokenValid } from "./vibe-bundle.mjs";
 import { createVibe, candidates, switcherAssets } from "./account-bundle.mjs";
 import { bindSql, loadFiles, seed, existsSync, readFileSync, writeFileSync } from "./fs-shim.mjs";
 import { assets } from "./assets.mjs";
 import { invoke } from "../blasto/blasto-runtime.mjs";
-import { decide, denied, licensed, noStore } from "../blasto/policy.mjs";
+import { decide, denied, noStore } from "../blasto/policy.mjs";
 import { ask } from "../blasto/facts.mjs";
 import { assetAnswer } from "../ai/assets.mjs";
 import { openDatabase, readRows } from "../ai/database.mjs";
@@ -17,7 +17,6 @@ const STATE = "/data/vibe-state.json";
 const ACCOUNTS = "/data/vibe-accounts.json";
 // Fixed internal origin for the account server's same-origin checks. Never shown to users.
 const CANONICAL = "https://vibe.blastolabs.com";
-const SWITCHER = "x-vibe-internal-apps";
 const PUBLIC_ORIGIN = "x-blasto-public-origin";
 
 // Each file is decoded once per isolate.
@@ -163,7 +162,8 @@ function accountsApp(env) {
     const appEnv = { ...env, VIBE_URL: CANONICAL, VIBE_DB: ACCOUNTS };
     const { server } = createVibe({ env: appEnv, document: documents.accounts,
       accountCsp: invoke("csp", env.TURNSTILE_SITE_KEY?.trim() ? "turnstile" : "account"),
-      switcherApps: req => JSON.parse(req.headers[SWITCHER] || "[]"),
+      // The real settings, because VIBE_URL above is only the internal origin.
+      switcherApps: req => candidates(env, new URL(req.headers[PUBLIC_ORIGIN]).host),
       publicOrigin: req => req.headers[PUBLIC_ORIGIN] });
     server.listen(3001);
     accountHandler = httpServerHandler(server);
@@ -288,7 +288,7 @@ export class VibeDO extends DurableObject {
     try {
       await this.open();
       workspace(this.env);
-      waiting = await sendQueued(workspaceServer, this.env);
+      waiting = await workspaceServer.sendQueued();
     } catch (error) { console.error("Blasto Vibe queue:", error.message); }
     if (waiting) await this.ctx.storage.setAlarm(Date.now() + queueInterval);
   }
@@ -353,20 +353,8 @@ export class VibeDO extends DurableObject {
 
 export default {
   async fetch(request, env) {
-    const { action, response, result } = await licensed(request, env, false);
-    if (response) return response;
     const asset = publicAsset(request);
     if (asset) return asset;
-    // Replace any client header before dispatch to the private account handler.
-    const switching = action === "switcher";
-    if (switching || request.headers.has(SWITCHER)) {
-      const headers = new Headers(request.headers);
-      headers.delete(SWITCHER);
-      if (switching) {
-        headers.set(SWITCHER, JSON.stringify(candidates(result, env, new URL(request.url).host)));
-      }
-      request = new Request(request, { headers });
-    }
     const started = performance.now();
     const answer = await env.VIBE.getByName("default").fetch(request);
     // The same request seen from the data center near the browser. The difference shows how far away the installation is.

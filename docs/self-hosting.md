@@ -3,53 +3,26 @@
 This guide is for administrators and installer developers. To install Vibe without
 technical steps, start with [Install Blasto Vibe](SETUP.md#install-blasto-vibe).
 
-The [commercial license](../LICENSE) applies to every deployment. By default the
-workspace uses a single writable JSON state file. Keep one process per file, back up
-the volume before upgrades and restore only while the process is stopped.
+Blasto Vibe is free. It needs no license key, no activation and no Blasto account, and
+it sends nothing to Blasto. Your model providers, Cloudflare or a MySQL host may still
+charge you for what you use with them. The [license terms](../LICENSE) are in the repository.
 
-## License and check-in
+By default the workspace uses a single writable JSON state file. Keep one process per
+file, back up the volume before upgrades and restore only while the process is stopped.
 
-Provision these values through the host's secret manager before starting Vibe.
+## Upgrade from an earlier version
 
-| Variable | Value |
-| --- | --- |
-| `BLASTO_LICENSE_KEY` | HMAC license key issued by Admin |
-| `LICENSE_ED25519_PUBLIC_KEY` | Base64url SPKI DER verification key. SPKI PEM and the legacy `BLASTO_LICENSE_PUBLIC_KEY` variable are also supported. |
-| `LICENSE_TENANT_ID` | Optional tenant binding |
-| `BLASTO_ADMIN_URL` | Trusted HTTPS Admin base URL with no query or fragment |
+Earlier versions asked for a license, a Blasto invite code and the address of a license
+service. Vibe ignores those settings now, so you can remove them whenever you like:
+`BLASTO_LICENSE_KEY`, `LICENSE_ED25519_PUBLIC_KEY`, `BLASTO_LICENSE_PUBLIC_KEY`,
+`LICENSE_TENANT_ID`, `BLASTO_ADMIN_URL`, `ADMIN_API_URL`, `ADMIN_PUBLIC_URL`,
+`BLASTO_INVITE_SERVICE_SECRET` and `BLASTO_INVITE_CODES`. A saved activation file stays
+where it is and is never read. No data changes.
 
-Vibe posts `license_key` and optional `tenant_id` to `/api/v1/licenses/checkin`
-and verifies the signed manifest on every request. Workers, Docker and
-Node share concurrent checks within each process or isolate and reuse a
-successful check for up to 60 seconds. Activation and redemption always
-require a live check. Only issuance allows five minutes of clock skew.
-
-During network failures, redirects or HTTP 408, 429 or 5xx, Vibe can reuse
-a verified manifest and its switcher entitlements. Access always ends at
-expiry or the signed grace deadline (default 72 hours after the next
-check-in), whichever comes first. Without a cached manifest an outage
-returns HTTP 503. An Admin 402 or a verified denial clears cached access.
-Missing, invalid, expired and suspended licenses return HTTP 402 with
-`LICENSE_SUSPENDED`.
-
-On non-payment the server returns HTTP 402 Payment Required, for example
-
-```json
-{"ok":false,"valid":false,"status":"suspended_unpaid","code":"LICENSE_SUSPENDED","error":"Your license is suspended for non-payment. Your data is preserved.","renewUrl":"https://blasto.dev/"}
-```
-
-Follow the HTTPS renewal link supplied by Admin and retry. The next valid
-check-in restores access. Do not delete data or reinstall. Clients should
-preserve drafts and show the localized message and link.
-
-For custom Node hosts, call `protect(server, { dataDir })` from
-`ai/licensing.mjs` before listening on a single-handler server. Apply
-`checkIn({ env })` before dispatching embedded Fetch handlers. Behind separate
-administrator authentication, mount `handleLicenseRequest` before the gate for
-`GET /api/license/status`, `POST /api/license/activate` (license_key) and
-`POST /api/license/redeem` (code). Serve the optional settings page from
-`website/public/vibe/settings.html` there. Keep dataDir private. An environment
-key overrides saved activation and prevents replacement.
+`GET /api/license/status`, `POST /api/license/activate` and `POST /api/license/redeem`
+still answer for older apps, always with the same free `community` plan. They never read
+or keep a key. The waitlist is closed: `POST /api/v1/waitlist` and `POST /api/waitlist`
+return HTTP 410 with `WAITLIST_CLOSED`.
 
 ## What an installer supplies
 
@@ -61,30 +34,57 @@ secret manager and never shows it.
 | --- | --- |
 | Domain | The user. Set `VIBE_URL` to its HTTPS origin on the Node setup server. The Worker uses the address it is served on, or [`VIBE_URL`](../worker/README.md#domain) when set. |
 | Database | The installer chooses Hyperdrive with MySQL. On Cloudflare run `node worker/setup.mjs --database hyperdrive`. On other hosts set `VIBE_DATABASE=mysql` and `VIBE_DATABASE_URL`. |
-| License values above | Blasto Admin |
-| `VIBE_OWNER_KEY` | Generated. Open `<Vibe address>/#invite=<owner key>` for the user, which fills the key into the signup form. Treat that link as a secret. |
-| `BLASTO_INVITE_SERVICE_SECRET` | The same value as in Blasto Admin |
+| `VIBE_OWNER_KEY` | Generated. This is the setup code that claims the owner account. Open `<Vibe address>/#invite=<owner key>` for the user, which fills the code into the signup form. Treat that link as a secret. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Optional. Create a Cloudflare Turnstile widget for the Vibe hostname. Leave both unset to keep browser forms unchanged. |
 | `CORE_API_TOKEN`, `VIBE_BOTS_TOKEN`, `VIBE_WORKER_TOKEN` | Generated, one for each connected service |
 | `VIBE_API_TOKEN` | Optional. Generated and shared with Blasto Pulse for [project imports](SETUP.md#import-projects-from-blasto-pulse) |
 | `CORE_SSO_URL`, `CORE_SSO_CLIENT_SECRET` | Optional. From Blasto Core, for [one sign-in across all apps](../README.md#sign-in-with-blasto-core) |
 | Email settings | The Cloudflare account, as described in [email setup](SETUP.md#3-enable-cloudflare-email-sending) |
 
-The user still types an email, a password and a Blasto invite code to create the
-owner account. Blasto Node sets up compute and the AI worker separately.
+The user still types an email and a password to create the owner account. Blasto Node sets up compute and the AI worker separately.
 
 ## Node, Docker and VPS
 
-With Node 22 and the variables above, run `node ai/vibe-server.mjs` and open
+With Node 22, run `node ai/vibe-server.mjs` and open
 `http://127.0.0.1:3000/vibe/`. Set VIBE_STATE to a private writable path.
-On a VPS run under a dedicated service account. For a container, build from
-the repository root and pass the variables from the environment.
+On a VPS run under a dedicated service account.
+
+For a container, use the public image. It starts with no settings at all.
+
+```sh
+docker run --name vibe -p 127.0.0.1:3000:3000 -v vibe-data:/data \
+  ghcr.io/blastoinc/vibe:latest
+```
+
+The same with Docker Compose:
+
+```yaml
+services:
+  vibe:
+    image: ghcr.io/blastoinc/vibe:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - vibe-data:/data
+volumes:
+  vibe-data:
+```
+
+Each release also has its own tag, such as `ghcr.io/blastoinc/vibe:1.2.3`. Use that tag
+to stay on one version. New versions are listed on
+[GitHub Releases](https://github.com/blastoinc/vibe/releases). To upgrade, pull the new
+image and start the container again with the same volume.
+
+To build the image yourself, run this from a checkout of the repository:
 
 ```sh
 docker build -t blasto-vibe .
-docker run --name vibe -p 127.0.0.1:3000:3000 -v vibe-data:/data \
-  -e BLASTO_LICENSE_KEY -e LICENSE_ED25519_PUBLIC_KEY -e BLASTO_ADMIN_URL blasto-vibe
+docker run --name vibe -p 127.0.0.1:3000:3000 -v vibe-data:/data blasto-vibe
 ```
+
+Without `CORE_SSO_URL` the image has no sign-in of its own and says so when it starts.
+Keep the port on `127.0.0.1` as shown, or put your own sign-in in front of it.
 
 ### Compression
 
@@ -146,11 +146,10 @@ blocks direct origin access. Disable response caching. Use the
 
 On AWS use the VPS procedure on EC2 with encrypted EBS and inject credentials
 from Secrets Manager. Restrict ingress to the gateway. On Kubernetes use a
-private image registry, one StatefulSet replica, a writable persistent volume
+the image above, one StatefulSet replica, a writable persistent volume
 at /data for UID 1000, Secret references and a ClusterIP Service on port 3000.
-Restrict callers to the gateway with NetworkPolicy. Allow outbound Admin and
-Core connections. Use TCP liveness checks so a billing suspension cannot cause
-restart loops.
+Restrict callers to the gateway with NetworkPolicy. Allow outbound connections to
+your own Core. Use TCP liveness checks.
 
 ## Cloudflare Workers
 
@@ -160,10 +159,9 @@ a Worker in front of your own origin, use the gateway below.
 
 Deploy a private origin Worker implementing the workspace or forwarding
 to the authenticated Node gateway. Bind it as VIBE_ORIGIN in
-`wrangler.jsonc` (default service blasto-vibe-origin). Configure the three
-license variables as Worker secrets, deploy ai/worker.mjs with the checked-in
-configuration and route the public hostname only to that Worker. Source map
-uploads are disabled. The gateway checks every request before forwarding.
+`wrangler.jsonc` (default service blasto-vibe-origin). Deploy ai/worker.mjs with the
+checked-in configuration and route the public hostname only to that Worker. Source map
+uploads are disabled. The gateway only forwards requests, so your origin must check who is signed in.
 Keep the database or file storage on the origin. The Worker has no durable filesystem.
 
 ## Local machine install
@@ -178,47 +176,41 @@ Caddy root only on the intended machine. Keep proxy listeners on loopback
 and set the setup server's VIBE_URL to the exact browser origin.
 
 Set `BLASTO_LOCAL_MODE=true` for native Node to force the workspace onto
-127.0.0.1 and permit HTTP Admin check-in only on localhost, 127.0.0.1 or
-[::1]. Ed25519 and live verification remain mandatory. In Core confirm the
+127.0.0.1. In Core confirm the
 local worker is registered and online. Configure Claude, Codex or Grok API
 keys in the worker's private environment or use supported host CLI logins
 under the worker's OS account. Keep CLI profiles and keys off the web server.
 
 ## Cross-app switcher
 
-Set the public origins in the Vibe server or origin Worker environment. Use
+Set the public addresses of your own apps in the Vibe server or origin Worker
+environment. Use
 `COMMAND_CENTER_PUBLIC_URL`, `CORE_PUBLIC_URL`, `VIBE_PUBLIC_URL`,
-`PULSE_PUBLIC_URL`, `BOTS_PUBLIC_URL` and `ADMIN_PUBLIC_URL`. If unset,
+`PULSE_PUBLIC_URL` and `BOTS_PUBLIC_URL`. If unset,
 Core and Vibe also accept `CORE_SSO_URL` and `VIBE_URL` respectively.
-Signed tenant `instance_urls` entries keyed by app ID take precedence.
+Every app with an address appears. An app without one is left out.
 Use HTTPS origins without credentials, paths, queries or fragments.
 Only `BLASTO_LOCAL_MODE=true` permits HTTP on localhost or 127.0.0.1.
-The Admin check-in address is separate from the public Admin address.
 
-`GET /api/app-switcher` uses a verified Vibe account and a verified license
-manifest. Optional server-side `product_scopes` arrays on the account, session
+`GET /api/app-switcher` needs a verified Vibe account. Optional server-side `product_scopes` arrays on the account, session
 and session's `core_sso` record each restrict product access. An empty
-array grants no tenant products. Only a trusted Core SSO integration can
-supply `session.core_sso.operator = true`. Local password sessions do not
-carry this permission, including owner sessions.
+array grants no apps.
 
 Every Vibe page, including coding, uses the sticky 56px top bar from Blasto
 UI. On a computer it starts with the 9-dot button, named Switch Blasto app,
 followed by the Blasto Vibe logo and name, the page title, the page actions
 and Sign out on the far right. The button opens a 280px menu with the apps in
-this order: Command Center, Blasto Core, Blasto Vibe, Blasto Pulse, Blasto Bots
-and Blasto Admin. Each app has a short description and Blasto Vibe has a
+this order: Command Center, Blasto Core, Blasto Vibe, Blasto Pulse and Blasto
+Bots. Each app has a short description and Blasto Vibe has a
 checkmark. On a phone, the menu button on the far left opens a sheet with the
 same apps. The coding page also keeps Sign out in that sheet.
 
 Signed-in people see the apps they can use. When someone is signed out, or
-the app list is empty or cannot be loaded, the page shows all six apps. The
-page's hostname picks the addresses: `*.dev.blasto.dev` pages link to
-development and all other pages link to production. On other hosts Blasto Vibe
-links to its own server. Configured public URLs win over these addresses.
+the app list is empty or cannot be loaded, an installation on your own domain
+shows only Blasto Vibe itself. Only pages on `blasto.dev` hosts link to the
+other Blasto-hosted apps by default. Configured public URLs win over these addresses.
 
 Press Cmd+K or Ctrl+K to search the apps. Press Escape or click outside to
 close. Press Enter to open an app, or Cmd+Enter or Ctrl+Enter for a new tab.
 The list refreshes on sign-in, foreground resume and the
-`entitlements-changed` window event. An account with a single app and a
-suspended workspace see no switcher.
+`entitlements-changed` window event. An account with a single app sees no switcher.

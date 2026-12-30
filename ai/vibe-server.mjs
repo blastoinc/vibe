@@ -6,16 +6,14 @@ import { codingStyles, oneStyleFile, pageStyles, sendAsset, versionedPage } from
 import { accounts, importCaller, serviceTokenValid, sessionUser } from "./accounts.mjs";
 import { handleSchedules, repository } from "./schedules.mjs";
 import { compressed } from "./compress.mjs";
-import { protect } from "./licensing.mjs";
 
 import { discoveryWithTrust, guarded, serveTrust, TrustError, trustFailure, workspaceUser } from "./trust.mjs";
-import { signupCapabilities, signupService, handleWaitlist, waitlistPath } from "./signup.mjs";
+import { signupCapabilities, answeredRetired } from "./signup.mjs";
 import { helpAssets, helpCapabilities, serveHelp } from "./help.mjs";
 import { acknowledgeStartup } from "./walkthrough.mjs";
 import { createCoding, databaseCoding, localCoding, serveCoding } from "./coding.mjs";
 import { ideaService } from "./idea-generator.mjs";
 import { queueInterval } from "./chat.mjs";
-import { checkIn } from "./check-in.mjs";
 import { readOnly, ssoDiscovery, ssoEnabled, ssoError, ssoFailure } from "./core-sso.mjs";
 import { openDatabase } from "./database.mjs";
 import { contextCaller, readContextBody, handleSystemContext, SystemContextStore } from "./system-context.mjs";
@@ -142,7 +140,7 @@ function route(state, { headers, method }, url, body) {
   if (extra.length) nothing();
   if (action === "capabilities") {
     const memory = { system_context: true, context_global: true, memory_import: true };
-    return { ...memory, capabilities: { idea_generator: true, ...memory, ...helpCapabilities, ...signupCapabilities,
+    return { ...memory, capabilities: { idea_generator: true, ...memory, ...helpCapabilities, ...signupCapabilities(),
       multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true } };
   }
 
@@ -278,7 +276,6 @@ async function readBody(request, limit = 65536) {
 }
 
 export function createVibeHandler(file, options = {}) {
-  const { waitlist } = signupService(process.env, fetch);
   const { document, env = process.env } = options;
   const coding = options.coding && createCoding(options);
   const contextPath = env.VIBE_CONTEXT_FILE || file;
@@ -326,7 +323,7 @@ export function createVibeHandler(file, options = {}) {
     response.setHeader("Cache-Control", "no-store");
     let area = "";
     try {
-      if (waitlistPath(request.url)) return handleWaitlist(request, response, waitlist, { env: process.env });
+      if (answeredRetired(request, response)) return;
       const url = new URL(request.url, "http://localhost");
       if (request.method === "GET" && url.pathname.startsWith("/repo-icons/")) {
         url.pathname = "/vibe" + url.pathname;
@@ -480,12 +477,9 @@ export function createVibeServer(file, options) {
   return Object.assign(createServer(handler), { reload, queued, sendQueued });
 }
 
-const queueLicense = env => async () => (await checkIn({ env })).valid === true;
-/** Sends queued chat messages under the same license check as every request. */
-export const sendQueued = (server, env = process.env) => server.sendQueued(queueLicense(env));
-/** Keeps sending them while nobody has the page open. */
-export function keepSending(server, env = process.env) {
-  setInterval(() => sendQueued(server, env).catch(error => console.error("Blasto Vibe queue:", error.message)), queueInterval).unref();
+/** Keeps sending queued chat messages while nobody has the page open. */
+export function keepSending(server) {
+  setInterval(() => server.sendQueued().catch(error => console.error("Blasto Vibe queue:", error.message)), queueInterval).unref();
   return server;
 }
 
@@ -500,6 +494,6 @@ if (process.argv[1]?.endsWith("vibe-server.mjs") && import.meta.url === pathToFi
   } : {
     coding: localCoding(file),
   });
-  compressed(protect(keepSending(server))).listen(
+  compressed(keepSending(server)).listen(
     Number(process.env.PORT || 3000), process.env.BLASTO_LOCAL_MODE === "true" ? "127.0.0.1" : process.env.VIBE_HOST || "127.0.0.1");
 }

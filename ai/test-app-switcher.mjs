@@ -14,30 +14,30 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const ids = ["command-center", "core", "vibe", "pulse", "bots", "admin"];
-const names = ["Command Center", "Blasto Core", "Blasto Vibe", "Blasto Pulse", "Blasto Bots", "Blasto Admin"];
-const hosts = ["command", "core", "vibe", "pulse", "bots", "admin"];
+const ids = ["command-center", "core", "vibe", "pulse", "bots"];
+const names = ["Command Center", "Blasto Core", "Blasto Vibe", "Blasto Pulse", "Blasto Bots"];
+const hosts = ["command", "core", "vibe", "pulse", "bots"];
 const production = hosts.map(host => "https://" + host + ".blasto.dev");
 const development = hosts.map(host => "https://" + host + ".dev.blasto.dev");
 const webPages = ["index", "setup", "coding", "idea-generator", "settings"].map(name => "website/public/vibe/" + name + ".html");
 const pages = webPages;
-const instance_urls = Object.fromEntries(ids.map(id => [id, "https://" + id + ".tenant.test"]));
-const license = { valid: true, status: "active", instance_urls, entitlements: { products: [...ids].reverse().concat("bots", "other") } };
+const addresses = Object.fromEntries(ids.map(id => [id, "https://" + id + ".tenant.test"]));
+const settings = Object.fromEntries(ids.map(id => [id.replace("-", "_").toUpperCase() + "_PUBLIC_URL", addresses[id]]));
 const operator = { core_sso: { operator: true } };
-const apps = candidates(license, {});
+const apps = candidates(settings);
 const visible = (user, session = {}, list = apps) => payload(list, user, session).switcher.entitled_apps.map(a => a.id);
 
-test("closed v1 shape, canonical order, stable public revision and six local icons", () => {
+test("closed v1 shape, canonical order, stable public revision and five local icons", () => {
   const result = payload(apps, {}, operator);
   const { revision } = result.switcher;
   assert.ok(Number.isSafeInteger(revision) && revision >= 0);
   assert.deepEqual(result, { api_version: "1", switcher: { current_app: "vibe", revision,
     entitled_apps: ids.map((id, index) => ({
-      id, icon_key: id, name: names[index], web_url: instance_urls[id], sso_handoff: true,
-      uri_scheme: ["core", "admin"].includes(id) ? null : "blasto-" + id + "://",
+      id, icon_key: id, name: names[index], web_url: addresses[id], sso_handoff: true,
+      uri_scheme: id === "core" ? null : "blasto-" + id + "://",
     })) } });
-  assert.deepEqual(payload(candidates({ ...license, entitlements: { products: ["*"] } }, {}), { token: "private" }, operator), result);
-  assert.notEqual(payload(apps, {}, {}).switcher.revision, revision);
+  assert.deepEqual(payload(candidates(settings), { token: "private" }, {}), result);
+  assert.notEqual(payload(apps, { product_scopes: ["vibe"] }, {}).switcher.revision, revision);
   for (const id of ids) {
     const asset = "repo-icons/" + id + ".svg";
     assert.equal(switcherAssets.get(asset), "image/svg+xml");
@@ -45,9 +45,9 @@ test("closed v1 shape, canonical order, stable public revision and six local ico
   }
 });
 
-test("a Core access token without a local session gets the switcher, never the operator app", () => {
+test("a Core access token without a local session gets the switcher", () => {
   assert.deepEqual(payload([], {}, undefined).switcher.entitled_apps, []);
-  assert.deepEqual(visible({}, null), ids.filter(id => id !== "admin"));
+  assert.deepEqual(visible({}, null), ids);
   assert.deepEqual(visible({ product_scopes: ["core"] }, null), ["core"]);
 });
 
@@ -81,7 +81,7 @@ function requestAsset(handler, path) {
   });
 }
 
-test("hosted and root repo icon routes return SVG for all six apps", async t => {
+test("hosted and root repo icon routes return SVG for all five apps", async t => {
   for (const id of ids) {
     for (const path of ["/vibe/repo-icons/" + id + ".svg", "/repo-icons/" + id + ".svg"]) {
       const icon = await requestAsset(handleRequest, path);
@@ -94,7 +94,7 @@ test("hosted and root repo icon routes return SVG for all six apps", async t => 
   const dir = mkdtempSync(join(tmpdir(), "vibe-switcher-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const account = createVibe({
-    env: { BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap", VIBE_URL: "http://localhost:8787" },
+    env: { VIBE_OWNER_KEY: "bootstrap", VIBE_URL: "http://localhost:8787" },
     file: join(dir, "accounts.json"),
   });
   const workspace = createVibeServer(join(dir, "state.json"));
@@ -117,22 +117,23 @@ test("hosted and root repo icon routes return SVG for all six apps", async t => 
   }
 });
 
-test("RBAC restrictions intersect and only Core operators get configured Admin", () => {
-  assert.deepEqual(visible({ role: "owner", operator: true }), ids.slice(0, 5));
+test("account scopes intersect and nobody gets Blasto Admin", () => {
+  assert.deepEqual(visible({ role: "owner", operator: true }), ids);
+  assert.deepEqual(visible({}, operator), ids);
   assert.deepEqual(visible({ product_scopes: ["bots", "core"] }, { product_scopes: ["vibe", "core"] }), ["core"]);
-  assert.deepEqual(visible({ product_scopes: [] }, operator), ["admin"]);
-  assert.deepEqual(visible({ product_scopes: "core" }, { core_sso: { operator: "true" } }), []);
-  const single = { ...license, instance_urls: {}, entitlements: { products: ["vibe"] } };
-  assert.deepEqual(visible({}, operator, candidates(single, { VIBE_URL: instance_urls.vibe })), ["vibe"]);
-  assert.deepEqual(visible({}, operator, candidates(single, { CORE_PUBLIC_URL: instance_urls.core, ADMIN_PUBLIC_URL: instance_urls.admin })), ["admin"]);
-  assert.deepEqual(candidates({ ...license, mode: "offline", status: "grace" }, {}), apps);
-  for (const change of [{ valid: false }, { status: "suspended_unpaid" }, { valid: "true" },
-    { code: "LICENSE_SUSPENDED" }, { entitlements: {} }]) {
-    assert.deepEqual(candidates({ ...license, ...change }, {}), []);
-  }
+  assert.deepEqual(visible({ product_scopes: [] }, operator), []);
+  assert.deepEqual(visible({ product_scopes: "core" }, {}), []);
+  assert.deepEqual(visible({ product_scopes: ["admin"] }, operator), []);
 });
 
-test("strict origin parsing, local mode and signed tenant precedence", () => {
+test("an app shows when it has an address, whatever license settings remain", () => {
+  assert.deepEqual(candidates({}).map(app => app.id), []);
+  assert.deepEqual(candidates({ VIBE_URL: addresses.vibe }).map(app => app.id), ["vibe"]);
+  assert.deepEqual(candidates({ CORE_PUBLIC_URL: addresses.core, ADMIN_PUBLIC_URL: "https://admin.tenant.test" }).map(app => app.id), ["core"]);
+  assert.deepEqual(candidates({ ...settings, BLASTO_LICENSE_KEY: "old", BLASTO_ADMIN_URL: "https://admin.tenant.test" }), apps);
+});
+
+test("strict origin parsing, local mode and address precedence", () => {
   for (const value of [null, "", "https://", "https://a:65536", "https://a:0", "https://a..b",
     "https://example.com", "https://app.example", "https://placeholder.test", "https://a.invalid",
     "https://a/..", "https://a?token=x", "https://a/#", "https://me@host", "https://a\\b",
@@ -145,9 +146,9 @@ test("strict origin parsing, local mode and signed tenant precedence", () => {
   }
   assert.equal(origin("https://[::1]:8443/"), "https://[::1]:8443");
   assert.equal(origin("https://A.test:443/"), "https://a.test");
-  const configured = candidates({ ...license, instance_urls: { vibe: instance_urls.vibe, bots: "bad" } },
-    { VIBE_URL: "https://fallback.test", BOTS_PUBLIC_URL: instance_urls.bots, CORE_SSO_URL: instance_urls.core });
-  assert.deepEqual(configured.map(a => a.web_url), [instance_urls.core, instance_urls.vibe]);
+  const configured = candidates({ VIBE_PUBLIC_URL: addresses.vibe, VIBE_URL: "https://fallback.test", BOTS_PUBLIC_URL: "bad",
+    CORE_SSO_URL: addresses.core });
+  assert.deepEqual(configured.map(a => a.web_url), [addresses.core, addresses.vibe]);
 });
 
 test("Blasto hosts fill missing switcher URLs from sibling origins", () => {
@@ -155,43 +156,48 @@ test("Blasto hosts fill missing switcher URLs from sibling origins", () => {
   assert.equal(siblingDomain("vibe.dev.blasto.dev:443"), "dev.blasto.dev");
   assert.equal(siblingDomain("localhost"), undefined);
   assert.equal(siblingOrigin("command-center", "vibe.blasto.dev"), "https://command.blasto.dev");
-  assert.equal(siblingOrigin("admin", "vibe.dev.blasto.dev"), "https://admin.dev.blasto.dev");
-  const hosted = candidates({ ...license, instance_urls: { vibe: "https://vibe.blasto.dev" } }, {}, "vibe.blasto.dev");
+  assert.equal(siblingOrigin("pulse", "vibe.dev.blasto.dev"), "https://pulse.dev.blasto.dev");
+  assert.equal(siblingOrigin("admin", "vibe.dev.blasto.dev"), undefined);
+  const hosted = candidates({}, "vibe.blasto.dev");
   assert.deepEqual(hosted.map(app => app.web_url), [
     "https://command.blasto.dev", "https://core.blasto.dev", "https://vibe.blasto.dev",
-    "https://pulse.blasto.dev", "https://bots.blasto.dev", "https://admin.blasto.dev",
+    "https://pulse.blasto.dev", "https://bots.blasto.dev",
   ]);
-  const configured = candidates({ ...license, instance_urls: {} }, { CORE_PUBLIC_URL: instance_urls.core }, "vibe.dev.blasto.dev");
-  assert.equal(configured.find(app => app.id === "core").web_url, instance_urls.core);
+  const configured = candidates({ CORE_PUBLIC_URL: addresses.core }, "vibe.dev.blasto.dev");
+  assert.equal(configured.find(app => app.id === "core").web_url, addresses.core);
   assert.equal(configured.find(app => app.id === "vibe").web_url, "https://vibe.dev.blasto.dev");
 });
 
-test("browser fallbacks list all six apps for the page's environment", () => {
+test("browser fallbacks list all five apps on Blasto hosts and only Vibe elsewhere", () => {
   const urls = (...args) => defaultApps(...args).map(app => app.web_url);
   assert.deepEqual(defaultApps("vibe.blasto.dev", "https://vibe.blasto.dev").map(app => app.id), ids);
   assert.deepEqual(urls("vibe.blasto.dev", "https://vibe.blasto.dev"), production);
   assert.deepEqual(urls("vibe.dev.blasto.dev", "https://vibe.dev.blasto.dev"), development);
   assert.equal(defaultCoreHome("vibe.blasto.dev"), "https://core.blasto.dev");
   assert.equal(defaultCoreHome("vibe.dev.blasto.dev"), "https://core.dev.blasto.dev");
-  assert.equal(defaultCoreHome("localhost"), "https://core.blasto.dev");
-  // Elsewhere Vibe stays on this server.
-  assert.deepEqual(urls("localhost", "http://localhost:8787"), production.with(2, "http://localhost:8787"));
-  assert.deepEqual(urls("notblasto.dev", "https://notblasto.dev"), production.with(2, "https://notblasto.dev"));
+  // Elsewhere only this server is known. Nothing points at a Blasto host.
+  for (const host of ["localhost", "vibe.example.org", "notblasto.dev", ""]) assert.equal(defaultCoreHome(host), undefined, host);
+  assert.deepEqual(urls("localhost", "http://localhost:8787"), ["http://localhost:8787"]);
+  assert.deepEqual(urls("notblasto.dev", "https://notblasto.dev"), ["https://notblasto.dev"]);
+  const own = resolveApps([{ id: "core" }, { id: "bots", web_url: addresses.bots }, { id: "vibe" }, { id: "admin", web_url: addresses.core }],
+    "vibe.example.org", "https://vibe.example.org");
+  assert.deepEqual(own.map(app => app.web_url), ["https://vibe.example.org", addresses.bots]);
+  assert.deepEqual(own.map(app => app.name), ["Blasto Vibe", "Blasto Bots"]);
   for (const empty of [undefined, null, [], {}, [{ id: "other" }], [null]]) {
     assert.deepEqual(resolveApps(empty, "vibe.dev.blasto.dev", "https://vibe.dev.blasto.dev").map(app => app.web_url), development);
   }
   // An answer keeps its own apps in the shared order, Core included. Only missing names and addresses are filled in.
-  const some = resolveApps([{ id: "bots", web_url: instance_urls.bots }, { id: "vibe" }, { id: "core" }, { id: "bots" }, { id: "other" }],
+  const some = resolveApps([{ id: "bots", web_url: addresses.bots }, { id: "vibe" }, { id: "core" }, { id: "bots" }, { id: "other" }],
     "vibe.dev.blasto.dev", "https://vibe.dev.blasto.dev");
   assert.deepEqual(some.map(app => app.id), ["core", "vibe", "bots"]);
   assert.deepEqual(some.map(app => app.name), ["Blasto Core", "Blasto Vibe", "Blasto Bots"]);
-  assert.deepEqual(some.map(app => app.web_url), [development[1], development[2], instance_urls.bots]);
+  assert.deepEqual(some.map(app => app.web_url), [development[1], development[2], addresses.bots]);
 });
 
 test("app descriptions match the shared Blasto UI in both languages, except Vibe's own text for Core", () => {
   const core = { en: "Settings and connections", es: "Configuración y conexiones" };
   for (const lang of ["en", "es"]) {
-    for (const app of globalThis.BlastoUI.getDefaultApps({ hostname: "vibe.blasto.dev", lang })) {
+    for (const app of globalThis.BlastoUI.getDefaultApps({ hostname: "vibe.blasto.dev", lang, includeAdmin: false })) {
       const expected = app.id === "core" ? core : { ...app.descriptions };
       assert.equal(describe(app, lang).description, expected[lang]);
       assert.deepEqual(describe(app, lang).descriptions, expected);
@@ -207,7 +213,7 @@ test("session and bearer lookup reject spoofed identity, scopes and operator sta
   database.state.sessions.push(session);
   async function request(headers) {
     const res = { statusCode: 200, setHeader() {}, end(data) { this.body = JSON.parse(data); } };
-    await serveSwitcher({ headers, license }, res, { database, env: {} });
+    await serveSwitcher({ headers }, res, { database, env: settings });
     return res;
   }
   assert.equal((await request({ "x-blasto-user-id": user.email })).statusCode, 401);
@@ -216,7 +222,9 @@ test("session and bearer lookup reject spoofed identity, scopes and operator sta
     assert.deepEqual(res.body.switcher.entitled_apps.map(a => a.id), ["vibe"]);
   }
   Object.assign(session, operator);
-  assert.equal((await request({ cookie: "vibe=abcd" })).body.switcher.entitled_apps.at(-1).id, "admin");
+  assert.deepEqual((await request({ cookie: "vibe=abcd" })).body.switcher.entitled_apps.map(a => a.id), ["vibe"]);
+  delete user.product_scopes;
+  assert.deepEqual((await request({ cookie: "vibe=abcd" })).body.switcher.entitled_apps.map(a => a.id), ids);
   session.expires = 0;
   assert.equal((await request({ cookie: "vibe=abcd" })).statusCode, 401);
 });
@@ -244,7 +252,7 @@ const failures = {
 // Answers the switcher call and treats every other call as signed out.
 const answers = list => async path => path === "/api/app-switcher" ? list() : Response.json({}, { status: 401 });
 
-test("a page without entitlements shows all six apps on production and development, never only Vibe", async t => {
+test("a page without entitlements shows all five apps on production and development, never only Vibe", async t => {
   for (const [reason, answer] of Object.entries(failures)) {
     for (const [url, expected] of [["https://vibe.blasto.dev/vibe/", production], ["https://vibe.dev.blasto.dev/vibe/", development]]) {
       const page = await openPage(t, "website/public/vibe/setup.html", { url, fetch: answers(answer) });
@@ -258,7 +266,7 @@ test("a page without entitlements shows all six apps on production and developme
   }
 });
 
-test("every page has the same top bar and the same six apps in the mobile menu", async t => {
+test("every page has the same top bar and the same five apps in the mobile menu", async t => {
   for (const lang of ["en", "es"]) for (const file of pages) {
     const page = await openPage(t, file, { lang, fetch: answers(failures["signed out"]) });
     const { header, sheet } = page;
@@ -317,7 +325,7 @@ test("the menu opens, moves with the keyboard, marks Vibe and follows links", as
   assert.equal(trigger.getAttribute("aria-expanded"), "true");
   assert.equal(document.activeElement.dataset.blastoApp, "command-center");
   key("End");
-  assert.equal(document.activeElement.dataset.blastoApp, "admin");
+  assert.equal(document.activeElement.dataset.blastoApp, "bots");
   key("ArrowDown");
   assert.equal(document.activeElement.dataset.blastoApp, "command-center");
   key("Escape");
@@ -335,7 +343,7 @@ test("the menu opens, moves with the keyboard, marks Vibe and follows links", as
   assert.deepEqual(page.assigned, []);
   trigger.click();
   rows[4].click();
-  assert.deepEqual(page.assigned, [instance_urls.bots + "/"]);
+  assert.deepEqual(page.assigned, [addresses.bots + "/"]);
   assert.equal(menu.hidden, true);
 });
 
@@ -386,15 +394,15 @@ test("Cmd+K or Ctrl+K searches the same apps and opens them", async t => {
   field.value = "bla";
   field.oninput();
   key("ArrowUp");
-  assert.equal(field.getAttribute("aria-activedescendant"), "jump-admin");
+  assert.equal(field.getAttribute("aria-activedescendant"), "jump-bots");
   key("Enter", { metaKey: true });
-  assert.deepEqual(page.opened, [[instance_urls.admin, "_blank", "noopener,noreferrer"]]);
+  assert.deepEqual(page.opened, [[addresses.bots, "_blank", "noopener,noreferrer"]]);
   key("K", { metaKey: true });
   key("Escape");
   assert.equal(jump.open, false);
 });
 
-test("answers, sign-out, failures and suspension update both app lists", async t => {
+test("answers, sign-out and failures update both app lists", async t => {
   let answer = () => Response.json(payload(apps, {}, operator)), calls = 0;
   const page = await openPage(t, webPages[1], { fetch: answers(() => { calls++; return answer(); }) });
   const { window, trigger, menu, list, jump, key } = page;
@@ -406,12 +414,12 @@ test("answers, sign-out, failures and suspension update both app lists", async t
     assert.equal(list.hidden, expected.length < 2);
   };
   shows(ids);
-  assert.equal(menu.querySelectorAll(".blasto-app-item")[4].getAttribute("href"), instance_urls.bots);
+  assert.equal(menu.querySelectorAll(".blasto-app-item")[4].getAttribute("href"), addresses.bots);
   await send("focus");
   assert.equal(calls, 1);
-  answer = () => Response.json(payload(apps, {}, {}));
+  answer = () => Response.json(payload(apps, { product_scopes: ["core", "vibe"] }, {}));
   await send("entitlements-changed");
-  shows(ids.slice(0, 5));
+  shows(["core", "vibe"]);
   answer = failures["network error"];
   await send("entitlements-changed");
   shows(ids);
@@ -431,13 +439,15 @@ test("answers, sign-out, failures and suspension update both app lists", async t
   const before = calls;
   await send("entitlements-changed");
   assert.equal(calls, before);
+  answer = () => Response.json(payload(apps, { product_scopes: ["core", "vibe"] }, {}));
   await send("vibe-auth");
-  shows(ids.slice(0, 5));
+  shows(["core", "vibe"]);
 
+  // The license answer of an older server is a failure like any other. It never links to a renewal.
   answer = () => Response.json({ code: "LICENSE_SUSPENDED", renewUrl: "https://admin.test/renew" }, { status: 402 });
   await send("entitlements-changed");
-  shows(["vibe"]);
-  assert.match(page.document.body.textContent, new RegExp(copy("license.renew", "en")));
+  shows(ids);
+  assert.doesNotMatch(page.document.body.textContent, /licen|renew/i);
 });
 
 test("workspace header sign-out appears for a signed-in user and follows logout_url", async t => {

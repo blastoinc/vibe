@@ -5,7 +5,7 @@
   "discovery": "GET /api/capabilities preserves the workspace version and adds capabilities.schedules true and capabilities.schedules_api_version v1 when configured and supported by Core.",
   "capabilities": ["schedules", "schedules_api_version"],
   "authentication": "Verified Vibe session cookie or bearer. Resolve user identity from the account email. Require project access and editor or admin for writes. Schedules remain personal even in a shared project. Restrict owned projects by workspace when supplied.",
-  "envelope": {"success":["ok","api_version"], "failure":["ok","api_version","code","error"], "fields":"Top-level v1 fields. Preserve license suspension responses."},
+  "envelope": {"success":["ok","api_version"], "failure":["ok","api_version","code","error"], "fields":"Top-level v1 fields."},
   "dependencies": {
     "core.schedules.v1": "Require both schedules true and schedules_api_version v1 from GET /api/capabilities. Delegate with server-only CORE_API_TOKEN and validated X-Blasto-User-Id. Use /api/v1/schedules with source_kind=vibe and optional vibe_project_id and status. Read /{id} before history or mutations and check owner and source. Core owns persistence, timing and submission.",
     "core.jobs.v1": "Read GET /api/jobs/{job_id}?project={schedule.project} using the same delegation.",
@@ -38,5 +38,5 @@
     "GET /api/projects/{projectId}/schedules/{scheduleId}/runs": "Return runs with findings, newest first, ten per page. Pass offset from next_offset until null."
   },
   "findings": "Refresh on project selection, schedule changes, refresh and history access. Match job task_id, schedule_id, schedule_run_id and source_context kind and vibe_project_id. Reject a conflicting owner. Show report text, falling back to text findings, summary or result. Unavailable or mismatched jobs expose no output. Render as text with localized dates and times. No Vibe timer, run store or copies in shared activity.",
-  "errors": {"400":"invalid_request", "401":"unauthorized", "402":"LICENSE_SUSPENDED with renewUrl", "403":"forbidden", "404":"not_found", "503":"unavailable"}
+  "errors": {"400":"invalid_request", "401":"unauthorized", "403":"forbidden", "404":"not_found", "503":"unavailable"}
 }

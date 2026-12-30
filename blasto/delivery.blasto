@@ -10,7 +10,7 @@ export function assetNames(): string {
 }
 
 /// The bundled file for a public asset address, or nothing. icon says that the host lists the address as an app icon.
-/// Only a licensed deployment reaches this rule. Everything else takes the account or session route.
+/// Everything else takes the account or session route.
 export function assetRoute(input: string): string {
     const m = parsed(input);
     const path = text(m, "/path");

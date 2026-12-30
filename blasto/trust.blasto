@@ -132,3 +132,11 @@ export function trustRisk(input: string): string {
     if (yes(m, "/local") && !yes(m, "/bridge") && is(m, "/section", "shares")) { return "high_risk"; }
     return filled(m, "/risk_tier") ? text(m, "/risk_tier") : "";
 }
+
+/// Where a Core token may go: HTTPS everywhere, and plain HTTP only to this computer in local mode.
+export function serviceUrl(input: string): boolean {
+    const m = parsed(input);
+    if (yes(m, "/credentials")) { return false; }
+    if (is(m, "/protocol", "https:")) { return true; }
+    return is(m, "/protocol", "http:") && yes(m, "/local") && choice(m, "/hostname", "localhost 127.0.0.1 [::1]");
+}

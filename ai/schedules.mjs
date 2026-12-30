@@ -64,10 +64,7 @@ function coreClient(options, userId) {
     if (!allows("scheduleId", run.job_id)) return run;
     // Job reports are read on demand. Never expose the raw job, prompt, logs or patch.
     const query = new URLSearchParams({ project: schedule.project });
-    const job = await request("/api/jobs/" + run.job_id + "?" + query).catch(error => {
-      if (error.status === 402) throw error;
-      return null;
-    });
+    const job = await request("/api/jobs/" + run.job_id + "?" + query).catch(() => null);
     if (!job || !holds("scheduleReport", { user: userId,
       wanted: { job: run.job_id, schedule: schedule.id, run: run.run_id, project: schedule.source.vibe_project_id },
       job: { job: job.task_id, schedule: job.schedule_id, run: job.schedule_run_id, kind: job.source_context?.kind,

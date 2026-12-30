@@ -2,7 +2,6 @@ import { serveSwitcher, switcherAssets, uiAssets } from "./app-switcher.mjs";
 import { accounts } from "./accounts.mjs";
 import { ssoEnabled, ssoFailure } from "./core-sso.mjs";
 import { openDatabase } from "./database.mjs";
-import { protect } from "./licensing.mjs";
 import { handleWorksheets } from "./worksheets.mjs";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -173,5 +172,5 @@ if (process.argv[1]?.endsWith("idea-generator.mjs") && import.meta.url === pathT
   const port = Number(process.env.PORT || 3000);
   const db = await openDatabase();
   const database = db && (async () => accounts({ text: await db.read("accounts") }, Date.now, true));
-  protect(createVibeServer({ database })).listen(port, "127.0.0.1", () => console.log("Blasto Vibe http://127.0.0.1:" + port));
+  createVibeServer({ database }).listen(port, "127.0.0.1", () => console.log("Blasto Vibe http://127.0.0.1:" + port));
 }

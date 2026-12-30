@@ -38,7 +38,7 @@ test("legacy defaults, capabilities and persistent workspace isolation", async t
   const api = client(handler);
   assert.deepEqual((await api("capabilities")).capabilities, {
     in_app_docs: true, help_assistant: true, system_context: true, context_global: true, memory_import: true,
-    invite_codes: true, invite_only_signup: true, waitlist: true, waitlist_enabled: true,
+    invite_codes: false, invite_only_signup: false, waitlist: false, waitlist_enabled: false, setup_code_required: false,
     multi_tenant_workspaces: true, project_sharing: true, vibe_bot_activity: true,
     idea_generator: true, system_context: true,
   });

@@ -1,4 +1,4 @@
-import { t, localizePage, showSuspension } from "./i18n.mjs";
+import { t, localizePage } from "./i18n.mjs";
 import { formatTime } from "./datetime.mjs";
 
 const ui = globalThis.BlastoUI;
@@ -14,10 +14,6 @@ export function profileTheme(ui, copy, request = fetch) {
         body: JSON.stringify({ theme_preference: value }) }),
     });
     const data = await response.json();
-    if (response.status === 402) {
-      const notice = document.getElementById("notice") || document.getElementById("error");
-      if (notice && showSuspension(notice, data, document.documentElement.lang)) notice.hidden = false;
-    }
     if (!response.ok || !themes.includes(data.theme_preference)) throw Error();
     return data.theme_preference;
   }
@@ -158,7 +154,6 @@ if (ui) {
   const profile = profileTheme(ui, copy);
   window.addEventListener("vibe-signed-in", profile.load);
   window.addEventListener("vibe-logout", profile.stop);
-  window.addEventListener("vibe-suspended", profile.stop);
   // A sibling app can change the domain cookie without firing a storage event here.
   window.addEventListener("focus", () => ui.applyTheme());
 }

@@ -60,7 +60,7 @@ async function page(lang = "en") {
     matchMedia: () => ({ matches: true, addEventListener() {} }), setInterval: poll => polls.push(poll), setTimeout() {}, clearTimeout() {},
     performance: { mark() {}, measure() {}, getEntriesByName: () => [] },
     BlastoUI: { toast() {}, statusStrip: { update() {} } }, action: async (control, task, { onError }) => { try { await task(); } catch (error) { onError(error); } },
-    localizePage: () => ({ copy, lang }), showSuspension: () => false, localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
+    localizePage: () => ({ copy, lang }), localeFor: () => lang, starterChoices() {}, mountTrust() {}, mountRepoPickers() {},
     ...modelPicker, openSessionRepos() {}, pullsChange, sessionPulls, sessionChoice, activitySteps, patchFiles, taskFailure, markdown: String, formatDateTime: String, formatTime: String, localTimeZone: () => "UTC",
     translatedValue: (key, language, fallback) => { try { return t(key, language); } catch { return fallback; } },
     fetch: async () => respond(200, {}),

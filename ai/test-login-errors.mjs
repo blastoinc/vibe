@@ -76,8 +76,10 @@ assert.equal(renderFailure({ status: 429, error: "Try again in 15 minutes", path
   copy("signup.RATE_LIMITED"));
 assert.equal(renderFailure({ status: 400, error: "SQLSTATE secret token stack", path: "auth/login" }),
   copy("signup.failed"));
-assert.equal(authFailureMessage({ status: 400, error: "INVITE_INVALID", path: "auth/signup" }, copy),
-  copy("signup.INVITE_INVALID"));
+assert.equal(authFailureMessage({ status: 400, error: "SETUP_CODE_INVALID", path: "auth/signup" }, copy),
+  copy("signup.SETUP_CODE_INVALID"));
+assert.equal(authFailureMessage({ status: 503, error: "SETUP_CODE_NOT_CONFIGURED", path: "auth/signup" }, copy),
+  copy("signup.SETUP_CODE_NOT_CONFIGURED"));
 
 const cleared = banner();
 showAuthAlert(cleared, copy("signup.invalid"));
@@ -88,7 +90,7 @@ assert.equal(cleared.text.textContent, "");
 const dir = mkdtempSync(tmpdir() + "/vibe-login-errors-");
 const file = dir + "/accounts.json";
 const app = createVibe({
-  env: { BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap", VIBE_URL: "http://localhost:8787" },
+  env: { VIBE_OWNER_KEY: "bootstrap", VIBE_URL: "http://localhost:8787" },
   file,
 });
 async function call(path, data, status = 200) {
@@ -118,7 +120,7 @@ try {
   const module = await call("/vibe/auth-alert.mjs");
   assert.match(String(module.raw), /showAuthAlert/);
   await call("auth/signup", { email: "owner@example.org", password: "correct horse battery",
-    token: "bootstrap", invite_code: "CI-CODE" });
+    token: "bootstrap" });
   const failed = await call("auth/login", { email: "owner@example.org", password: "wrong password!!" }, 401);
   assert.equal(failed.body.error, "Invalid login");
   const shown = renderFailure({
