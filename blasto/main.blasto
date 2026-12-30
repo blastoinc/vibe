@@ -38,7 +38,7 @@ import {
 } from "./licensing.blasto";
 import {
     ssoStatus, ssoPolicy, ssoRoute, ssoIssuer, ssoCookie, markers, ssoMarkers, ssoVisit, ssoOutage, ssoExchange, ssoCallback,
-    ssoClaims, ssoAccessToken, ssoAccess, readOnly, ssoIdentity, ssoPassword, ssoSession, ssoPerson, ssoLogoutToken,
+    ssoClaims, ssoAccessToken, ssoAccess, readOnly, ssoIdentity, ssoPassword, ssoSession, ssoPerson, ssoRetain, ssoLogoutToken,
 } from "./sso.blasto";
 import {
     trustCatalog, trustCode, sameOrigin, trustDiscovery, trustCredential, trustStep, trustRoute, trustReason,
@@ -246,6 +246,7 @@ function main(op: string, input: string): void {
     if (op === "ssoPassword") console.log(`${ssoPassword(input)}`);
     if (op === "ssoSession") console.log(ssoSession(input));
     if (op === "ssoPerson") console.log(ssoPerson(input));
+    if (op === "ssoRetain") console.log(ssoRetain(input));
     if (op === "ssoLogoutToken") console.log(`${ssoLogoutToken(input)}`);
     // Trust & Guardrails
     if (op === "trustCatalog") console.log(trustCatalog());
@@ -852,6 +853,11 @@ test(ssoPerson(sample("secret=true|app=false|stored=true|account=x|stored_accoun
 test(ssoPerson(sample("secret=true|app=false|stored=true|account=x|stored_account=y")) === "none");
 test(ssoPerson(sample("secret=true|app=false|stored=false|account=x|stored_account=x")) === "none");
 test(ssoPerson(sample("secret=true|stored=true")) === "none");
+test(ssoRetain(sample("left=0")) === true);
+test(ssoRetain(sample("sid=true")) === true);
+test(ssoRetain(sample("left=518399999")) === true);
+test(ssoRetain(sample("left=518400000")) === false);
+test(ssoRetain(sample("left=604800000")) === false);
 test(ssoPerson(sample("secret=false|app=true|subject=a|app_subject=a|stored=true|account=x|stored_account=x")) === "none");
 test(ssoOutage(sample("status=400|error=invalid_client")) === true);
 test(ssoExchange(sample("error=mfa_required|refused=INVALID_LOGIN")) === "MFA_REQUIRED");

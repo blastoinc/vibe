@@ -18,7 +18,15 @@ export function ssoLimit(): float { return 15000.0; }
 export function ssoRenewal(): float { return 10000.0; }
 
 /// Times in milliseconds. A signed-out session is remembered until every local session of it has expired.
-export function ssoPolicy(): string { return `{"check":${i64(ssoLimit())},"session":604800000,"remember":691200000}`; }
+export function ssoPolicy(): string { return `{"check":${i64(ssoLimit())},"session":${i64(ssoLife())},"remember":691200000}`; }
+
+export function ssoLife(): float { return 604800000.0; }
+
+/// Whether to store the Core session of a mobile or desktop app, so that queued messages go out while the app is closed.
+/// left is the time a stored one still has. An app in use renews it once a day at most.
+export function ssoRetain(input: string): boolean {
+    return amount(parsed(input), "/left", 0.0) < ssoLife() - 86400000.0;
+}
 
 export function ssoRoute(request: string): string {
     return match (request) {

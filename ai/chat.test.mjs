@@ -490,9 +490,9 @@ test("queued messages go out with the person's newest live sign-in and wait with
   core.finish("a", "Done.");
   Object.assign(env, { VIBE_CORE_USER_TOKENS: "{}", CORE_SSO_URL: "https://core.example.org", CORE_SSO_CLIENT_SECRET: "test-secret" });
   assert.equal(await sendQueued(), true, "nobody is signed in through Core");
-  const session = (core_sid, expires) => database.state.sessions.push({ email: owner, hash: core_sid, core_sid, expires });
-  session("old", Date.now() + 60000);
-  session("newest", Date.now() + 60000);
+  const session = (core_sid, expires, more) => database.state.sessions.push({ email: owner, core_sid, expires, ...more });
+  session("old", Date.now() + 60000, { hash: "browser" });
+  session("newest", Date.now() + 60000); // Of an app, so without a hash.
   session("over", Date.now() - 1);
   core.calls.length = 0;
   assert.equal(await sendQueued(), false);

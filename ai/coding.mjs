@@ -815,7 +815,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         }
       } catch (error) {
         // Without a token or a live sign-in the messages wait until this person is back.
-        if (error.code !== "core_token_missing") report(error);
+        if (!["core_token_missing", "core_sign_in_rejected"].includes(error.code)) report(error);
       }
     }
     return queued();
