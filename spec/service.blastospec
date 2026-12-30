@@ -1078,6 +1078,7 @@
           "auth": "bearer_or_session",
           "request_fields": {
             "query": { "type": "string", "required": false, "description": "Text for ranking relevant context." },
+            "fresh": { "type": "boolean", "required": false, "description": "true starts with no answers filled in from saved context, so every question is asked again. The context still informs the ideas." },
             "projectId": {
               "type": "string"
             },
