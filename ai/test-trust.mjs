@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { accounts, digest } from "./accounts.mjs";
 import { createVibeStore, handleVibeRequest } from "./bridge.mjs";
+import { discoverCore, discoveryWithTrust } from "./trust.mjs";
 import { catalog } from "../blasto/facts.mjs";
 
 // Loads the browser module with the few globals it reads.
@@ -201,9 +202,89 @@ export async function checkTrust() {
     delegated.push(url.pathname);
     return ok({});
   } };
+  const { capabilities: shown } = await discoveryWithTrust({ capabilities: {} }, fallback);
+  assert.deepEqual([shown.trust_guardrails.api_version, shown.trust_guardrails.base], ["v1", "/api/trust"]);
   const ownerApi = (path, headers) => handleVibeRequest(request(path, null, headers), store, fallback);
   assert.equal((await ownerApi("trust/approvals")).status, 200);
   assert.deepEqual(delegated, ["/api/trust/approvals"]);
+
+  // Core keeps an approval with the person who asked for it, so their own sign-in answers it first.
+  Object.assign(fallbackEnv, { CORE_SSO_URL: "https://core.example.org", CORE_SSO_CLIENT_SECRET: "test-secret" });
+  Object.assign(ownerDb.state.sessions[0], { core_sid: "s-owner", checked_at: Date.now() });
+  const service = fallback.send, asPerson = [];
+  let answer = 200;
+  fallback.send = async (url, init) => {
+    if (!init.headers["X-Blasto-Session"]) return service(url, init);
+    asPerson.push([url.pathname, init.headers["X-Blasto-Session"], init.headers["X-Blasto-User-Id"], init.headers.Authorization.split(" ")[0]]);
+    return answer === 200 ? ok({}) : Response.json({ ok: false, api_version: "v1", code: "denied" }, { status: answer });
+  };
+  const decide = () => handleVibeRequest(request("trust/approvals/a/approve", {}), store, fallback).then(response => response.status);
+  delegated.length = 0;
+  assert.equal(await decide(), 200);
+  assert.deepEqual(asPerson.pop(), ["/api/trust/approvals/a/approve", "s-owner", undefined, "Basic"]);
+  assert.deepEqual(delegated, []);
+  for (answer of [401, 403, 404]) assert.equal(await decide(), 200, "the service credential from before still answers");
+  assert.equal(delegated.length, 3);
+  answer = 409;
+  assert.equal(await decide(), 409);
+  assert.equal(delegated.length, 3, "any other refusal is final");
+  asPerson.length = 0;
+  assert.equal((await ownerApi("trust/approvals")).status, 200);
+  assert.deepEqual(asPerson, [], "the rest of Trust keeps its credential");
+
+  // With only Core sign-in set up, the approvals flag comes from that Core, and nothing secret goes along.
+  const { CORE_URL } = fallbackEnv;
+  delete fallbackEnv.CORE_URL;
+  fallbackEnv.CORE_SSO_URL = "https://signin.example.org";
+  let approvals = true;
+  const urls = [];
+  fallback.send = async (url, { headers }) => {
+    urls.push([String(url), headers["X-Blasto-Session"], headers.Authorization?.split(" ")[0]]);
+    return url.pathname === "/api/capabilities" ?
+      Response.json({ capabilities: { trust_guardrails: { api_version: "v1", base: "/api/trust", audit: true, approvals } } }) : ok({});
+  };
+  const capabilities = ["https://signin.example.org/api/capabilities", undefined, undefined];
+  assert.equal(await decide(), 200);
+  assert.deepEqual(urls.splice(0), [capabilities, ["https://signin.example.org/api/trust/approvals/a/approve", "s-owner", "Basic"]]);
+  approvals = false;
+  assert.equal(await decide(), 404);
+  assert.deepEqual(urls.splice(0), [capabilities], "Core does not offer approvals");
+  assert.equal((await ownerApi("trust/audit")).status, 403, "the rest of Trust still needs a Core address");
+  assert.deepEqual(urls, []);
+
+  // With two Cores, the flag counts of the one that gets the request.
+  Object.assign(fallbackEnv, { CORE_URL });
+  const steps = () => urls.splice(0).map(([url]) => url.replace("https://", "").replace(".example.org/api", "").replace("trust/approvals/a/", ""));
+  const offers = {};
+  let refusal;
+  fallback.send = async (url, { headers }) => {
+    urls.push([String(url)]);
+    const at = url.hostname.split(".")[0];
+    if (url.pathname === "/api/capabilities") {
+      return Response.json({ capabilities: { trust_guardrails: { api_version: "v1", base: "/api/trust", approvals: offers[at] } } });
+    }
+    assert.equal(headers.Authorization.split(" ")[0], at === "signin" ? "Basic" : "Bearer");
+    return at === "signin" && refusal ? Response.json({ ok: false, api_version: "v1", code: "not_found" }, { status: refusal }) : ok({});
+  };
+  offers.signin = true;
+  assert.equal((await discoverCore(fallback, "s-owner")).trust_guardrails.base, "/api/trust");
+  urls.length = 0;
+  const signIn = ["signin/capabilities", "signin/approve"], other = ["core/capabilities", "core/approve"];
+  Object.assign(offers, { signin: true, core: false });
+  assert.equal(await decide(), 200);
+  assert.deepEqual(steps(), signIn);
+  refusal = 404;
+  assert.equal(await decide(), 404, "the other Core has no approvals");
+  assert.deepEqual(steps(), [...signIn, "core/capabilities"]);
+  offers.core = true;
+  assert.equal(await decide(), 200);
+  assert.deepEqual(steps(), [...signIn, ...other]);
+  offers.signin = false;
+  assert.equal(await decide(), 200);
+  assert.deepEqual(steps(), ["signin/capabilities", ...other]);
+  delete fallbackEnv.CORE_SSO_URL;
+  fallback.send = service;
+
   fallback.database = memberDb;
   assert.equal((await handleVibeRequest(request("trust/approvals", null, { authorization: "Bearer member" }),
     store, fallback)).status, 403);

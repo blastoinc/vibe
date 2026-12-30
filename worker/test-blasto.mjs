@@ -73,7 +73,8 @@ test("access rules refuse without evidence", () => {
     passwordAllowed: "false", signupRefusal: "409", setupCodeProblem: "SETUP_CODE_NOT_CONFIGURED", themeRefusal: "403", heartbeatService: "false", codingAccess: "sign_in",
     codingCredentials: "core_not_connected", codingQuery: "false", codingBody: "false", chatMessage: "invalid_request", chatStep: "hold", chatRetry: "false", chatUncertain: "false", jobListed: "false", openingJob: "-1",
     turnstileInput: "TURNSTILE_REQUIRED",
-    turnstileVerdict: "false", ssoCallback: "SIGN_IN_FAILED", ssoClaims: "false", ssoAccessToken: "false", ssoSession: "none", ssoLogoutToken: "false",
+    turnstileVerdict: "false",
+    ssoCallback: "SIGN_IN_FAILED", ssoClaims: "false", ssoAccessToken: "false", ssoSession: "none", ssoPerson: "none", ssoLogoutToken: "false",
     ssoPassword: "false", trustCredential: "forbidden", stopScope: "false", importCaller: "unauthorized", scheduleUser: "false", scheduleOwned: "false",
     returnPath: "", switcherOrigin: "false", bridgeOrigin: "false",
   };

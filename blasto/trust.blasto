@@ -43,6 +43,9 @@ export function trustCredential(input: string): string {
     const m = parsed(input);
     if (given(m, "/bot") && !filled(m, "/bot")) { return "forbidden"; }
     if (yes(m, "/token")) { return "personal"; }
+    // Someone who signed in through Core answers as themselves. A refusal leaves only the credential from before.
+    if (yes(m, "/session") && !given(m, "/refused")) { return "session"; }
+    if (given(m, "/refused") && !choice(m, "/refused", "401 403 404")) { return "forbidden"; }
     return choice(m, "/role", "owner admin") && yes(m, "/connected") && yes(m, "/service") ? "service" : "forbidden";
 }
 

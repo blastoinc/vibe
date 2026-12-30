@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { promisify } from "node:util";
-import { confirmedAt, ssoEnabled, ssoUser } from "./core-sso.mjs";
+import { confirmedAt, ssoEnabled, ssoUser, tokenSession } from "./core-sso.mjs";
 import { ask, catalog, holds } from "../blasto/facts.mjs";
 
 export const digest = value => createHash("sha256").update(value).digest("hex");
@@ -130,9 +130,27 @@ export async function sessionUser(headers, database, env, send, passes) {
   return (await sessionAccount(headers, database, env, send))?.user;
 }
 
+const sessionTokens = headers => ({ bearer: headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1],
+  cookie: headers.get("cookie")?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1] });
+
+/**
+ * The ID of a person's Core session, with which this server may ask Core for them. It never leaves the server.
+ * With headers it belongs to a request that sessionUser accepted for this user. Without them it is their newest sign-in.
+ */
+export async function coreSession(user, headers, database, env) {
+  if (!ssoEnabled(env)) return;
+  const { state, lookup, now } = await openStore(database, env);
+  const { bearer, cookie } = headers ? sessionTokens(headers) : {};
+  const app = tokenSession(bearer, env);
+  const stored = headers ? lookup(state.sessions, bearer || cookie) :
+    state.sessions.findLast(row => row.email === user.email && row.core_sid && row.expires > now());
+  const use = ask("ssoPerson", { secret: !!env.CORE_SSO_CLIENT_SECRET, app: !!app, app_subject: app?.core_sub, subject: user.core_sub,
+    stored: !!stored?.core_sid, stored_account: stored?.email, account: user.email });
+  return { app, stored }[use]?.core_sid;
+}
+
 export async function sessionAccount(headers, database, env = process.env, send) {
-  const bearer = headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
-  const cookie = headers.get("cookie")?.match(/(?:^|; *)vibe=([a-f0-9]+)/)?.[1];
+  const { bearer, cookie } = sessionTokens(headers);
   if (!bearer && !cookie) return;
   const store = await openStore(database, env);
   if (ssoEnabled(env)) {

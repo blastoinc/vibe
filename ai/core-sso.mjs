@@ -270,7 +270,23 @@ function accessToken(token, env) {
 // Enough of a session to sign out an app that holds a Core access token.
 export function tokenSession(bearer, env) {
   const claims = accessToken(bearer, env);
-  return claims && { core_sid: claims.sid };
+  return claims && { core_sid: claims.sid, core_sub: claims.sub };
+}
+/** How this server asks Core for the person of a live Core session. Core checks the secret, the session and their access. */
+export const personRequest = (env, sid) => ({
+  base: coreUrl(env),
+  headers: { "X-Blasto-Session": sid, Authorization: "Basic " +
+    Buffer.from([clientId(env), env.CORE_SSO_CLIENT_SECRET].map(encodeURIComponent).join(":")).toString("base64") },
+  send: env.CORE?.fetch && ((url, init) => env.CORE.fetch(new Request(url, init))),
+});
+
+// Keeps the Core session of an app with the others, so sign-out ends it too. Without a hash it signs nobody in to Vibe.
+function retainSession({ state, now }, user, core_sid) {
+  const stored = state.sessions.findLast(row => row.core_sid === core_sid);
+  if (!holds("ssoRetain", { left: stored && stored.expires - now() })) return false;
+  state.sessions = state.sessions.filter(row => row.hash || row.core_sid !== core_sid);
+  state.sessions.push({ email: user.email, core_sid, expires: now() + sessionLife });
+  return true;
 }
 
 // The account behind a Vibe session token, or behind a Core access token from a mobile or desktop app.
@@ -283,7 +299,7 @@ export async function ssoUser(store, { bearer, cookie }, env, send) {
     const claims = known === "check" ? await introspect(env, send, now, bearer) : last.claims;
     if (!claims || revoked(store, claims.sid)) return;
     const { user, changed } = provision(store, claims);
-    if (changed) save(store);
+    if (retainSession(store, user, claims.sid) || changed) save(store);
     return user;
   }
   const session = lookup(state.sessions, bearer || cookie);

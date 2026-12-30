@@ -61,7 +61,7 @@ Projects and coding are in Blasto Vibe for users. Core still runs the jobs and s
 | Schedules | `GET /api/v1/schedules` |
 | Project roles of users | `GET /api/users` |
 
-**Before the deploy.** Deploy Core first, then Vibe. Set `CORE_URL` in Vibe and give each verified account its own Core token in `VIBE_CORE_USER_TOKENS`. Accounts without a token are not copied. Back up both services.
+**Before the deploy.** Deploy Core first, then Vibe. Set `CORE_URL` in Vibe and give each verified account its own Core token in `VIBE_CORE_USER_TOKENS`. Accounts without a token are not copied in this run. For people who sign in through Core, Vibe copies what they open in Coding. Back up both services.
 
 **The copy.** It starts with the first coding request after Vibe starts and handles each account separately. The owner can run it again with **Copy from Blasto Core now** or `POST /api/coding/migrate`. After errors, Vibe waits at least five minutes before the next automatic attempt.
 

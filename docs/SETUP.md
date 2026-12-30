@@ -103,7 +103,7 @@ For an optional Worker caller, copy the commented fragment in [wrangler.jsonc](.
 
 ## 5. Connect services and notifications
 
-Set `CORE_URL` to the trusted Blasto Core HTTPS origin for Coding, Help and Trust. Vibe falls back to `VIBE_CORE_URL` if `CORE_URL` is unset or empty. Supply personal credentials through [`VIBE_CORE_USER_TOKENS`](../README.md#help--docs).
+Set `CORE_URL` to the trusted Blasto Core HTTPS origin for Coding, Help and Trust. Vibe falls back to `VIBE_CORE_URL` if `CORE_URL` is unset or empty. Supply personal credentials through [`VIBE_CORE_USER_TOKENS`](../README.md#help--docs). People who sign in through Core do not need one for [Coding](../README.md#coding).
 
 After a successful Core link, the Vibe backend verifies the workspace with GET `/api/state?project=default` and posts `{"client":"vibe"}` to Core `/api/setup/walkthrough/progress`. That acknowledgment is sent once per Core token, on startup and after sign-in. A missing Core walkthrough, a 404 or a network error is ignored and never blocks startup or login.
 

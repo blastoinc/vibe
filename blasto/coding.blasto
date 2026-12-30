@@ -223,11 +223,12 @@ export function codingAccess(input: string): string {
     return yes(m, "/viewer") && !is(m, "/method", "GET") ? "read_only" : "";
 }
 
-/// Why the Core credentials cannot be used, or nothing.
+/// The credential for Core: the account's personal token, else the person's own Core sign-in. Otherwise why there is none.
 export function codingCredentials(input: string): string {
     const m = parsed(input);
     if (!yes(m, "/connected") || !yes(m, "/readable")) { return "core_not_connected"; }
-    return yes(m, "/token") ? "" : "core_token_missing";
+    if (yes(m, "/token")) { return "personal"; }
+    return yes(m, "/session") ? "session" : "core_token_missing";
 }
 
 export function codingStatus(code: string): u32 {
@@ -241,15 +242,15 @@ export function codingStatus(code: string): u32 {
     if (code === "unconfirmed" || code === "core_unavailable") { return 502; }
     if (code === "core_not_connected") { return 503; }
     const refused: string[] = ["unverified", "read_only", "owner_only", "bot_account", "forbidden", "cross_site",
-        "core_token_missing", "core_token_rejected"];
+        "core_token_missing", "core_token_rejected", "core_sign_in_rejected"];
     return refused.includes(code) ? 403 : 500;
 }
 
-/// The code for a refusal from Core. A Core 401 is about the server's token, not the Vibe session.
+/// The code for a refusal from Core. A Core 401 is about the credential this server sent, not the Vibe session.
 export function codingFailure(input: string): string {
     const m = parsed(input);
     const status = text(m, "/status");
-    if (status === "401") { return "core_token_rejected"; }
+    if (status === "401") { return yes(m, "/session") ? "core_sign_in_rejected" : "core_token_rejected"; }
     if (status === "400") { return "invalid_request"; }
     if (status === "403") { return "forbidden"; }
     if (status === "404") { return "not_found"; }
