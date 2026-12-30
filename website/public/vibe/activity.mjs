@@ -102,13 +102,14 @@ export function messageText(summary, limit = 2000) {
 // Known reasons that a worker gives for a failed task, in both worker languages. They are matched by their
 // opening words because the installed workers send no error code. Any other error stays out of the page.
 const failures = [
-  ["task_failed_github", /^(?:Could not get|No se pudo obtener) ([\w.-]+\/[\w.-]+) (?:from|de) GitHub\b/],
+  ["task_failed_time", /^timed out after (\d+(?:\.\d+)?)s$/, seconds => ({ minutes: Math.max(1, Math.round(seconds / 60)) })],
+  ["task_failed_github", /^(?:Could not get|No se pudo obtener) ([\w.-]+\/[\w.-]+) (?:from|de) GitHub\b/, repo => ({ repo })],
   ["task_failed_sign_in", /^(?:The AI provider (?:session expired|isn't signed in)|La sesión del proveedor de IA caducó|El proveedor de IA no tiene la sesión iniciada)/],
 ];
 export function taskFailure(error) {
-  for (const [key, pattern] of failures) {
+  for (const [key, pattern, values] of failures) {
     const found = pattern.exec(String(error ?? ""));
-    if (found) return { key, values: found[1] ? { repo: found[1] } : {} };
+    if (found) return { key, values: values?.(found[1]) ?? {} };
   }
   return { key: "task_failed", values: {} };
 }

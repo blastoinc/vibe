@@ -458,18 +458,22 @@ test("Live activity names each step and never shows thoughts, output or errors",
     assert.equal(text(shown[1]), t("coding.activity.writing", lang));
     show({ status: "waiting" });
     assert.equal(shown.length, 0);
-    for (const [error, key] of [
+    for (const [error, key, minutes] of [
       ["Could not get team/demo from GitHub for this task: SECRET (exit 128).", "task_failed_github"],
       ["No se pudo obtener team/demo de GitHub para esta tarea: SECRET.", "task_failed_github"],
       ["The AI provider isn't signed in on this worker. SECRET", "task_failed_sign_in"],
       ["The AI provider session expired on this worker. SECRET", "task_failed_sign_in"],
       ["La sesión del proveedor de IA caducó en este worker. SECRET", "task_failed_sign_in"],
       ["El proveedor de IA no tiene la sesión iniciada en este worker. SECRET", "task_failed_sign_in"],
+      ["timed out after 1800s", "task_failed_time", 30],
+      ["timed out after 90.5s", "task_failed_time", 2],
+      ["timed out after 5s", "task_failed_time", 1],
+      ["timed out after 1800s SECRET", "task_failed"],
       ["SECRET: Could not get team/demo from GitHub", "task_failed"],
       ["Could not get SECRET from GitHub", "task_failed"],
     ]) {
       show({ status: "blocked", error });
-      assert.deepEqual(shown.map(text), [t("coding." + key, lang, { repo: "team/demo" })], error);
+      assert.deepEqual(shown.map(text), [t("coding." + key, lang, { repo: "team/demo", minutes })], error);
     }
   }
 });
