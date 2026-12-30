@@ -132,7 +132,8 @@ export function createChat({ files, account, saveAccount, details, saveDetails, 
     const { context: background } = verdict("chatContext", { ...conversation(rows, scope, before, messages, job),
       branch: job.branch, pull: job.pr || job.pr_url });
     const task = { ...Object.fromEntries(kept.filter(name => job[name] !== undefined && job[name] !== null).map(name => [name, job[name]])),
-      id: item.id, prompt: item.text + "\n\n" + background };
+      id: item.id, prompt: item.text + "\n\n" + background,
+      continue_from: job.task_id }; // Core hands over the unfinished changes of a failed job, and ignores this for others.
     const more = moreRepos(job.prompt);
     if (more.length) task.repos = [job.repo, ...more];
     await prepare(context, task);
