@@ -32,9 +32,9 @@ export class IdeaGenerator {
     this.sessions = sessions;
   }
 
-  start(query) {
+  start(query, fresh = false) {
     const context = selectContextPrompt(this.contextStore.list({ scope: "all" }).entries, query);
-    const session = interview.start(randomUUID(), context.entries, context.text);
+    const session = interview.start(randomUUID(), context.entries, context.text, fresh === true);
     this.sessions.set(session.id, session);
     return session;
   }
@@ -78,7 +78,7 @@ export class IdeaGenerator {
 
 export function handleIdeaGenerator(generator, method, url, body) {
   const { kind, id } = verdict("ideaRoute", { method, path: url.pathname });
-  if (kind === "start") return { session: generator.start(body?.query), starter_presets: catalog("starters"), capabilities };
+  if (kind === "start") return { session: generator.start(body?.query, body?.fresh), starter_presets: catalog("starters"), capabilities };
   if (kind) return generator.run(id, kind === "read" ? undefined : kind, body);
 }
 

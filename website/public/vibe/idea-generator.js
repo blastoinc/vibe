@@ -102,20 +102,20 @@ async function learn(entries) {
   else await request(contextPath + "/learn", "POST", { entries });
 }
 
-async function start() {
+async function start(fresh = false) {
   try {
-    if (serverIdeas) ({ session, starter_presets: starters = [] } = await request(sessions, "POST", {}));
+    if (serverIdeas) ({ session, starter_presets: starters = [] } = await request(sessions, "POST", fresh ? { fresh } : {}));
     else {
       // The server selects approved company and personal entries by the same rules as its own interviews.
       const { entries, prompt } = await readMemory("?scope=all&include_prompt=true");
-      session = interview.start(String(++previewId), prompt?.entries ?? entries, prompt?.text);
+      session = interview.start(String(++previewId), prompt?.entries ?? entries, prompt?.text, fresh);
     }
   } catch (error) {
     // Memory belongs to an account. A workspace without one opens the unsaved preview.
     if (error.status !== 401 || session) throw error;
     offline = true;
     serverIdeas = find("#mode").hidden = false;
-    session = interview.start(String(++previewId), memory.entries);
+    session = interview.start(String(++previewId), memory.entries, undefined, fresh);
   }
   render();
 }
@@ -462,7 +462,7 @@ find("#clear").onclick = () => {
 find("#reset").onclick = event => run(async () => {
   previewIdea = undefined;
   sheet = undefined;
-  await start();
+  await start(true);
   workspace.hidden = false;
 }, event.currentTarget);
 find("#context").onclick = () => run(context);

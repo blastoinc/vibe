@@ -456,3 +456,15 @@ test("worksheet export follows the project stack and preserves rules and routes"
     assert.deepEqual(spec.consumes, []);
   }
 });
+
+test("starting over asks every question again while saved context stays", async () => {
+  const request = api();
+  await request("POST", context + "/learn", { entries: [
+    { category: "interest", content: "Urban gardening" }, { category: "goal", content: "Validate demand" }] });
+  const resumed = (await request("POST", sessions, {})).session;
+  assert.equal(resumed.progress.completed, 2);
+  const fresh = (await request("POST", sessions, { fresh: true })).session;
+  assert.deepEqual(fresh.progress, { completed: 0, total: 6 });
+  assert.equal(fresh.next_question.id, "interests");
+  assert.equal(fresh.known_context.length, 2);
+});
