@@ -2,7 +2,6 @@
 // The hyperdrive check needs VIBE_TEST_MYSQL_URL, a server where it can create a database.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { generateKeyPairSync, sign } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -17,18 +16,6 @@ assert.ok(["local", "d1", "hyperdrive"].includes(provider));
 const root = join(import.meta.dirname, "..");
 const dir = mkdtempSync(join(tmpdir(), "vibe-worker-"));
 const base = "http://127.0.0.1:8799";
-
-const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-const admin = createServer((req, res) => {
-  const time = hours => new Date(Date.now() + hours * 3600000).toISOString();
-  const manifest = { plan: "team", issuedAt: time(-1), nextCheckInAt: time(1), expires_at: null, offlineGraceHours: 72,
-    state: "active", access: "active", entitlements: { products: ["vibe"] } };
-  const payload = Buffer.from(JSON.stringify(manifest)).toString("base64url");
-  const signed = payload + "." + sign(null, Buffer.from(payload), privateKey).toString("base64url");
-  res.setHeader("Content-Type", "application/json");
-  res.end(JSON.stringify({ ok: true, ...manifest, signed }));
-});
-await new Promise(resolve => admin.listen(0, "127.0.0.1", resolve));
 
 // A Blasto Core with one running job. It keeps what the Worker submits.
 const jobs = [{ id: "a", task_id: "a", status: "running", prompt: "Build a shop", kind: "code", repo: "team/shop", events: [] }];
@@ -68,10 +55,8 @@ if (provider !== "local") {
   const id = provider === "d1" ? "00000000-0000-4000-8000-000000000000" : "0".repeat(32);
   execFileSync(process.execPath, ["worker/setup.mjs", "--database", provider, "--id", id], { cwd: root, stdio: "inherit" });
 }
-const configure = extra => writeFileSync(join(dir, "env"), Object.entries({ BLASTO_LICENSE_KEY: "test", BLASTO_LOCAL_MODE: "true",
-  BLASTO_ADMIN_URL: "http://127.0.0.1:" + admin.address().port, VIBE_OWNER_KEY: "bootstrap", BLASTO_INVITE_CODES: "CI-CODE",
-  LICENSE_ED25519_PUBLIC_KEY: publicKey.export({ type: "spki", format: "der" }).toString("base64url"),
-  VIBE_DEV_OUTBOX: "1", VIBE_API_TOKEN: "service-secret", ...extra,
+const configure = extra => writeFileSync(join(dir, "env"), Object.entries({ BLASTO_LOCAL_MODE: "true", VIBE_OWNER_KEY: "bootstrap",
+  VIBE_DEV_OUTBOX: "1", VIBE_API_TOKEN: "service-secret", PULSE_PUBLIC_URL: "https://pulse.tenant.test", ...extra,
 }).map(([key, value]) => key + "=" + value + "\n").join(""));
 
 let child;
@@ -176,7 +161,7 @@ try {
   await start();
   const account = { email: "owner@example.org", password: "correct horse battery", mobile: true };
   await call("app-switcher", { status: 401 });
-  for (const id of ["command-center", "core", "vibe", "pulse", "bots", "admin"]) {
+  for (const id of ["command-center", "core", "vibe", "pulse", "bots"]) {
     for (const path of ["/vibe/repo-icons/" + id + ".svg", "/repo-icons/" + id + ".svg"]) {
       const icon = await fetch(base + path);
       assert.equal(icon.status, 200, path);
@@ -246,7 +231,7 @@ try {
   const catalog = await fetch(base + "/vibe/locales/es.json");
   assert.match(catalog.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   assert.equal((await info.json()).error, (await catalog.json())["worker.signIn"]);
-  const { token } = await call("auth/signup", { body: { ...account, token: "bootstrap", invite_code: "CI-CODE" } });
+  const { token } = await call("auth/signup", { body: { ...account, token: "bootstrap" } });
   await call("profile/theme", { token, status: 403 });
   const { database } = await call("setup/walkthrough", { token });
   assert.equal(database.provider, provider);
@@ -276,6 +261,12 @@ try {
   await call("app-switcher", { token, status: 401 });
   await call("schedules", { token, status: 403 });
   await call("auth/verify-email/confirm", { body: { token: await verificationLink(token, base) }, origin: base });
+  // Every app with an address shows, whatever the client claims. This installation knows none besides its own settings.
+  assert.deepEqual((await call("app-switcher", { token, headers: { "x-vibe-internal-apps": '[{"id":"admin"}]' } }))
+    .switcher.entitled_apps.map(({ id, web_url }) => [id, web_url]), [["pulse", "https://pulse.tenant.test"]]);
+  // Older apps still ask for a license and for the waitlist. The answers need no sign-in.
+  assert.equal((await call("license/status")).plan, "community");
+  assert.equal((await call("waitlist", { body: {}, status: 410 })).error, "WAITLIST_CLOSED");
   const memory = "context/system";
   await call(memory, { status: 401 });
   for (const path of ["capabilities", "capabilities?view=workspace"]) {
@@ -291,7 +282,7 @@ try {
   }
   const email = "member@example.org";
   const invite = await mailLink("invites", token, base, "invite", { email });
-  const member = await call("auth/signup", { body: { ...account, email, token: invite, invite_code: "CI-CODE" } });
+  const member = await call("auth/signup", { body: { ...account, email, token: invite } });
   const learn = (content, scope) => ({ scope, entry: { category: "goal", content } });
   await call(memory + "/settings", { method: "PUT", token, origin: base, body: {
     peers: { core_url: "http://127.0.0.1:" + core.address().port }, peer_tokens: { core_token: "context-peer" },
@@ -427,7 +418,6 @@ try {
   console.log("Blasto Vibe Worker checks passed with " + provider);
 } finally {
   await stop();
-  admin.close();
   core.close();
   rmSync(dir, { recursive: true, force: true });
 }

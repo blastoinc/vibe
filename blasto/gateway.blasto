@@ -1,15 +1,6 @@
 // Request routing and access rules for both Cloudflare Workers and the Docker launcher.
-// Only verified license facts cross the boundary. No keys, tokens or request bodies.
+// Only plain facts cross the boundary. No keys, tokens or request bodies.
 import { alnum, madeOf, part, partCount, plainId } from "./facts.blasto";
-
-export function gate(valid: boolean, status: string, gateway: boolean, path: string): string {
-    if (!valid) {
-        if (status === "unavailable") return "unavailable";
-        return status === "suspended_unpaid" ? "unpaid" : "denied";
-    }
-    if (gateway) return "origin";
-    return path === "/api/app-switcher" ? "switcher" : "durable";
-}
 
 export function account(path: string, view: string, asset: boolean): boolean {
     if (path === "/api/capabilities" && view === "workspace") return false;
@@ -23,7 +14,7 @@ export function account(path: string, view: string, asset: boolean): boolean {
         "/vibe/locales/en.json", "/vibe/locales/es.json"];
     if (pages.includes(path)) return true;
     const prefixes = ["/api/capabilities", "/api/help/", "/api/trust", "/api/auth/",
-        "/api/setup/", "/api/email/", "/api/notifications/", "/api/invites", "/api/v1/waitlist"];
+        "/api/setup/", "/api/email/", "/api/notifications/", "/api/invites", "/api/v1/waitlist", "/api/waitlist", "/api/license/"];
     return prefixes.some(prefix => path.startsWith(prefix));
 }
 
@@ -120,12 +111,10 @@ export function denial(reason: string): Denial {
     if (reason === "unauthorized") return { status: 401, code: "", key: "worker.signIn" };
     if (reason === "identity") return { status: 400, code: "", key: "import.identity" };
     if (reason === "unknownUser") return { status: 404, code: "", key: "import.unknownUser" };
-    if (reason === "forbidden") return { status: 403, code: "", key: "worker.crossSite" };
-    if (reason === "unavailable") return { status: 503, code: "LICENSE_REQUIRED", key: "license.denied" };
-    return { status: 402, code: "LICENSE_SUSPENDED", key: reason === "unpaid" ? "license.unpaid" : "license.denied" };
+    // A cross-site write, or any reason this program does not know.
+    return { status: 403, code: "", key: "worker.crossSite" };
 }
 
-export interface License { valid: boolean; status: string; gateway: boolean; path: string; }
 export interface Base { protocol: string; hostname: string; }
 export interface Route {
     path: string; view: string; asset: boolean; method: string; sso: boolean; moved: boolean; serviceTokenValid: boolean;
@@ -141,10 +130,6 @@ export function legacyOwner(role: string): string {
     return role === "owner" ? "chris" : "";
 }
 
-export function gateOp(input: string): string {
-    const g: License = JSON.parse(input);
-    return gate(g.valid, g.status, g.gateway, g.path);
-}
 export function baseOp(input: string): string {
     const b: Base = JSON.parse(input);
     return publicBase(b.protocol, b.hostname);
@@ -175,7 +160,10 @@ export function identity(): string {
     return `{"strip":["user_id","workspace_id"],"user":"x-blasto-user-id","workspace":"x-blasto-workspace-id","id":"default","redirect":"manual"}`;
 }
 
-/// The status, code and message of a refused license, by its verified status.
-export function licenseDenial(status: string): string {
-    return JSON.stringify(denial(gate(false, status, false, "")));
+/// Blasto is free. Apps from before that still ask for a license, so these three requests keep one fixed answer.
+/// It depends on nothing, and the host never reads the key or code that such an app sends.
+export function licenseAnswer(request: string): string {
+    if (!["GET /api/license/status", "POST /api/license/activate", "POST /api/license/redeem"].includes(request)) { return ""; }
+    return `{"ok":true,"api_version":"1","mode":"free","valid":true,"status":"active","plan":"community","is_comped":false,` +
+        `"is_trial":false,"trial_days_remaining":null,"expires_at":null,"entitlements":{"products":["*"]},"grace_until":null}`;
 }

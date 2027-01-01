@@ -1,48 +1,32 @@
-// Invite-only sign-up and waitlist rules. Invite codes and the service secret stay in the host.
-import { parsed, given, yes, text, units, is, isText, choice, filled, trimmed, spaces, hasAny, partCount, part } from "./facts.blasto";
+// Sign-up rules: the setup code that claims a new installation, and the closed waitlist.
+import { parsed, yes, text, units, spaces, hasAny, partCount, part } from "./facts.blasto";
 
 export function waitlistPath(path: string): boolean { return path === "/api/waitlist" || path === "/api/v1/waitlist"; }
-
-export function inviteErrors(): string { return "INVITE_REQUIRED INVITE_INVALID INVITE_REVOKED INVITE_EXPIRED INVITE_EXHAUSTED"; }
 
 /// The HTTP status of a sign-up error.
 export function signupStatus(code: string): u32 {
     return match (code) {
-        "INVITE_REQUIRED" | "Invalid input" => 400,
-        "INVITE_INVALID" => 404,
-        "INVITE_REVOKED" | "INVITE_EXPIRED" | "INVITE_EXHAUSTED" => 410,
+        "SETUP_CODE_INVALID" => 403,
+        "Invalid input" => 405,
+        "WAITLIST_CLOSED" => 410,
         "RATE_LIMITED" => 429,
         _ => 503
     };
 }
 
-/// The error in a reply from Blasto Admin, or nothing when it succeeded.
-export function signupReply(input: string): string {
+/// Why the first account cannot be created, or nothing. The host compares the code and sends only the outcome.
+/// Without a configured code nothing can match, so a new installation never opens to whoever arrives first.
+export function setupCodeProblem(input: string): string {
     const m = parsed(input);
-    const redeem = is(m, "/path", "invites/redeem");
-    const status = text(m, "/status");
-    if (status === "429") { return "RATE_LIMITED"; }
-    if (redeem && (status === "401" || status === "503")) { return "INVITE_SERVICE_UNAVAILABLE"; }
-    if (status === "200" && yes(m, "/ok") && is(m, "/api_version", "1")) { return ""; }
-    if (choice(m, "/error", inviteErrors())) { return text(m, "/error"); }
-    return !redeem && status === "400" ? "Invalid input" : "ADMIN_UNAVAILABLE";
+    if (!yes(m, "/configured")) { return "SETUP_CODE_NOT_CONFIGURED"; }
+    if (yes(m, "/limited")) { return "RATE_LIMITED"; }
+    return yes(m, "/matches") ? "" : "SETUP_CODE_INVALID";
 }
 
-/// English or Spanish from a language tag, or nothing for any other language.
-export function language(tag: string): string {
-    const primary = part(trimmed(tag).toLowerCase(), "-", 0);
-    return primary === "en" || primary === "es" ? primary : "";
-}
-
-/// Checks a waitlist request and fills in its language and source. An empty answer refuses it.
-export function waitlistRequest(input: string): string {
+/// The sign-up flags in discovery. claimable says that this server creates its first account itself and has none yet.
+export function signupCapabilities(input: string): string {
     const m = parsed(input);
-    for (const key of ["name", "company", "use_case", "language", "source"]) {
-        if (given(m, "/" + key) && !isText(m, "/" + key)) { return ""; }
-    }
-    if (!filled(m, "/name")) { return ""; }
-    const known = language(text(m, "/language"));
-    return `{"language":"${known === "" ? "en" : known}","source":${filled(m, "/source")}}`;
+    return `{"invite_codes":false,"invite_only_signup":false,"waitlist":false,"waitlist_enabled":false,"setup_code_required":${yes(m, "/claimable")}}`;
 }
 
 /// One plain address with a dot in its domain, up to 254 characters.

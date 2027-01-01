@@ -1,5 +1,5 @@
-// Core links follow the same production or development host as the app switcher.
+// On a Blasto host, Core has the matching address. Anywhere else only the installation itself knows where Core is.
 export function defaultCoreHome(hostname = globalThis.location?.hostname || "") {
-  const domain = /(^|\.)dev\.blasto\.dev$/.test(hostname) ? "dev.blasto.dev" : "blasto.dev";
-  return "https://core." + domain;
+  const domain = hostname.match(/(?:^|\.)((?:dev\.)?blasto\.dev)$/)?.[1];
+  return domain && "https://core." + domain;
 }

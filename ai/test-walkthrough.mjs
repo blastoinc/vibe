@@ -76,7 +76,7 @@ test("login and session checks stay available when Core fails", async () => {
   const dir = mkdtempSync(join(tmpdir(), "vibe-walkthrough-"));
   const file = join(dir, "accounts.json");
   const app = createVibe({
-    env: { ...env, BLASTO_INVITE_CODES: "CI-CODE", VIBE_OWNER_KEY: "bootstrap" },
+    env: { ...env, VIBE_OWNER_KEY: "bootstrap" },
     file,
     async sendCore() { throw Error("offline"); },
   });
@@ -92,7 +92,7 @@ test("login and session checks stay available when Core fails", async () => {
   }
   try {
     const login = { email, password: "correct horse battery", mobile: true };
-    const { token } = await call("auth/signup", { ...login, token: "bootstrap", invite_code: "ci-code" });
+    const { token } = await call("auth/signup", { ...login, token: "bootstrap" });
     assert.equal((await call("auth/me", null, 200, token)).user.email, email);
     await call("auth/login", login);
   } finally {

@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { accounts, coreSession, digest, sessionAccount, sessionUser } from "./accounts.mjs";
 import { codingContext, attachContext } from "./system-context.mjs";
 import { readOnly } from "./core-sso.mjs";
-import { denial, suspension } from "./check-in.mjs";
 import { coreRequest, coreUrl, requestSurface, TrustError, trustFailure } from "./trust.mjs";
 import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
@@ -347,12 +346,10 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
     }
     const write = method !== "GET";
     const lost = () => new CodingError(write ? "unconfirmed" : "core_unavailable");
-    const suspended = data => Object.assign(new CodingError("LICENSE_SUSPENDED"), { license: suspension(data) });
     const response = await coreRequest({ env, send }, "/api/" + path,
       { ...(token.session ? token : { token }), body, origin: surface, method, timeout: timeout ?? (write ? 30000 : 15000) })
-      .catch(error => { throw error.status === 402 ? suspended(error) : lost(); });
+      .catch(() => { throw lost(); });
     const data = await response.json().catch(() => null);
-    if (data?.code === "LICENSE_SUSPENDED") throw suspended(data);
     if (response.ok) {
       if (data === null) throw lost();
       // The contents of files are only for the agent. Vibe keeps the files themselves.
@@ -584,10 +581,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   }
 
   const modelSettings = (user, token, scope) =>
-    remembered(user.email, "models\n" + scope, () => call(token, "ai/models?project=" + encodeURIComponent(scope))).catch(error => {
-      if (error.license) throw error;
-      return {}; // Older Core versions do not tell whether smart routing is on.
-    });
+    remembered(user.email, "models\n" + scope, () => call(token, "ai/models?project=" + encodeURIComponent(scope)))
+      .catch(() => ({})); // Older Core versions do not tell whether smart routing is on.
 
   // Names one provider and model on every new task, so the session shows what Core will run.
   function pickRoute(scope, body, { projects, providers }, settings, wanted = {}) {
@@ -657,8 +652,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       if (!holds("repositoryName", { value })) return status;
       if (!listed) return await scanTree(value, false, status);
       return await remembered(user.email, "scan\n" + scope + "\n" + value, () => scanTree(value, true, status));
-    } catch (error) {
-      if (error.license) throw error;
+    } catch {
       // Missing access, malformed files and network failures must not block ordinary work.
     }
     return status;
@@ -696,8 +690,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
         const { status, board, answers } = await publicBoard(value).catch(() => privateBoard(token, scope, value));
         return { answers, board: { ...board, language_advice: status.language_advice } };
       });
-    } catch (error) {
-      if (error.license) throw error;
+    } catch {
       return { board: unknownBoard(value) };
     }
   }
@@ -707,10 +700,8 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   // Text tasks carry a short summary of the contracts in their repository.
   async function prepare(user, token, scope, body, wanted = {}) {
     const [listed, settings] = await Promise.all([
-      call(token, "projects?project=" + encodeURIComponent(scope)).catch(error => {
-        if (error.license) throw error;
-        return {}; // The submission itself reports an unreachable Core.
-      }),
+      call(token, "projects?project=" + encodeURIComponent(scope))
+        .catch(() => ({})), // The submission itself reports an unreachable Core.
       modelSettings(user, token, scope),
     ]);
     const tasks = (Array.isArray(body.tasks) ? body.tasks : [body]).filter(object);
@@ -753,10 +744,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       // Saved details stand in only for a job that has ended and has not changed since they were saved.
       const whole = records[key] && settled(records[key]) && copied(rows[key], ledger[key]?.source_version) && rows[key].data;
       const job = whole ? { ...records[key], ...rows[key].data }
-        : await call(token, "jobs/" + id + "?project=" + encodeURIComponent(scope)).catch(error => {
-          if (error.license) throw error;
-          return null;
-        });
+        : await call(token, "jobs/" + id + "?project=" + encodeURIComponent(scope)).catch(() => null);
       return job?.task_id ? { task_id: id, ...fixes.view(user.email, scope, job).fix } : null;
     }));
     return { fixes: found.filter(Boolean) };
@@ -800,10 +788,9 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
 
   const queued = () => Object.keys(main.accounts).some(email => chat.pending(email).length);
   /** Sends queued messages while nobody has the page open. Answers whether some still wait. */
-  async function sendQueued(allowed = () => true) {
+  async function sendQueued() {
     await main.ready();
     if (!queued()) return false;
-    if (!await allowed()) return true;
     for (const user of await users()) {
       const scopes = new Set(chat.pending(user.email).map(row => row.scope));
       if (!scopes.size || readOnly(user, env)) continue;
@@ -846,10 +833,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
   // What the coding page needs to start, in one answer. Without the projects there is no page, so only that failure counts.
   // Any other part is null after a failure, and the page asks for it again.
   async function bootstrap(read, scope, query) {
-    const optional = part => part.catch(error => {
-      if (error.license) throw error;
-      return null;
-    });
+    const optional = part => part.catch(() => null);
     const archived = query.get("include_archived");
     // The projects go first, because the saved copy waits for them too.
     const projects = read("projects", { project: scope });
@@ -924,7 +908,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
           spoken = now();
         }
         if (settled(job)) return event("end", { reason: "settled" });
-        // The browser connects again on its own, which repeats the license and session checks.
+        // The browser connects again on its own, which repeats the session check.
         if (now() - started >= live.life) return;
         if (rest) await wait(rest);
         if (!open) return;
@@ -1173,8 +1157,7 @@ export function createCoding({ env = process.env, database, send = fetch, now = 
       let { status = 500, code = "unavailable" } = error;
       let details;
       if (error instanceof FileError) status = Number(plain("codingStatus", code));
-      if (error.license) ({ status, body: details } = denial(error.license, accept));
-      else if (code === "DATABASE_UNAVAILABLE") details = { error: t("database.unavailable", language) };
+      if (code === "DATABASE_UNAVAILABLE") details = { error: t("database.unavailable", language) };
       else if (error.ssoError) details = { error: t("sso." + code, language) };
       else if (!(error instanceof CodingError || error instanceof FileError)) {
         report(error);

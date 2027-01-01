@@ -25,7 +25,7 @@ jobs:
       - run: node ai/test-i18n.mjs
       - run: node --test ai/test-schedules.mjs
       - run: node --test ai/workspaces.test.mjs
-      - run: node --test ai/test-licensing.mjs
+      - run: node --test ai/test-free.mjs
       - run: node --test ai/coding.test.mjs
       - run: node --test ai/coding-copy.test.mjs
       - run: node --test ai/test-coding-poll.mjs
@@ -76,13 +76,13 @@ jobs:
       - run: node worker/test-worker.mjs d1
       - run: node worker/test-worker.mjs hyperdrive
       - run: docker build -t blasto-vibe:ci .
-      - name: The image connects to MySQL and stays behind the license check
+      - name: The image connects to MySQL and starts without a license or setup code
         run: |
           docker run -d --name vibe --network host -e VIBE_HOST=127.0.0.1 \
             -e VIBE_DATABASE=mysql -e VIBE_DATABASE_URL="$VIBE_TEST_MYSQL_URL" blasto-vibe:ci
           for attempt in $(seq 30); do
             status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/vibe/ || true)
-            [ "$status" = 402 ] && exit 0
+            [ "$status" = 200 ] && exit 0
             sleep 1
           done
           docker logs vibe

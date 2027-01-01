@@ -1,10 +1,10 @@
-// App switcher rules: which Blasto apps a license and account include and which addresses are real.
-import { parsed, given, yes, text, is, isList, listHas, choice, truthy, madeOf, alnum, lower, digits, part, partCount, units } from "./facts.blasto";
+// App switcher rules: which Blasto apps an account may open and which addresses are real.
+import { parsed, given, yes, text, is, isList, listHas, madeOf, alnum, lower, digits, part, partCount, units } from "./facts.blasto";
 
 export function appRow(id: string, name: string, scheme: string, host: string): string {
     return `{"id":"${id}","name":"${name}","uri_scheme":${scheme === "" ? "null" : JSON.stringify(scheme)},"host":"${host}"}`;
 }
-export function appIds(): string { return "command-center core vibe pulse bots admin"; }
+export function appIds(): string { return "command-center core vibe pulse bots"; }
 
 export function switcherCatalog(): string {
     return "[" + [
@@ -13,7 +13,6 @@ export function switcherCatalog(): string {
         appRow("vibe", "Blasto Vibe", "blasto-vibe://", "vibe"),
         appRow("pulse", "Blasto Pulse", "blasto-pulse://", "pulse"),
         appRow("bots", "Blasto Bots", "blasto-bots://", "bots"),
-        appRow("admin", "Blasto Admin", "", "admin"),
     ].join(",") + "]";
 }
 
@@ -73,32 +72,16 @@ export function siblingDomain(host: string): string {
     return name === "blasto.dev" || name.endsWith(".blasto.dev") ? "blasto.dev" : "";
 }
 
-/// The apps a verified license includes. Admin is offered to every licensee and checked per account.
-export function licensedApps(input: string): string {
-    const m = parsed(input);
-    let out: string[] = [];
-    if (!truthy(m, "/valid") || !choice(m, "/status", "active grace") || is(m, "/code", "LICENSE_SUSPENDED")) {
-        return JSON.stringify(out);
-    }
-    const all = listHas(m, "/products", "*");
-    if (!all && !listHas(m, "/products", "vibe")) { return JSON.stringify(out); }
-    for (const id of appIds().split(" ")) {
-        if (id === "admin" || all || listHas(m, "/products", id)) { out.push(id); }
-    }
-    return JSON.stringify(out);
-}
-
 export function inScope(m: Map<string,string>, key: string, id: string): boolean {
     return !given(m, key) || listHas(m, key, id);
 }
 
-/// The apps an account may open. Each scope that is present must include the app.
+/// The apps an account may open: all of them, unless a scope of the account, session or Core leaves one out.
 export function entitledApps(input: string): string {
     const m = parsed(input);
     let out: string[] = [];
     for (const id of appIds().split(" ")) {
-        const open = id === "admin" ? yes(m, "/operator") : inScope(m, "/user", id) && inScope(m, "/session", id) && inScope(m, "/core", id);
-        if (open) { out.push(id); }
+        if (inScope(m, "/user", id) && inScope(m, "/session", id) && inScope(m, "/core", id)) { out.push(id); }
     }
     return JSON.stringify(out);
 }

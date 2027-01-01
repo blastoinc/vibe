@@ -105,7 +105,7 @@ if (path === "/api/live") {} // path === "/api/retired-tail"
 
     def test_repository_route_tables_are_scanned(self):
         routes = coverage.code_routes(REPO)
-        for route in ["GET /api/auth/me", "/api/license/status", "/api/trust*", "GET /api/auth/sso/login", "PATCH /api/vibe/projects/{}",
+        for route in ["GET /api/auth/me", "GET /api/license/status", "/api/trust*", "GET /api/auth/sso/login", "PATCH /api/vibe/projects/{}",
                       "POST /api/context/system/learn", "POST /api/coding/jobs/{}/resume"]:
             with self.subTest(route):
                 self.assertTrue(routes.get(route, "").endswith(".blasto"))

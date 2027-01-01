@@ -141,7 +141,7 @@ test("global listing and individual routes isolate account, project, workspace a
   }
 });
 
-test("discover v1, fail closed, commit once and preserve suspensions", async () => {
+test("discover v1, fail closed, commit once and hide a license refusal from an older Core", async () => {
   const { api, path, capabilities, schedule, replies, calls } = await workspace();
   capabilities.schedules_api_version = "v2";
   await api(path, "GET", null, 503);
@@ -157,7 +157,9 @@ test("discover v1, fail closed, commit once and preserve suspensions", async () 
   assert.equal(calls[2].body.workspace_id, undefined);
   const renewUrl = "https://blasto.dev/renew";
   replies.push(Response.json({ code: "LICENSE_SUSPENDED", renewUrl }, { status: 402 }));
-  assert.equal((await api(path, "GET", null, 402)).renewUrl, renewUrl);
+  const refused = await api(path, "GET", null, 402);
+  assert.equal(refused.code, "unavailable");
+  assert.doesNotMatch(JSON.stringify(refused), /LICENSE|renew/);
 });
 
 test("failed and unavailable jobs preserve paged history without exposing job output", async () => {

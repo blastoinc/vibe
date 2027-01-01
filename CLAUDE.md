@@ -45,22 +45,25 @@ desktop shortcuts and authenticated routes. Use only the signed-in account's
 Core token and server-selected Vibe guides. Keep chat history scoped to the
 account in sessionStorage. CI runs the help coverage through `ai/test-vibe.mjs`.
 
-## Commercial deployments
+## Free deployments
 
-Follow [self-hosting](docs/self-hosting.md). Keep source maps disabled and
-runtime images free of server sources, tests and secrets. Gate every HTTP
-launcher with Ed25519 verification and check-in, including loopback
-with BLASTO_LOCAL_MODE=true. Preserve data and propagate suspended_unpaid
-as HTTP 402 with LICENSE_SUSPENDED and renewUrl.
+Follow [self-hosting](docs/self-hosting.md). Vibe is free. Never add a license
+check, activation, trial, usage report or any other request to a server run by
+Blasto, and never make a setting for one. Settings of earlier versions
+(`BLASTO_LICENSE_KEY`, `LICENSE_*`, `BLASTO_ADMIN_URL`, `ADMIN_*` and
+`BLASTO_INVITE_*`) are ignored and never cause an error. Keep the constant
+answers of `/api/license/status`, `/api/license/activate` and
+`/api/license/redeem` for older apps. They never read, store or log a key.
+Containers must start with no settings.
 
-Reuse a verified approval for up to 60 seconds. During transient Admin
-failures (network errors, timeouts, redirects or other 3xx responses, 408,
-429 or 5xx), reuse a previously verified signed manifest only until its
-signed offline-grace deadline and never past expiry. If verification is
-unavailable and no usable grace remains, return retryable HTTP 503
-LICENSE_UNAVAILABLE. Authoritative denials (401, 402, 403, suspended,
-revoked or expired) clear the cache immediately and return HTTP 402
-LICENSE_SUSPENDED.
+Say "free" in user-facing copy. The code uses the MIT license.
+Where cost comes up, say once that model providers, Cloudflare or a MySQL
+host may still charge. Downloads, images and new versions come from GitHub.
+Links to other apps come from the installation's own settings. Only pages on
+blasto.dev hosts have default addresses.
+
+Keep source maps disabled and runtime images free of server sources, tests
+and secrets. Publish images only with the manual `release-image` workflow.
 
 Use formal usted in Spanish and avoid em dashes in both languages.
 
@@ -82,25 +85,20 @@ downstream effects with one allowed commit. Use existing Core routes directly.
 Send one signal per bot failure and let Core count and pause. Reset and resume
 are separate, explicit actions. Keep previews and audit data redacted.
 
-## Invite-only signup
+## Owner setup code and member invitations
 
-New owners and members need a Blasto invite code in addition to the owner
-key or member invitation. Send `invite_code` or `inviteCode` to
-`POST /api/auth/signup`. Existing accounts sign in without a code.
-Request access at [the waitlist](https://blasto.dev/#waitlist) or send
-`name` and `email` to `POST /api/v1/waitlist` (alias `/api/waitlist`).
+The first account needs `VIBE_OWNER_KEY`, the setup code of the installation.
+Everyone else needs an emailed invitation from the owner. Never weaken either
+gate. Compare the code in constant time, limit attempts and never log it or
+pass it to the Blasto program. An empty or missing `VIBE_OWNER_KEY` never
+matches: answer 503 `SETUP_CODE_NOT_CONFIGURED`. A wrong or missing code is 403
+`SETUP_CODE_INVALID`. Accept `setup_code` and the older `token`, `invite_code`
+and `inviteCode`.
 
-Keep BlastoSpec v5 in `spec/service.blastospec` aligned with Blasto Admin.
-Redeem once on the server before creating the account. Reserve
-`BLASTO_INVITE_CODES` for offline fixtures and CI. Keep English and formal
-Spanish copy aligned and avoid long dashes in both languages.
-
-Set `BLASTO_INVITE_SERVICE_SECRET` in the Worker or server secret manager
-to the same value as in Blasto Admin. Only the backend sends it in
-`X-Blasto-Service-Secret` during redemption. Never expose it to browsers
-or forward browser `Origin` or `Sec-Fetch-Mode` headers. Without the secret
-or offline override, signup returns 503 `INVITE_SERVICE_UNAVAILABLE`.
-Existing accounts can still sign in.
+Keep `invite_codes`, `invite_only_signup`, `waitlist` and `waitlist_enabled`
+false in discovery and `setup_code_required` true only while no owner exists.
+Both waitlist routes answer 410 `WAITLIST_CLOSED`. CI runs
+`node --test ai/test-free.mjs`.
 
 ## Core sign-in
 

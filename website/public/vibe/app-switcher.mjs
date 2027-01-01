@@ -1,4 +1,4 @@
-import { loadedLanguages, t, showSuspension } from "./i18n.mjs";
+import { loadedLanguages, t } from "./i18n.mjs";
 import { browserLanguage } from "./languages.mjs";
 import { forgetReads, sharedRead } from "./shared-fetch.mjs";
 
@@ -17,20 +17,22 @@ export function move(index, key, length) {
   return (index + (key === "ArrowUp" ? -1 : 1) + length) % length;
 }
 
-// Every app, for signed-out pages and failed, missing or empty answers. The page's hostname picks production or
-// development. On other hosts Vibe itself stays on this server.
+// Every app with a known address, for signed-out pages and failed, missing or empty answers. The page's hostname picks
+// production or development. On other hosts only Vibe itself is known, because the server names the other apps.
 export function defaultApps(hostname = location.hostname, origin = location.origin) {
-  const hosted = /(^|\.)blasto\.dev$/.test(hostname);
-  return shared().getDefaultApps({ hostname }).map(app => app.id === "vibe" && !hosted ? { ...app, web_url: origin } : app);
+  const apps = shared().getDefaultApps({ hostname, includeAdmin: false });
+  if (/(^|\.)blasto\.dev$/.test(hostname)) return apps;
+  return apps.filter(app => app.id === "vibe").map(app => ({ ...app, web_url: origin }));
 }
 
 export { defaultCoreHome } from "./core-home.mjs";
 
-// The apps from the server, with missing names and addresses filled in, or every app when there are none.
+// The apps from the server, with missing names and addresses filled in, or the default ones when there are none.
 export function resolveApps(entitled, hostname, origin) {
   const defaults = defaultApps(hostname, origin);
-  const known = new Map(defaults.map(app => [app.id, app]));
-  const apps = (Array.isArray(entitled) ? entitled : []).filter(app => known.has(app?.id));
+  const known = new Map(shared().getDefaultApps({ includeAdmin: false }).map(app => [app.id, { ...app, web_url: "" }]));
+  for (const app of defaults) known.set(app.id, app);
+  const apps = (Array.isArray(entitled) ? entitled : []).filter(app => known.has(app?.id) && (app.web_url || known.get(app.id).web_url));
   if (!apps.length) return defaults;
   return shared().sortSwitcherApps(apps.map(app => {
     const fallback = known.get(app.id);
@@ -154,8 +156,6 @@ export function mount(root) {
     last = 0;
     show(apps);
   }
-  // A suspended workspace offers no other apps. A single app hides the switcher.
-  const suspend = () => { signedOut = true; reset([{ id: "vibe" }]); };
   const logout = () => { signedOut = true; reset(); };
   async function refresh() {
     if (signedOut) return;
@@ -163,18 +163,9 @@ export function mount(root) {
     last = Date.now();
     let response;
     try { response = await sharedRead("/api/app-switcher"); }
-    catch { /* A failed or unreadable answer shows every app. */ }
+    catch { /* A failed or unreadable answer shows the default apps. */ }
     if (request !== generation) return;
     const data = response?.data;
-    if (response?.status === 402) {
-      suspend();
-      const notice = document.getElementById("error") || document.getElementById("notice") || element("p");
-      if (showSuspension(notice, data, lang)) {
-        notice.hidden = false;
-        if (!notice.isConnected) root.parentElement.after(notice);
-      }
-      return;
-    }
     const answer = response?.ok ? data?.switcher : undefined;
     if (answer && revision === answer.revision) return;
     revision = answer?.revision;
@@ -186,7 +177,6 @@ export function mount(root) {
   window.addEventListener("focus", resume);
   document.addEventListener("visibilitychange", resume);
   window.addEventListener("vibe-auth", () => { signedOut = false; reset(); refresh(); });
-  window.addEventListener("vibe-suspended", suspend);
   const sessions = typeof BroadcastChannel === "function" ? new BroadcastChannel("vibe-session") : null;
   if (sessions) sessions.onmessage = logout;
   window.addEventListener("vibe-logout", () => { logout(); sessions?.postMessage("logout"); });
@@ -240,7 +230,6 @@ export async function mountSignOut() {
   };
   window.addEventListener("vibe-auth", signedIn);
   window.addEventListener("vibe-logout", hide);
-  window.addEventListener("vibe-suspended", hide);
   await signedIn();
 }
 

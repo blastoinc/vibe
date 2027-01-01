@@ -42,11 +42,10 @@
     <button type="button" class="sitem" data-section="setup" data-copy="setup.title"></button>
     <button type="button" class="sitem" data-section="appearance" data-copy="ui.appearance"></button>
     <a class="sitem" id="open-memory" href="/vibe/idea-generator.html#memory" data-copy="idea.context"></a>
-    <button type="button" class="sitem" data-section="license" data-copy="license.title"></button>
     <p class="slabel" data-copy="settings.core"></p>
-    <a class="sitem" id="coreMachines" href="https://core.blasto.dev/#machines" data-copy="settings.machines"></a>
-    <a class="sitem" id="coreKeys" href="https://core.blasto.dev/" data-copy="settings.keys"></a>
-    <a class="sitem" id="coreSchedules" href="https://core.blasto.dev/" data-copy="coding.schedules"></a>
+    <a class="sitem" id="coreMachines" hidden data-copy="settings.machines"></a>
+    <a class="sitem" id="coreKeys" hidden data-copy="settings.keys"></a>
+    <a class="sitem" id="coreSchedules" hidden data-copy="coding.schedules"></a>
     <button type="button" class="sitem" data-opens="help-entry" data-copy="help.open"></button>
   </aside>
   <div class="scontent">
@@ -126,7 +125,7 @@
           <p data-copy="settings.setup_help"></p>
         </div>
       </div>
-      <p><a class="btn primary" id="coreSetup" href="https://core.blasto.dev/" data-copy="settings.open_core_setup"></a></p>
+      <p><a class="btn primary" id="coreSetup" hidden data-copy="settings.open_core_setup"></a></p>
       <div class="sect" id="setupAdmin" hidden>
         <h3 data-copy="setup.email"></h3>
         <p id="delivery"></p>
@@ -158,16 +157,6 @@
         </div>
       </div>
       <div class="form-actions"><span data-copy="ui.theme"></span><div data-blasto-theme-control></div></div>
-    </section>
-
-    <section data-panel="license" hidden aria-labelledby="license">
-      <div class="heading">
-        <h2 id="license" data-copy="license.title"></h2>
-        <span id="status" role="status" data-copy="ui.offline"></span>
-      </div>
-      <p id="detail" data-copy="license.connect"></p>
-      <p><a class="btn primary" id="renewLicense" href="https://blasto.dev/" hidden data-copy="license.renew"></a></p>
-      <p id="message" role="status"></p>
     </section>
   </div>
 </main>

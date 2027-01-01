@@ -121,8 +121,8 @@ function matches(node, selector) {
 function installDom() {
   const ids = [
     "notice", "auth", "authAlert", "heading", "sso", "ssoLogin", "ssoOther", "ssoOtherLink", "access", "submit", "login", "signup",
-    "forgot", "forgotRow", "choices", "requestInvite",
-    "waitlist", "workspace", "identity", "verify", "open", "guide", "steps", "refresh", "dismiss",
+    "forgot", "forgotRow", "choices",
+    "workspace", "identity", "verify", "open", "guide", "steps", "refresh", "dismiss",
     "database", "databaseCurrent", "databaseChoices", "admin", "delivery", "test", "invite",
     "preferences", "logout", "openWorkspace", "pageTitle", "progress", "loading", "retry",
   ];
@@ -154,18 +154,18 @@ function installDom() {
     },
   };
   for (const id of ids) {
-    const tag = ["access", "waitlist", "invite", "preferences"].includes(id) ? "form"
+    const tag = ["access", "invite", "preferences"].includes(id) ? "form"
       : ["login", "signup", "forgot", "submit", "verify", "open", "refresh", "dismiss", "test", "logout", "retry"].includes(id) ? "button"
       : ["auth", "workspace", "guide", "database", "admin"].includes(id) ? "section"
       : id === "forgotRow" ? "p"
       : "div";
     const node = createNode(tag, id);
-    node.hidden = ["auth", "authAlert", "workspace", "logout", "requestInvite", "database", "admin", "sso", "ssoOther", "retry"].includes(id);
+    node.hidden = ["auth", "authAlert", "workspace", "logout", "database", "admin", "sso", "ssoOther", "retry"].includes(id);
     byId.set(id, node);
   }
   const access = byId.get("access");
   access.elements = {};
-  for (const name of ["email", "password", "token", "invite_code"]) {
+  for (const name of ["email", "password", "token"]) {
     const label = createNode("label");
     const input = createNode("input");
     input.name = name;
@@ -175,7 +175,6 @@ function installDom() {
     access.elements[name] = input;
   }
   access.append(byId.get("submit"));
-  byId.get("waitlist").append(createNode("button"));
   byId.get("invite").append(createNode("button"));
   const preferences = byId.get("preferences");
   for (const name of ["human_needed", "bot_activity", "worker_health"]) {
@@ -190,9 +189,8 @@ function installDom() {
   byId.get("authAlert").append(alertText);
   byId.get("ssoOther").append(byId.get("ssoOtherLink"));
   byId.get("choices").append(byId.get("login"), byId.get("signup"), byId.get("forgot"));
-  byId.get("auth").append(byId.get("authAlert"), byId.get("heading"), byId.get("sso"), byId.get("ssoOther"), access, byId.get("forgotRow"), byId.get("choices"), byId.get("requestInvite"));
+  byId.get("auth").append(byId.get("authAlert"), byId.get("heading"), byId.get("sso"), byId.get("ssoOther"), access, byId.get("forgotRow"), byId.get("choices"));
   byId.get("forgotRow").append(byId.get("forgot"));
-  byId.get("requestInvite").append(byId.get("waitlist"));
   byId.get("workspace").append(
     byId.get("identity"), byId.get("verify"), byId.get("open"), byId.get("guide"),
     byId.get("database"), byId.get("admin"), preferences,

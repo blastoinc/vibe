@@ -234,7 +234,6 @@ export function codingCredentials(input: string): string {
 export function codingStatus(code: string): u32 {
     if (["invalid_request", "repo_not_in_project", "model_unavailable", "tag_too_long", "too_many_tags"].includes(code)) { return 400; }
     if (code === "sign_in") { return 401; }
-    if (code === "LICENSE_SUSPENDED") { return 402; }
     if (code === "not_found") { return 404; }
     if (code === "conflict" || code === "archived" || code === "queue_full" || code === "vault_full" || code === "nothing_to_fix" || code === "example_exists" || code === "examples_left_out") { return 409; }
     if (["too_large", "fix_too_large", "attachment_too_large", "attachment_total"].includes(code)) { return 413; }
@@ -354,7 +353,7 @@ export function jobPick(input: string): string {
 }
 
 /// A live job stream follows the job while it is open. It sends a comment after a quiet time, confirms the session as
-/// often as Core sign-in does and ends before a license approval is a minute old, so the browser connects again through
+/// often as Core sign-in does and ends within a minute, so the browser connects again through
 /// every check. An unchanged job is read at most once a second, and a changed one after a short gap.
 export function streamComment(): i64 { return 10000; }
 export function streamSession(): i64 { return 15000; }

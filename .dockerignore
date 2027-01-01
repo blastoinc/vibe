@@ -10,8 +10,6 @@
 !website/public/vibe/shared-fetch.mjs
 !website/public/vibe/app-switcher.css
 !website/public/vibe/repo-icons/*.svg
-!ai/licensing.mjs
-!ai/check-in.mjs
 !ai/help.mjs
 !ai/accounts.mjs
 !ai/core-sso.mjs

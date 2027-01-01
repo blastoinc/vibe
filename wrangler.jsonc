@@ -7,7 +7,5 @@
   "upload_source_maps": false,
   "services": [
     { "binding": "VIBE_ORIGIN", "service": "blasto-vibe-origin" }
-    // Optional: reach Blasto Admin on the same Cloudflare account. BLASTO_ADMIN_URL is still required.
-    // , { "binding": "ADMIN", "service": "blasto-admin" }
   ]
 }

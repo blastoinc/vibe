@@ -46,7 +46,7 @@ await assert.rejects(openDatabase({ ...shared,
 const DB = { prepare: () => ({ bind: () => ({}) }), batch: async list => list.map(() => ({ results: [], meta: { changes: 0 } })) };
 assert.equal((await openDatabase({ BLASTO_DATABASE: "d1", DB })).provider, "d1");
 
-const env = { VIBE_DATABASE: "mysql", VIBE_DATABASE_URL: url, VIBE_OWNER_KEY: "bootstrap", BLASTO_INVITE_CODES: "CI-CODE" };
+const env = { VIBE_DATABASE: "mysql", VIBE_DATABASE_URL: url, VIBE_OWNER_KEY: "bootstrap" };
 const servers = [];
 async function serve(server) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -79,7 +79,7 @@ try {
 
   const first = await accountServer();
   const { token } = await first("auth/signup", { method: "POST", body: { email: "owner@example.org",
-    password: "correct horse battery", token: "bootstrap", invite_code: "CI-CODE", mobile: true } });
+    password: "correct horse battery", token: "bootstrap", mobile: true } });
   const session = { Authorization: "Bearer " + token };
   const walk = await first("setup/walkthrough", session);
   assert.equal(walk.database.provider, "mysql");

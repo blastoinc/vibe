@@ -48,10 +48,10 @@ export function accountAdmin(input: string): boolean {
     return is(m, "/role", "owner") || (yes(m, "/sso") && is(m, "/role", "admin"));
 }
 
-/// One more attempt within 15 minutes. Sign-in allows 10 and every other action 3.
+/// One more attempt within 15 minutes. Sign-in and the setup code allow 10 and every other action 3.
 export function attemptAllowed(input: string): boolean {
     const m = parsed(input);
-    const most = is(m, "/action", "login") ? 10.0 : 3.0;
+    const most = choice(m, "/action", "login setup") ? 10.0 : 3.0;
     return amount(m, "/live", 4096.0) < 4096.0 && amount(m, "/matching", most) < most;
 }
 
@@ -60,16 +60,13 @@ export function passwordAllowed(input: string): boolean {
     return yes(m, "/text") && amount(m, "/length", 0.0) >= 12.0;
 }
 
-/// The status that refuses a sign-up at this stage, or 0. The first account needs the owner key,
-/// later ones an invitation for the same address. Each stage runs again after waiting.
+/// The status that refuses a sign-up at this stage, or 0. The first account needs the setup code, which
+/// setupCodeProblem checks, and later ones an invitation for the same address. The claim runs again after waiting for the password hash.
 export function signupRefusal(input: string): u32 {
     const m = parsed(input);
-    const owner = yes(m, "/owner");
-    const entitled = owner ? yes(m, "/empty") : yes(m, "/invited");
-    if (is(m, "/stage", "admit")) { return (owner ? yes(m, "/key") : yes(m, "/invited")) ? 0 : 403; }
-    const free = !yes(m, "/exists") && entitled;
-    if (is(m, "/stage", "claim")) { return free && !yes(m, "/pending") ? 0 : 409; }
-    return free ? 0 : 400;
+    if (is(m, "/stage", "admit")) { return yes(m, "/invited") ? 0 : 403; }
+    const entitled = yes(m, "/owner") ? yes(m, "/empty") : yes(m, "/invited");
+    return !yes(m, "/exists") && entitled ? 0 : 409;
 }
 
 export function heartbeatService(service: string): boolean {

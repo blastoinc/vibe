@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash, generateKeyPairSync, sign as signBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -115,7 +115,7 @@ async function setup(extra) {
 
   const document = { text: undefined, onRestore() {}, async ready() {}, async flush() {}, write(text) { this.text = text; } };
   const env = { CORE_SSO_URL: core + "/", CORE_SSO_CLIENT_SECRET: "test-secret", CORE_API_TOKEN: "core.heartbeat.key",
-    VIBE_WORKER_TOKEN: "worker-key", VIBE_OWNER_KEY: "bootstrap", BLASTO_INVITE_CODES: "CI-CODE", ...extra };
+    VIBE_WORKER_TOKEN: "worker-key", VIBE_OWNER_KEY: "bootstrap", ...extra };
   const publicOrigin = () => "https://vibe.example.org";
   const app = await serve(createVibe({ env, document, now, publicOrigin, sendCore: send }).server);
   const workspace = await serve(createVibeServer(undefined, { env, send,
@@ -213,30 +213,21 @@ test("sign-in returns to the checked page the visitor asked for", async () => {
 });
 
 async function launchDocker(t, accountState) {
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  const admin = createServer((req, res) => {
-    const time = hours => new Date(Date.now() + hours * 3600000).toISOString();
-    const payload = encode({ plan: "team", issuedAt: time(-1), nextCheckInAt: time(1), expires_at: null, offlineGraceHours: 72,
-      state: "active", access: "active", entitlements: { products: ["vibe"] } });
-    res.end(JSON.stringify({ ok: true, signed: payload + "." + signBytes(null, Buffer.from(payload), privateKey).toString("base64url") }));
-  }).listen(0, "127.0.0.1");
   const spare = createServer().listen(0, "127.0.0.1");
-  await Promise.all([once(admin, "listening"), once(spare, "listening")]);
+  await once(spare, "listening");
   const port = spare.address().port;
   await new Promise(resolve => spare.close(resolve));
   const dir = mkdtempSync(join(tmpdir(), "vibe-docker-"));
   if (accountState) writeFileSync(join(dir, "accounts.json"), JSON.stringify(accountState), { mode: 0o600 });
   const child = spawn(process.execPath, [fileURLToPath(new URL("docker-entry.mjs", import.meta.url))], { cwd: dir, stdio: "ignore",
-    env: { PATH: process.env.PATH, PORT: port, BLASTO_LOCAL_MODE: "true", BLASTO_LICENSE_KEY: "test", CORE_SSO_URL: core,
-      BLASTO_ADMIN_URL: "http://127.0.0.1:" + admin.address().port, VIBE_DB: join(dir, "accounts.json"),
-      VIBE_STATE: join(dir, "state.json"), VIBE_URL: "http://localhost:" + port,
-      LICENSE_ED25519_PUBLIC_KEY: publicKey.export({ type: "spki", format: "der" }).toString("base64url") } });
+    env: { PATH: process.env.PATH, PORT: port, BLASTO_LOCAL_MODE: "true", CORE_SSO_URL: core,
+      VIBE_DB: join(dir, "accounts.json"),
+      VIBE_STATE: join(dir, "state.json"), VIBE_URL: "http://localhost:" + port } });
   t.after(async () => {
     if (child.exitCode === null) {
       child.kill();
       await once(child, "exit");
     }
-    admin.close();
     rmSync(dir, { recursive: true, force: true });
   });
   for (let attempt = 0; ; attempt++) {
@@ -711,7 +702,7 @@ test("without CORE_SSO_URL the local accounts work as before", async () => {
   assert.equal(info.sso_login_url, undefined);
   assert.equal(info.ownerNeeded, true);
   const account = { email: "owner@example.org", password: "correct horse battery" };
-  const signup = await app("/api/auth/signup", { body: { ...account, token: "bootstrap", invite_code: "CI-CODE" } });
+  const signup = await app("/api/auth/signup", { body: { ...account, token: "bootstrap" } });
   assert.deepEqual(signup.data, { ok: true });
   assert.match(signup.cookies[0], /SameSite=Strict/);
   const { data } = await app("/api/auth/login", { body: { ...account, mobile: true } });
@@ -889,7 +880,7 @@ test("theme sync prefers the account's personal token and fails closed without a
   await app(path, { cookie: (await signIn("viewer")).cookie, status: 503 });
 });
 
-test("theme sync uses the configured Core binding and preserves suspension", async () => {
+test("theme sync uses the configured Core binding and hides a license refusal from an older Core", async () => {
   const { app, env, signIn } = await setup();
   const { cookie } = await signIn("dev");
   const path = "/api/profile/theme";
@@ -899,7 +890,6 @@ test("theme sync uses the configured Core binding and preserves suspension", asy
     assert.equal(request.headers.get("X-Blasto-User-Id"), "dev");
     return Response.json({ code: "LICENSE_SUSPENDED", renewUrl }, { status: 402 });
   } };
-  const { data } = await app(path, { cookie, status: 402 });
-  assert.equal(data.code, "LICENSE_SUSPENDED");
-  assert.equal(data.renewUrl, renewUrl);
+  const { data } = await app(path, { cookie, status: 502 });
+  assert.doesNotMatch(JSON.stringify(data), /LICENSE|renew/);
 });

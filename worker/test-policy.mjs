@@ -1,23 +1,21 @@
-import { generateKeyPairSync, sign } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import gateway from "../ai/worker.mjs";
-import { denial } from "../ai/check-in.mjs";
 import { turnstileCsp } from "../ai/turnstile.mjs";
+import { t } from "../website/public/vibe/i18n.mjs";
 import { resolveLanguage } from "../website/public/vibe/languages.mjs";
 import { invoke } from "../blasto/blasto-runtime.mjs";
-import { decide, licensed, locale } from "../blasto/policy.mjs";
+import { decide, denied, locale } from "../blasto/policy.mjs";
 import { projectLifecycle, projectListed } from "../blasto/projects.mjs";
 
 test("WASI denial and locale selection match the Node server", async () => {
   for (const acceptLanguage of ["", "fr", "es-MX", "es;q=0", "en;q=.4,es;q=.9", "ES;q=.5,en;q=.5", "es;q=bogus"]) {
     const request = new Request("https://vibe.example/api/projects", { headers: { "accept-language": acceptLanguage } });
     assert.equal(locale(request), resolveLanguage({ acceptLanguage }));
-    const response = await gateway.fetch(request, {});
+    const response = denied(request, "forbidden");
     const result = await response.json();
-    const expected = denial({ valid: false, status: "missing_key" }, acceptLanguage);
-    assert.equal(response.status, expected.status);
-    assert.equal(result.error, expected.body.error);
+    assert.equal(response.status, 403);
+    assert.equal(result.error, t("worker.crossSite", resolveLanguage({ acceptLanguage })));
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
 });
@@ -56,50 +54,23 @@ test("oversized Accept-Language headers fall back cleanly instead of trapping", 
     const request = new Request("https://vibe.example/api/projects", { headers: { "accept-language": acceptLanguage } });
     const language = locale(request);
     assert.equal(language, acceptLanguage.startsWith("es") ? "es" : "en");
-    const response = await gateway.fetch(request, {});
-    assert.equal(response.status, denial({ valid: false, status: "missing_key" }, acceptLanguage).status);
-    const result = await response.json();
-    assert.equal(typeof result.error, "string");
+    const response = denied(request, "forbidden");
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error, t("worker.crossSite", language));
   }
 });
 
-test("Worker coalesces check-ins, rechecks at 60 seconds and clears grace on denial", async t => {
-  let now = Date.now();
-  t.mock.method(Date, "now", () => now);
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  const request = new Request("https://vibe.example/api/projects");
-  const manifest = {
-    issuedAt: new Date(now + 60000), nextCheckInAt: new Date(now + 60000),
-    expires_at: null, offlineGraceHours: 1, access: "active", state: "active",
-    entitlements: { products: ["vibe"] },
-  };
-  const payload = Buffer.from(JSON.stringify(manifest)).toString("base64url");
-  const signed = payload + "." + sign(null, Buffer.from(payload), privateKey).toString("base64url");
-  let status = 200;
-  const admin = t.mock.fn(async () => {
-    if (!status) throw new DOMException("Timed out", "TimeoutError");
-    return Response.json({ ok: status === 200, signed }, { status });
-  });
-  const env = { BLASTO_ADMIN_URL: "https://admin.example", BLASTO_LICENSE_KEY: "worker",
-    LICENSE_ED25519_PUBLIC_KEY: publicKey.export({ type: "spki", format: "pem" }), ADMIN: { fetch: admin } };
-  const poll = () => licensed(request, env, true);
-  const batch = await Promise.all(Array.from({ length: 10 }, poll));
-  assert.ok(batch.every(({ action }) => action === "origin"));
-  assert.equal(admin.mock.calls[0].arguments[1].redirect, "manual");
-  now += 59999;
-  assert.equal((await poll()).action, "origin");
-  assert.equal(admin.mock.callCount(), 1);
-  now++;
-  for (status of [429, 408, 503, 302, 0]) {
-    const { action, result } = await poll();
-    assert.equal(action, "origin");
-    assert.equal(result.mode, "offline");
-    assert.equal(result.status, "grace");
+test("the gateway passes every request on and checks nothing itself", async t => {
+  const outbound = t.mock.method(globalThis, "fetch", async () => { throw new Error("No request may leave the gateway"); });
+  const origin = t.mock.fn(async request => new Response(request.url, { status: 201 }));
+  // Settings of an older installation stay without effect.
+  const env = { VIBE_ORIGIN: { fetch: origin }, BLASTO_LICENSE_KEY: "old", BLASTO_ADMIN_URL: "https://admin.example",
+    LICENSE_ED25519_PUBLIC_KEY: "not a key", ADMIN: { fetch: outbound } };
+  for (const path of ["/", "/api/projects", "/api/license/status"]) {
+    const request = new Request("https://vibe.example" + path);
+    const response = await gateway.fetch(request, env);
+    assert.equal(response.status, 201);
+    assert.equal(origin.mock.calls.at(-1).arguments[0], request);
   }
-  status = 402;
-  const { response } = await poll();
-  assert.equal(response.status, 402);
-  assert.equal((await response.json()).code, "LICENSE_SUSPENDED");
-  status = 503;
-  assert.equal((await poll()).response.status, 503);
+  assert.equal(outbound.mock.callCount(), 0);
 });

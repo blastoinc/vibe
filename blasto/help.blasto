@@ -23,13 +23,11 @@ export function helpQuestion(input: string): boolean {
     return true;
 }
 
-/// What a help reply from Core means: answer, suspended, refused or none, which keeps local help.
+/// What a help reply from Core means: answer, refused or none, which keeps local help.
 export function helpReply(input: string): string {
     const m = parsed(input);
     const status = amount(m, "/status", 0.0);
-    if (status === 402.0) { return "suspended"; }
     if (status < 200.0 || status >= 300.0) { return is(m, "/api_version", "v1") && yes(m, "/refused") ? "refused" : "none"; }
-    if (is(m, "/state", "suspended_unpaid") || is(m, "/code", "LICENSE_SUSPENDED")) { return "suspended"; }
     return yes(m, "/ok") && yes(m, "/ai_configured") && yes(m, "/answer") ? "answer" : "none";
 }
 

@@ -36,7 +36,7 @@ test("every page shows the Vibe icon in the browser tab", () => {
 
 test("the sign-in page uses the shared card and keeps every form and link", () => {
   const html = read("setup.html"), card = html.match(/<div class="blasto-signin">\n<section id="auth" class="blasto-signin-card" hidden>[\s\S]*?<\/section>\n<\/div>/)[0];
-  const order = ["heading", "authAlert", "sso", "ssoLogin", "ssoOther", "access", "submit", "forgotRow", "forgot", "choices", "login", "signup", "requestInvite", "waitlist"];
+  const order = ["heading", "authAlert", "sso", "ssoLogin", "ssoOther", "access", "submit", "forgotRow", "forgot", "choices", "login", "signup"];
   assert.deepEqual([...card.matchAll(/ id="(\w+)"/g)].map(([, id]) => id).filter(id => order.includes(id)), order);
   assert.doesNotMatch(card, /<img|Blasto Vibe/);
   // A signed-in page must not keep the empty space of the hidden card.
@@ -70,7 +70,7 @@ test("the header and walkthrough both open the workspace and Settings returns ex
   assert.match(read("settings.html"), /data-section="members"/);
   assert.match(read("settings.html"), /data-section="setup"/);
   assert.match(read("settings.html"), /data-section="appearance"/);
-  assert.match(read("settings.html"), /data-section="license"/);
+  assert.doesNotMatch(read("settings.html") + read("settings.js"), /licen[cs]e/i);
   assert.doesNotMatch(read("settings.html"), /data-section="machines"|data-section="schedules"|data-section="trust"|data-section="usage"|data-section="keys"|data-section="chat"/);
   assert.match(read("settings.html"), /id="coreMachines"/);
   assert.doesNotMatch(read("settings.html") + read("settings.js"), /coreUsage|coreTrust/);
@@ -174,7 +174,7 @@ test("mobile Settings switches between the list and a single linked panel", () =
   }
   location.href = history.next;
   events.popstate();
-  assert.deepEqual(visible(), ["license"]);
+  assert.deepEqual(visible(), ["appearance"]);
   location.hash = "#unknown";
   events.hashchange();
   assert.equal(detail, false);
@@ -576,7 +576,7 @@ test("the focused UI is the only UI and removed controls stay gone", () => {
   assert.match(read("settings.html"), /data-section="setup"/);
   assert.match(read("settings.html"), /id="coreSetup"/);
   assert.doesNotMatch(read("coding.html"), /data-extra/);
-  assert.doesNotMatch(read("settings.html"), /id="sendMode"|license key|redemption/i);
+  assert.doesNotMatch(read("settings.html"), /id="sendMode"/);
 });
 
 test("the focused UI always shows the resolved model of the selected task", async () => {
@@ -727,22 +727,24 @@ test("questions open the shared dialog, not the browser's own", () => {
 
 test("Settings sends machines to Blasto Core, also from older links", async () => {
   const settings = read("settings.js"), html = read("settings.html");
-  assert.match(html, /<a class="sitem" id="coreMachines" href="https:\/\/core\.blasto\.dev\/#machines"/);
+  assert.match(html, /<a class="sitem" id="coreMachines" hidden/);
   assert.doesNotMatch(settings + html, /nodes\/|machineDialog|machineList|Blasto-Node-/);
   const code = settings.match(/async function coreAddress[\s\S]*?(?=\nasync function workspaceApi)/)[0];
   const core = web_url => ({ switcher: { entitled_apps: [{ id: "vibe", web_url: "https://vibe.example.org" }, { id: "core", web_url }] } });
-  for (const [answer, home] of [[core("https://core.example.org/"), "https://core.example.org"],
-    [core("javascript:alert(1)"), "https://core.blasto.dev"], [{ error: "UNAUTHORIZED" }, "https://core.blasto.dev"], [null, "https://core.blasto.dev"]]) {
+  // Without an address of its own Core, the installation shows no link. Only a Blasto host has a default.
+  for (const [answer, home, byDefault] of [[core("https://core.example.org/"), "https://core.example.org"],
+    [core("javascript:alert(1)")], [{ error: "UNAUTHORIZED" }], [null], [null, "https://core.blasto.dev", "https://core.blasto.dev"]]) {
     for (const hash of ["#machines", "#members", ""]) {
       const link = {}, visited = [];
       const context = { document: { querySelector: id => id === "#coreMachines" ? link : null },
-        location: { hash, replace: url => visited.push(url) }, defaultCoreHome: () => "https://core.blasto.dev",
+        location: { hash, replace: url => visited.push(url) }, defaultCoreHome: () => byDefault,
         fetch: async () => ({ json: async () => answer }) };
       runInNewContext(code, context);
       await context.linkCore();
       await context.openMachines();
-      assert.equal(link.href, home + "/#machines");
-      assert.deepEqual(visited, hash === "#machines" ? [home + "/#machines"] : []);
+      assert.equal(link.href, home && home + "/#machines");
+      assert.equal(link.hidden, !home);
+      assert.deepEqual(visited, home && hash === "#machines" ? [home + "/#machines"] : []);
     }
   }
 });

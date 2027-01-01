@@ -1,4 +1,3 @@
-import { denial, suspension } from "./check-in.mjs";
 import { coreSession, digest, sessionUser } from "./accounts.mjs";
 import { personRequest, readOnly } from "./core-sso.mjs";
 import { ask, catalog, holds, plain, verdict } from "../blasto/facts.mjs";
@@ -27,9 +26,7 @@ export class TrustError extends Error {
 
 export function trustFailure(error, headers) {
   const { status, code, details } = error instanceof TrustError ? error : new TrustError();
-  const acceptLanguage = new Headers(headers).get("accept-language");
-  if (status === 402) return Response.json(denial(suspension(error), acceptLanguage).body, { status, headers: noStore });
-  const language = resolveLanguage({ acceptLanguage });
+  const language = resolveLanguage({ acceptLanguage: new Headers(headers).get("accept-language") });
   return Response.json({ ok: false, api_version: "v1", code, error: t("trust." + code, language), ...details },
     { status, headers: noStore });
 }
@@ -55,13 +52,8 @@ export async function coreRequest({ env = process.env, send = fetch }, path,
     if (userId) headers["X-Blasto-User-Id"] = userId;
     if (token && !person) headers.Authorization = "Bearer " + token;
     if (body) headers["Content-Type"] = "application/json";
-    const response = await (person?.send || send)(url, { method, headers, body: JSON.stringify(body),
+    return await (person?.send || send)(url, { method, headers, body: JSON.stringify(body),
       redirect: person ? "manual" : "error", signal: AbortSignal.timeout(timeout) });
-    if (response.status === 402) {
-      const data = await response.json().catch(() => null);
-      throw Object.assign(new TrustError(402), { renewUrl: data?.renewUrl });
-    }
-    return response;
   } catch (error) { throw error instanceof TrustError ? error : new TrustError(); }
 }
 

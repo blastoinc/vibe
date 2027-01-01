@@ -69,7 +69,10 @@ for (const directory of positionals) {
   const files = readdirSync(directory, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile());
   assert.ok(files.length, directory + " is empty");
   if (values.bundles) {
-    assert.ok(files.some(entry => entry.name.endsWith(".wasm")), directory + " lacks the Blasto module");
+    // Every Worker with rules carries the Blasto program. Only the gateway (ai/worker.mjs) goes without, because it
+    // hands each request on as it is. An import there would be a rule, and then it needs the program too.
+    const passThrough = files.some(entry => entry.name === "worker.js") && !/\bimport\b/.test(read("ai/worker.mjs"));
+    assert.ok(passThrough || files.some(entry => entry.name.endsWith(".wasm")), directory + " lacks the Blasto module");
   }
   for (const entry of files) {
     const path = join(entry.parentPath, entry.name);
